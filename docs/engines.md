@@ -169,7 +169,7 @@ that `malformed` names). S11 is for what nobody declared.
 
 | Request | Answer |
 |---|---|
-| A method that is not a token (RFC 9110 §9.1). Any token is a method, and reaches the handler. | `400` |
+| A method that is not a token (RFC 9110 §9.1). Any token is a method, and reaches the handler, except on `nodeServer`: Node's parser knows only the methods of `http.METHODS` and answers `400` to any other. An engine that carries only some methods says which in `EngineContract.methods`. | `400` |
 | A target that cannot be read: it does not begin with `/`, an escape is not one, or the bytes are not UTF-8. This includes `OPTIONS *` and the absolute form that a proxy receives. | `400` |
 | HTTP/1.1 without `Host`, with two of them, or with one that is not a host and a port (RFC 9112 §3.2). | `400` |
 | A request line or headers longer than the engine reads (Netty: 4096 and 8192 bytes). | `414` / `431` |
@@ -384,6 +384,7 @@ its documentation.
 | `request.origin` | scheme `http`, host from `Host` | scheme `http`, host from `Host` | scheme `http`, host from `Host` | the URL of the request, as the platform gives it |
 | HTTP/1.1 without `Host` | `400` | `400`, by Node | let in, `origin == null` | the platform's |
 | Two `Host` headers | `400` | `400` | `400`, by Deno | the platform's |
+| A method | any token | those of `http.METHODS`; any other is `400`, by Node | any token | the platform's |
 | Path segments `.` and `..` | arrive as they were sent | removed before the handler | removed before the handler | removed before the handler |
 | A header sent twice | two pairs | one pair, joined with a comma | one pair, joined | one pair, joined |
 | Client gone cancels the exchange | yes | yes | yes | when the platform says so |

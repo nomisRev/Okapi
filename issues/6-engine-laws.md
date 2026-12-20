@@ -51,11 +51,14 @@ A table states what "as it was sent" allows. Each exclusion has a comment next t
 
 - **`[""]` and `[]` are the same target.** Both are written as `/`, and `/` arrives as `[]`. So `Request` had two values for one target, and a round trip changed the request on every engine. **Decided (2026-12-20):** `Request` turns `[""]` into `[]`, so one target has one path. `Request` is no longer a data class, because a data class cannot change what its constructor is given; `copy`, `equals`, `hashCode` and `toString` are written out. The table now sends both. A route for the root therefore answers `[""]` too. A trailing slash anywhere else is still a segment of its own: `/a/` is `["a", ""]`.
 
-## Open questions
+## Settled questions (2026-12-20)
 
-- **Any token as a method.** `docs/engines.md` says any token reaches the handler. Node's parser (llhttp) answers 400 to a method it does not know. An engine could declare the methods it carries, as http4k's `requiredMethods` does.
-- **The Node and Deno runner.** `http-fetch-live` lists the tests by hand, so a third party's engine on Node misses a test that is added later. The suite could provide that list itself.
-- **Fuzzing**, for when an engine of ours parses bytes: Jazzer against its server, in a module of its own as in flow-codec.
+- **Any token as a method.** `EngineContract.methods` lists what `every method arrives…` sends: the methods of the registry, `PURGE`, `X-ANY`, a token of every token character, and `patch` in lower case. An engine overrides it when its platform carries fewer, as http4k's `requiredMethods` does, and says so in `docs/engines.md`. Netty, Deno and the in-memory engine carry all of them. Node's parser answers 400 to any method that is not in `http.METHODS`, so the Node runner keeps only those, and asks Node for that list.
+- **Fuzzing** is left out. Netty, Node and Deno parse the HTTP, so a fuzzer would test them and not us. It is worth it for an engine of our own that parses bytes, and belongs with that engine.
+
+## Open question
+
+- **The Node and Deno runner.** Kotlin Toolchain runs the tests of a `wasmJs` library in headless Chrome only, and has no setting for Node (`./kotlin show settings`). Gradle has one, `wasmJs { nodejs() }`. In a page nothing can listen on a socket, so the server engines of Node and Deno cannot be tested there. `http-fetch-live` is therefore a program that calls each test of the contract from a list kept by hand, and a third party's engine on Node needs the same list and misses a test added later. The fix is in the toolchain: Wasm tests on Node.
 
 ## Done when (done 2026-12-20)
 

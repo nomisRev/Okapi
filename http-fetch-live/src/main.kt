@@ -36,7 +36,11 @@ private fun exit(code: Int): Unit = js("void (typeof Deno !== 'undefined' ? Deno
 
 private val deno = isDeno()
 
+private fun knownToNode(method: String): Boolean = js("process.getBuiltinModule('node:http').METHODS.includes(method)")
+
 private class Engine : SocketContract() {
+    // Node's parser (llhttp) knows a fixed list of methods, `http.METHODS`, and answers 400 to any other. Deno takes any token.
+    override val methods = if (deno) super.methods else super.methods.filter { knownToNode(it.name) }
     override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A =
         resourceScope {
             val server = if (deno) denoServer(handler, host = "127.0.0.1", context = context) else nodeServer(handler, host = "127.0.0.1", context = context)

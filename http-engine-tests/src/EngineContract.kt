@@ -147,6 +147,16 @@ abstract class EngineContract {
      */
     abstract suspend fun <A> served(handler: HttpHandler, context: CoroutineContext = EmptyCoroutineContext, block: suspend (HttpClient) -> A): A
 
+    /**
+     * The methods that the engine carries from its client to its server. Any token is a method (RFC 9110, 9.1), so by
+     * default these are the methods of the registry and tokens that no registry has. An engine whose platform knows
+     * only some methods overrides this and says so: Node answers 400 to a method that its parser does not know.
+     * `CONNECT` and `TRACE` are left out: `fetch` refuses to send them. So is a standard method in lower case, which
+     * `fetch` sends in upper case.
+     */
+    open val methods: List<Method> =
+        [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, QUERY, Method("PURGE"), Method("X-ANY"), Method("!#$%&'*+-.^_`|~09AZaz"), Method("patch")]
+
     @Test
     fun `a request arrives as it was sent`() = live {
         val sent = Request(
@@ -215,8 +225,6 @@ abstract class EngineContract {
 
     @Test
     fun `every method arrives and a response to HEAD has no body`() = live {
-        // `CONNECT` and `TRACE` are left out: `fetch` refuses to send them. `PURGE` is in no registry.
-        val methods = [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, QUERY, Method("PURGE")]
         served({ request -> Response(Status.Ok, ["X-Method" to request.method.name], Content("a body")) }) { http ->
             for (method in methods) {
                 val response = http(Request(method, listOf("any")))
