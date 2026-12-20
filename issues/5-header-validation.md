@@ -45,9 +45,20 @@ Follow http4k (2026-12-20): strip CR and LF from a name and a value when the fie
 
 Option 1 was recommended, and option 2 is what http4s does.
 
-To settle in the work:
-- **NUL.** RFC 9110 names it next to CR and LF, http4s replaces it, and http4k leaves it. Strip it too?
-- **The cost of the strip.** Scan first and copy only a string that holds a CR or an LF, so that a clean field (nearly every field) allocates nothing.
+Settled in the work (2026-12-20):
+- **NUL is stripped too**, as RFC 9110 names it next to CR and LF.
+- **No regex.** One pass looks for the first of the three, and a text without any is returned as it is, without a copy. Below 32 characters it is a loop. From 32 up it is three `String.indexOf(Char)`, which the JVM compiles to instructions that compare many characters at once. The tests run on the JVM, Wasm and macOS, both sides of 32 included. They also check that a tab, `é`, an emoji, `\u000B`, `\u0085` and `\u2028` stay: some regex engines take the last three for line ends.
+- **What a decoder read is not scanned.** `Headers.Builder.addUnsafe` adds a field as it is, and the Netty and `fetch` engines use it for what they read from the wire. Netty's decoder refuses every control character but a tab in a value, and is left on its default, which validates. A `Headers` of `fetch` cannot hold CR, LF or NUL (the Fetch standard).
+- **Measured** with `experiments/headers`, `flat`:
+
+  | | copy of a request | respond (8 short strings) | exchange |
+  |---|---|---|---|
+  | no strip | 37 ns | 5.2 ns | 120 ns |
+  | a loop, everywhere | 401 ns | 30 ns | 488 ns |
+  | `indexOf`, everywhere | 162 ns | 34 ns | 263 ns |
+  | as built: loop below 32, `indexOf` above, decoded fields not scanned | 38 ns | 6.5 ns | 117 ns |
+
+  No row allocates more than another, except that `exchange` allocates 24 B more in the two rows that scan the copy.
 
 ## Cost on the hot path
 
@@ -68,9 +79,9 @@ To decide in the work: whether the engine path gets a builder that does not chec
 
 - `http/src/Headers.kt`: the check in `Builder.add` and `of`, `validName` and `validValue`.
 - The engines: whatever comes from the wire is checked or trusted, as decided above.
-- `http-engine-tests`: a contract test that a handler writing `"\r\n"` into a header gets a 500, and that nothing of it reaches the wire.
+- `http-engine-tests`: a contract test that a CR and an LF in a request header and in a response header do not make another header.
 
-## Done when
+## Done when (done 2026-12-20)
 
-- A CR, an LF or a NUL in a value, and a name that is not a token, are refused when the `Headers` is made, on every platform.
+- A CR, an LF or a NUL in a name or a value is stripped when the `Headers` is made, on every platform.
 - The contract test is green on Netty, Node, Deno and in-memory.

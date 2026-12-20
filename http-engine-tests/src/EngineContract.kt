@@ -411,6 +411,23 @@ abstract class EngineContract {
     }
 
     @Test
+    fun `a CR or an LF in a header does not make another header`() = live {
+        val seen = CompletableDeferred<Headers>()
+        served({ request ->
+            seen.complete(request.headers)
+            Response(Status.Ok, ["Location" to "/x\r\nX-Injected: response"])
+        }) { http ->
+            val response = http(Request(GET, listOf("x"), headers = ["X-Next" to "a\r\nX-Injected: request"]))
+            assertEquals(Status.Ok, response.status)
+            assertEquals(listOf("/xX-Injected: response"), response.headers.all("location"))
+            assertEquals(emptyList(), response.headers.all("x-injected"))
+        }
+        val request = seen.await()
+        assertEquals(listOf("aX-Injected: request"), request.all("x-next"))
+        assertEquals(emptyList(), request.all("x-injected"))
+    }
+
+    @Test
     fun `a header that is sent twice arrives with both of its values`() = live {
         val seen = CompletableDeferred<List<String>>()
         served({ request ->

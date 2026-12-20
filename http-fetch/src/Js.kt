@@ -50,7 +50,7 @@ private fun flatPairs(headers: JsAny): JsArray<JsString> = js("Array.from(header
 internal fun fieldsOf(headers: JsAny): Headers {
     val flat = flatPairs(headers)
     val fields = Headers.Builder(flat.length / 2)
-    for (i in 0 until flat.length / 2) fields.add(flat[i * 2].toString(), flat[i * 2 + 1].toString())
+    for (i in 0 until flat.length / 2) fields.addUnsafe(flat[i * 2].toString(), flat[i * 2 + 1].toString())
     return fields.build()
 }
 

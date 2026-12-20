@@ -14,6 +14,10 @@ import kotlin.jvm.JvmInline
  *
  * Two are equal when they have the same fields in the same order, with names in the same case:
  * equality says what goes over the wire, not what a reader of it sees.
+ *
+ * A CR, an LF or a NUL is taken out of a name and a value when the field is added, as http4k does. On HTTP/1.1 a CR or an LF
+ * would end the line of the field, and what follows would be read as another header or as the body (RFC 9110, 5.5):
+ * `"/login?next=x\r\nSet-Cookie: …"` in a `Location` stays one field, `/login?next=xSet-Cookie: …`.
  */
 @JvmInline
 value class Headers private constructor(@PublishedApi internal val flat: List<String>) {
@@ -38,7 +42,7 @@ value class Headers private constructor(@PublishedApi internal val flat: List<St
     operator fun plus(other: Headers): Headers = if (other.isEmpty()) this else if (isEmpty()) other else Headers(flat + other.flat)
 
     /** These fields, then this one: `headers + ("WWW-Authenticate" to "Bearer")`. */
-    operator fun plus(field: Pair<String, String>): Headers = Headers(flat + field.first + field.second)
+    operator fun plus(field: Pair<String, String>): Headers = Headers(flat + stripped(field.first) + stripped(field.second))
 
     /** These fields, without any of [name]. */
     fun without(name: String): Headers = if (name !in this) this else Headers(flat.without(name, ignoreCase = true))
@@ -57,11 +61,26 @@ value class Headers private constructor(@PublishedApi internal val flat: List<St
 
         fun add(name: String, value: String): Builder = apply {
             check(!built) { "This builder has built its headers already." }
+            flat.add(stripped(name))
+            flat.add(stripped(value))
+        }
+
+        /**
+         * For an engine: a field as its decoder read it from the wire, added without the scan of [add]. A decoder never yields
+         * a CR, an LF or a NUL in one: Netty's refuses every control character but a tab, and a `Headers` of `fetch` cannot hold them.
+         * A field that the engine did not read from the wire goes through [add].
+         */
+        fun addUnsafe(name: String, value: String): Builder = apply {
+            check(!built) { "This builder has built its headers already." }
             flat.add(name)
             flat.add(value)
         }
 
-        fun addAll(headers: Headers): Builder = apply { headers.forEach(::add) }
+        // Fields of a `Headers` are stripped already.
+        fun addAll(headers: Headers): Builder = apply {
+            check(!built) { "This builder has built its headers already." }
+            flat.addAll(headers.flat)
+        }
 
         /** The headers, once: the list is handed over and not copied, so nothing can be added after. */
         fun build(): Headers {
@@ -74,7 +93,7 @@ value class Headers private constructor(@PublishedApi internal val flat: List<St
         val Empty: Headers = Headers([])
 
         /** For a literal: `headers = ["Accept" to "application/json"]`. */
-        operator fun of(vararg fields: Pair<String, String>): Headers = if (fields.isEmpty()) Empty else Headers(flatten(fields))
+        operator fun of(vararg fields: Pair<String, String>): Headers = if (fields.isEmpty()) Empty else Headers(flatten(fields, ::stripped))
 
         /** Whether two header names are the same name: they compare without case (RFC 9110, 5.1). */
         fun sameName(one: String, other: String): Boolean = one.equals(other, ignoreCase = true)
@@ -151,7 +170,7 @@ value class QueryParameters private constructor(@PublishedApi internal val flat:
 
         /** For a literal: `query = ["page" to "2"]`. */
         operator fun of(vararg parameters: Pair<String, String>): QueryParameters =
-            if (parameters.isEmpty()) Empty else QueryParameters(flatten(parameters))
+            if (parameters.isEmpty()) Empty else QueryParameters(flatten(parameters) { it })
     }
 }
 
@@ -189,13 +208,35 @@ private fun List<String>.without(name: String, ignoreCase: Boolean): List<String
     return kept
 }
 
-private fun flatten(fields: Array<out Pair<String, String>>): List<String> {
+private inline fun flatten(fields: Array<out Pair<String, String>>, each: (String) -> String): List<String> {
     val flat = ArrayList<String>(2 * fields.size)
     for ((name, value) in fields) {
-        flat.add(name)
-        flat.add(value)
+        flat.add(each(name))
+        flat.add(each(value))
     }
     return flat
+}
+
+private fun Char.endsALine(): Boolean = this == '\r' || this == '\n' || this == '\u0000'
+
+/**
+ * [text] without CR, LF and NUL. No regex: one pass finds the first, and a text without any, which is nearly every text,
+ * is returned as it is, without a copy. The query needs none of this: [Request.target] escapes what it writes.
+ */
+internal fun stripped(text: String): String {
+    var i = 0
+    if (text.length < 32) {
+        // Most fields that a handler writes are short: one loop, with one comparison for a character that is not a control.
+        while (i < text.length && (text[i] >= '\u000E' || !text[i].endsALine())) i++
+        if (i == text.length) return text
+    } else {
+        // `indexOf` is an intrinsic on the JVM, which compares many characters at once: three of them beat one loop.
+        if (text.indexOf('\r') < 0 && text.indexOf('\n') < 0 && text.indexOf('\u0000') < 0) return text
+        while (!text[i].endsALine()) i++
+    }
+    val kept = StringBuilder(text.length - 1).append(text, 0, i)
+    for (j in i + 1 until text.length) if (!text[j].endsALine()) kept.append(text[j])
+    return kept.toString()
 }
 
 private fun List<String>.fields(between: String): String =

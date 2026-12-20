@@ -87,6 +87,7 @@ fun main() {
         "a stream that fails ends the response and the client is told" to engine::`a stream that fails ends the response and the client is told`,
         "the headers of the framing are the engine's" to engine::`the headers of the framing are the engine's`,
         "a header that is sent twice arrives with both of its values" to engine::`a header that is sent twice arrives with both of its values`,
+        "a CR or an LF in a header does not make another header" to engine::`a CR or an LF in a header does not make another header`,
         "requests at the same time are each answered" to engine::`requests at the same time are each answered`,
         "a handler is told where its request was sent" to engine::`a handler is told where its request was sent`,
         "a handler can ask who is calling" to engine::`a handler can ask who is calling`,

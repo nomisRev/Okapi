@@ -46,7 +46,7 @@ internal inline fun EventExecutor.onLoop(crossinline block: () -> Unit) {
  */
 internal fun HttpHeaders.copied(): Headers {
     val headers = Headers.Builder(size())
-    for (field in iteratorCharSequence()) headers.add(field.key.toString(), field.value.toString())
+    for (field in iteratorCharSequence()) headers.addUnsafe(field.key.toString(), field.value.toString())
     return headers.build()
 }
 
