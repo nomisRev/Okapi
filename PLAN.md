@@ -47,7 +47,3 @@ Measured on 2026-12-19 with the 2.5.0 compiler.
 | Multi-field `@JvmInline` | not available | Refused: "exactly one primary constructor parameter". This is why `Origin` stays a data class. |
 | `CompanionBlocks` | to turn on with #1 | `companion { … }` makes real static members, so `import X.*` works with no companion instance. A `when` over them doesn't box. Works on JVM, Wasm and macOS. Binaries stay release (`xi=48`). |
 | `CustomEqualsInValueClasses` | off | The custom `equals` is honoured on JVM and Wasm, without boxing for `==`. On macOS (native) it is ignored by `==` and `when` and honoured only when the value is boxed, so a comparison depends on how it is written. Binaries stay release. Unusable while `http` targets native. Adding `FullValueClasses` makes Wasm and native ignore it everywhere, boxed values included. Still broken on native in 2.5.20-dev-9017. That nightly refuses it together with full value classes. |
-
-## Known problems that are not part of this plan
-
-- **`http/test/ContextSketchTest.kt`.** A test whose name contains a comma (`a context that extends another holds it as a part, and its resolver…`) stops the macOS (native) test build, because Kotlin/Native refuses `,` in a name. The JVM and Wasm builds are fine.
