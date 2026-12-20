@@ -1,0 +1,47 @@
+# 17. The Netty client stops sending a request when the response comes first
+
+Found while building TLS (issue 16), on 2026-12-20.
+
+## Problem
+
+`ClientConnection.exchange` (`http-netty/src/Client.kt`) cancels the sending of the request when the head of the
+response arrives before the request is all sent: "the server answered before it had the request: it does not want the
+rest". A server that answers at once and reads the request as it streams its answer then waits for the rest of a request
+that never comes, and the exchange hangs.
+
+```kotlin
+// A server that echoes: its answer is the stream of the request.
+val echo = nettyServer({ request -> Response(Status.Ok, body = Content(request.body.chunks())) })
+val body = Content(flow { emit(first); delay(300); emit(rest) })
+http(Request(POST, listOf("x"), body = body)).body.toByteString() // hangs, over http as over https
+```
+
+Over plain `http` a body of 64 kB is usually all sent before the head of the answer is back, so the tests passed by
+the timing. TLS is slower and loses the race every time; so does a request that is sent slowly, over `http` too.
+
+## What RFC 9112 says
+
+9.5: "A client sending a message body SHOULD monitor the network connection for an error response while it is
+transmitting the request. If the client sees a response that indicates the server does not wish to receive the message
+body and is closing the connection, the client SHOULD immediately cease transmitting the body and close its side of the
+connection." The client stops when the server closes, not when it answers.
+
+## Options
+
+1. **Keep sending.** The request goes on after the response is handed over, until it is all sent, unless the response
+   says `Connection: close` or the connection closes. The sending then outlives `exchange`, in the scope of the connection,
+   and the connection is free when both the request and the response are done (`release` checks both already). Full
+   duplex, as HTTP/1.1 allows.
+2. **Hand the response over only when the request is sent**, and read the response meanwhile into memory. No duplex, and
+   the memory of an answer that is large.
+
+Option 1 is what RFC 9112 describes and what a streaming echo needs. Its cost is a sending coroutine that the caller of
+`exchange` does not wait for: its failure has to reach the response's body, or be dropped once the response is complete.
+
+## Tests
+
+In `EngineContract`: a server that answers with the stream of the request, with a request that is sent slowly. The
+other engines (`fetch` on Node, Deno and in a browser) have to be checked as well: a browser's `fetch` sends a stream
+only with `duplex: 'half'`.
+
+`TlsContract` reads the request whole before answering, until this is done.

@@ -390,14 +390,14 @@ its documentation.
 | Client gone cancels the exchange | yes | yes | yes | when the platform says so |
 | Stop with `grace` | yes | yes | yes | no: the platform ends the function |
 | Limits on time and size | none built | none built | none built | the platform's |
-| TLS | not built | not built | not built | the platform's |
+| TLS | `tls = Certificate(…)`, PEM; the origin says `https` | not built | not built | the platform's |
 
 ### 8.2 Clients
 
 | | Netty | `fetchClient` on Node and Deno | `fetchClient` in a browser |
 |---|---|---|---|
 | Connections | a pool per origin, owned by the client | the runtime's | the browser's |
-| HTTP version, TLS | HTTP/1.1, no TLS yet | the runtime's | the browser's |
+| HTTP version, TLS | HTTP/1.1; TLS 1.2 and 1.3, the JVM's CAs and those of `trust`, the host name checked | the runtime's | the browser's |
 | A request without an origin | goes to the engine's, or is refused | goes to the engine's, or is refused | goes to the engine's, else to the origin of the page |
 | Response with `Content-Encoding` | bytes as they were sent, headers untouched | decoded by the runtime; the engine removes `Content-Encoding` and `Content-Length` | the same |
 | A redirect | returned as it is | returned as it is | **status 0 and nothing else** |
@@ -513,7 +513,7 @@ Node and Deno through `http-fetch-live`.
 
 **Not built**
 
-- TLS, on any server and on the Netty client.
+- TLS on the Node and Deno servers ([issue 16](../issues/16-tls.md)).
 - Timeouts: a slow client, an idle connection, a handler that takes too long. A handler sets its own with
   `withTimeout` (S11, second row).
 - A limit on the Netty client's pool, and a retry of a request that was sent on a connection the server had just

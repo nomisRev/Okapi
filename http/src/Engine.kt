@@ -21,6 +21,21 @@ import kotlinx.coroutines.currentCoroutineContext
 class Server(val port: Port)
 
 /**
+ * What a server that speaks TLS says it is: its [chain] of certificates, its own first, and its [privateKey]. Both are PEM,
+ * as `openssl` writes them and as Netty, Node and Deno take them: text, so that it comes from a file, a secret store or a test.
+ * The key is PKCS #8: `-----BEGIN PRIVATE KEY-----`. `openssl pkcs8 -topk8 -nocrypt` makes one of another key.
+ */
+class Certificate(val chain: String, val privateKey: String) {
+    init {
+        require("-----BEGIN CERTIFICATE-----" in chain) { "A chain is PEM: -----BEGIN CERTIFICATE-----." }
+        require("-----BEGIN PRIVATE KEY-----" in privateKey) { "A private key is PEM in PKCS #8: -----BEGIN PRIVATE KEY-----. `openssl pkcs8 -topk8 -nocrypt` makes one." }
+    }
+
+    // The key is a secret: it is not in a log.
+    override fun toString(): String = "Certificate(chain=${chain.length} characters, privateKey=***)"
+}
+
+/**
  * Who is at the other end of the connection that a request came over: the address and the port of the peer.
  * It is not in the [Request], because the request does not say it: the engine sees it.
  *

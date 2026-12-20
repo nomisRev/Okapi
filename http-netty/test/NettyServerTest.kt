@@ -143,7 +143,8 @@ class NettyServerTest {
             assertEquals(1, ports.filter { it.first == "second" }.map { it.second }.toSet().size, "$ports")
             assertEquals(2, ports.map { it.second }.toSet().size, "$ports")
             assertTrue("origin" in assertFailsWith<IllegalArgumentException> { http(Request(GET, listOf("x"))) }.message!!)
-            assertTrue("TLS" in assertFailsWith<IllegalArgumentException> { http(Request(GET, listOf("x"), origin = Origin("https://127.0.0.1"))) }.message!!)
+            // An origin of https is reached over TLS: nothing listens there.
+            assertFailsWith<ConnectionFailed> { http(Request(GET, listOf("x"), origin = Origin("https://127.0.0.1:1"))) }
         }
     }
 

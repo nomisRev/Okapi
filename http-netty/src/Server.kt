@@ -1,6 +1,7 @@
 package http.netty
 
 import arrow.fx.coroutines.ResourceScope
+import http.Certificate
 import http.Connection
 import http.Port
 import http.Scheme
@@ -31,6 +32,8 @@ import io.netty.channel.nio.NioIoHandler
 import io.netty.channel.socket.SocketChannel
 import io.netty.channel.socket.nio.NioServerSocketChannel
 import io.netty.handler.codec.TooLongFrameException
+import io.netty.handler.ssl.SslContext
+import io.netty.handler.ssl.SslContextBuilder
 import io.netty.handler.codec.http.DefaultFullHttpResponse
 import io.netty.handler.codec.http.DefaultHttpContent
 import io.netty.handler.codec.http.DefaultHttpHeaders
@@ -89,6 +92,8 @@ private const val DROPPED_AT_MOST = 1L shl 20
  * A client that goes away cancels its exchange. Where the scope ends, the server takes no new connection,
  * waits [grace] for the exchanges it is in, and cancels the ones that are left.
  *
+ * With [tls] the server speaks only `https`, as the [Certificate] says it is, and the origins of its requests say so.
+ *
  * @param port `null` for any port that is free: [Server.port] says which.
  */
 suspend fun ResourceScope.nettyServer(
@@ -97,8 +102,11 @@ suspend fun ResourceScope.nettyServer(
     host: String = "0.0.0.0",
     context: CoroutineContext = EmptyCoroutineContext,
     grace: Duration = 5.seconds,
+    tls: Certificate? = null,
 ): Server {
-    val listening = install({ Listening.start(handler, host, port?.number ?: 0, context) }) { server, _ -> server.stop(grace) }
+    // A chain or a key that Netty cannot read fails here, before anything listens.
+    val secure = tls?.let { SslContextBuilder.forServer(it.chain.byteInputStream(), it.privateKey.byteInputStream()).build() }
+    val listening = install({ Listening.start(handler, host, port?.number ?: 0, context, secure) }) { server, _ -> server.stop(grace) }
     return Server(Port(listening.port))
 }
 
@@ -122,7 +130,7 @@ private class Listening(
     }
 
     companion object {
-        suspend fun start(handler: HttpHandler, host: String, port: Int, context: CoroutineContext): Listening {
+        suspend fun start(handler: HttpHandler, host: String, port: Int, context: CoroutineContext, secure: SslContext?): Listening {
             val group = MultiThreadIoEventLoopGroup(NioIoHandler.newFactory())
             val connections = DefaultChannelGroup(GlobalEventExecutor.INSTANCE)
             val exchanges = SupervisorJob()
@@ -135,7 +143,9 @@ private class Listening(
                 .childHandler(object : ChannelInitializer<SocketChannel>() {
                     override fun initChannel(channel: SocketChannel) {
                         connections.add(channel)
-                        channel.pipeline().addLast(HttpServerCodec(), HttpServerExpectContinueHandler(), ServerConnection(handler, exchanges, context, stopping))
+                        if (secure != null) channel.pipeline().addLast(secure.newHandler(channel.alloc()))
+                        val scheme = if (secure != null) Scheme.Https else Scheme.Http
+                        channel.pipeline().addLast(HttpServerCodec(), HttpServerExpectContinueHandler(), ServerConnection(handler, exchanges, context, stopping, scheme))
                     }
                 })
             try {
@@ -166,6 +176,8 @@ internal class ServerConnection(
     private val exchanges: Job,
     private val context: CoroutineContext,
     private val stopping: AtomicBoolean,
+    /** What the connection speaks, for the origin of its requests. */
+    private val scheme: Scheme = Scheme.Http,
 ) : ChannelInboundHandlerAdapter() {
     private lateinit var ctx: ChannelHandlerContext
     private lateinit var scope: CoroutineScope
@@ -263,8 +275,7 @@ internal class ServerConnection(
         val headers = head.headers().copied()
         val hosts = head.headers().getAll(HttpHeaderNames.HOST)
         val origin = when {
-            // TLS is not built yet, so a request came over http.
-            hosts.size == 1 -> originOrNull(Scheme.Http, hosts[0].trim()) ?: return refuse(HttpResponseStatus.BAD_REQUEST)
+            hosts.size == 1 -> originOrNull(scheme, hosts[0].trim()) ?: return refuse(HttpResponseStatus.BAD_REQUEST)
             // HTTP/1.0 had no `Host`. A request of HTTP/1.1 says which host it is for, and says it once (RFC 9112, 3.2).
             hosts.isEmpty() && !head.protocolVersion().isKeepAliveDefault -> null
             else -> return refuse(HttpResponseStatus.BAD_REQUEST)

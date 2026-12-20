@@ -53,6 +53,13 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import io.netty.handler.ssl.SslContext
+import io.netty.handler.ssl.SslContextBuilder
+import io.netty.handler.ssl.SslHandler
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 import kotlinx.io.bytestring.ByteString
 
 /**
@@ -68,14 +75,36 @@ import kotlinx.io.bytestring.ByteString
  * A response of which the body is a stream holds its connection. The connection is free again when the collection of the stream ends:
  * at the end of the body it is kept for the next request, and when the collection is cancelled or fails it is closed.
  * The [HttpClient] ends the collection of every stream with the call that it was opened for, so this engine has no timer for a stream that nobody reads.
+ *
+ * An origin of `https` is reached over TLS. The server's certificate must be for the host of the origin, and signed by a CA
+ * that the JVM trusts or by one of [trust]: certificates of CAs, PEM, that are trusted besides the JVM's.
+ * A server that is not believed is [ConnectionFailed], as one that does not answer.
  */
-suspend fun ResourceScope.nettyClient(origin: String? = null): HttpClient {
+suspend fun ResourceScope.nettyClient(origin: String? = null, trust: List<String> = emptyList()): HttpClient {
     val default = origin?.let { Origin(it) }
-    val client = install({ Client(default) }) { client, _ -> client.close() }
+    // A CA that cannot be read fails here, before any request.
+    val tls = tlsContext(trust)
+    val client = install({ Client(default, tls) }) { client, _ -> client.close() }
     return HttpClient(client::exchange)
 }
 
-private class Client(private val default: Origin?) {
+/** What a client of TLS trusts: the CAs of the JVM, and [trust]. The host name is checked, as `https` does (RFC 9110, 4.3.4). */
+private fun tlsContext(trust: List<String>): SslContext {
+    val builder = SslContextBuilder.forClient().endpointIdentificationAlgorithm("HTTPS").protocols("TLSv1.3", "TLSv1.2")
+    if (trust.isEmpty()) return builder.build()
+    val system = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(null as KeyStore?) }
+        .trustManagers.filterIsInstance<X509TrustManager>().flatMap { it.acceptedIssuers.toList() }
+    val given = trust.flatMap { pem ->
+        val read = CertificateFactory.getInstance("X.509").generateCertificates(pem.byteInputStream())
+        require(read.isNotEmpty()) { "A CA to trust is PEM: -----BEGIN CERTIFICATE-----." }
+        read
+    }
+    val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
+    (system + given).forEachIndexed { index, certificate -> store.setCertificateEntry("ca-$index", certificate) }
+    return builder.trustManager(TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }).build()
+}
+
+private class Client(private val default: Origin?, private val tls: SslContext) {
     private val group = MultiThreadIoEventLoopGroup(NioIoHandler.newFactory())
     private val open = DefaultChannelGroup(GlobalEventExecutor.INSTANCE)
 
@@ -90,7 +119,6 @@ private class Client(private val default: Origin?) {
     suspend fun exchange(request: Request): Response {
         val origin = request.origin ?: default
         requireNotNull(origin) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or nettyClient(\"http://…\")." }
-        require(!origin.secure) { "TLS is not built yet, and the request goes to $origin." }
         val connection = connection(origin)
         try {
             return connection.exchange(request)
@@ -109,6 +137,8 @@ private class Client(private val default: Origin?) {
         val connecting: ChannelFuture = bootstrap.clone().handler(object : ChannelInitializer<SocketChannel>() {
             override fun initChannel(channel: SocketChannel) {
                 open.add(channel)
+                // The host goes to the server as SNI, and the certificate is checked against it.
+                if (origin.secure) channel.pipeline().addLast(tls.newHandler(channel.alloc(), origin.host, origin.port.number))
                 channel.pipeline().addLast(HttpClientCodec(), ClientConnection(origin.authority, waiting))
             }
         }).connect(origin.host, origin.port.number)
@@ -120,7 +150,19 @@ private class Client(private val default: Origin?) {
         } catch (e: Throwable) {
             throw ConnectionFailed("Nothing answers at $origin: ${e.message ?: e}", e)
         }
-        return connecting.channel().pipeline().get(ClientConnection::class.java)
+        val channel = connecting.channel()
+        channel.pipeline().get(SslHandler::class.java)?.let { handshake ->
+            try {
+                handshake.handshakeFuture().done()
+            } catch (e: CancellationException) {
+                channel.close()
+                throw e
+            } catch (e: Throwable) {
+                channel.close()
+                throw ConnectionFailed("$origin is not believed: ${e.message ?: e}", e)
+            }
+        }
+        return channel.pipeline().get(ClientConnection::class.java)
     }
 
     suspend fun close() {

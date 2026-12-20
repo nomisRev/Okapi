@@ -1,12 +1,15 @@
 package http.netty
 
 import arrow.fx.coroutines.resourceScope
+import http.Certificate
 import http.HttpClient
 import http.HttpHandler
 import http.Response
 import http.Status
 import http.engine.EndpointsContract
 import http.engine.SocketContract
+import http.engine.TestCertificates
+import http.engine.TlsContract
 import kotlin.coroutines.CoroutineContext
 
 class NettyEngineTest : SocketContract() {
@@ -28,4 +31,12 @@ class NettyEndpointsTest : EndpointsContract() {
         val server = nettyServer(handler, host = "127.0.0.1")
         block(nettyClient("http://127.0.0.1:${server.port}"))
     }
+}
+
+class NettyTlsTest : TlsContract() {
+    override suspend fun <A> servedOverTls(handler: HttpHandler, certificate: Certificate, trusted: Boolean, block: suspend (HttpClient) -> A): A =
+        resourceScope {
+            val server = nettyServer(handler, host = "127.0.0.1", tls = certificate)
+            block(nettyClient("https://127.0.0.1:${server.port}", trust = if (trusted) listOf(TestCertificates.authority) else emptyList()))
+        }
 }
