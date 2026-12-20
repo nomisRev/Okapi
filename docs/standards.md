@@ -1,0 +1,81 @@
+# Standards
+
+What a behaviour of the library follows, and where it does it. The code cites the same section next to the behaviour,
+so `RFC 9110, 15.5.1` finds both. A behaviour that departs from a standard on purpose says so under "Departures".
+
+A new behaviour that a standard decides gets its citation in the code and a row here, in the same commit.
+
+## Messages (RFC 9110, RFC 9112)
+
+| Behaviour | Standard | Where |
+|---|---|---|
+| A method is any token, and the registry is open | RFC 9110, 9.1 and 5.6.2 | `http/src/Method.kt` |
+| Safe and idempotent methods | RFC 9110, 9.2.1 and 9.2.2 | `http/src/Method.kt` |
+| A `HEAD` is answered by the route of `GET` | RFC 9110, 9.1 | `http/src/Readings.kt` |
+| A status is any number from 100 to 599 | RFC 9110, 15 | `http/src/Status.kt` |
+| 1xx, 204 and 304 have no body | RFC 9110, 6.4.1 | `Status.bodiless` |
+| A case of 1xx, 204, 205 or 304 cannot be declared with a body | RFC 9110, 6.4.1 and 15.3.6 | `http/src/Output.kt` |
+| 405 says the methods that the path has in `Allow` | RFC 9110, 15.5.6 | `http/src/Router.kt` |
+| A header name compares without case | RFC 9110, 5.1 | `http/src/Headers.kt` |
+| CR, LF and NUL are stripped from a header | RFC 9110, 5.5 | `http/src/Headers.kt` |
+| A header that is a list is cut at commas outside quotes | RFC 9110, 5.6.1 | `members` in `http/src/Part.kt` |
+| A request of HTTP/1.1 says its `Host` once | RFC 9112, 3.2 | `http-netty/src/Server.kt` |
+| No `Content-Length` on a 1xx or a 204 | RFC 9110, 8.6 | `http-netty/src/Server.kt` |
+| A client stops sending when the server answered and closed | RFC 9112, 9.5 | `http-netty/src/Client.kt` |
+| A client of TLS checks the host name | RFC 9110, 4.3.4 | `http-netty/src/Client.kt` |
+
+## Paths and queries (RFC 3986)
+
+| Behaviour | Standard | Where |
+|---|---|---|
+| Unreserved characters are written as they are, every other byte as `%XX` | RFC 3986, 2.3 | `http/src/Engine.kt` |
+| `.` and `..` are no segment, escaped or not: a URL removes them | RFC 3986, 5.2.4 | `Request` in `http/src/Message.kt`, `requestOrNull` |
+
+## Media types and content negotiation
+
+| Behaviour | Standard | Where |
+|---|---|---|
+| `type/subtype` and parameters; type, subtype, names and `charset` compare without case | RFC 9110, 8.3.1 | `http/src/MediaType.kt` |
+| A quoted value holds no control character but a tab | RFC 9110, 5.6.4 | `http/src/MediaType.kt` |
+| A parameter given twice is no media type | RFC 9110, 8.3.1 (no rule says which wins) | `http/src/MediaType.kt` |
+| A body is in a media type, not a range: `image/*` is only for `Accept` | RFC 9110, 8.3 and 12.5.1 | `MediaType.declared` |
+| A weight `q` is 0 to 1 with three decimals at most; a range with another is ignored | RFC 9110, 12.4.2 | `weight` in `http/src/Format.kt` |
+| `text/javascript` is the name of JavaScript | RFC 9239 | `MediaType.Text.JavaScript` |
+| A number in a path or a query is a JSON number | RFC 8259, 6 | `Scalar.double` in `http/src/Part.kt` |
+
+## Authentication
+
+| Behaviour | Standard | Where |
+|---|---|---|
+| No credential: 401 with the challenge of the scheme | RFC 9110, 15.5.2 and 11.6.1 | `http/src/Security.kt` |
+| A credential that cannot be read: 400 | RFC 9110, 15.5.1 | `http/src/Security.kt` |
+| A bearer token is token68 | RFC 6750, 2.1 | `Bearer` in `http/src/Security.kt` |
+| A bearer 400 says `error="invalid_request"`; a 401 without a credential says no error | RFC 6750, 3.1 | `route` in `http/src/Security.kt` |
+| Basic credentials are `user:password` in base64 and UTF-8, and the challenge says `charset="UTF-8"` | RFC 7617, 2 and 2.1 | `Basic` in `http/src/Security.kt` |
+
+## Streams
+
+| Behaviour | Standard | Where |
+|---|---|---|
+| An event stream ends a line in CRLF, LF or CR | WHATWG HTML, 9.2.5 | `splitLines` in `http/src/Stream.kt` |
+| An empty `data` line makes the event `""`; an event without `data` is dropped | WHATWG HTML, 9.2.6 | `splitEvents` in `http/src/Stream.kt` |
+
+## Tokens (`http-jwt`)
+
+| Behaviour | Standard | Where |
+|---|---|---|
+| A `crit` header is refused: no extension is understood | RFC 7515, 4.1.11 | `http-jwt/src/Jwt.kt` |
+| `application/jwt` and `JWT` are the same `typ` | RFC 7515, 4.1.9 | `http-jwt/src/Jwt.kt` |
+| A time is seconds and can have a fraction | RFC 7519, 2 | `http-jwt/src/Jwt.kt` |
+| A token for another audience is refused | RFC 7519, 4.1.3; RFC 8725, 3.9 | `http-jwt/src/Jwt.kt` |
+| An access token says `typ: at+jwt` and has `exp` | RFC 9068, 2.1 and 2.2 | `http-jwt/src/Jwt.kt` |
+| The algorithms, and the least sizes of HMAC secrets and RSA keys | RFC 7518, 3.2 and 3.3; RFC 8037 | `http-jwt/src/Keys.kt` |
+| A key of a JWKS that is of no use is left out | RFC 7517, 5 | `http-jwt/src/Keys.kt` |
+
+## Departures
+
+| Behaviour | Standard | Why |
+|---|---|---|
+| `iso-8859-1` is ISO-8859-1, not windows-1252 | WHATWG Encoding reads it as windows-1252 | As http4s, Spring and Ktor read it. The two differ in 0x80–0x9F only. `http/src/Charset.kt` |
+| A token without `exp` is refused unless `requireExpiry = false` | RFC 7519 makes every claim optional | A token that never expires is rarely meant. `http-jwt/src/Jwt.kt` |
+| A number in a path or a query has one spelling: no `+`, no leading zero | RFC 3986 and OpenAPI say nothing of it | A rule in front of the server that sees `/users/012` must see the same user as the server. Issue 12 |

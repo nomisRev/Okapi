@@ -40,6 +40,8 @@ memory for this project is a link to it, so a new note is a change to review and
 - Commit tested work in small commits. Never push.
 - No `Either` as a value in library code: raise, `recover({ }) { }`, `inline`.
 - An endpoint is described with values and functions, never annotations.
+- A behaviour that a standard decides follows it, cites the section next to the code (`RFC 9110, 15.5.1`),
+  and has a row in `docs/standards.md`. A departure on purpose goes under its "Departures".
 - A choice Simon has not made does not stop the work: take the simplest option that can be
   changed later, list it in the reply as a choice to review, and say why in the commit message.
   Ask only when the answer changes what to build next, with the code of each option.
