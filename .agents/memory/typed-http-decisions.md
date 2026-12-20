@@ -28,6 +28,12 @@ The code shows each of these, and this note keeps who decided and why. All are f
   - The constants are grouped as in Ktor (`MediaType.Image.Png`), with every media type that Ktor or http4k names. Shorter call sites come from imports, or later from DSL overloads.
   - Questions like this are answered by comparing Ktor, http4k, http4s, zio-http, Spring, ASP.NET and Go from their sources: he asks for that comparison before deciding.
   - An unknown charset is a 415; `iso-8859-1` is real ISO-8859-1 (as the server frameworks read it), not windows-1252 (as browsers do).
+- **Headers** (2026-12-20, issue 3).
+  - The names `Headers` and `QueryParameters`, next to the part constructors `Header` and `Query`: "Agreed", after he saw that http4k has the same split. He had considered one `Query` for both.
+  - The flat list stays after a benchmark that he asked for, with allocation and memory: "I'd like to have a strongly typed representation like http4s.. can you compare some solutions with a benchmark!" The results are in `experiments/headers/README.md`. Before it he said: "I find the flat list a bit odd though but both http4k and http4s do it.. So lets keep it." Neither of them uses a flat list of strings; both keep an object per header.
+  - "We should always try to minimise these cost on the hot path."
+  - CR and LF in a header are stripped as http4k does, not refused: "I guess we'll do the same follow http4k behavior" (issue 5).
+  - He trusts http4k and http4s "for strong engineering and correctness": compare them from their sources.
 - **Engines.** Boundary questions are decided from more than one engine. `docs/engines.md` specifies the lifecycle and structured concurrency, as he asked. "Complete Request, and clearly document connection and Workers style runtime limitations".
 - **Middleware.** "Looks good to me", said after he read the code. `response(value, accept)` takes only the `Accept` header: "lets reduce scope to just accept".
 - **The roadmap.**
