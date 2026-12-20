@@ -1,4 +1,58 @@
-# Plan: domain types without allocation
+# Plan
+
+What is built next, in two tracks: the core gets stronger, and the feature set grows. Each track is in the order the work should happen.
+
+How to track:
+
+- **Tick a box when the work is committed and `./kotlin test` is green** on the JVM, Wasm and macOS. `-p jvm` alone is not enough: a test name with a comma stops only the macOS test build, because Kotlin/Native refuses one.
+- **An item without a link has no issue yet.** Write one in `issues/` before starting, with the decisions it needs.
+
+The numbers come from the OpenAPI-kt corpus (run `census-2026-12-03`: 2,528 API descriptions with 100,978 operations), counted on 2026-12-20.
+
+## Core
+
+Every later item reads headers and media types, so the three type changes come first. Each feature that is built before them makes them more expensive.
+
+- [x] **`Status`, `Scheme` and `Port` are types**, and collection literals are on. See [Domain types without allocation](#domain-types-without-allocation).
+- [ ] **`Method` is an open set** ([issue 1](issues/1-method-is-open.md), small).
+- [ ] **`MediaType` instead of strings** ([issue 2](issues/2-media-type.md), medium).
+- [ ] **A `Headers` type** ([issue 3](issues/3-headers.md), large). It changes `Security.kt` and `Part.kt`.
+- [ ] **`405 Method Not Allowed` with `Allow`.** `routes(…)` answers 404 when a path has routes but none for the method. It follows from issue 1.
+- [ ] **TLS**, on the Netty server and the Netty client. Without it the JVM has no client of ours for an `https` address, so `http-jwt` cannot fetch a real key set there.
+- [ ] **Timeouts and limits in the engines**: a slow client, an idle connection, a handler that takes too long. None is built ([`docs/engines.md`](docs/engines.md), 8.1).
+- [ ] **An engine for native.** `http` and `http-jwt` build for macOS, and no engine runs there. The candidate for a server is Kronos (Linux, io_uring), on which the `fast-http-experiment` spike serves a `GET`. It needs a Linux target in `http`.
+- [ ] **A credential that a client is given once.** Today every `endpoint.client(http) { credential }` takes it.
+- [ ] **`given` and `secured` on one endpoint.** Today a part next to a credential is written into the security: `oauth.with(version)`.
+- [ ] **A capture in a path prefix as a part of a security** (`/subscriptions/{id}/…`).
+- [ ] **`roundTrips` without `Either`.** It is the last `Either` in `http/src` (`Readings.kt`).
+- [ ] **Run-time checks that the FIR checker can make.** Three are known: a body or a capture of a path given to `with` or `given`, a stream that is carried out of its block, and `client(http)` on an endpoint with a stream inside a larger value.
+
+What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) under "Not built": HTTP/2, a limit on the pool of the Netty client, `Forwarded` as a middleware, and the lifecycle hooks of a Workers-style platform.
+
+## Features
+
+- [ ] **OpenAPI from the endpoints** ([issue 4](issues/4-openapi.md), large). It documents a 401 for every operation whose security needs a credential: the route answers one even when the errors have no such case.
+- [ ] **Form bodies** (`application/x-www-form-urlencoded`). 115 APIs (4.5%) have an operation that takes only a form, and the token request of OAuth 2 is one.
+- [ ] **`http-oauth`**: the flows of OAuth 2, on form bodies. 1,005 APIs (40%) declare OAuth 2. Of the 1,287 flows that they declare, 894 are implicit, 343 authorization code, 41 client credentials and 9 password. The implicit flow is deprecated (RFC 9700), so authorization code with PKCE and client credentials come first.
+- [ ] **Multipart bodies.** 115 APIs (4.5%) have an operation that takes only an upload.
+- [ ] **CORS as a middleware.** The `fetch` client in a browser needs it on a server of another origin.
+- [ ] **Compression as a middleware** (`Content-Encoding`).
+- [ ] **XML as a format.** 33 APIs (1.3%) have an operation that takes only XML, and 6,721 operations (8.2% of those with a response body) can answer in it.
+- [ ] **Cookies.** No operation in the corpus has a cookie parameter, and 4 APIs take an API key from a cookie. They belong with sessions for browsers.
+- [ ] **WebSockets.**
+- [ ] **Static files.**
+- [ ] **AsyncAPI.**
+- [ ] **Redoc and Swagger UI**, on the OpenAPI document.
+
+## Parked
+
+Decided for later. None of these starts without a new decision.
+
+- One compiler plugin in place of KSP plus the checker.
+- A benchmark of io_uring through Panama against Netty.
+- The drafts in `upstream-issues/`: they wait for a review, and nothing is filed before it.
+
+## Domain types without allocation
 
 The goal is that every value with a meaning in HTTP has a type of its own instead of a bare `Int` or `String`, and that the hot path of an engine allocates nothing extra for it.
 
@@ -9,14 +63,14 @@ The rules this plan follows:
 - **Experimental Kotlin 2.5.0 features are welcome**, as long as they don't make the binaries pre-release (see the language features section below).
 - **Call sites may break.** The code isn't public yet: fix our own modules and move on.
 
-## Done
+### Done
 
 - **`Status`** (`http/src/Status.kt`). An open set of the numbers 100–599, with the IANA-registered statuses as constants. It also has `Status.Kind` for the first digit (a closed set), `reason`, and `bodiless`. It is used in `Response`, `Case`, `CaseDoc`, `UnexpectedStatus`, `Problem`, the routers and all engines. A number is no longer accepted where a status is expected: `case(404, …)` is a compile error that names `Status.NotFound`.
 - **`Scheme`** (an enum of `Http` and `Https`) and **`Port`** (1–65535) are used in `Origin`, `Connection` and `Server`. A server listens on `port: Port? = null`, where `null` means any free port.
 - **Wire values that aren't statuses** now fail as `ConnectionFailed`. That covers a browser's opaque redirect (status 0 in the fetch client) and a status outside 100–599 in the Netty client.
 - **Collection literals** are on in every module.
 
-## Next
+### Next
 
 The order is chosen so that each step stands alone and the largest one comes last.
 
@@ -33,8 +87,6 @@ Open questions, each answered in its issue before work starts:
 - **#3, open:** the names of the headers and query types, which collide with `object Query` and `object Header` (`http/src/Part.kt:293`, `:295`).
 - **#4, settled:** `documented(…)`, OpenAPI 3.2 (so `QUERY` has its own field), and the schemes become public subclasses of `Security`.
 - **#3, settled:** there is no `HeaderName` type. Custom equality is ignored on native (see below), so names stay `String` and are compared without case inside `Headers`.
-
-Possible later issue: a `405 Method Not Allowed` with `Allow` when a path has routes but none for the method. It follows from #1.
 
 ## Kotlin 2.5.0 language features
 
