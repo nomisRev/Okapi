@@ -1,3 +1,7 @@
+package experiment
+
+// Written by extract.py: one operation per line.
+internal val twitter: String = """
 GET 2/compliance/jobs
 POST 2/compliance/jobs
 GET 2/compliance/jobs/{id:string}
@@ -78,3 +82,4 @@ GET 2/users/{id:string}/tweets
 DELETE 2/users/{source_user_id:string}/blocking/{target_user_id:string}
 DELETE 2/users/{source_user_id:string}/following/{target_user_id:string}
 DELETE 2/users/{source_user_id:string}/muting/{target_user_id:string}
+"""

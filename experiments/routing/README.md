@@ -2,9 +2,9 @@
 
 `routes(…)` asked every route in turn, in the order given, until one answered. It now searches a tree (`http/src/Router.kt`), and asks only the candidates, the most specific first: a word before a capture, a capture of a type before a plain string. `http/test/RoutesTest.kt` pins the rules that both follow.
 
-## The route tables (`resources/`)
+## The route tables (`src/tables/`)
 
-Three real APIs from the API Guru corpus (`~/Developer/OpenAPI-kt`, snapshot of 2026-12-03), one operation per line. In that corpus the median API has 8 operations and the 90th percentile has 74.
+Three real APIs from the API Guru corpus (`~/Developer/OpenAPI-kt`, snapshot of 2026-12-03), one operation per line, in a Kotlin string so that every platform reads it. In that corpus the median API has 8 operations and the 90th percentile has 74.
 
 | | Routes | Captures |
 |---|---|---|
@@ -13,12 +13,12 @@ Three real APIs from the API Guru corpus (`~/Developer/OpenAPI-kt`, snapshot of 
 | `github` | 938 | GitHub v3 REST, among the largest; 859 routes have a capture, up to 5 |
 
 ```sh
-python3 -I extract.py ~/Developer/OpenAPI-kt/exploration/build/census-2026-12-03/specs/a784c070029a350fe26d.json > resources/github.routes
+python3 -I extract.py ~/Developer/OpenAPI-kt/exploration/build/census-2026-12-03/specs/a784c070029a350fe26d.json github > src/tables/github.kt
 ```
 
 `twitter` is `4c9053fecb61e923cb65.json`, `qualtrics` is `08af0dc65808e635a043.json`. A capture is an `int` when its schema says integer and a `string` otherwise. Every route answers its own index as `text()`, so `test/TableTest.kt` can tell which route answered: in all three tables each request is answered by its own route.
 
-## What is measured (`src/main.kt`)
+## What is measured (`src/Bench.kt`)
 
 Per request, through the `HttpHandler` that `routes(…)` returns, called with no coroutine machinery (no handler suspends):
 
@@ -30,12 +30,24 @@ Per request, through the `HttpHandler` that `routes(…)` returns, called with n
 - `fall`: `/users/{id: Int}` and `/users/{name}`, asked for `/users/ada`: the `Int` refuses it, the string answers.
 - `caps`: `/a/{w: Int}/b/{x: Int}/c/{y}/d/{z}` alone: what four captures cost.
 - `uuids`: `/orgs/{org: Uuid}/repos/{repo: Uuid}` alone: captures that cost more to parse.
+- `wuuids`: the same inside a middleware that does nothing: it parses its captures twice ([issue 15](../../issues/15-around-parses-twice.md)).
+- `plain`, `wplain`: `/orgs/x/repos/y` alone, and inside a middleware that does nothing: what the middleware costs.
 
-Time is the median of 7 rounds of 200,000 requests, after 7 rounds of warm-up; bytes are what the thread allocated. Each table runs in its own JVM.
+Time is the median of 7 rounds of 200,000 requests, after 7 rounds of warm-up. Bytes are what the thread allocated, on the JVM only: Kotlin/Native and Wasm do not say.
+
+This module holds the scenarios, for every platform; `routing-jvm`, `routing-native` and `routing-wasm` run them. Each table in a process of its own, except on Wasm, whose program takes no arguments:
 
 ```sh
-for t in qualtrics twitter github; do ./kotlin run -m routing --jvm-args="-da" -- $t; done
+for t in qualtrics twitter github; do ./kotlin run -m routing-jvm --jvm-args="-da" -- $t; done
+
+./kotlin build -m routing-native -v release
+for t in qualtrics twitter github; do build/tasks/_routing-native_linkMacosArm64Release/routing-native.kexe $t; done
+
+./kotlin build -m routing-wasm -v release
+node build/tasks/_routing-wasm_buildWasmJsAppWasmJsRelease/routing-wasm.mjs
 ```
+
+Measure native and Wasm in release: a debug build is not optimised.
 
 ## Results (2026-12-20, Apple M4 Max, JDK 25)
 
@@ -84,8 +96,30 @@ What changed, and what it bought:
 - **A 404 now also searches every other method's tree**, for the `Allow` of a 405. That took a miss from 9 ns to 27–35 ns; `71e0bb2` keeps it at 64 B (it was 144 B) by allocating the list of methods only once a method has the path.
 - Splitting a `Route` into a match and an answer was measured and reverted: the request and an empty map no longer stayed inside one compiled lambda, and escape analysis lost them (+88 B a request).
 
+## Native and Wasm (2026-12-20, after `9447eab`)
+
+Kotlin/Native release, each table in its own process; Wasm release in Node 22, the three tables in one process. Time alone.
+
+| | qualtrics native | qualtrics Wasm | twitter native | twitter Wasm | github native | github Wasm |
+|---|---|---|---|---|---|---|
+| one | 476 ns | 524 ns | 335 ns | 390 ns | 648 ns | 308 ns |
+| first | 445 ns | 512 ns | 351 ns | 389 ns | 669 ns | 309 ns |
+| all | 343 ns | 418 ns | 459 ns | 554 ns | 1073 ns | 686 ns |
+| miss | 79 ns | 128 ns | 87 ns | 141 ns | 112 ns | 162 ns |
+| around | 354 ns | 479 ns | 564 ns | 642 ns | 1093 ns | 797 ns |
+| fall | 454 ns | 580 ns | 453 ns | 579 ns | 951 ns | 583 ns |
+| caps | 601 ns | 740 ns | 688 ns | 752 ns | 1207 ns | 751 ns |
+| uuids | 548 ns | 964 ns | 556 ns | 968 ns | 1038 ns | 966 ns |
+
+What it says:
+
+- **A request costs 3–12 times what it costs on the JVM.** Neither platform has escape analysis, so every object of a request is allocated, and allocation costs more.
+- **On native, the same request costs more next to a larger table.** `fall`, `caps` and `uuids` do not use the table, and still take about twice as long in the process that holds GitHub's 938 routes. The native collector's cost grows with what is alive. Wasm does not show it.
+- **Parsing a UUID costs about 280 ns on Wasm**, against about 35 ns on the JVM: `uuids` against `plain`, for each of the two. That is what makes the second parse inside `around` count there ([issue 15](../../issues/15-around-parses-twice.md)).
+- The rounds are not repeated in fresh processes, so a difference under about 15% says nothing.
+
 ## Not measured, and left as it is
 
-- A route inside `around { }` matches its path twice: `answers`, then the route itself.
-- The search costs 15–20 ns on a path of 3–5 segments.
-- Wasm and native.
+- A route inside `around { }` parses a typed capture twice: [issue 15](../../issues/15-around-parses-twice.md).
+- The search costs 15–20 ns on the JVM, on a path of 3–5 segments.
+- Bytes on native and Wasm.

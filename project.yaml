@@ -4,6 +4,9 @@ modules:
   - experiments/coroutines
   - experiments/headers
   - experiments/routing
+  - experiments/routing-jvm
+  - experiments/routing-native
+  - experiments/routing-wasm
   - http
   - http-checker
   - http-engine-tests

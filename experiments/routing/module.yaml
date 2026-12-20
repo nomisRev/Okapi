@@ -1,6 +1,8 @@
 # An experiment, not a part of the library: what `routes(…)` costs to find the route of a request, on real route tables.
-# See README.md in this directory for how to run it and for the results.
-product: jvm/app
+# The scenarios, for every platform. `routing-jvm`, `routing-native` and `routing-wasm` run them; README.md has how and the results.
+product:
+  type: kmp/lib
+  platforms: [jvm, macosArm64, wasmJs]
 
 dependencies:
   - ../../http
@@ -13,5 +15,3 @@ settings:
   kotlin:
     version: 2.5.0
     freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-XXLanguage:+CompanionBlocks"]
-  jvm:
-    mainClass: experiment.MainKt

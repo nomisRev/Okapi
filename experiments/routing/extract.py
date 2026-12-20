@@ -1,6 +1,8 @@
 """Writes the route table of one OpenAPI document, one operation per line: `GET repos/{owner:string}/{issue_number:int}`.
 
-python3 -I extract.py <spec.json> > resources/<name>.routes
+python3 -I extract.py <spec.json> <name> > src/tables/<name>.kt
+
+The table is Kotlin, a string, so that every platform reads it: Wasm and native have no resources.
 
 A capture is `int` when its schema says integer, and `string` otherwise. A segment that is only partly a template,
 `{name}.json`, is a `string` capture. An operation of the same method and shape as an earlier one is left out,
@@ -27,6 +29,7 @@ def kind(parameter):
 
 
 seen, left_out = set(), 0
+print('package experiment\n\n// Written by extract.py: one operation per line.\ninternal val %s: String = """' % sys.argv[2])
 for path, item in (spec.get('paths') or {}).items():
     shared = [resolve(p) for p in item.get('parameters', [])]
     for method, operation in item.items():
@@ -50,4 +53,5 @@ for path, item in (spec.get('paths') or {}).items():
             continue
         seen.add(key)
         print(method.upper(), '/'.join(segments))
+print('"""')
 print('left out:', left_out, file=sys.stderr)

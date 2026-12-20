@@ -1,3 +1,7 @@
+package experiment
+
+// Written by extract.py: one operation per line.
+internal val github: String = """
 GET 
 GET app
 POST app-manifests/{code:string}/conversions
@@ -936,3 +940,4 @@ GET users/{username:string}/starred
 GET users/{username:string}/subscriptions
 GET versions
 GET zen
+"""

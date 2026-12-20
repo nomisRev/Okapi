@@ -43,9 +43,12 @@ class Line(val method: Method, val segments: List<String>) {
     override fun toString(): String = "$method /" + segments.joinToString("/")
 }
 
-/** The route table of [name]: `resources/<name>.routes`. */
+/** The names of the route tables, smallest first. */
+val tables: List<String> = listOf("qualtrics", "twitter", "github")
+
+/** The route table of [name]: `src/tables/<name>.kt`. */
 fun table(name: String): List<Line> =
-    Line::class.java.getResource("/$name.routes")!!.readText().lines().filter { it.isNotBlank() }.map { line ->
+    when (name) { "qualtrics" -> qualtrics; "twitter" -> twitter; "github" -> github; else -> error("no table $name") }.lines().filter { it.isNotBlank() }.map { line ->
         val (method, path) = line.split(' ', limit = 2)
         Line(Method(method), path.split('/').filter { it.isNotEmpty() })
     }
