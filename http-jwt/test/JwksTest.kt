@@ -149,6 +149,7 @@ class JwksTest {
         assertEquals(Either.Right(joe), first.await())
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `an issuer that does not answer is given up on after the timeout`() = runTest {
         val key = SigningKey.generate(Algorithm.ES256, kid = "k1")
