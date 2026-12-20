@@ -5,15 +5,19 @@ import kotlinx.io.bytestring.decodeToString
 
 // The charsets that text is read in. It is written in UTF-8 only.
 //
-// A label is read as a browser reads it (WHATWG Encoding, 4.2): `iso-8859-1`, `latin1` and `us-ascii` are all windows-1252,
-// which is ISO-8859-1 with printable characters in 0x80–0x9F. Both need no table of the platform, so every platform reads them alike.
+// A label means what IANA registers it as, as http4s, Spring and Ktor read it: `iso-8859-1` is ISO-8859-1, where each byte is
+// the character of its number, and not windows-1252 as a browser reads it (WHATWG Encoding). They differ in 0x80–0x9F only.
+// Neither needs a table of the platform, so every platform reads them alike.
 
 private val UTF_8 = setOf("utf-8", "utf8", "unicode-1-1-utf-8", "unicode11utf8", "unicode20utf8", "x-unicode20utf8")
 
-private val WINDOWS_1252 = setOf(
-    "windows-1252", "x-cp1252", "cp1252", "iso-8859-1", "iso8859-1", "iso88591", "iso_8859-1", "iso_8859-1:1987", "iso-ir-100",
-    "latin1", "l1", "csisolatin1", "cp819", "ibm819", "us-ascii", "ascii", "ansi_x3.4-1968",
+/** ISO-8859-1, and US-ASCII as a part of it: a byte of 0x80 or more is not ASCII, and is read as ISO-8859-1 rather than refused. */
+private val ISO_8859_1 = setOf(
+    "iso-8859-1", "iso8859-1", "iso88591", "iso_8859-1", "iso_8859-1:1987", "iso-ir-100", "latin1", "l1", "csisolatin1", "cp819", "ibm819",
+    "us-ascii", "ascii", "ansi_x3.4-1968", "us", "iso646-us", "csascii",
 )
+
+private val WINDOWS_1252 = setOf("windows-1252", "x-cp1252", "cp1252")
 
 /** The characters of windows-1252 for the bytes 0x80 to 0x9F. The five that it leaves out are the control characters of the same number. */
 private const val WINDOWS_1252_HIGH =
@@ -26,11 +30,12 @@ private const val WINDOWS_1252_HIGH =
  */
 internal fun ByteString.decodeText(charset: String?): String = when (charset) {
     null, in UTF_8 -> decodeToString()
+    in ISO_8859_1 -> CharArray(size) { i -> (this[i].toInt() and 0xFF).toChar() }.concatToString()
     in WINDOWS_1252 -> CharArray(size) { i ->
         val byte = this[i].toInt() and 0xFF
         if (byte in 0x80..0x9F) WINDOWS_1252_HIGH[byte - 0x80] else byte.toChar()
     }.concatToString()
     else -> throw Rejected(
-        listOf(Problem(In.Body, "body", false, "is in the charset $charset, and utf-8 or iso-8859-1 is expected", status = Status.UnsupportedMediaType)),
+        listOf(Problem(In.Body, "body", false, "is in the charset $charset, and utf-8, iso-8859-1 or windows-1252 is expected", status = Status.UnsupportedMediaType)),
     )
 }

@@ -188,7 +188,7 @@ val json: TextFormat = Format(MediaType.Application.Json, Json)
 
 /**
  * Text as it is: `ok(text())`, or `text(MediaType.Text.Csv)`. It is written in UTF-8, and a `text/…` type says `charset=utf-8` when it says no charset.
- * It is read in UTF-8, or in ISO-8859-1 and windows-1252 when the message says so. Another charset is refused with [Status.UnsupportedMediaType].
+ * It is read in UTF-8, or in ISO-8859-1, US-ASCII or windows-1252 when the message says so. Another charset is refused with [Status.UnsupportedMediaType].
  * It throws [IllegalArgumentException] for a [mediaType] that says another charset than UTF-8.
  */
 fun text(mediaType: MediaType = MediaType.Text.Plain): Body<String> {

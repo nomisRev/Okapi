@@ -59,6 +59,7 @@ The goal is that every value with a meaning in HTTP has a type of its own instea
 The rules this plan follows:
 
 - **A domain primitive is a `@JvmInline value class` over one field.** At run time it is the field: `Response.status` compiles to an `int`.
+- **A type that only checks its value has a public constructor** with `require(valid(…))` in `init`: `Method("PURGE")`, `Status(299)`. **A type that normalises its value has a private constructor and an `operator fun invoke` in a `companion object`**, named `parse` on the JVM with `@JvmName`: `MediaType("Text/CSV")` holds `text/csv`. An `init` block cannot change the value, and the private constructor makes sure every value is normal. A caller writes both alike.
 - **A closed set is an enum, and an open set is a value class.** An open set gets named constants and a `valid(...)` function in its companion. Engines call `valid(...)` on what came over the wire before building the value, so the wire never produces an `IllegalArgumentException`, and no nullable boxed value is made.
 - **Experimental Kotlin 2.5.0 features are welcome**, as long as they don't make the binaries pre-release (see the language features section below).
 - **Call sites may break.** The code isn't public yet: fix our own modules and move on.
