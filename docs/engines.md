@@ -34,7 +34,7 @@ client; the function of a `fetch` handler, `node:http` and `Deno.serve` as serve
 
 ```kotlin
 data class Request(method, path: List<String>, query, headers, body: Content, origin: Origin? = null)
-data class Response(status: Int, headers, body: Content)
+data class Response(status: Status, headers, body: Content)
 sealed interface Content { Empty; Bytes(bytes); Stream(length: Long?, chunks: Flow<ByteString>) }
 typealias HttpHandler = suspend (Request) -> Response
 ```
@@ -346,8 +346,8 @@ A request says where it goes. Who is calling is not part of the request: the req
 sees it.
 
 ```kotlin
-data class Origin(val scheme: String, val host: String, val port: Int)   // Origin("https://api.example.com")
-class Connection(val address: String, val port: Int)                     // suspend fun connection(): Connection?
+data class Origin(val scheme: Scheme, val host: String, val port: Port = scheme.defaultPort)   // Origin("https://api.example.com")
+class Connection(val address: String, val port: Port)                                          // suspend fun connection(): Connection?
 ```
 
 **R1. `Origin` is a scheme (`http` or `https`), a host in lower case, and a port.** A port that is not written is

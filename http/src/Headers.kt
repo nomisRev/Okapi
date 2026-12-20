@@ -76,7 +76,7 @@ value class Headers private constructor(@PublishedApi internal val flat: List<St
             flat.add(value)
         }
 
-        // Fields of a `Headers` are stripped already.
+        // Fields of a `Headers` hold no CR, LF or NUL already: [add] strips them, and [addUnsafe] takes only what a decoder refused them in.
         fun addAll(headers: Headers): Builder = apply {
             check(!built) { "This builder has built its headers already." }
             flat.addAll(headers.flat)

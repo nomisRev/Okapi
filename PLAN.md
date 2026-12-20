@@ -27,7 +27,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **A value is read in one spelling only** ([issue 12](issues/12-reading-values-strictly.md), medium): numbers, media types, events, paths and credentials.
 - [x] **Where the engines break their contract** ([issue 11](issues/11-engine-contract-gaps.md), medium), with a test in `http-engine-tests` for each.
 - [x] **Shapes that `http-ksp` and `http-checker` get wrong** ([issue 13](issues/13-ksp-and-checker-shapes.md), small).
-- [ ] **Documentation that no longer says what the code does** ([issue 14](issues/14-docs-drift.md), small).
+- [x] **Documentation that no longer says what the code does** ([issue 14](issues/14-docs-drift.md), small).
 - [ ] **Timeouts and limits in the engines**: a slow client, an idle connection, a handler that takes too long. None is built ([`docs/engines.md`](docs/engines.md), 8.1) A client that waits for its request to be sent after a whole answer, as RFC 9112 asks, needs one too ([issue 17](issues/17-netty-client-stops-sending.md), at the end).
 - [ ] **HTTP/2, and then HTTP/3**, on the engines that we run ourselves: Netty first (`netty-codec-http2`; HTTP/3 with `netty-codec-http3` over QUIC), and the Node server (`node:http2`). Deno and `fetch` speak what their runtime speaks. HTTP/2 needs TLS with ALPN, which issue 16 leaves at `http/1.1`. In HTTP/2 an exchange is a stream of a connection: rule S6 becomes "one coroutine per stream" ([`docs/engines.md`](docs/engines.md), 8.1). Needs an issue.
 - [ ] **An engine for native.** `http` and `http-jwt` build for macOS, and no engine runs there. The candidate for a server is Kronos (Linux, io_uring), on which the `fast-http-experiment` spike serves a `GET`. It needs a Linux target in `http`.
@@ -82,24 +82,15 @@ The rules this plan follows:
 - **`Scheme`** (an enum of `Http` and `Https`) and **`Port`** (1–65535) are used in `Origin`, `Connection` and `Server`. A server listens on `port: Port? = null`, where `null` means any free port.
 - **Wire values that aren't statuses** now fail as `ConnectionFailed`. That covers a browser's opaque redirect (status 0 in the fetch client) and a status outside 100–599 in the Netty client.
 - **Collection literals** are on in every module.
+- **`Method`** is an open set ([issue 1](issues/1-method-is-open.md)): a value class over `String`, with `QUERY`. The constants are in a companion block (`CompanionBlocks`), so `import http.Method.*` and a bare `GET` work.
+- **`MediaType`** ([issue 2](issues/2-media-type.md)): one normalised `String`, parameters kept, case as RFC 9110 says.
+- **`Headers`** and **`QueryParameters`** ([issue 3](issues/3-headers.md)), next to the part constructors `Header` and `Query`, as http4k has them. A flat list: `experiments/headers` measured it against `List<Pair>`, http4s's fields and a case-insensitive map. There is no `HeaderName` type: custom equality is ignored on native (see below), so names stay `String` and are compared without case inside `Headers`.
 
 ### Next
 
-The order is chosen so that each step stands alone and the largest one comes last.
-
-| # | Issue | Size | Main decision |
-|---|---|---|---|
-| 1 | [`Method` is an open set](issues/1-method-is-open.md) | small | value class over `String`; `QUERY` added; engines stop answering 501 for methods they don't know |
-| 2 | [`MediaType` instead of strings](issues/2-media-type.md) | medium | parameters are kept; case follows RFC 9110, with no option; one normalised `String` |
-| 3 | [A `Headers` type](issues/3-headers.md) | large | a flat list, no `Pair` per header; header names compared without case in one place; query separate |
-| 4 | [OpenAPI from the endpoints](issues/4-openapi.md) | large | a schema model in core, written by a new `http-openapi` module; OpenAPI 3.2 JSON; metadata with `documented(…)` on the endpoint; no Redoc or Swagger UI yet |
-
-Open questions, each answered in its issue before work starts:
-
-- **#1, settled:** the constants go in a companion block (`CompanionBlocks`), so `import http.Method.*` and a bare `GET` keep working.
-- **#3, settled:** `Headers` and `QueryParameters`, next to the part constructors `Header` and `Query`, as http4k has them. The flat list stays: `experiments/headers` measured it against `List<Pair>`, http4s's fields and a case-insensitive map.
-- **#4, settled:** `documented(…)`, OpenAPI 3.2 (so `QUERY` has its own field), and the schemes become public subclasses of `Security`.
-- **#3, settled:** there is no `HeaderName` type. Custom equality is ignored on native (see below), so names stay `String` and are compared without case inside `Headers`.
+| Issue | Size | Main decision |
+|---|---|---|
+| [OpenAPI from the endpoints](issues/4-openapi.md) | large | a schema model in core, written by a new `http-openapi` module; OpenAPI 3.2 JSON, so `QUERY` has its own field; metadata with `documented(…)` on the endpoint, and the schemes become public subclasses of `Security`; no Redoc or Swagger UI yet |
 
 ## Kotlin 2.5.0 language features
 

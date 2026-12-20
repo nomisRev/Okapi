@@ -20,3 +20,10 @@ Found in the review of 2026-12-20. Each item is a small edit, with no decision n
   (issue 11, item 4).
 - **`docs/engines.md`, 8.3** says that a service binding is "a function". It is an object with a `fetch` method
   (issue 11, item 6).
+
+## Done (2026-12-20)
+
+- Fixed here: the model in `docs/engines.md` (sections 2 and 7), issue 5, "Next" in `PLAN.md`, and the comment in
+  `http/src/Headers.kt`.
+- Fixed before: issue 6 and `docs/engines.md`, 8.3, in the work of issue 11.
+- No longer wrong: `nettyClient("https://…")`. The Netty client speaks TLS since issue 16.

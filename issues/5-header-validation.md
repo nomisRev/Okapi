@@ -67,17 +67,19 @@ The check reads every character of every name and value once. Two paths differ:
 - **What a handler or a part writes**: a few headers per response. Checking them is cheap and is the point.
 - **What an engine copies from the wire**: every header of every request. Netty's decoder has already refused a bad name and a CR or an LF in a value (`HttpObjectDecoder` splits on them), and Node and `fetch` have as well. A second check here pays for nothing.
 
-To decide in the work: whether the engine path gets a builder that does not check (`Headers.Builder.fromWire(…)`, documented as taking only what a decoder has already validated), or whether the check is measured first and kept everywhere if it costs too little to see. Without a measurement, check everywhere.
+Settled in the work: the engine path uses `Headers.Builder.addUnsafe`, which adds a field as it is, and everything else strips. The table under "Decision" measures both.
 
-## Also to decide
+## Left out of this issue
 
-- **Whitespace around a value.** RFC 9110, 5.5 excludes leading and trailing spaces and tabs from a value, and `fetch` trims them. Refuse, trim, or keep?
-- **Non-ASCII characters in a value** (obs-text). RFC 9110 allows them for old reasons. `fetch` and Netty take them, but they are not text on the wire: we send UTF-8 bytes.
+Neither is decided, and neither blocks what this issue built. Each needs its own issue before work starts.
+
+- **Whitespace around a value.** RFC 9110, 5.5 excludes leading and trailing spaces and tabs from a value, and `fetch` trims them. Refuse, trim, or keep? Today they are kept, and an engine may trim them (issue 6, "What an engine may change").
+- **Non-ASCII characters in a value** (obs-text). RFC 9110 allows them for old reasons. `fetch` and Netty take them, but they are not text on the wire: we send UTF-8 bytes. Today they are kept.
 - **The query** needs no such check. The engine escapes it when it writes the target (`Request.target`), so no value can end the line.
 
 ## Affected
 
-- `http/src/Headers.kt`: the check in `Builder.add` and `of`, `validName` and `validValue`.
+- `http/src/Headers.kt`: `stripped`, used by `Builder.add` and `of`, and `Builder.addUnsafe` for what a decoder read.
 - The engines: whatever comes from the wire is checked or trusted, as decided above.
 - `http-engine-tests`: a contract test that a CR and an LF in a request header and in a response header do not make another header.
 
