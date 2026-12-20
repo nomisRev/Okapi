@@ -235,6 +235,9 @@ private fun normalise(text: String): String? {
     out.append(text, i, subtypeEnd)
     lowercase(out, 0)
     i = skipSpaces(text, subtypeEnd)
+    // Where each name starts and ends in [out]. A parameter given twice is no media type: which of the two would be read?
+    var names: IntArray? = null
+    var count = 0
     while (i < text.length) {
         if (text[i] != ';') return null
         i = skipSpaces(text, i + 1)
@@ -243,7 +246,17 @@ private fun normalise(text: String): String? {
         val nameEnd = token(text, i)
         if (nameEnd == i || nameEnd >= text.length || text[nameEnd] != '=') return null
         out.append("; ")
-        lowercase(out.append(text, i, nameEnd), out.length - (nameEnd - i))
+        val nameStart = out.length
+        lowercase(out.append(text, i, nameEnd), nameStart)
+        for (k in 0 until count) {
+            val start = names!![2 * k]
+            val end = names[2 * k + 1]
+            if (end - start == out.length - nameStart && out.regionMatches(start, out, nameStart, end - start)) return null
+        }
+        if (names == null || names.size == 2 * count) names = (names ?: IntArray(0)).copyOf(2 * count + 4)
+        names[2 * count] = nameStart
+        names[2 * count + 1] = out.length
+        count++
         out.append('=')
         val charset = nameEnd - i == 7 && text.regionMatches(i, "charset", 0, 7, ignoreCase = true)
         i = nameEnd + 1
@@ -259,6 +272,8 @@ private fun normalise(text: String): String? {
                     i++
                     if (i >= text.length) return null
                 }
+                // No control character, escaped or not (RFC 9110, 5.6.4): a tab is the only one that is text.
+                if (!text[i].isQuotedText()) return null
                 value.append(text[i])
                 i++
             }
@@ -294,6 +309,8 @@ private fun isSimple(text: String): Boolean {
     }
     return slash > 0 && slash < text.length - 1
 }
+
+private fun Char.isQuotedText(): Boolean = this == '\t' || this in ' '..'~' || this in '\u0080'..'\u00FF'
 
 private fun token(text: String, from: Int): Int {
     var i = from

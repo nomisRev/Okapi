@@ -33,6 +33,15 @@ class MediaTypeTest {
             assertFailsWith<IllegalArgumentException>(text) { MediaType(text) }
         }
         assertTrue(MediaType.valid("a/b;"))
+
+        // A parameter given twice, in any case: `parameter`, `accepts` and `without` would each read another of the two.
+        for (text in listOf("text/plain; charset=utf-8; charset=iso-8859-1", "a/b; x=1; X=1", "a/b; x=1; y=2; x=\"1\"")) assertFalse(MediaType.valid(text), text)
+        assertTrue(MediaType.valid("a/b; x=1; xy=2; y=3"))
+        // A quoted value holds text, a tab included, and no other control character, escaped or not.
+        for (text in listOf("text/plain; a=\"x\r\ny\"", "a/b; a=\"\u0000\"", "a/b; a=\"\\\u0007\"", "a/b; a=\"\u007f\"", "a/b; a=\"\u0100\"")) {
+            assertFalse(MediaType.valid(text), text)
+        }
+        assertTrue(MediaType.valid("a/b; a=\"x\ty é\""))
     }
 
     @Test
