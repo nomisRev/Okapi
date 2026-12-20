@@ -1,0 +1,30 @@
+---
+name: typed-http-decisions
+description: Design decisions Simon made for typed-http, with his words, for when a change touches them
+metadata:
+  type: project
+---
+
+The code shows each of these, and this note keeps who decided and why. All are from 2026-12-18 to 2026-12-20.
+
+- **The endpoint.** The method is a separate argument. The input block comes last, so it can be a trailing lambda: "The lambda should be moved as last parameter". The input is always that block, also for a path without captures: "Yes go ahead with your recommendation". `@Parts` and `@Cases` come from KSP: "(small) compiler plugin or KSP is also acceptable".
+- **Captures.** There are at most nine, as counted in the corpus, and the message of the limit invites an issue ([[openapi-kt-corpus]]).
+- **Checks.** A FIR checker is part of the feature set: "Lets consider a FirChecker". One compiler plugin in place of KSP plus the checker: "Postpone".
+- **The algebra of `Part`.** It is tested in `PartTest`, with tests named as behaviours and no `LawTest`. The function that maps both ways has a name a KotlinConf audience knows, not `imap`.
+- **Formats and streaming.** A format is a value called with a type. A streamed body is a `Flow`: "Flow for streaming is fine".
+- **Security.**
+  - `Secured` is its own type, and security comes in three layers: `http`, `http-jwt` and `http-oauth`.
+  - `http-jwt` is our own, on cryptography-kotlin: "Agreed, build http-jwt ourselves". He knows that library's author.
+    The alternatives, measured on Kotlin 2.5.0: Appstractive `jwt-kt` 1.3.2 has defects in its key-set handling. A rotated key stays rejected, Microsoft's keys without `alg` fail, RSA keys from a key set fail on wasmJs, and its hmac and ecdsa modules do not link together on wasmJs and native. Touchlab `kjwt` 0.1.0 fetches no key set and reports with exceptions.
+  - `secured` is only for security: "I am fine with 'secured' if it's specific to security". A part without a credential gets a neutral verb.
+  - A credential that must be there and one that may be missing are different types: "We need to distinct between mandatory non-null principals and nullable ones".
+  - The principal is the handler's first parameter, and `with` chains are flat.
+  - `unauthenticated` is a lambda ("Lambda is fine"), and leaving it out answers 401: "can we assign a default here".
+- **The client.** A response is read whole, or inside a block: "C looks great with blocks for Flow's."
+- **Engines.** Boundary questions are decided from more than one engine. `docs/engines.md` specifies the lifecycle and structured concurrency, as he asked. "Complete Request, and clearly document connection and Workers style runtime limitations".
+- **Middleware.** "Looks good to me", said after he read the code. `response(value, accept)` takes only the `Accept` header: "lets reduce scope to just accept".
+- **The roadmap.**
+  - Form, Multipart, Cookie and `http-oauth`: "Yes, we need to build all of these".
+  - OpenAPI first, then AsyncAPI and Redoc.
+  - WebSockets, static files and runtimes of our own: yes.
+  - A benchmark of io_uring through Panama: "for later".

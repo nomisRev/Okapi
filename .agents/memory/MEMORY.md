@@ -1,0 +1,15 @@
+- [Amper run turns on coroutine debug mode](amper-run-ea-coroutines-debug.md) — -ea inflates coroutine benchmarks ~6x; use -Dkotlinx.coroutines.debug=off
+- [coroutree with Amper](coroutree-with-amper.md) — attach the agent jar through --jvm-args; headless trace analysis
+- [Value classes & 2.5 features](value-classes-and-2-5-features.md) — @JvmInline domain types; FullValueClasses measured and left off, CollectionLiterals on
+- [typed-http goal](typed-http-goal.md) — one typed endpoint for server and client, KMP; Tapir/http4s/http4k as yardsticks; roadmap in PLAN.md
+- [typed-http decisions](typed-http-decisions.md) — what Simon decided (endpoint shape, security, client blocks, engines, roadmap), with his words
+- [Rejected typed-http designs](rejected-typed-http-designs.md) — never offer again: getters per field, Parts.Pair, nested with, Resolver, Ktor adapters, timers
+- [Unconfirmed choices](typed-http-unconfirmed-choices.md) — names and shapes that are mine, not his; say so when they come up
+- [How to ask Simon](typed-http-how-to-ask.md) — standalone questions with code, small real code when stuck, run-time checks said plainly
+- [Working agreements](typed-http-working-agreements.md) — he edits concurrently; commit small tested work, never push; upstream findings stay local
+- [Toolchain & 2.5 facts](kotlin-toolchain-facts.md) — compiler plugins via -Xplugin, wasm tests in Chrome, no commas in test names, inference traps
+- [Dev loop](typed-http-dev-loop.md) — timings; tack is ~/Developer/agent-tools-for-kotlin (it reads kotlin-test since 6b75348); IDE CLI search only; commands live in AGENTS.md
+- [Earlier attempts](earlier-typed-http-attempts.md) — the 8 older typed-HTTP folders under ~/Developer
+- [No annotation-driven APIs](no-annotation-driven-apis.md) — values and DSLs, not annotations, describe an endpoint
+- [No Either in library paths](no-either-in-library-paths.md) — raise, recover({ }) { }, inline; Either is a wasted allocation
+- [OpenAPI-kt corpus](openapi-kt-corpus.md) — ~/Developer/OpenAPI-kt API Guru documents; limits are checked there

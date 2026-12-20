@@ -1,0 +1,21 @@
+---
+name: value-classes-and-2-5-features
+description: "Domain primitives in typed-http are @JvmInline value classes; FullValueClasses was measured and left off, CollectionLiterals is on"
+metadata:
+  node_type: memory
+  type: project
+  originSessionId: 2e8e0c4b-26c4-45d4-a491-376cdb898495
+  modified: 2026-12-19T21:16:02.527Z
+---
+
+The user wants strong domain types everywhere (no raw Int/String for statuses, ports, schemes) with no allocation on the hot path, and is fine with experimental Kotlin 2.5.0 features.
+
+Measured on 2026-12-19 with the 2.5.0 compiler:
+- `-XXLanguage:+FullValueClasses`: a `value class` without `@JvmInline` compiles to an ordinary identity class on the JVM (allocates). With `@JvmInline` the bytecode is identical with or without the flag; the only difference is the pre-release bit in metadata (`xi` 48 → 50), which a release compiler refuses to read. So it is left off.
+- Multi-field `@JvmInline` value classes are refused ("exactly one primary constructor parameter"), so `Origin` stays a data class.
+- `-XXLanguage:+CompanionBlocks`: `companion { val GET = … }` gives real static members, so `import X.*` works; no boxing, not pre-release; works on JVM, Wasm and macOS. Chosen for `Method` constants.
+- `-XXLanguage:+CustomEqualsInValueClasses`: a typed `equals` is honoured on JVM and Wasm, but on Kotlin/Native it is ignored by `==` and `when` (honoured only when boxed). Unusable while `http` targets macosArm64, so header names stay `String`. Same on 2.5.20-dev-9017 (dev repo https://packages.jetbrains.team/maven/p/kt/dev; Amper cannot use it, so probe with the raw compilers). 2.5.20 also warns that a bare `value class` stops being inline (KT-89772); `@JvmInline` / `inline value class` avoid it.
+- `-XXLanguage:+CollectionLiterals` works for List/Set and for types with `operator fun of` in the companion; map literals `["a": 1]` do not parse. It does not mark binaries pre-release. It is on in every module.yaml.
+
+**Why:** the user asked to "use full-value-class" too; the measurement is the reason it is not enabled, so do not re-enable it without new evidence (e.g. Valhalla support).
+**How to apply:** new domain primitives are `@JvmInline value class X(val v: Int|String)` with `valid(...)` in the companion for engines (so they avoid a boxed `X?`); closed sets are enums.
