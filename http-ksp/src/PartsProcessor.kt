@@ -1,5 +1,6 @@
 package http.ksp
 
+import com.google.devtools.ksp.getDeclaredProperties
 import com.google.devtools.ksp.getVisibility
 import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.Dependencies
@@ -27,23 +28,45 @@ import com.google.devtools.ksp.validate
 class PartsProcessor(private val generator: CodeGenerator, private val logger: KSPLogger) : SymbolProcessor {
     private val written = HashSet<String>()
 
+    /** What was deferred in the last round, with the warning for it if it is still deferred when KSP finishes. */
+    private var waiting: List<Pair<KSClassDeclaration, String>> = emptyList()
+
     /**
      * A class whose types do not resolve yet, as one that another processor makes, waits for the next round.
-     * If they never resolve, nothing is written for it, and the compiler reports the type at the user's code.
+     * If they never resolve, nothing is written for it, and [finish] says so at the class.
      */
     override fun process(resolver: Resolver): List<KSAnnotated> {
-        val deferred = ArrayList<KSAnnotated>()
+        val deferred = ArrayList<Pair<KSClassDeclaration, String>>()
         for (type in resolver.getSymbolsWithAnnotation("http.Parts").filterIsInstance<KSClassDeclaration>()) {
-            if (!type.validate()) deferred += type
+            if (!type.validate()) deferred += type to "@Parts wrote nothing for ${type.qualifiedName?.asString()}: ${unresolved(type)} does not resolve."
             else if (Modifier.SEALED in type.modifiers) logger.error("@Parts is for a class. A sealed type takes @Cases.", type)
             else record(type, asked = true)
         }
         for (type in resolver.getSymbolsWithAnnotation("http.Cases").filterIsInstance<KSClassDeclaration>()) {
-            if (!type.validate() || type.getSealedSubclasses().any { !it.validate() }) deferred += type
+            val subclass = type.getSealedSubclasses().firstOrNull { !it.validate() }
+            if (subclass != null) deferred += type to "@Cases wrote nothing for ${type.qualifiedName?.asString()}: ${unresolved(subclass, "${subclass.simpleName.asString()}.")} does not resolve."
+            else if (!type.validate()) deferred += type to "@Cases wrote nothing for ${type.qualifiedName?.asString()}: ${unresolved(type)} does not resolve."
             else if (Modifier.SEALED !in type.modifiers) logger.error("@Cases is for a sealed type. A class takes @Parts.", type)
             else sum(type)
         }
-        return deferred
+        waiting = deferred
+        return deferred.map { it.first }
+    }
+
+    /**
+     * A class still deferred after the last round has a type that never resolved. The compiler reports that type at the
+     * user's code and fails, so this is a warning: it only says why the generated function is missing. An error would
+     * stop the build before the compiler runs, and hide its message, which names the type and its line.
+     */
+    override fun finish() {
+        for ((type, message) in waiting) logger.warn(message, type)
+    }
+
+    /** `the type of 'a'` for the first property of [type] whose type does not resolve, with [prefix] before its name. */
+    private fun unresolved(type: KSClassDeclaration, prefix: String = ""): String {
+        val name = type.primaryConstructor?.parameters?.firstOrNull { !it.validate() }?.name?.asString()
+            ?: type.getDeclaredProperties().firstOrNull { !it.validate() }?.simpleName?.asString()
+        return if (name != null) "the type of '$prefix$name'" else "a type that '${type.simpleName.asString()}' names"
     }
 
     /**

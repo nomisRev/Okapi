@@ -19,8 +19,11 @@ import kotlin.test.assertTrue
  * A shape that the generator cannot serve is refused with a message at the user's class, and nothing it writes fails to compile.
  */
 class GeneratorTest {
-    /** What KSP said, as `line: message`, what it wrote, by file name, and then what the compiler said, as `file:line: message`. */
-    private class Result(val refused: List<String>, val written: Map<String, String>, val compiled: List<String>)
+    /**
+     * The errors of KSP, as `line: message`, its warnings in the same form, what it wrote, by file name, and then what
+     * the compiler said, as `file:line: message`.
+     */
+    private class Result(val refused: List<String>, val warned: List<String>, val written: Map<String, String>, val compiled: List<String>)
 
     private fun generate(code: String): Result {
         val directory = Files.createTempDirectory("generator").toFile()
@@ -29,6 +32,7 @@ class GeneratorTest {
             File(sources, "Source.kt").writeText("package probe\n\nimport http.*\n\n${code.trimIndent()}\n")
             val classpath = System.getProperty("java.class.path").split(File.pathSeparator).map(::File)
             val refused = ArrayList<String>()
+            val warned = ArrayList<String>()
             val config = KSPJvmConfig.Builder().apply {
                 moduleName = "probe"
                 sourceRoots = listOf(sources)
@@ -45,10 +49,10 @@ class GeneratorTest {
                 javaOutputDir = File(directory, "out/java")
                 resourceOutputDir = File(directory, "out/resources")
             }.build()
-            KotlinSymbolProcessing(config, listOf(PartsProvider()), Logger(refused)).execute()
+            KotlinSymbolProcessing(config, listOf(PartsProvider()), Logger(refused, warned)).execute()
             val files = directory.walk().filter { it.isFile && it.extension == "kt" }.toList()
             val written = files.filter { it.name != "Source.kt" }.associate { it.name to it.readText() }
-            if (refused.isNotEmpty()) return Result(refused, written, emptyList())
+            if (refused.isNotEmpty()) return Result(refused, warned, written, emptyList())
 
             val output = ByteArrayOutputStream()
             K2JVMCompiler().exec(
@@ -61,15 +65,17 @@ class GeneratorTest {
                 *files.map { it.path }.toTypedArray(),
             )
             val found = Regex("""([^/\\]+\.kt):(\d+):\d+: error: (.*)""")
-            return Result(emptyList(), written, output.toString().lines().mapNotNull { found.find(it) }.map { "${it.groupValues[1]}:${it.groupValues[2]}: ${it.groupValues[3]}" })
+            return Result(emptyList(), warned, written, output.toString().lines().mapNotNull { found.find(it) }.map { "${it.groupValues[1]}:${it.groupValues[2]}: ${it.groupValues[3]}" })
         } finally {
             directory.deleteRecursively()
         }
     }
 
-    private class Logger(val errors: MutableList<String>) : KSPLogger {
+    private class Logger(val errors: MutableList<String>, val warnings: MutableList<String>) : KSPLogger {
+        private fun at(symbol: KSNode?, message: String) = "${(symbol?.location as? FileLocation)?.lineNumber}: $message"
+
         override fun error(message: String, symbol: KSNode?) {
-            errors += "${(symbol?.location as? FileLocation)?.lineNumber}: $message"
+            errors += at(symbol, message)
         }
 
         override fun exception(e: Throwable) {
@@ -78,7 +84,9 @@ class GeneratorTest {
 
         override fun logging(message: String, symbol: KSNode?) {}
         override fun info(message: String, symbol: KSNode?) {}
-        override fun warn(message: String, symbol: KSNode?) {}
+        override fun warn(message: String, symbol: KSNode?) {
+            warnings += at(symbol, message)
+        }
     }
 
     /** A message is at the line of the class it is about: the snippet starts at line 5 of its file. */
@@ -229,7 +237,7 @@ class GeneratorTest {
     }
 
     @Test
-    fun `a type that does not resolve is left to the compiler`() {
+    fun `a type that does not resolve is reported and left to the compiler`() {
         val result = generate(
             """
             @Parts
@@ -242,6 +250,13 @@ class GeneratorTest {
             """,
         )
         assertEquals(emptyList(), result.refused)
+        assertEquals(
+            listOf(
+                "6: @Parts wrote nothing for probe.Broken: the type of 'a' does not resolve.",
+                "9: @Cases wrote nothing for probe.Answer: the type of 'Wrong.a' does not resolve.",
+            ),
+            result.warned,
+        )
         assertEquals(emptySet(), result.written.keys)
         assertTrue(result.compiled.isNotEmpty() && result.compiled.all { it.startsWith("Source.kt:") && "unresolved reference" in it }, result.compiled.toString())
     }
