@@ -12,6 +12,7 @@ import http.ok
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -20,6 +21,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /**
@@ -31,6 +33,10 @@ import kotlin.time.Instant
  * When the document cannot be read, the keys that are known stay in use, and it is asked for again after [retry].
  * When no document was ever read, a token is refused with [JwtProblem.KeysUnavailable].
  *
+ * A request for the document that takes longer than [timeout] has failed; `Duration.INFINITE` waits however long it takes.
+ * While a request runs because the keys are old, a token signed by a key that they have is verified with them, without
+ * waiting: only the caller that found the keys old waits for the request. A caller waits for it too when no document was ever read, or when its `kid` is not in the keys.
+ *
  * An RSA key verifies its `alg`, and without one the algorithms of [rsa].
  */
 class Jwks internal constructor(
@@ -38,6 +44,7 @@ class Jwks internal constructor(
     private val rsa: Set<Algorithm>,
     private val refresh: Duration,
     private val retry: Duration,
+    private val timeout: Duration,
     private val clock: Clock,
 ) : KeySource() {
     /** [asked] is when the document was last asked for, [read] when it last arrived, and [failure] why it did not the last time. */
@@ -59,7 +66,9 @@ class Jwks internal constructor(
     private suspend fun State.again(): State {
         val now = clock.now()
         return try {
-            State(Key.jwks(document(), rsa), now, now, null)
+            val read = if (timeout.isInfinite()) document()
+            else withTimeoutOrNull(timeout) { document() } ?: return State(keys, now, read, "The document did not arrive within $timeout.")
+            State(Key.jwks(read, rsa), now, now, null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -71,7 +80,16 @@ class Jwks internal constructor(
     override suspend fun find(kid: String?): List<Key> {
         var current = state
         if (current.isStale(kid)) {
-            current = mutex.withLock {
+            current = if (current.read != null && current.knows(kid)) {
+                // The keys are only old, and they have this one: the caller that asks first reads them again, and the others do not wait.
+                if (!mutex.tryLock()) current
+                else try {
+                    if (state.isStale(kid)) state = state.again()
+                    state
+                } finally {
+                    mutex.unlock()
+                }
+            } else mutex.withLock {
                 // Another caller may have read the document while this one waited.
                 if (state.isStale(kid)) state = state.again()
                 state
@@ -87,9 +105,10 @@ fun Jwks(
     rsa: Set<Algorithm> = setOf(Algorithm.RS256),
     refresh: Duration = 1.hours,
     retry: Duration = 1.minutes,
+    timeout: Duration = 10.seconds,
     clock: Clock = Clock.System,
     fetch: suspend () -> String,
-): Jwks = Jwks({ parser.parseToJsonElement(fetch()).jsonObject }, rsa, refresh, retry, clock)
+): Jwks = Jwks({ parser.parseToJsonElement(fetch()).jsonObject }, rsa, refresh, retry, timeout, clock)
 
 // The most that is read of a JWKS document. The largest of four that large issuers publish has 14 kB.
 private const val DOCUMENT_LIMIT = 256L * 1024
@@ -104,10 +123,11 @@ fun Jwks(
     rsa: Set<Algorithm> = setOf(Algorithm.RS256),
     refresh: Duration = 1.hours,
     retry: Duration = 1.minutes,
+    timeout: Duration = 10.seconds,
     clock: Clock = Clock.System,
 ): Jwks {
     // Issuers serve it as `application/json`, and the registered name is `application/jwk-set+json` (RFC 7517, 8.5.1).
     val keySet = json or Format(MediaType("application/jwk-set+json"), Json)
     val fetch: suspend () -> JsonObject = Endpoint(GET, path, ok(keySet<JsonObject>().limit(DOCUMENT_LIMIT))).client(issuer)
-    return Jwks(fetch, rsa, refresh, retry, clock)
+    return Jwks(fetch, rsa, refresh, retry, timeout, clock)
 }

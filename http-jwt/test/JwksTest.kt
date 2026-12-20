@@ -16,13 +16,19 @@ import http.server
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class JwksTest {
@@ -118,6 +124,49 @@ class JwksTest {
         launch { arrives.complete(jwkSet(key).toString()) }
         assertEquals(List(5) { Either.Right(joe) }, callers.awaitAll())
         assertEquals(1, requests)
+    }
+
+    @Test
+    fun `keys that are old keep verifying while the issuer does not answer`() = runTest {
+        val key = SigningKey.generate(Algorithm.ES256, kid = "k1")
+        val token = Jwt.sign(joe, key)
+        var gate: CompletableDeferred<Unit>? = null
+        // No timeout: on Wasm the verification waits for WebCrypto, and the time of the test jumps to a timeout meanwhile.
+        val verifier = Jwt.verifier<Joe>(Jwks(timeout = Duration.INFINITE, clock = clock) { gate?.await(); jwkSet(key).toString() }, clock = clock)
+        assertEquals(Either.Right(joe), verifier.read(token))
+
+        // The keys are old and the issuer does not answer yet. The caller that found them old waits for the request,
+        // and the others verify with the old keys at once.
+        gate = CompletableDeferred()
+        clock.instant += 2.hours
+        val first = async { verifier.read(token) }
+        runCurrent()
+        assertEquals(List(3) { Either.Right(joe) }, List(3) { verifier.read(token) })
+        assertTrue(first.isActive)
+        gate.complete(Unit)
+        assertEquals(Either.Right(joe), first.await())
+    }
+
+    @Test
+    fun `an issuer that does not answer is given up on after the timeout`() = runTest {
+        val key = SigningKey.generate(Algorithm.ES256, kid = "k1")
+        var hangs = true
+        val verifier = Jwt.verifier<Joe>(Jwks(timeout = 10.seconds, clock = clock) { if (hangs) awaitCancellation() else jwkSet(key).toString() }, clock = clock)
+        assertEquals(Either.Left(JwtProblem.KeysUnavailable("The document did not arrive within 10s.")), verifier.read(Jwt.sign(joe, key)))
+        assertEquals(10_000L, currentTime)
+
+        // The keys are old, and the issuer stops answering: the caller that found them old waits no longer than the timeout,
+        // and keeps the keys. So does a caller with a `kid` that the keys do not have.
+        hangs = false
+        clock.instant += 2.minutes
+        assertEquals(Either.Right(joe), verifier.read(Jwt.sign(joe, key)))
+        hangs = true
+        clock.instant += 2.hours
+        assertEquals(Either.Right(joe), verifier.read(Jwt.sign(joe, key)))
+        assertEquals(20_000L, currentTime)
+        clock.instant += 2.minutes
+        assertEquals(Either.Left(JwtProblem.UnknownKey("k2")), verifier.read(Jwt.sign(joe, SigningKey.generate(Algorithm.ES256, kid = "k2"))))
+        assertEquals(30_000L, currentTime)
     }
 
     @Test
