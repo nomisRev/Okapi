@@ -413,6 +413,47 @@ abstract class EngineContract {
     }
 
     @Test
+    fun `a response of 205 has no content whatever the handler answered`() = live {
+        served({ request ->
+            // RFC 9110, 15.3.6: a server must not send content with a 205.
+            val body = if (request.path.single() == "bytes") Content("a body") else Content(flowOf("a body".encodeToByteString()))
+            Response(Status.ResetContent, body = body)
+        }) { http ->
+            for (path in ["bytes", "stream", "bytes"]) {
+                val response = http(Request(GET, [path]))
+                assertEquals(Status.ResetContent to "", response.status to response.body.decodeToString(), path)
+            }
+        }
+    }
+
+    @Test
+    fun `a handler that answers 1xx is answered with 500`() = live {
+        val reported = Channel<Throwable>(Channel.UNLIMITED)
+        served({ Response(Status(103)) }, context = CoroutineExceptionHandler { _, failure -> reported.trySend(failure) }) { http ->
+            // RFC 9110, 15.2: a 1xx is never the final response to a request.
+            assertEquals(Status.InternalServerError, http(Request(GET, ["early"])).status)
+            assertEquals(Status.InternalServerError, http(Request(GET, ["early"])).status)
+        }
+        assertTrue(reported.receive() is IllegalStateException)
+    }
+
+    @Test
+    fun `a request body that is collected after its response was sent fails`() = live {
+        val kept = CompletableDeferred<Content>()
+        served({ request ->
+            kept.complete(request.body)
+            Response(Status.NoContent)
+        }) { http ->
+            // A stream: a length that is not said.
+            val body = Content(flowOf("a body that nobody read".encodeToByteString()))
+            assertEquals(Status.NoContent, http(Request(POST, ["x"], body = body)).status)
+            // The response is with the client: the engine ends the exchange a moment later.
+            delay(200.milliseconds)
+            assertFailsWith<IllegalStateException> { kept.await().toByteString() }
+        }
+    }
+
+    @Test
     fun `a stream that its reader leaves is stopped`() = live {
         val stopped = CompletableDeferred<Unit>()
         served({

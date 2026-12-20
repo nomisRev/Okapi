@@ -382,7 +382,10 @@ internal class ServerConnection(
         var failure: Throwable? = null
         try {
             val response = try {
-                handler(request)
+                handler(request).also { response ->
+                    // RFC 9110, 15.2: a 1xx is an interim response, and never the final one. A handler cannot answer with one.
+                    check(response.status.kind != Status.Kind.Informational) { "The handler answered ${response.status.code}, which is not a final response (RFC 9110, 15.2)." }
+                }
             } catch (e: Throwable) {
                 // A cancellation that is not the exchange's own is a failure of the handler: a timeout it set, for one.
                 if (e is CancellationException) currentCoroutineContext().ensureActive()
@@ -410,9 +413,11 @@ internal class ServerConnection(
         response.headers.forEach { name, value -> if (!framing(name)) headers.add(name, value) }
         var keep = HttpUtil.isKeepAlive(head) && !stopping.get()
         // To HEAD, and with these statuses, a response has no body, whatever the handler answered.
-        val bodiless = head.method() == HttpMethod.HEAD || response.status.bodiless
+        // A 205 has none either: a server must not send content with it (RFC 9110, 15.3.6).
+        val reset = response.status == Status.ResetContent
+        val bodiless = head.method() == HttpMethod.HEAD || response.status.bodiless || reset
         val body = response.body
-        val length: Long? = when (body) {
+        val length: Long? = if (reset) 0L else when (body) {
             Content.Empty -> 0L
             is Content.Bytes -> body.bytes.size.toLong()
             is Content.Stream -> body.length
@@ -424,7 +429,7 @@ internal class ServerConnection(
                 // HTTP/1.0 has no chunks: the body ends where the connection ends.
                 else -> keep = false
             }
-            HttpUtil.setKeepAlive(headers, HttpVersion.HTTP_1_1, keep)
+            keepAlive(headers, head, keep)
             // The head goes out before the first chunk: a client of events waits for it.
             channel.writeAndFlush(DefaultHttpResponse(HttpVersion.HTTP_1_1, status, headers)).sent()
             var written = 0L
@@ -442,11 +447,23 @@ internal class ServerConnection(
             // To HEAD the length is the one the body would have.
             // Not in a 1xx and not in a 204, which have no body to have a length of (RFC 9110, 8.6). A 304 says the length of what it stands for.
             if (length != null && response.status.kind != Status.Kind.Informational && response.status != Status.NoContent) headers.set(HttpHeaderNames.CONTENT_LENGTH, length)
-            HttpUtil.setKeepAlive(headers, HttpVersion.HTTP_1_1, keep)
+            keepAlive(headers, head, keep)
             val content = if (body is Content.Bytes && !bodiless) body.bytes.asByteBuf() else Unpooled.EMPTY_BUFFER
             channel.writeAndFlush(DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, content, headers, EmptyHttpHeaders.INSTANCE)).sent()
         }
         return keep
+    }
+
+    /**
+     * Says whether the connection is kept. A response to HTTP/1.1 says only `close`. One to HTTP/1.0, whose connections end
+     * after each response unless both sides say otherwise, says `keep-alive` when it is kept (RFC 9112, 9.3 and C.2.2).
+     */
+    private fun keepAlive(headers: DefaultHttpHeaders, head: HttpRequest, keep: Boolean) {
+        when {
+            !keep -> headers.set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE)
+            !head.protocolVersion().isKeepAliveDefault -> headers.set(HttpHeaderNames.CONNECTION, HttpHeaderValues.KEEP_ALIVE)
+            else -> headers.remove(HttpHeaderNames.CONNECTION)
+        }
     }
 
     private suspend fun io.netty.channel.ChannelFuture.sent() {

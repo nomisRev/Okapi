@@ -242,6 +242,9 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
         // A body that breaks off is a client that is gone (S9). Deno says so with the body before it aborts the signal.
         val exchange = currentCoroutineContext()[Job]
         val gone = { e: ConnectionFailed -> exchange?.cancel(CancellationException("The client is gone", e)); CancellationException("The client is gone", e) }
+        // The response is sent: the body of the request is gone with its exchange (B6).
+        var answered = false
+        val over = "The request is gone: its response was sent."
         val request = if (!Method.valid(name)) null else Method(name).let {
             val body = when {
                 stream == null -> Content.Empty
@@ -250,8 +253,9 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
                     // Read ahead, as Netty does: a runtime that reads a connection only for a reader (Deno) does not see a client leave otherwise.
                     val ahead = readAhead(stream, WHOLE_AT_MOST.toInt()) { exchange?.cancel(CancellationException("The client is gone")) }
                     Content.Stream(length, flow {
+                        check(!answered) { over }
                         try {
-                            Arriving(ahead).chunks.collect { emit(it) }
+                            Arriving(ahead).chunks.collect { check(!answered) { over }; emit(it) }
                         } catch (e: ConnectionFailed) {
                             throw gone(e)
                         }
@@ -266,7 +270,10 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
             return respond(newResponse(null, Status.BadRequest.code, newPairs()))
         }
         val response = try {
-            handler(request)
+            handler(request).also { response ->
+                // RFC 9110, 15.2: a 1xx is an interim response, and never the final one. A handler cannot answer with one.
+                check(response.status.kind != Status.Kind.Informational) { "The handler answered ${response.status.code}, which is not a final response (RFC 9110, 15.2)." }
+            }
         } catch (e: Throwable) {
             // A cancellation that is not the exchange's own is a failure of the handler: a timeout it set, for one.
             if (e is CancellationException) currentCoroutineContext().ensureActive()
@@ -276,8 +283,10 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
         val status = response.status
         val out = newPairs()
         response.headers.forEach { name, value -> if (!framing(name)) addPair(out, name, value) }
-        // To HEAD, and with these statuses, a response has no body, whatever the handler answered. `fetch` takes none for a 205 either.
-        val bodiless = request.method == Method.HEAD || status.bodiless || status == Status.ResetContent
+        // To HEAD, and with these statuses, a response has no body, whatever the handler answered.
+        // A 205 has none either: a server must not send content with it (RFC 9110, 15.3.6), and `fetch` takes none.
+        val reset = status == Status.ResetContent
+        val bodiless = request.method == Method.HEAD || status.bodiless || reset
         val body = response.body
         if (body is Content.Stream && !bodiless) {
             body.length?.let { addPair(out, "Content-Length", it.toString()) }
@@ -288,10 +297,15 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
             leaving.send(body.chunks, body.length, "response")
         } else {
             val bytes = (body as? Content.Bytes)?.bytes?.takeIf { !bodiless && it.size > 0 }
-            if (body is Content.Bytes && status.kind != Status.Kind.Informational && status != Status.NoContent) addPair(out, "Content-Length", body.bytes.size.toString())
+            when {
+                // Its length is 0, which says that there is none (RFC 9110, 15.3.6).
+                reset -> addPair(out, "Content-Length", "0")
+                body is Content.Bytes && status != Status.NoContent -> addPair(out, "Content-Length", body.bytes.size.toString())
+            }
             respond(newResponse(bytes?.toJs(), status.code, out))
             responded = true
         }
+        answered = true
     } catch (e: Throwable) {
         if (e is CancellationException && !currentCoroutineContext().isActive) {
             // The exchange was cancelled before it had an answer. A client that is gone does not read this one,

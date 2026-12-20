@@ -159,6 +159,7 @@ thread, on the JVM).
 |---|---|---|
 | The handler throws before it returned a response. | `500` with no body. The connection goes on. | The exception. |
 | The handler throws a `CancellationException` while the exchange is not cancelled (a `withTimeout` of its own). | `500`. | An `IllegalStateException` with that cancellation as its cause. |
+| The handler answers with a 1xx, which is never a final response (RFC 9110, 15.2). | `500`. | An `IllegalStateException`. |
 | The stream of the response throws after the head was sent. | A body that ends too soon: the connection is closed, and a client of this library fails with `ConnectionFailed`. The status was sent and cannot be taken back. | The exception. |
 | The stream of the response says a `length` and produces more or fewer bytes. | The same as a stream that throws. | An `IllegalStateException`. |
 | Writing to the connection fails. | Nothing: it is gone. | Nothing. The exchange is cancelled (S9). |
@@ -318,8 +319,10 @@ with the connection, and the connection is read when the collector has nothing l
 writer back, with only the buffers on the way in between. A server reads up to 64 KiB of a request body that its
 handler has not asked for, and no more, so that it sees a client that leaves (S9).
 
-**B5. A response to `HEAD`, and one with status 1xx, 204 or 304, has no body**, whatever the handler answered. To
-`HEAD` the `Content-Length` is the one the body would have had.
+**B5. A response to `HEAD`, and one with status 204, 205 or 304, has no body**, whatever the handler answered. To
+`HEAD` the `Content-Length` is the one the body would have had; a 205 says `Content-Length: 0` (RFC 9110, 15.3.6: a
+server must not send content with it). A 1xx is never a final response (RFC 9110, 15.2): a handler that answers one
+has failed (S11).
 
 **B6. A request body lives as long as its exchange.** What the handler did not read when the response is sent is
 dropped: up to 1 MiB is read and thrown away so that the connection can go on, and past that the connection is
@@ -499,8 +502,8 @@ Node and Deno through `http-fetch-live`.
 | B2 | **no test** |
 | B3 | NS `a body in chunks and a body that waits for 100 Continue are read`, `a stream to HTTP 1_0 ends where the connection ends`; EC `a stream of a response that is not as long as it says ends the response`, `a stream of a request that is not as long as it says fails the call` |
 | B4 | EC `a stream is sent as it is produced`, `a reader that waits holds the writer back` |
-| B5 | EC `every method arrives and a response to HEAD has no body` |
-| B6 | `EndpointsContract` `a body over its limit is refused and the server goes on`. The 1 MiB boundary: **no test** |
+| B5 | EC `every method arrives and a response to HEAD has no body`, `a response of 205 has no content whatever the handler answered`, `a handler that answers 1xx is answered with 500`; NS `a response of 205 is sent without content`, `a request of HTTP 1_0 that asks to keep its connection is told it is kept` |
+| B6 | `EndpointsContract` `a body over its limit is refused and the server goes on`; EC `a request body that is collected after its response was sent fails`. The 1 MiB boundary: **no test** |
 | B7 | MT, all three tests; EC `a streamed response that is let go of is given back at once` |
 | H1 | EC `the headers of the framing are the engine's`; ET `the headers of the framing are the same ones in any case` |
 | H2 | EC `a header that is sent twice arrives with both of its values` |

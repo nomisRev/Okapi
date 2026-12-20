@@ -158,6 +158,22 @@ class NettyServerTest {
     }
 
     @Test
+    fun `a response of 205 is sent without content`() = live {
+        val answer = exchange({ Response(Status.ResetContent, body = Content("a body")) }, "GET /a HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        assertTrue(answer.startsWith("HTTP/1.1 205") && answer.endsWith("\r\n\r\n") && "content-length: 0" in answer.lowercase(), answer)
+    }
+
+    @Test
+    fun `a request of HTTP 1_0 that asks to keep its connection is told it is kept`() = live {
+        // RFC 9112, 9.3 and C.2.2: a connection of HTTP/1.0 persists only when the server says `keep-alive`.
+        val answer = exchange(echo, "GET /a HTTP/1.0\r\nConnection: keep-alive\r\n\r\nGET /b HTTP/1.0\r\n\r\n")
+        val responses = answer.split("HTTP/1.1 200 OK").drop(1)
+        assertEquals(2, responses.size, answer)
+        assertTrue("connection: keep-alive" in responses[0].lowercase() && responses[0].endsWith("GET /a "), answer)
+        assertTrue("connection: close" in responses[1].lowercase() && responses[1].endsWith("GET /b "), answer)
+    }
+
+    @Test
     fun `a body in chunks and a body that waits for 100 Continue are read`() = live {
         val chunked = "POST /a HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n1\r\n \r\n5\r\nworld\r\n0\r\n\r\n"
         val expecting = "POST /b HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\nExpect: 100-continue\r\nConnection: close\r\n\r\nhi"
