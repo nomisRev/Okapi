@@ -80,6 +80,10 @@ class SecurityTest {
             ["Authorization" to "Bearer"],
             ["Authorization" to "Bearer   "],
             ["Authorization" to "Bearer a", "authorization" to "Bearer b"],
+            // A token is token68 (RFC 6750): not `a b c`.
+            ["Authorization" to "Bearer a b c"],
+            ["Authorization" to "Bearer a,b"],
+            ["Authorization" to "Bearer =="],
         )
         for (headers in without) assertEquals(notLetIn, bearer(Request(GET, listOf("me"), headers = headers)), headers.toString())
         assertEquals(0, verified)
@@ -89,13 +93,17 @@ class SecurityTest {
 
         // A 401 names the scheme, when the scheme has a name for it.
         val basic = echo(Security.basic("staff"))
-        for (value in listOf("Basic !!!", "Basic bm9jb2xvbg==", "Bearer abc")) {
+        // `dTr/` is `u:` and the byte 0xFF, which is not UTF-8: a password that would read as U+FFFD, like 0xFE.
+        for (value in listOf("Basic !!!", "Basic bm9jb2xvbg==", "Bearer abc", "Basic dTr/", "Basic dTr+")) {
             assertEquals(
                 Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Basic realm=\"staff\", charset=\"UTF-8\""]),
                 basic(Request(GET, listOf("me"), headers = ["Authorization" to value])),
                 value,
             )
         }
+        // A client does not send a token that a server cannot read.
+        assertFailsWith<IllegalArgumentException> { whoAmI.secured(security).encode(Unit, "a b") }
+
         val key = echo(Security.apiKey(Query.int("key")))
         assertEquals(Response(Status.Unauthorized), key(Request(GET, listOf("me"))))
         assertEquals(Response(Status.Unauthorized), key(Request(GET, listOf("me"), query = ["key" to "x"])))
@@ -103,6 +111,36 @@ class SecurityTest {
         // Which error answers such a request is for the API to say. Only a 401 names the scheme.
         val hidden = Authentication(security, unauthenticated = { Refusal.Forbidden }) { token -> token }
         assertEquals(Response(Status.Forbidden), routes(whoAmI.secured(security).server(hidden) { who -> who })(Request(GET, listOf("me"))))
+    }
+
+    @Test
+    fun `an optional security tells a credential that is not there from one that cannot be read`() = runTest {
+        fun <C> anyone(security: Security<C?, Security.Optional>): HttpHandler =
+            routes(whoAmI.secured(security).server(Authentication(security) { credential -> credential.toString() }) { who -> who })
+        suspend fun HttpHandler.status(vararg headers: Pair<String, String>, query: QueryParameters = []) =
+            this(Request(GET, listOf("me"), query = query, headers = Headers.of(*headers))).status
+
+        // None, or one of another scheme, is nobody.
+        val bearer = anyone(Security.bearer().optional())
+        assertEquals(jsonResponse(Status.Ok, "\"null\""), bearer(Request(GET, listOf("me"))))
+        assertEquals(Status.Ok, bearer.status("Authorization" to aladdin))
+        assertEquals(Status.Ok, bearer.status("Authorization" to "Bearerish abc"))
+        // One that is there and cannot be read is not let in as nobody: the client is told.
+        for (headers in listOf(
+            arrayOf("Authorization" to "Bearer"),
+            arrayOf("Authorization" to "Bearer a b c"),
+            arrayOf("Authorization" to "Bearer a", "Authorization" to "Bearer b"),
+            arrayOf("Authorization" to "Bearer a", "Authorization" to aladdin),
+        )) assertEquals(Status.BadRequest, bearer.status(*headers), headers.toList().toString())
+
+        val basic = anyone(Security.basic().optional())
+        assertEquals(Status.Ok, basic.status())
+        for (value in listOf("Basic !!!", "Basic bm9jb2xvbg==", "Basic dTr/")) assertEquals(Status.BadRequest, basic.status("Authorization" to value), value)
+
+        val key = anyone(Security.apiKey(Query.int("key")).optional())
+        assertEquals(Status.Ok, key.status())
+        assertEquals(Status.BadRequest, key.status(query = ["key" to "x"]))
+        assertEquals(Status.BadRequest, key.status(query = ["key" to "1", "key" to "2"]))
     }
 
     @Test

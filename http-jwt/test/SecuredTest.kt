@@ -87,7 +87,7 @@ class SecuredTest {
         // The scope that the endpoint asks for.
         assertEquals(Either.Left(Refusal.Forbidden), call(token("email")))
         // A token that is not one, that is for another API, that is another kind of token, that is over, that another key signed.
-        assertEquals(Either.Left(Refusal.Unauthorized), call("not a token"))
+        assertEquals(Either.Left(Refusal.Unauthorized), call("not-a-token"))
         assertEquals(Either.Left(Refusal.Unauthorized), call(token("profile", audience = "another")))
         assertEquals(Either.Left(Refusal.Unauthorized), call(token("profile", type = "JWT")))
         assertEquals(Either.Left(Refusal.Unauthorized), call(token("profile", expires = clock.instant - 5.minutes)))

@@ -175,14 +175,14 @@ abstract class EndpointsContract {
 
     @Test
     fun `a secured endpoint lets in who its authentication lets in`() = live {
-        val letIn = Authentication(Security.bearer(), unauthenticated = { Refusal.Unauthorized }) { token -> if (token == "open sesame") "ada" else raise(Refusal.Unauthorized) }
+        val letIn = Authentication(Security.bearer(), unauthenticated = { Refusal.Unauthorized }) { token -> if (token == "open-sesame") "ada" else raise(Refusal.Unauthorized) }
         served(routes(me.server(letIn) { who -> who })) { http ->
             suspend fun whoIs(token: String): Either<Refusal, String> {
                 val call = me.client(http) { token }
                 return either { call() }
             }
-            assertEquals(Either.Right("ada"), whoIs("open sesame"))
-            assertEquals(Either.Left(Refusal.Unauthorized), whoIs("let me in"))
+            assertEquals(Either.Right("ada"), whoIs("open-sesame"))
+            assertEquals(Either.Left(Refusal.Unauthorized), whoIs("let-me-in"))
         }
     }
 

@@ -48,7 +48,7 @@ sealed class Security<C, out K : Security.Kind> {
     internal abstract val docs: List<Doc>
 
     /**
-     * What a request has for this security, or [NoCredential] when a credential that must be there is not:
+     * What a request has for this security, or a [NoCredential] when a credential that must be there is not:
      * none at all, or one that cannot be read. A part that cannot be read is a [Rejected], as for an input.
      */
     internal abstract fun read(message: Incoming): Any?
@@ -81,15 +81,36 @@ sealed class Security<C, out K : Security.Kind> {
     }
 }
 
-/** What [Security.read] returns for a request without a credential that must be there. Null is a credential that may be missing. */
-internal object NoCredential
+/**
+ * What [Security.read] returns for a request without a credential that must be there: [Absent], or one that is there
+ * and cannot be read, with its [problems]. Null is a credential that may be missing.
+ *
+ * A security that needs a credential answers both with a 401. An optional one reads the first as nobody, and the
+ * second as a request that cannot be read: a client that sends a broken credential is told so, and is not let in as nobody.
+ */
+internal class NoCredential(val problems: List<Problem>) {
+    companion object {
+        val Absent = NoCredential(emptyList())
+    }
+}
 
 private const val AUTHORIZATION = "Authorization"
 
-// The one `Authorization` header, when it is of [scheme]. Two of them are not a credential: which would it be?
-private fun Incoming.authorization(scheme: String): String? {
-    val value = headers.all(AUTHORIZATION).singleOrNull()?.trim() ?: return null
-    return if (!value.startsWith("$scheme ", ignoreCase = true)) null else value.substring(scheme.length + 1).trim().ifEmpty { null }
+private fun unreadable(reason: String) = NoCredential(listOf(Problem(In.Header, AUTHORIZATION, false, reason)))
+
+/**
+ * The credential of the one `Authorization` header when it is of [scheme], or a [NoCredential]: absent when there is
+ * none of [scheme], and unreadable when it is empty or there are two headers. Which of two would it be?
+ */
+private fun Incoming.authorization(scheme: String): Any {
+    val values = headers.all(AUTHORIZATION)
+    if (values.isEmpty()) return NoCredential.Absent
+    if (values.size > 1) return unreadable("has ${values.size} values, and one is expected")
+    val value = values[0].trim()
+    // `Bearer`, alone, is a bearer credential that is empty. `Bearerish x` is of another scheme.
+    if (!value.startsWith(scheme, ignoreCase = true) || (value.length > scheme.length && value[scheme.length] != ' ')) return NoCredential.Absent
+    val credential = value.substring(scheme.length).trim()
+    return if (credential.isEmpty()) unreadable("has no credential after $scheme") else credential
 }
 
 private data object Bearer : Security<String, Security.Required>() {
@@ -97,10 +118,27 @@ private data object Bearer : Security<String, Security.Required>() {
     override val docs: List<Doc> get() = listOf(Doc(In.Header, AUTHORIZATION, "bearer token", true))
     override val challenge: String get() = "Bearer"
 
-    override fun read(message: Incoming): Any = message.authorization("Bearer") ?: NoCredential
+    // A token is token68 (RFC 6750, 2.1): `Bearer a b c` carries no token, and not the token `a b c`.
+    override fun read(message: Incoming): Any {
+        val token = message.authorization("Bearer")
+        return if (token !is String || token68(token)) token else unreadable("is not a bearer token")
+    }
 
     override fun write(credential: String, message: Outgoing) {
+        require(token68(credential)) { "A bearer token is letters, digits and -._~+/, then = for padding (RFC 6750, 2.1)." }
         message.headers.add(AUTHORIZATION, "Bearer $credential")
+    }
+
+    /** `1*( ALPHA / DIGIT / "-" / "." / "_" / "~" / "+" / "/" ) *"="` */
+    private fun token68(text: String): Boolean {
+        var end = text.length
+        while (end > 0 && text[end - 1] == '=') end--
+        if (end == 0) return false
+        for (index in 0 until end) {
+            val c = text[index]
+            if (!(c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "-._~+/")) return false
+        }
+        return true
     }
 
     override fun toString(): String = "bearer"
@@ -121,13 +159,18 @@ private data class Basic(val realm: String) : Security<BasicCredentials, Securit
     override val challenge: String get() = "Basic realm=\"${realm.replace("\\", "\\\\").replace("\"", "\\\"")}\", charset=\"UTF-8\""
 
     override fun read(message: Incoming): Any {
+        // Bytes that are not UTF-8 are no credentials: replaced by U+FFFD, two passwords would read as one.
+        val encoded = message.authorization("Basic")
+        if (encoded !is String) return encoded
         val text = try {
-            base64.decode(message.authorization("Basic") ?: return NoCredential).decodeToString()
+            base64.decode(encoded).decodeToString(throwOnInvalidSequence = true)
         } catch (_: IllegalArgumentException) {
-            return NoCredential
+            return unreadable("is not basic credentials in base64")
+        } catch (_: CharacterCodingException) {
+            return unreadable("is not basic credentials in UTF-8")
         }
         val colon = text.indexOf(':')
-        return if (colon < 0) NoCredential else BasicCredentials(text.substring(0, colon), text.substring(colon + 1))
+        return if (colon < 0) unreadable("is not basic credentials: no ':'") else BasicCredentials(text.substring(0, colon), text.substring(colon + 1))
     }
 
     override fun write(credential: BasicCredentials, message: Outgoing) {
@@ -152,8 +195,8 @@ private class ApiKey<C>(private val key: Parameter<C, InRequest>) : Security<C, 
 
     override fun read(message: Incoming): Any? = try {
         key.read(message)
-    } catch (_: Rejected) {
-        NoCredential
+    } catch (e: Rejected) {
+        if (e.problems.all { it.missing }) NoCredential.Absent else NoCredential(e.problems)
     }
 
     override fun write(credential: C, message: Outgoing) = key.write(credential, message)
@@ -240,7 +283,7 @@ private class With<A, B, C, K : Security.Kind>(
             null
         }
         // A caller without a credential is told that, and not what else its request lacks.
-        if (credential === NoCredential) return NoCredential
+        if (credential is NoCredential) return credential
         val value = try {
             part.read(message)
         } catch (e: Rejected) {
@@ -278,7 +321,12 @@ private class Maybe<C : Any, K : Security.Kind>(val security: Security<C, *>) : 
     override val docs: List<Doc> = security.docs.notRequired()
     override val challenge: String? get() = security.challenge
 
-    override fun read(message: Incoming): Any? = security.read(message).let { if (it === NoCredential) null else it }
+    override fun read(message: Incoming): Any? {
+        val credential = security.read(message)
+        if (credential !is NoCredential) return credential
+        if (credential.problems.isEmpty()) return null
+        throw Rejected(credential.problems)
+    }
 
     override fun write(credential: C?, message: Outgoing) {
         if (credential != null) security.write(credential, message)
@@ -311,7 +359,7 @@ private class Transformed<A, B, K : Security.Kind>(val security: Security<A, K>,
 
     override fun read(message: Incoming): Any? {
         val value = security.read(message)
-        if (value === NoCredential) return NoCredential
+        if (value is NoCredential) return value
         return try {
             @Suppress("UNCHECKED_CAST")
             to(value as A)
@@ -446,7 +494,7 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
                 throw Unreadable(e.problems)
             }
             // Only a security whose credential must be there reads none. Its authentication says which error answers that, or the plain 401 does.
-            if (credential === NoCredential) {
+            if (credential is NoCredential) {
                 if (unauthenticated == null) return@Route notLetIn
                 raise(unauthenticated())
             }
