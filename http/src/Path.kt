@@ -34,7 +34,12 @@ class Capture<A>(val name: String, internal val scalar: Scalar<A>) {
             @Suppress("UNCHECKED_CAST")
             if (parsed !== Refused) parsed as A else scalar.parse(In.Path, name, captures[name])
         },
-        { value, message -> message.captures[name] = scalar.render(value) },
+        { value, message ->
+            val segment = scalar.render(value)
+            // A server reads an empty segment as no capture: `/users/` is another path than the user "".
+            require(segment.isNotEmpty()) { "The capture {$name} is written as an empty segment, which is no capture." }
+            message.captures[name] = segment
+        },
     )
 }
 
@@ -75,6 +80,8 @@ sealed class Path<in F>(internal val segments: List<Any>) { // String | Capture<
         val parsed = if (keeps) arrayOfNulls<Any?>(names.size) else null
         for (capture in names.indices) {
             val segment = path[positions[capture]]
+            // `/users/` is not the user "": an empty segment is no capture, whatever its scalar takes.
+            if (segment.isEmpty()) return null
             val scalar = scalars[capture]
             val tryParse = scalar.tryParse
             if (tryParse == null) {
@@ -100,6 +107,7 @@ sealed class Path<in F>(internal val segments: List<Any>) { // String | Capture<
         }
         for (capture in positions.indices) {
             val segment = path[positions[capture]]
+            if (segment.isEmpty()) return false
             val scalar = scalars[capture]
             val tryParse = scalar.tryParse
             if (if (tryParse == null) !scalar.accepts(segment) else tryParse(segment) === Refused) return false

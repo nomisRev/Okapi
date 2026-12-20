@@ -4,6 +4,7 @@ import http.Method.GET
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class PathTest {
     private val user = "users" / Path.int("id")
@@ -21,6 +22,17 @@ class PathTest {
         assertEquals(mapOf("id" to "7", "slug" to "hello").hashCode(), captured.hashCode())
         assertEquals(null, captured["name"])
         assertEquals(emptyMap(), literal("users/active").match(listOf("users", "active")))
+    }
+
+    @Test
+    fun `an empty segment is no capture`() {
+        // `/users/` is not the user "", as `/users` is not: a rule in front of the server sees another path.
+        assertEquals(null, ("users" / Path.string("name")).match(listOf("users", "")))
+        assertEquals(false, ("users" / Path.string("name")).matches(listOf("users", "")))
+        assertEquals(null, ("users" / Path("name", Scalar("name", { it }, { it }))).match(listOf("users", "")))
+        // A client does not write one.
+        val get = Endpoint(GET, "users" / Path.string("name"), ok(json<String>()))
+        assertFailsWith<IllegalArgumentException> { get.encode("") }
     }
 
     @Test

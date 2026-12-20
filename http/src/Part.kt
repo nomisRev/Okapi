@@ -51,16 +51,20 @@ class Scalar<A> internal constructor(
         val boolean: Scalar<Boolean> = of("boolean", "a boolean") { it.toBooleanStrictOrNull() }
         val char: Scalar<Char> = of("character", "one character") { it.singleOrNull() }
 
-        val byte: Scalar<Byte> = of("byte", "a byte") { it.toByteOrNull() }
-        val short: Scalar<Short> = of("short", "a short") { it.toShortOrNull() }
-        val int: Scalar<Int> = of("integer", "an integer") { it.toIntOrNull() }
-        val long: Scalar<Long> = of("long", "a long") { it.toLongOrNull() }
-        val ubyte: Scalar<UByte> = of("unsigned byte", "an unsigned byte") { it.toUByteOrNull() }
-        val ushort: Scalar<UShort> = of("unsigned short", "an unsigned short") { it.toUShortOrNull() }
-        val uint: Scalar<UInt> = of("unsigned integer", "an unsigned integer") { it.toUIntOrNull() }
-        val ulong: Scalar<ULong> = of("unsigned long", "an unsigned long") { it.toULongOrNull() }
-        val float: Scalar<Float> = of("float", "a float") { it.toFloatOrNull() }
-        val double: Scalar<Double> = of("double", "a double") { it.toDoubleOrNull() }
+        // A number is read in the one spelling that it is written in: ASCII digits, a `-` for a negative, and no leading zero.
+        // `toIntOrNull` alone also takes `+12`, `012` and digits of other scripts, so `/users/12` would have four spellings.
+        val byte: Scalar<Byte> = of("byte", "a byte") { if (integer(it, signed = true)) it.toByteOrNull() else null }
+        val short: Scalar<Short> = of("short", "a short") { if (integer(it, signed = true)) it.toShortOrNull() else null }
+        val int: Scalar<Int> = of("integer", "an integer") { if (integer(it, signed = true)) it.toIntOrNull() else null }
+        val long: Scalar<Long> = of("long", "a long") { if (integer(it, signed = true)) it.toLongOrNull() else null }
+        val ubyte: Scalar<UByte> = of("unsigned byte", "an unsigned byte") { if (integer(it, signed = false)) it.toUByteOrNull() else null }
+        val ushort: Scalar<UShort> = of("unsigned short", "an unsigned short") { if (integer(it, signed = false)) it.toUShortOrNull() else null }
+        val uint: Scalar<UInt> = of("unsigned integer", "an unsigned integer") { if (integer(it, signed = false)) it.toUIntOrNull() else null }
+        val ulong: Scalar<ULong> = of("unsigned long", "an unsigned long") { if (integer(it, signed = false)) it.toULongOrNull() else null }
+
+        // A fraction is a JSON number (RFC 8259, 6), and finite: not `NaN`, `Infinity`, `1d`, `0x1p3` or ` 1`.
+        val float: Scalar<Float> = of("float", "a float") { if (number(it)) it.toFloatOrNull()?.takeIf(Float::isFinite) else null }
+        val double: Scalar<Double> = of("double", "a double") { if (number(it)) it.toDoubleOrNull()?.takeIf(Double::isFinite) else null }
 
         /** `123e4567-e89b-12d3-a456-426614174000` */
         val uuid: Scalar<Uuid> = of("uuid", "a UUID") { Uuid.parseOrNull(it) }
@@ -85,6 +89,37 @@ class Scalar<A> internal constructor(
             { it.name },
             { text -> entries.firstOrNull { it.name == text } ?: Refused },
         )
+
+        /** `0`, or a digit from 1 to 9 and more digits, after a `-` when [signed]. `-0` is not one: `0` is written `0`. */
+        private fun integer(text: String, signed: Boolean): Boolean {
+            val start = if (signed && text.startsWith('-')) 1 else 0
+            if (start == text.length) return false
+            if (text[start] == '0') return text.length == 1
+            for (index in start until text.length) if (text[index] !in '0'..'9') return false
+            return true
+        }
+
+        /** `-? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?` */
+        private fun number(text: String): Boolean {
+            var index = 0
+            fun digits(): Int {
+                val start = index
+                while (index < text.length && text[index] in '0'..'9') index++
+                return index - start
+            }
+            if (index < text.length && text[index] == '-') index++
+            if (index < text.length && text[index] == '0') index++ else if (digits() == 0) return false
+            if (index < text.length && text[index] == '.') {
+                index++
+                if (digits() == 0) return false
+            }
+            if (index < text.length && (text[index] == 'e' || text[index] == 'E')) {
+                index++
+                if (index < text.length && (text[index] == '+' || text[index] == '-')) index++
+                if (digits() == 0) return false
+            }
+            return index == text.length
+        }
 
         private fun <A : Any> of(type: String, what: String, parse: (String) -> A?): Scalar<A> =
             Scalar(type, { parse(it) ?: throw IllegalArgumentException("\"$it\" is not $what") }, { it.toString() }, { parse(it) ?: Refused })

@@ -197,7 +197,8 @@ class RoutesTest {
         // An escaped `/` stays in its segment (see `requestOrNull`): the capture gets it, and the path keeps its length.
         val server = routes(named("file", GET, "files" / Path.string("name")), byName)
         assertEquals("file", server.answer(GET, "files", "a/b"))
-        assertEquals("file", server.answer(GET, "files", ""))
+        // An empty segment is no capture: `/files/` is not the file "".
+        assertEquals("404", server.answer(GET, "files", ""))
         assertEquals("byName", server.answer(GET, "users", "ada lovelace"))
     }
 
