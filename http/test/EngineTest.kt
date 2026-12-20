@@ -26,6 +26,7 @@ class EngineTest {
     fun `a request reads back from the target that it writes`() {
         val requests = listOf(
             Request(GET, emptyList()),
+            Request(GET, listOf("")),
             Request(GET, listOf("users", "a b", "é✓", "x/y", "100%", "", "a+b", "😀")),
             Request(GET, listOf("users"), ["name" to "Ada L", "name" to "b&c=d", "empty" to "", "a+b" to "+ ?#", "é" to "✓😀"]),
         )

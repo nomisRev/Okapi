@@ -76,8 +76,10 @@ internal fun Headers.listed(name: String): List<String> =
  * engine must carry as it is; what an engine may change is left out, and the comments say why (docs/engines.md, 8).
  */
 internal val awkward: List<Request> = [
-    // Empty segments, inside and at both ends. `[""]` alone is left out: it is the target `/`, as `[]` is, and arrives as `[]`.
+    // Empty segments, inside and at both ends, and the path `/`.
     Request(POST, ["", "a", "", "b", ""]),
+    Request(POST, [""]),
+    Request(POST, []),
     // What a path escapes: `%`, `/`, `?`, `#`, a space, a `+`, a control character, non-ASCII and a surrogate pair.
     // `.` and `..` are left out: `fetch` removes them.
     Request(GET, ["%", "%25", "/", "?", "#", "a b", "a+b", "\u0001", "é", "日本", "😀", "..."]),

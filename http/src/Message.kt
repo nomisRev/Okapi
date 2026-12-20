@@ -182,14 +182,46 @@ fun originOrNull(scheme: Scheme, authority: String): Origin? {
  *   and an engine that was given none refuses it.
  * - A request that no engine carries has the origin that it was made with: none, for the request of a typed client.
  */
-data class Request(
+class Request(
     val method: Method,
-    val path: List<String>,
+    path: List<String>,
     val query: QueryParameters = QueryParameters.Empty,
     val headers: Headers = Headers.Empty,
     val body: Content = Content.Empty,
     val origin: Origin? = null,
-)
+) {
+    /**
+     * The segments of the path, unescaped: `/a/b%2Fc` is `["a", "b/c"]`, `/a/` is `["a", ""]` and `/` is `[]`.
+     * `[""]` is made `[]`: both are the target `/`, and one target has one path, so a request arrives as it was sent.
+     */
+    val path: List<String> = if (path.size == 1 && path[0].isEmpty()) [] else path
+
+    // Not a data class, which cannot change what its constructor is given. These are the members that one would have.
+
+    fun copy(
+        method: Method = this.method,
+        path: List<String> = this.path,
+        query: QueryParameters = this.query,
+        headers: Headers = this.headers,
+        body: Content = this.body,
+        origin: Origin? = this.origin,
+    ): Request = Request(method, path, query, headers, body, origin)
+
+    override fun equals(other: Any?): Boolean =
+        other is Request && method == other.method && path == other.path && query == other.query &&
+            headers == other.headers && body == other.body && origin == other.origin
+
+    override fun hashCode(): Int {
+        var hash = method.hashCode()
+        hash = 31 * hash + path.hashCode()
+        hash = 31 * hash + query.hashCode()
+        hash = 31 * hash + headers.hashCode()
+        hash = 31 * hash + body.hashCode()
+        return 31 * hash + origin.hashCode()
+    }
+
+    override fun toString(): String = "Request(method=$method, path=$path, query=$query, headers=$headers, body=$body, origin=$origin)"
+}
 
 /** A response. [status] is an `Int` at run time: see [Status]. */
 data class Response(val status: Status, val headers: Headers = Headers.Empty, val body: Content = Content.Empty)

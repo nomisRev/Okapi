@@ -106,7 +106,8 @@ class RoutesTest {
         val root = named("root", GET, "")
         val server = routes(root, byName)
         assertEquals("root", server.answer(GET))
-        assertEquals("404", server.answer(GET, ""))
+        // `[""]` is `[]`: both are the target `/`. A trailing slash elsewhere is a segment of its own.
+        assertEquals("root", server.answer(GET, ""))
     }
 
     @Test

@@ -43,7 +43,7 @@ A table states what "as it was sent" allows. Each exclusion has a comment next t
 
 ## Found
 
-- **`[""]` and `[]` are the same target.** Both are written as `/`, and `/` arrives as `[]`. So `Request` has two values for one target, and a round trip changes the request on every engine. Options: `Request` turns `[""]` into `[]`, or the docs say so. Until that is decided, the table leaves it out, with a comment.
+- **`[""]` and `[]` are the same target.** Both are written as `/`, and `/` arrives as `[]`. So `Request` had two values for one target, and a round trip changed the request on every engine. **Decided (2026-12-20):** `Request` turns `[""]` into `[]`, so one target has one path. `Request` is no longer a data class, because a data class cannot change what its constructor is given; `copy`, `equals`, `hashCode` and `toString` are written out. The table now sends both. A route for the root therefore answers `[""]` too. A trailing slash anywhere else is still a segment of its own: `/a/` is `["a", ""]`.
 
 ## Next
 
@@ -60,4 +60,4 @@ A table states what "as it was sent" allows. Each exclusion has a comment next t
 ## Done when
 
 - The response and chunk cases are in the table and pass on every engine.
-- The `[""]` question is decided.
+- ~~The `[""]` question is decided.~~ Done.
