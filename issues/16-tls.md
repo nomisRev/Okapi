@@ -55,6 +55,17 @@ test. Its certificates are in its sources, made once with `openssl`: a CA, a cer
 
 - [x] `Certificate` in `http`, and `TlsContract` with the certificates of the tests.
 - [x] Netty server and client, `TlsContract` passes. It found issue 17: the contract reads a request whole before answering until that is fixed.
-- [ ] Node and Deno servers, `TlsContract` passes in `http-fetch-live`.
-- [ ] `docs/engines.md` says what each engine does with TLS.
-- [ ] `http-jwt` fetches a key set over `https` with the Netty client, in a test.
+- [x] Node and Deno servers, `TlsContract` passes in `http-fetch-live`.
+- [x] `docs/engines.md` says what each engine does with TLS.
+- [x] `http-jwt` fetches a key set over `https` with the Netty client, in a test (`http-netty/test/JwksOverTlsTest.kt`).
+
+## Found while building (2026-12-20)
+
+- **Deno speaks HTTP/2 over TLS** with a client that offers it, as its own `fetch` does. A request of HTTP/2 has no
+  `Host`: it names its host in `:authority`, which Deno puts in the URL. Over TLS the origin is read from the URL when
+  there is no `Host`. A request of HTTP/1.1 without a `Host` over TLS then gets the address of the server as its origin,
+  where over `http` it gets none.
+- **Node's `fetch` trusts the CAs of the process.** `tls.getCACertificates('default')` says what the process trusts now,
+  so a test that adds a CA and takes it away again remembers what it trusted at first.
+- **The Netty client stopped sending a request when the answer came first**: issue 17.
+

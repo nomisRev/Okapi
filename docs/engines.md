@@ -390,7 +390,7 @@ its documentation.
 | Client gone cancels the exchange | yes | yes | yes | when the platform says so |
 | Stop with `grace` | yes | yes | yes | no: the platform ends the function |
 | Limits on time and size | none built | none built | none built | the platform's |
-| TLS | `tls = Certificate(…)`, PEM; the origin says `https` | not built | not built | the platform's |
+| TLS | `tls = Certificate(…)`, PEM; the origin says `https` | `tls = Certificate(…)`, a server of `node:https`, HTTP/1.1 | `tls = Certificate(…)`; HTTP/2 with a client that offers it, and its origin is read from `:authority` | the platform's |
 
 ### 8.2 Clients
 
@@ -513,7 +513,7 @@ Node and Deno through `http-fetch-live`.
 
 **Not built**
 
-- TLS on the Node and Deno servers ([issue 16](../issues/16-tls.md)).
+- Client certificates (mutual TLS), on any engine ([issue 16](../issues/16-tls.md)).
 - Timeouts: a slow client, an idle connection, a handler that takes too long. A handler sets its own with
   `withTimeout` (S11, second row).
 - A limit on the Netty client's pool, and a retry of a request that was sent on a connection the server had just

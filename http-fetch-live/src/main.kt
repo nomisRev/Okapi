@@ -1,6 +1,7 @@
 @file:OptIn(ExperimentalWasmJsInterop::class)
 
 import arrow.fx.coroutines.resourceScope
+import http.Certificate
 import http.HttpClient
 import http.HttpHandler
 import http.Method.GET
@@ -9,6 +10,8 @@ import http.Response
 import http.Status
 import http.engine.EndpointsContract
 import http.engine.SocketContract
+import http.engine.TestCertificates
+import http.engine.TlsContract
 import http.fetch.denoServer
 import http.fetch.fetchClient
 import http.fetch.nodeServer
@@ -54,6 +57,36 @@ private class Engine : SocketContract() {
     }
 }
 
+// What the client trusts, for the tests of TLS. Node's `fetch` trusts the CAs of the process, so they are changed for a test
+// and back; Deno's takes a client of its own, which trusts the CA of the tests besides the system's.
+private fun trustOnNode(ca: String?): Unit = js(
+    """void (() => {
+        const tls = process.getBuiltinModule('node:tls');
+        // What the process trusted at first: 'default' says what it trusts now, the CA of a test included.
+        globalThis.trustedAtFirst ??= tls.getCACertificates('default');
+        tls.setDefaultCACertificates(ca === null ? globalThis.trustedAtFirst : [...globalThis.trustedAtFirst, ca]);
+    })()""",
+)
+
+private fun fetchTrustingOnDeno(ca: String): JsAny = js(
+    "(() => { const client = Deno.createHttpClient({ caCerts: [ca] }); return (input, init) => fetch(input, { ...init, client }); })()",
+)
+
+private class Tls : TlsContract() {
+    override suspend fun <A> servedOverTls(handler: HttpHandler, certificate: Certificate, trusted: Boolean, block: suspend (HttpClient) -> A): A =
+        resourceScope {
+            val server = if (deno) denoServer(handler, host = "127.0.0.1", tls = certificate) else nodeServer(handler, host = "127.0.0.1", tls = certificate)
+            val origin = "https://127.0.0.1:${server.port}"
+            if (deno) block(fetchClient(origin, if (trusted) fetchTrustingOnDeno(TestCertificates.authority) else null))
+            else try {
+                trustOnNode(if (trusted) TestCertificates.authority else null)
+                block(fetchClient(origin))
+            } finally {
+                trustOnNode(null)
+            }
+        }
+}
+
 private class Endpoints : EndpointsContract() {
     override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A = resourceScope {
         val server = if (deno) denoServer(handler, host = "127.0.0.1") else nodeServer(handler, host = "127.0.0.1")
@@ -71,6 +104,7 @@ private fun refusesWithoutAnOrigin(): TestResult = runTest {
 fun main() {
     val engine = Engine()
     val endpoints = Endpoints()
+    val tls = Tls()
     val tests: List<Pair<String, () -> TestResult>> = listOf(
         "a request arrives as it was sent" to engine::`a request arrives as it was sent`,
         "a request with awkward parts arrives as it was sent" to engine::`a request with awkward parts arrives as it was sent`,
@@ -111,6 +145,9 @@ fun main() {
         "a secured endpoint lets in who its authentication lets in" to endpoints::`a secured endpoint lets in who its authentication lets in`,
         "a body over its limit is refused and the server goes on" to endpoints::`a body over its limit is refused and the server goes on`,
         "a request that cannot be read is told why" to endpoints::`a request that cannot be read is told why`,
+        "a request over TLS arrives as it was sent and its origin says https" to tls::`a request over TLS arrives as it was sent and its origin says https`,
+        "a client does not believe a server whose CA it does not trust" to tls::`a client does not believe a server whose CA it does not trust`,
+        "a client does not believe a certificate of another host" to tls::`a client does not believe a certificate of another host`,
     )
     GlobalScope.launch {
         println("${runtime()}: fetch, and the server of the runtime")

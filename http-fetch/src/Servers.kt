@@ -3,6 +3,7 @@
 package http.fetch
 
 import arrow.fx.coroutines.ResourceScope
+import http.Certificate
 import http.Connection
 import http.HttpHandler
 import http.Port
@@ -31,9 +32,9 @@ private fun import(module: String): Promise<JsAny?> = js("import(module)")
  * This is the way between the two. The body of the request is read when the handler asks, and what the handler leaves of it is dropped.
  * The body of the response is written when the connection takes it. A connection that ends aborts the signal of the request.
  */
-private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?) -> Promise<JsAny?>, port: Int, host: String): Promise<JsAny?> = js(
+private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?): Promise<JsAny?> = js(
     """new Promise((resolve, reject) => {
-        const server = http.createServer(async (req, res) => {
+        const listener = async (req, res) => {
             const controller = new AbortController();
             res.on('close', () => controller.abort());
             // What the handler leaves of the body of a request is dropped, so that the connection can go on. A megabyte of it, and no more.
@@ -91,7 +92,9 @@ private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?) -> Promi
             } finally {
                 drop();
             }
-        });
+        };
+        // `http` is `node:https` when there is a certificate, and its server takes it first.
+        const server = cert === null ? http.createServer(listener) : http.createServer({ cert, key }, listener);
         server.once('error', reject);
         server.listen(port, host, () => resolve(server));
     })""",
@@ -101,10 +104,10 @@ private fun peer(address: String?, port: Int): Connection? = if (address != null
 
 /**
  * The origin is read from the host that the request named, and not from its URL: the runtime gives a request that named none
- * the URL of the address that the server listens on. TLS is not built for these servers, so a request came over http.
+ * the URL of the address that the server listens on. Its scheme is what the server speaks.
  */
-private fun named(scope: CoroutineScope, handler: HttpHandler, request: JsAny, peer: Connection?, authority: String?): Promise<JsAny?> {
-    val origin = authority?.let { originOrNull(Scheme.Http, it.trim()) }
+private fun named(scope: CoroutineScope, handler: HttpHandler, request: JsAny, peer: Connection?, authority: String?, scheme: Scheme): Promise<JsAny?> {
+    val origin = authority?.let { originOrNull(scheme, it.trim()) }
     return if (authority != null && origin == null) refused(Status.BadRequest) else exchange(scope, handler, request, peer, origin)
 }
 
@@ -125,6 +128,7 @@ private fun closeConnections(server: JsAny): Unit = js("void server.closeAllConn
  *
  * Here [http.connection] knows the peer, and [http.Request.origin] is the host that the request named.
  * The request is still one that the runtime read first: see [fetchHandler] for what that takes away.
+ * With [tls] the server is one of `node:https`: it speaks only `https`, as the [Certificate] says it is.
  *
  * @param port `null` for any port that is free: [Server.port] says which.
  */
@@ -134,12 +138,15 @@ suspend fun ResourceScope.nodeServer(
     host: String = "0.0.0.0",
     context: CoroutineContext = EmptyCoroutineContext,
     grace: Duration = 5.seconds,
+    tls: Certificate? = null,
 ): Server {
+    val scheme = if (tls != null) Scheme.Https else Scheme.Http
     val exchanges = SupervisorJob()
     val scope = CoroutineScope(exchanges + context)
     val server = install({
-        val http = import("node:http").await()!!
-        listen(http, { request, address, from, authority -> named(scope, handler, request, peer(address, from), authority) }, port?.number ?: 0, host).await()!!
+        val http = import(if (tls != null) "node:https" else "node:http").await()!!
+        val listener = { request: JsAny, address: String?, from: Int, authority: String? -> named(scope, handler, request, peer(address, from), authority, scheme) }
+        listen(http, listener, port?.number ?: 0, host, tls?.chain, tls?.privateKey).await()!!
     }) { server, _ ->
         val closed = stopListening(server)
         withTimeoutOrNull(grace) { exchanges.children.toList().joinAll() }
@@ -150,8 +157,14 @@ suspend fun ResourceScope.nodeServer(
     return Server(Port(portOf(server)))
 }
 
-private fun serve(handler: (JsAny, String?, Int, String?) -> Promise<JsAny?>, port: Int, host: String): JsAny = js(
-    "Deno.serve({ port, hostname: host, onListen() {} }, (request, info) => handler(request, info.remoteAddr.hostname ?? null, info.remoteAddr.port ?? 0, request.headers.get('host')))",
+private fun serve(handler: (JsAny, String?, Int, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?): JsAny = js(
+    """Deno.serve(
+        cert === null ? { port, hostname: host, onListen() {} } : { port, hostname: host, cert, key, onListen() {} },
+        // Over TLS Deno speaks HTTP/2 with a client that offers it, and a request of HTTP/2 names its host in `:authority`,
+        // which is in its URL and not in a `Host`.
+        (request, info) => handler(request, info.remoteAddr.hostname ?? null, info.remoteAddr.port ?? 0,
+            request.headers.get('host') ?? (cert === null ? null : new URL(request.url).host)),
+    )""",
 )
 
 private fun denoPortOf(server: JsAny): Int = js("server.addr.port")
@@ -164,6 +177,7 @@ private fun shutdown(server: JsAny): Promise<JsAny?> = js("server.shutdown()")
  *
  * Here [http.connection] knows the peer, and [http.Request.origin] is the host that the request named:
  * Deno lets in a request of HTTP/1.1 that names none, and that one has no origin.
+ * With [tls] the server speaks only `https`, as the [Certificate] says it is.
  */
 suspend fun ResourceScope.denoServer(
     handler: HttpHandler,
@@ -171,11 +185,13 @@ suspend fun ResourceScope.denoServer(
     host: String = "0.0.0.0",
     context: CoroutineContext = EmptyCoroutineContext,
     grace: Duration = 5.seconds,
+    tls: Certificate? = null,
 ): Server {
+    val scheme = if (tls != null) Scheme.Https else Scheme.Http
     val exchanges = SupervisorJob()
     val scope = CoroutineScope(exchanges + context)
     val server = install({
-        serve({ request, address, from, authority -> named(scope, handler, request, peer(address, from), authority) }, port?.number ?: 0, host)
+        serve({ request, address, from, authority -> named(scope, handler, request, peer(address, from), authority, scheme) }, port?.number ?: 0, host, tls?.chain, tls?.privateKey)
     }) { server, _ ->
         val stopped = shutdown(server)
         withTimeoutOrNull(grace) { exchanges.children.toList().joinAll() }
