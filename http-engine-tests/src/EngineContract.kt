@@ -28,6 +28,12 @@ import http.discard
 import http.toByteString
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.flow.flowOn
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -63,6 +69,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.decodeToString
 import kotlinx.io.bytestring.encodeToByteString
+
+/** A dispatcher that is [inner], and that a test can tell from it. */
+internal class Marked(private val inner: CoroutineDispatcher) : CoroutineDispatcher() {
+    override fun dispatch(context: CoroutineContext, block: Runnable) = inner.dispatch(context, block)
+}
 
 /** An engine does not live in the virtual time of `runTest`: its timers and its threads are real. So is a test of it. */
 internal fun live(block: suspend CoroutineScope.() -> Unit): TestResult = runTest(timeout = 90.seconds) {
@@ -450,6 +461,76 @@ abstract class EngineContract {
             // The response is with the client: the engine ends the exchange a moment later.
             delay(200.milliseconds)
             assertFailsWith<IllegalStateException> { kept.await().toByteString() }
+        }
+    }
+
+    @Test
+    fun `a handler runs on the dispatcher in the context of its server`() = live {
+        val dispatcher = Marked(Dispatchers.Default)
+        served({ Response(Status.Ok, body = Content("${currentCoroutineContext()[ContinuationInterceptor] === dispatcher}")) }, context = dispatcher) { http ->
+            assertEquals("true", http(Request(GET, ["x"])).body.decodeToString())
+        }
+    }
+
+    @Test
+    fun `a context that a handler sets covers its call and not the stream of its response`() = live {
+        suspend fun name() = (currentCoroutineContext()[CoroutineName]?.name ?: "none").encodeToByteString()
+        served({ request ->
+            withContext(CoroutineName("handler")) {
+                val stream = flow { emit(name()) }
+                Response(Status.Ok, body = Content(if (request.path.single() == "on") stream.flowOn(CoroutineName("stream")) else stream))
+            }
+        }) { http ->
+            assertEquals("none", http(Request(GET, ["off"])).body.decodeToString())
+            assertEquals("stream", http(Request(GET, ["on"])).body.decodeToString())
+        }
+    }
+
+    @Test
+    fun `a handler that times out by itself is answered with 500`() = live {
+        val reported = CompletableDeferred<Throwable>()
+        served({ withTimeout(10.milliseconds) { awaitCancellation() } }, context = CoroutineExceptionHandler { _, failure -> reported.complete(failure) }) { http ->
+            assertEquals(Status.InternalServerError, http(Request(GET, ["x"])).status)
+        }
+        val failure = reported.await()
+        assertTrue(failure is IllegalStateException && failure.cause is CancellationException, "$failure")
+    }
+
+    @Test
+    fun `a body of at most 64 KiB whose length is said arrives whole`() = live {
+        served({ request ->
+            // A request that a `fetch` hands to a function in memory, as the tests in a browser do, says no length.
+            val whole = request.body is Content.Bytes || "Content-Length" !in request.headers
+            Response(Status.Ok, body = if (whole) Content(bytes(64 * 1024)) else Content("a stream"))
+        }) { http ->
+            val whole = http.exchange(Request(POST, ["x"], body = Content(bytes(64 * 1024)))) { response -> response.body is Content.Bytes && response.body.toByteString().size == 64 * 1024 }
+            assertTrue(whole)
+        }
+    }
+
+    @Test
+    fun `a streamed body is collected once`() = live {
+        served({ request ->
+            request.body.chunks().collect { }
+            val again = runCatching { request.body.chunks().collect { } }.exceptionOrNull()
+            Response(Status.Ok, body = Content(flowOf("${again is IllegalStateException}".encodeToByteString())))
+        }) { http ->
+            http.exchange(Request(POST, ["x"], body = Content(flowOf("a body".encodeToByteString())))) { response ->
+                val streamed = response.body is Content.Stream
+                assertEquals("true", response.body.chunks().let { Content(it) }.decodeToString())
+                // A body that arrived with its head may be handed over whole (B1), and that one is read as often as it is asked.
+                if (streamed) assertFailsWith<IllegalStateException> { response.body.chunks().collect { } }
+            }
+        }
+    }
+
+    @Test
+    fun `a response of 204 or 304 has no body whatever the handler answered`() = live {
+        served({ request -> Response(Status(request.path.single().toInt()), body = Content("a body")) }) { http ->
+            for (code in [204, 304, 204]) {
+                val response = http(Request(GET, ["$code"]))
+                assertEquals(code to "", response.status.code to response.body.decodeToString())
+            }
         }
     }
 

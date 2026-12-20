@@ -34,6 +34,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.io.bytestring.ByteString
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -256,6 +258,73 @@ class NettyServerTest {
         // (RFC 9112, 9.6). A client that sent one asks again (RFC 9112, 9.3.2).
         assertTrue("<1>" in answer && "connection: close" in answer.lowercase(), answer)
         assertTrue("<2>" !in answer, answer)
+    }
+
+    @Test
+    fun `an exchange that outlasts the grace of a stopping server is cancelled`() = live {
+        val arrived = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val waiting: HttpHandler = {
+            arrived.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.complete(Unit)
+            }
+        }
+        val outer = this
+        resourceScope {
+            val clients = this
+            resourceScope {
+                val server = nettyServer(waiting, host = "127.0.0.1", grace = 200.milliseconds)
+                val http = clients.nettyClient("http://127.0.0.1:${server.port}")
+                outer.launch { runCatching { http(Request(GET, listOf("x"))) } }
+                arrived.await()
+            }
+            // The scope of the server has ended: the exchange was cancelled after its grace, and waited for.
+            assertTrue(cancelled.isCompleted)
+        }
+    }
+
+    @Test
+    fun `cancelling the code that started a server reaches its handlers only after grace`() = live {
+        val arrived = CompletableDeferred<Unit>()
+        val slow: HttpHandler = {
+            arrived.complete(Unit)
+            delay(300.milliseconds)
+            Response(Status.Ok, body = Content("done"))
+        }
+        resourceScope {
+            val port = CompletableDeferred<Port>()
+            val starter = launch {
+                resourceScope {
+                    port.complete(nettyServer(slow, host = "127.0.0.1").port)
+                    awaitCancellation()
+                }
+            }
+            val http = nettyClient("http://127.0.0.1:${port.await()}")
+            val answer = async { http(Request(GET, listOf("slow"))).body.decodeToString() }
+            arrived.await()
+            starter.cancel()
+            // S5: the handler is not a child of the starter. It is let finish, within the grace of the stop.
+            assertEquals("done", answer.await())
+            starter.join()
+        }
+    }
+
+    @Test
+    fun `what a handler leaves of a request is dropped and the connection goes on`() = live {
+        val ports = java.util.concurrent.CopyOnWriteArrayList<Port?>()
+        resourceScope {
+            // The handler answers at once, and reads nothing of the body.
+            val server = nettyServer({ ports += connection()?.port; Response(Status.Ok) }, host = "127.0.0.1")
+            val http = nettyClient("http://127.0.0.1:${server.port}")
+            // Half a megabyte is under the 1 MiB that is dropped: the connection goes on.
+            assertEquals(Status.Ok, http(Request(POST, listOf("a"), body = Content(ByteString(ByteArray(512 * 1024))))).status)
+            assertEquals(Status.Ok, http(Request(GET, listOf("b"))).status)
+        }
+        assertEquals(2, ports.size, "$ports")
+        assertEquals(ports[0], ports[1], "$ports")
     }
 
     @Test

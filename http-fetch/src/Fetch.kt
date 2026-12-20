@@ -138,15 +138,16 @@ private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): 
         when {
             stream == null -> Content.Empty.also { sending.cancel() }
             length != null && length <= WHOLE_AT_MOST -> whole(answered) { abort(controller) }.also { sending.cancel() }
-            else -> Content.Stream(length, flow {
+            else -> Arriving(stream).let { arriving -> Content.Stream(length, flow {
                 try {
-                    Arriving(stream).chunks.collect { emit(it) }
+                    // One for the response: a second collection is refused by it (B2).
+                    arriving.chunks.collect { emit(it) }
                 } catch (e: ConnectionFailed) {
                     throw failed ?: e
                 } finally {
                     sending.cancel()
                 }
-            })
+            }) }
         }
     } catch (e: ConnectionFailed) {
         sending.cancel()
@@ -252,10 +253,12 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
                 else -> {
                     // Read ahead, as Netty does: a runtime that reads a connection only for a reader (Deno) does not see a client leave otherwise.
                     val ahead = readAhead(stream, WHOLE_AT_MOST.toInt()) { exchange?.cancel(CancellationException("The client is gone")) }
+                    // One for the exchange: a second collection is refused by it (B2).
+                    val arriving = Arriving(ahead)
                     Content.Stream(length, flow {
                         check(!answered) { over }
                         try {
-                            Arriving(ahead).chunks.collect { check(!answered) { over }; emit(it) }
+                            arriving.chunks.collect { check(!answered) { over }; emit(it) }
                         } catch (e: ConnectionFailed) {
                             throw gone(e)
                         }

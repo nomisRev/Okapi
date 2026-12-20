@@ -479,16 +479,16 @@ Node and Deno through `http-fetch-live`.
 | Rule | Test |
 |---|---|
 | S1 | every test of the contract starts and stops a server |
-| S2 | NS `a server that stops lets the exchange it is in end`, `a request whose body arrives while the server stops is answered`, `a request that waits behind one answered while the server stops is not taken`; `http-fetch-live` `a request that arrives while the server stops is answered or not taken`. Cancelling after `grace`: **no test** |
+| S2 | NS `a server that stops lets the exchange it is in end`, `a request whose body arrives while the server stops is answered`, `a request that waits behind one answered while the server stops is not taken`, `an exchange that outlasts the grace of a stopping server is cancelled`; `http-fetch-live` `a request that arrives while the server stops is answered or not taken` |
 | S3 | EC `the stream of a response is collected in the coroutine that called the handler` |
 | S4 | EC `a handler that fails is answered with 500 and the server goes on`; FE `a handler that fails ends neither the other exchanges nor the scope it was given` |
-| S5 | **no test** |
+| S5 | NS `cancelling the code that started a server reaches its handlers only after grace` |
 | S6 | NS `requests that do not wait for their responses are answered in their order`, `a thousand requests in one write are a thousand responses`; EC `requests at the same time are each answered` |
-| S7 | EC `a handler that fails is answered with 500 and the server goes on` (the handler of exceptions in `context`); a dispatcher in `context`: **no test** |
-| S8 | **no test** |
+| S7 | EC `a handler that fails is answered with 500 and the server goes on` (the handler of exceptions in `context`), `a handler runs on the dispatcher in the context of its server` |
+| S8 | EC `a context that a handler sets covers its call and not the stream of its response` |
 | S9 | EC `a client that goes away cancels the handler`, `a client that goes away while its body is unread cancels the handler`, `a stream that its reader leaves is stopped` |
 | S10 | not testable: a property of coroutines |
-| S11 | EC `a handler that fails is answered with 500 and the server goes on`, `a stream that fails ends the response and the client is told`, `a stream of a response that is not as long as it says ends the response`. A cancellation of the handler's own: **no test** |
+| S11 | EC `a handler that fails is answered with 500 and the server goes on`, `a stream that fails ends the response and the client is told`, `a stream of a response that is not as long as it says ends the response`, `a handler that times out by itself is answered with 500`, `a handler that answers 1xx is answered with 500` |
 | S12 | `EndpointsContract`: `a request that cannot be read is told why`, `a body over its limit is refused and the server goes on` |
 | S13 | NS `a request that cannot be read is refused before the handler`, `a request of HTTP 1_1 names its host once and the handler is told which`; ET `a target that cannot be read is no request`; `http-fetch-live` `a target that is not a path is refused before the handler`, on Node and Deno |
 | C1 | every test of the contract ends the scope of its client |
@@ -498,12 +498,12 @@ Node and Deno through `http-fetch-live`.
 | C5 | EC `a stream that its reader leaves is stopped`; SC `a connection is used again for a request after the one it was opened for`; NS `requests after each other go over one connection` |
 | C6 | EC `a response that is asked for whole is read to its end`, `a stream that its block does not read is given back when the block ends`, `a stream that is carried out of its block is over`, `a block that is cancelled gives its stream back`; CT `a block that does not read its stream gives it back when it ends`, `a collection that goes on after its block is ended with it`, `a response that a middleware forgets is given back when its call ends`, `a middleware that calls on from a coroutine of its own is told so` |
 | C7 | CT `a stream is given to a block and is read inside it`, `an error of the endpoint is raised before the block`, `a response with a stream inside is read in a block too`, `a secured endpoint with a stream takes a block as well`; `EndpointsContract` `a stream of values arrives while it is produced`; OT `the body of a response that is not read is left` |
-| B1 | EC `a body of megabytes arrives whole in both directions`. The 64 KiB boundary: **no test** |
-| B2 | **no test** |
+| B1 | EC `a body of megabytes arrives whole in both directions`, `a body of at most 64 KiB whose length is said arrives whole` |
+| B2 | EC `a streamed body is collected once` |
 | B3 | NS `a body in chunks and a body that waits for 100 Continue are read`, `a stream to HTTP 1_0 ends where the connection ends`; EC `a stream of a response that is not as long as it says ends the response`, `a stream of a request that is not as long as it says fails the call` |
 | B4 | EC `a stream is sent as it is produced`, `a reader that waits holds the writer back` |
-| B5 | EC `every method arrives and a response to HEAD has no body`, `a response of 205 has no content whatever the handler answered`, `a handler that answers 1xx is answered with 500`; NS `a response of 205 is sent without content`, `a request of HTTP 1_0 that asks to keep its connection is told it is kept` |
-| B6 | `EndpointsContract` `a body over its limit is refused and the server goes on`; EC `a request body that is collected after its response was sent fails`. The 1 MiB boundary: **no test** |
+| B5 | EC `every method arrives and a response to HEAD has no body`, `a response of 205 has no content whatever the handler answered`, `a handler that answers 1xx is answered with 500`, `a response of 204 or 304 has no body whatever the handler answered`; NS `a response of 205 is sent without content`, `a request of HTTP 1_0 that asks to keep its connection is told it is kept` |
+| B6 | `EndpointsContract` `a body over its limit is refused and the server goes on`; EC `a request body that is collected after its response was sent fails`. NS `what a handler leaves of a request is dropped and the connection goes on`. Past 1 MiB: **no test** (issue 11) |
 | B7 | MT, all three tests; EC `a streamed response that is let go of is given back at once` |
 | H1 | EC `the headers of the framing are the engine's`; ET `the headers of the framing are the same ones in any case` |
 | H2 | EC `a header that is sent twice arrives with both of its values` |
