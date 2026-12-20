@@ -57,6 +57,13 @@ class StreamTest {
         // A comment, a field that is not the data, data over two lines, data without a space, and an event that is never ended.
         val stream = ": hello\n\nevent: tick\nid: 7\ndata: one\n\ndata: two\ndata:lines\n\nretry: 5\n\ndata\n\ndata: lost"
         for (chunks in cuts(stream.encodeToByteString())) assertEquals(listOf("one", "two\nlines", ""), chunks.splitEvents().toList())
+        // A line ends in `\r\n`, `\n` or a lone `\r`, wherever the network cut them.
+        for (ends in listOf("\r\n", "\r")) {
+            for (chunks in cuts(stream.replace("\n", ends).encodeToByteString())) assertEquals(listOf("one", "two\nlines", ""), chunks.splitEvents().toList(), ends)
+        }
+        for (chunks in cuts("data: 1\r\rdata: 2\r\n\ndata: 3\n\r".encodeToByteString())) assertEquals(listOf("1", "2", "3"), chunks.splitEvents().toList())
+        // A line of NDJSON ends in `\n` alone.
+        assertEquals(listOf("a\rb", "c"), flowOf("a\rb\r\nc".encodeToByteString()).splitLines().toList())
         // A value that the format prints over more than one line is still one event.
         val pretty = Format(MediaType.Application.Json, Json { prettyPrint = true })
         val written = pretty.events<Token>().sent(flowOf(Token("a", 1)))

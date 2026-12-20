@@ -54,36 +54,53 @@ internal class Streamed<A>(
 fun stream(mediaType: MediaType = MediaType.Application.OctetStream): Part<Flow<ByteString>, Anywhere> = Streamed(mediaType, { it }, { it })
 
 private const val NEWLINE = '\n'.code.toByte()
+private const val RETURN = '\r'.code.toByte()
 
 /**
- * The lines of a stream, without their end: `\n`, or `\r\n`.
- * The cut is made on bytes, and the byte of `\n` is never a part of another character in UTF-8:
+ * The lines of a stream, without their end: `\n`, or `\r\n`, and a lone `\r` too when [loneReturn] (an event stream allows it).
+ * The cut is made on bytes, and the bytes of `\n` and `\r` are never a part of another character in UTF-8:
  * a character that the network cut in two is whole again before it is decoded.
  * A line of more than [limit] bytes is refused, so that a stream without a line end is not read into memory.
  */
-internal fun Flow<ByteString>.splitLines(limit: Long = Body.DEFAULT_LIMIT): Flow<String> = flow {
+internal fun Flow<ByteString>.splitLines(limit: Long = Body.DEFAULT_LIMIT, loneReturn: Boolean = false): Flow<String> = flow {
     var rest = ByteStringBuilder()
+    // The last line ended in `\r` at the end of a chunk: a `\n` that starts the next one is the same line end.
+    var afterReturn = false
     fun line(): String = rest.toByteString().decodeToString().removeSuffix("\r").also { rest = ByteStringBuilder() }
+    fun end(chunk: ByteString, from: Int): Int {
+        for (index in from until chunk.size) if (chunk[index] == NEWLINE || (loneReturn && chunk[index] == RETURN)) return index
+        return -1
+    }
     collect { chunk ->
         var start = 0
+        if (afterReturn && chunk.size > 0) {
+            if (chunk[0] == NEWLINE) start = 1
+            afterReturn = false
+        }
         while (true) {
-            val end = chunk.indexOf(NEWLINE, start)
+            val end = end(chunk, start)
             val upTo = if (end < 0) chunk.size else end
             require(rest.size + (upTo - start).toLong() <= limit) { "a line is longer than $limit bytes" }
             if (upTo > start) rest.append(chunk.substring(start, upTo))
             if (end < 0) break
             emit(line())
             start = end + 1
+            if (chunk[end] == RETURN) {
+                if (start == chunk.size) afterReturn = true else if (chunk[start] == NEWLINE) start++
+            }
         }
     }
     if (rest.size > 0) emit(line())
 }
 
-/** The events of `text/event-stream`: the `data` lines up to an empty line, joined by `\n`. A line that starts with `:` is a comment. */
+/**
+ * The events of `text/event-stream`: the `data` lines up to an empty line, joined by `\n`. A line that starts with `:` is a comment.
+ * A line ends in `\r\n`, `\n` or `\r`. An event with a `data` line that is empty is the event `""`, as in a browser (WHATWG, 9.2.6).
+ */
 internal fun Flow<ByteString>.splitEvents(limit: Long = Body.DEFAULT_LIMIT): Flow<String> = flow {
     val data = ArrayList<String>()
     var size = 0L
-    splitLines(limit).collect { line ->
+    splitLines(limit, loneReturn = true).collect { line ->
         when {
             line.isEmpty() -> if (data.isNotEmpty()) {
                 emit(data.joinToString("\n"))
