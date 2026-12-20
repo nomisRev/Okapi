@@ -181,4 +181,23 @@ class GeneratorTest {
         val id = Parts.Id(value = Query.int("id"))
         """,
     )
+
+    @Test
+    fun `a property named like a package it calls`() = compiles(
+        """
+        @Parts
+        data class Named(val http: Int, val probe: Int, val kotlin: Int, val record: Int)
+
+        @Cases
+        sealed interface Answer {
+            data class Http(val probe: Int) : Answer
+            data object Probe : Answer
+            data object Kotlin : Answer
+            data object OneOf : Answer
+            data object Only : Answer
+        }
+
+        val named = Parts.Named(http = Query.int("a"), probe = Query.int("b"), kotlin = Query.int("c"), record = Query.int("d"))
+        """,
+    )
 }

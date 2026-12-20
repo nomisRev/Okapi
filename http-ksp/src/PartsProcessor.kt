@@ -67,11 +67,11 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
         val types = parameters.map { it.type.resolve().render() }
         val signature = names.zip(types).joinToString { (name, type) -> "$name: http.Part<$type, W>" }
         val build = types.withIndex().joinToString { (index, type) -> "it[$index] as $type" }
-        write(type, "PartsOf", "UNCHECKED_CAST") {
+        write(type, "PartsOf", listOf("http.record", "$name as Record"), "UNCHECKED_CAST") {
             "@http.PartsConstructor\n" +
                 "${visibility}fun <W : http.InRequest> ${receiver(type)}.${type.simpleName.asString()}($signature): http.Part<$name, W> =\n" +
-                "    http.record(\"${flat(type).replace('_', '.')}\", listOf(${parameters.joinToString { "\"${it.name!!.asString()}\"" }}), " +
-                "listOf(${names.joinToString()}), { arrayOf(${names.joinToString { "it.$it" }}) }) { $name($build) }\n"
+                "    record(\"${flat(type).replace('_', '.')}\", listOf(${parameters.joinToString { "\"${it.name!!.asString()}\"" }}), " +
+                "listOf(${names.joinToString()}), { arrayOf(${names.joinToString { "it.$it" }}) }) { Record($build) }\n"
         }
     }
 
@@ -97,23 +97,31 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
             "${parameters[index]}: http.Case<${if (isObject(index)) "kotlin.Unit" else names[index]}>"
         }
         val cases = subclasses.indices.joinToString { index ->
-            if (isObject(index)) "http.only(${parameters[index]}, ${names[index]})" else parameters[index]
+            if (isObject(index)) "only(${parameters[index]}, Case$index)" else parameters[index]
         }
         val branches = names.withIndex().joinToString("\n") { (index, subclass) -> "            is $subclass -> $index" }
-        write(type, "CasesOf") {
+        val objects = subclasses.indices.filter(::isObject).map { index -> "${names[index]} as Case$index" }
+        write(type, "CasesOf", listOf("http.oneOf", "http.only") + objects) {
             "${visibility}fun http.Cases.Companion.${type.simpleName.asString()}($signature): http.Output<$name> =\n" +
-                "    http.oneOf(listOf($cases)) {\n        when (it) {\n$branches\n        }\n    }\n"
+                "    oneOf(listOf($cases)) {\n        when (it) {\n$branches\n        }\n    }\n"
         }
         subclasses.forEach { record(it, asked = false) }
     }
 
-    private fun write(type: KSClassDeclaration, prefix: String, vararg suppress: String, function: () -> String) {
+    /**
+     * The generated function has a parameter for each property or case, and a parameter hides a package or a value of
+     * the same name: a property `http` hides `http.record`. So what the body calls or names is imported, under a name
+     * that a parameter cannot hide: a call is resolved past a parameter that cannot be called, and the alias of an
+     * object starts with a capital letter, where a case does not. Types stay qualified: a parameter hides no type.
+     */
+    private fun write(type: KSClassDeclaration, prefix: String, imports: List<String>, vararg suppress: String, function: () -> String) {
         val packageName = type.packageName.asString()
         generator.createNewFile(Dependencies(false, type.containingFile!!), packageName, prefix + flat(type)).bufferedWriter().use {
             val suppressed = (suppress.toList() + listOf("FunctionName", "UnusedReceiverParameter", "RedundantVisibilityModifier", "RemoveRedundantQualifierName"))
             it.write("// Generated from ${type.qualifiedName!!.asString()}. Do not edit.\n")
             it.write("@file:OptIn(http.GeneratedApi::class)\n@file:Suppress(${suppressed.joinToString { name -> "\"$name\"" }})\n\n")
             if (packageName.isNotEmpty()) it.write("package $packageName\n\n")
+            it.write(imports.joinToString("") { name -> "import $name\n" } + "\n")
             it.write(function())
         }
     }
