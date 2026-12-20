@@ -94,6 +94,7 @@ class RoutesTest {
         val server = routes(byId, byName)
         assertEquals("byId", server.answer(GET, "users", "7"))
         assertEquals("byName", server.answer(GET, "users", "ada"))
+        // Not a 400: the type of a capture is part of the address, so `/users/ada` is a path that this server does not have.
         assertEquals("404", routes(byId).answer(GET, "users", "ada"))
     }
 
