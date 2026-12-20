@@ -2,6 +2,8 @@ package experiment
 
 import http.Method
 import http.Request
+import http.around
+import http.routes
 import java.lang.management.ManagementFactory
 
 @Volatile private var sink: Any? = null
@@ -32,6 +34,9 @@ private inline fun measure(iterations: Int, op: () -> Any?): Measured {
  * - `first`: the whole table, asked for its first route.
  * - `all`: the whole table, asked for each of its routes in turn.
  * - `miss`: the whole table, asked for a path that no route has: 404.
+ * - `around`: the whole table with every route inside a middleware that does nothing, asked for each route in turn.
+ * - `fall`: `/users/{id: Int}` and `/users/{name}`, asked for `/users/ada`: the `Int` refuses it first.
+ * - `caps`: `/a/{w: Int}/b/{x: Int}/c/{y}/d/{z}` alone, asked for it: what four captures cost.
  */
 private fun run(name: String, iterations: Int) {
     val lines = table(name)
@@ -39,12 +44,21 @@ private fun run(name: String, iterations: Int) {
     val whole = server(lines)
     val one = server(lines.take(1))
     val nowhere = Request(Method.GET, listOf("nowhere", "at", "all"))
+    val wrapped = routes(lines.mapIndexed { index, line -> route(line, index.toString()).around { { next -> next } } })
+    val users = listOf(Line(Method.GET, listOf("users", "{id:int}")), Line(Method.GET, listOf("users", "{name:string}")))
+    val fall = server(users)
+    val ada = Request(Method.GET, listOf("users", "ada"))
+    val four = Line(Method.GET, listOf("a", "{w:int}", "b", "{x:int}", "c", "{y:string}", "d", "{z:string}"))
+    val caps = server(listOf(four))
     var next = 0
     val results = listOf(
         "one" to measure(iterations) { one.now(requests[0]) },
         "first" to measure(iterations) { whole.now(requests[0]) },
         "all" to measure(iterations) { whole.now(requests[next]).also { next = (next + 1) % requests.size } },
         "miss" to measure(iterations) { whole.now(nowhere) },
+        "around" to measure(iterations) { wrapped.now(requests[next]).also { next = (next + 1) % requests.size } },
+        "fall" to measure(iterations) { fall.now(ada) },
+        "caps" to measure(iterations) { caps.now(four.request) },
     )
     // One line per scenario, for the table in README.md: table, routes, scenario, ns, bytes.
     for ((scenario, m) in results) println(String.format(java.util.Locale.ROOT, "%-9s %4d %-6s %9.1f ns %7.0f B", name, lines.size, scenario, m.nanos, m.bytes))

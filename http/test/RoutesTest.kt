@@ -101,6 +101,16 @@ class RoutesTest {
     }
 
     @Test
+    fun `a transform that refuses a segment passes it on and one that reads it as null keeps it`() = runTest {
+        val positive = named("positive", GET, "users" / Path.int("id").transform({ require(it > 0); it }, { it }))
+        val server = routes(positive, byName)
+        assertEquals("positive", server.answer(GET, "users", "7"))
+        assertEquals("byName", server.answer(GET, "users", "-7"))
+        val none = Path.string("tag").transform({ it.takeIf { tag -> tag != "none" } }, { it ?: "none" })
+        assertEquals("tagged", routes(named("tagged", GET, "tags" / none)).answer(GET, "tags", "none"))
+    }
+
+    @Test
     fun `a route that matches answers even when it cannot read the request`() = runTest {
         // The path is matched, so the request is for this route: a query that is missing is a 400, and the next route is not asked.
         val paged = Endpoint(GET, "users" / Path.int("id"), ok(text())) { id -> Parts.Pair(id, Query.int("page")) }.server { "paged" }

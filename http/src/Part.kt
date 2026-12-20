@@ -9,20 +9,45 @@ import kotlin.uuid.Uuid
 // A part is spelled as the place it sits in, the type, and the name: `Query.int("page")`.
 
 /** A value that fits in one string: a segment of a path, a query value, a header value. */
-class Scalar<A>(val type: String, val parse: (String) -> A, val render: (A) -> String) {
+class Scalar<A> internal constructor(
+    val type: String,
+    val parse: (String) -> A,
+    val render: (A) -> String,
+    // [parse] without the exception: the value, or [Refused]. A router asks it of a segment that may be another path,
+    // where a capture that does not parse is common and an exception records its stack. `null` for a scalar of your own:
+    // then [accepts] catches. [Refused] and not `null`, since a transform can read a segment as `null`.
+    internal val tryParse: ((String) -> Any?)?,
+) {
+    constructor(type: String, parse: (String) -> A, render: (A) -> String) : this(type, parse, render, null)
+
     /**
      * The same string, seen as another type: `Scalar.string.transform(::Owner, Owner::value)`.
      * [to] may throw [IllegalArgumentException] to refuse a value, so a `require` in the class does it.
      * What is written is read back when `to(from(b)) == b`.
      */
-    fun <B> transform(to: (A) -> B, from: (B) -> A): Scalar<B> = Scalar(type, { to(parse(it)) }, { render(from(it)) })
+    fun <B> transform(to: (A) -> B, from: (B) -> A): Scalar<B> = Scalar(
+        type,
+        { to(parse(it)) },
+        { render(from(it)) },
+        tryParse?.let { inner ->
+            { text ->
+                val value = inner(text)
+                @Suppress("UNCHECKED_CAST")
+                if (value === Refused) Refused else try {
+                    to(value as A)
+                } catch (_: IllegalArgumentException) {
+                    Refused
+                }
+            }
+        },
+    )
 
     @Deprecated("A scalar is parsed and rendered, so $BOTH_DIRECTIONS", level = DeprecationLevel.ERROR)
     fun <B> map(to: (A) -> B): Scalar<B> = throw UnsupportedOperationException()
 
     /** The types of the standard library that fit in one string. The message of a value that does not parse is the same on every platform. */
     companion object {
-        val string: Scalar<String> = Scalar("string", { it }, { it })
+        val string: Scalar<String> = Scalar("string", { it }, { it }, { it })
         val boolean: Scalar<Boolean> = of("boolean", "a boolean") { it.toBooleanStrictOrNull() }
         val char: Scalar<Char> = of("character", "one character") { it.singleOrNull() }
 
@@ -38,16 +63,17 @@ class Scalar<A>(val type: String, val parse: (String) -> A, val render: (A) -> S
         val double: Scalar<Double> = of("double", "a double") { it.toDoubleOrNull() }
 
         /** `123e4567-e89b-12d3-a456-426614174000` */
-        val uuid: Scalar<Uuid> = of("uuid", "a UUID") { orNull { Uuid.parse(it) } }
+        val uuid: Scalar<Uuid> = of("uuid", "a UUID") { Uuid.parseOrNull(it) }
 
         /** ISO 8601: `2026-12-19T10:15:30Z` */
-        val instant: Scalar<Instant> = of("instant", "an instant") { orNull { Instant.parse(it) } }
+        val instant: Scalar<Instant> = of("instant", "an instant") { Instant.parseOrNull(it) }
 
         /** ISO 8601: `PT1H30M` */
         val duration: Scalar<Duration> = Scalar(
             "duration",
             { Duration.parseIsoStringOrNull(it) ?: throw IllegalArgumentException("\"$it\" is not a duration") },
             { it.toIsoString() },
+            { Duration.parseIsoStringOrNull(it) ?: Refused },
         )
 
         /** An enum, by the name of its entry: `Scalar.enum<Sort>()`. */
@@ -57,16 +83,11 @@ class Scalar<A>(val type: String, val parse: (String) -> A, val render: (A) -> S
             entries.joinToString(" | ") { it.name },
             { text -> entries.firstOrNull { it.name == text } ?: throw IllegalArgumentException("\"$text\" is not one of ${entries.joinToString { it.name }}") },
             { it.name },
+            { text -> entries.firstOrNull { it.name == text } ?: Refused },
         )
 
         private fun <A : Any> of(type: String, what: String, parse: (String) -> A?): Scalar<A> =
-            Scalar(type, { parse(it) ?: throw IllegalArgumentException("\"$it\" is not $what") }, { it.toString() })
-
-        private inline fun <A> orNull(parse: () -> A): A? = try {
-            parse()
-        } catch (_: IllegalArgumentException) {
-            null
-        }
+            Scalar(type, { parse(it) ?: throw IllegalArgumentException("\"$it\" is not $what") }, { it.toString() }, { parse(it) ?: Refused })
     }
 }
 
@@ -154,10 +175,16 @@ internal class PartOf<A, W : InRequest>(
     override fun write(value: A, message: Outgoing) = writer(value, message)
 }
 
-internal fun Scalar<*>.accepts(raw: String): Boolean = try {
-    parse(raw).let { true }
-} catch (_: IllegalArgumentException) {
-    false
+/** What [Scalar.tryParse] gives for a string that is not a value. */
+internal object Refused
+
+internal fun Scalar<*>.accepts(raw: String): Boolean {
+    val tryParse = tryParse ?: return try {
+        parse(raw).let { true }
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+    return tryParse(raw) !== Refused
 }
 
 internal fun <A> Scalar<A>.parse(location: In, name: String, raw: String?): A {
