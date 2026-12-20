@@ -37,6 +37,7 @@ private inline fun measure(iterations: Int, op: () -> Any?): Measured {
  * - `around`: the whole table with every route inside a middleware that does nothing, asked for each route in turn.
  * - `fall`: `/users/{id: Int}` and `/users/{name}`, asked for `/users/ada`: the `Int` refuses it first.
  * - `caps`: `/a/{w: Int}/b/{x: Int}/c/{y}/d/{z}` alone, asked for it: what four captures cost.
+ * - `uuids`: `/orgs/{org: Uuid}/repos/{repo: Uuid}` alone, asked for it: captures that cost more to parse.
  */
 private fun run(name: String, iterations: Int) {
     val lines = table(name)
@@ -50,6 +51,8 @@ private fun run(name: String, iterations: Int) {
     val ada = Request(Method.GET, listOf("users", "ada"))
     val four = Line(Method.GET, listOf("a", "{w:int}", "b", "{x:int}", "c", "{y:string}", "d", "{z:string}"))
     val caps = server(listOf(four))
+    val two = Line(Method.GET, listOf("orgs", "{org:uuid}", "repos", "{repo:uuid}"))
+    val uuids = server(listOf(two))
     var next = 0
     val results = listOf(
         "one" to measure(iterations) { one.now(requests[0]) },
@@ -59,6 +62,7 @@ private fun run(name: String, iterations: Int) {
         "around" to measure(iterations) { wrapped.now(requests[next]).also { next = (next + 1) % requests.size } },
         "fall" to measure(iterations) { fall.now(ada) },
         "caps" to measure(iterations) { caps.now(four.request) },
+        "uuids" to measure(iterations) { uuids.now(two.request) },
     )
     // One line per scenario, for the table in README.md: table, routes, scenario, ns, bytes.
     for ((scenario, m) in results) println(String.format(java.util.Locale.ROOT, "%-9s %4d %-6s %9.1f ns %7.0f B", name, lines.size, scenario, m.nanos, m.bytes))

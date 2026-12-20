@@ -111,6 +111,15 @@ class RoutesTest {
     }
 
     @Test
+    fun `a capture is parsed once when its route matches`() = runTest {
+        var parsed = 0
+        val counted = Path.int("id").transform({ parsed++; it }, { it })
+        val server = routes(Endpoint(GET, "users" / counted, ok(text())).server { "user $it" })
+        assertEquals("user 7", server.answer(GET, "users", "7"))
+        assertEquals(1, parsed)
+    }
+
+    @Test
     fun `a route that matches answers even when it cannot read the request`() = runTest {
         // The path is matched, so the request is for this route: a query that is missing is a 400, and the next route is not asked.
         val paged = Endpoint(GET, "users" / Path.int("id"), ok(text())) { id -> Parts.Pair(id, Query.int("page")) }.server { "paged" }

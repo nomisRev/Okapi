@@ -27,7 +27,13 @@ class Capture<A>(val name: String, internal val scalar: Scalar<A>) {
 
     internal fun part(): Part<A, InRequest> = PartOf(
         listOf(Doc(In.Path, name, scalar.type, true)),
-        { scalar.parse(In.Path, name, it.captures[name]) },
+        { message ->
+            // A capture that a router matched was parsed then: its value is kept, and not parsed again.
+            val captures = message.captures
+            val parsed = if (captures is Captured) captures.parsed(name) else Refused
+            @Suppress("UNCHECKED_CAST")
+            if (parsed !== Refused) parsed as A else scalar.parse(In.Path, name, captures[name])
+        },
         { value, message -> message.captures[name] = scalar.render(value) },
     )
 }
@@ -54,6 +60,8 @@ sealed class Path<in F>(internal val segments: List<Any>) { // String | Capture<
     private val positions: IntArray = segments.indices.filter { segments[it] is Capture<*> }.toIntArray()
     private val names: Array<String> = Array(positions.size) { (segments[positions[it]] as Capture<*>).name }
     private val scalars: Array<Scalar<*>> = Array(positions.size) { (segments[positions[it]] as Capture<*>).scalar }
+    // A plain string is its segment: a path of those alone keeps no values, and its captures are read from the segments.
+    private val keeps: Boolean = scalars.any { it !== Scalar.string }
 
     /** The captured segments by name, or `null` when the path is another one. A capture that does not parse is another path. */
     internal fun match(path: List<String>): Map<String, String>? {
@@ -64,12 +72,23 @@ sealed class Path<in F>(internal val segments: List<Any>) { // String | Capture<
         }
         if (names.isEmpty()) return emptyMap()
         val values = arrayOfNulls<String>(names.size)
+        val parsed = if (keeps) arrayOfNulls<Any?>(names.size) else null
         for (capture in names.indices) {
             val segment = path[positions[capture]]
-            if (!scalars[capture].accepts(segment)) return null
+            val scalar = scalars[capture]
+            val tryParse = scalar.tryParse
+            if (tryParse == null) {
+                // A scalar of your own parses with an exception: it is parsed again when it is read.
+                if (!scalar.accepts(segment)) return null
+                parsed?.set(capture, Refused)
+            } else {
+                val value = tryParse(segment)
+                if (value === Refused) return null
+                parsed?.set(capture, value)
+            }
             values[capture] = segment
         }
-        return Captured(names, values)
+        return Captured(names, values, parsed)
     }
 
     internal fun render(captured: Map<String, String>): List<String> =
@@ -124,7 +143,20 @@ sealed class Captures<in F, T>(segments: List<Any>) : Path<F>(segments) {
  * The captures of a request, by name: the names are the path's, and only the values are made for a request.
  * A `LinkedHashMap` made for every request cost 56 bytes with no capture, and about 216 with two.
  */
-private class Captured(private val names: Array<String>, private val segments: Array<String?>) : AbstractMap<String, String>() {
+internal class Captured(
+    private val names: Array<String>,
+    private val segments: Array<String?>,
+    // The value of each segment, or [Refused] for one that its scalar can only parse with an exception.
+    // `null` when every capture is a plain string, which is its segment.
+    private val parsed: Array<Any?>?,
+) : AbstractMap<String, String>() {
+    /** The value of the capture [name], parsed when it was matched, or [Refused] when it was not. */
+    fun parsed(name: String): Any? {
+        val parsed = parsed ?: return Refused
+        for (index in names.indices) if (names[index] == name) return parsed[index]
+        return Refused
+    }
+
     override val size: Int get() = names.size
 
     override fun get(key: String): String? {

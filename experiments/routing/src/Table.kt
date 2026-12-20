@@ -32,7 +32,13 @@ import kotlin.coroutines.intrinsics.startCoroutineUninterceptedOrReturn
 /** One line of a `.routes` file: `GET repos/{owner:string}/{issue_number:int}`. */
 class Line(val method: Method, val segments: List<String>) {
     /** A request for this line: an `int` capture is `42`, a `string` one is `x`. */
-    val request: Request = Request(method, segments.map { if (it.startsWith('{')) if (it.endsWith(":int}")) "42" else "x" else it })
+    val request: Request = Request(method, segments.map { if (it.startsWith('{')) sample(it) else it })
+
+    private fun sample(capture: String): String = when {
+        capture.endsWith(":int}") -> "42"
+        capture.endsWith(":uuid}") -> "123e4567-e89b-12d3-a456-426614174000"
+        else -> "x"
+    }
 
     override fun toString(): String = "$method /" + segments.joinToString("/")
 }
@@ -69,7 +75,11 @@ private val all5: (In, In, In, In, In) -> In = { a, b, c, d, e -> Parts.Pair(Par
 
 private fun capture(segment: String): Capture<*> {
     val (name, kind) = segment.removeSurrounding("{", "}").split(':')
-    return if (kind == "int") Path.int(name) else Path.string(name)
+    return when (kind) {
+        "int" -> Path.int(name)
+        "uuid" -> Path.uuid(name)
+        else -> Path.string(name)
+    }
 }
 
 @Suppress("UNCHECKED_CAST")
