@@ -648,6 +648,8 @@ class MisuseTest {
             PrintStream(output),
             "-no-stdlib", "-no-reflect",
             "-Xplugin=$checker",
+            // What every user of `http` turns on: the methods are members of a companion block, and a caller of one needs the feature.
+            "-XXLanguage:+CompanionBlocks",
             "-classpath", classpath,
             "-jvm-target", System.getProperty("java.specification.version"),
             "-d", File(directory, "out").path,

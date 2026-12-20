@@ -17,8 +17,6 @@ import kotlinx.io.bytestring.encodeToByteString
 
 // Layer 0: HTTP is a function. Everything else in this library is built on the declarations of this file.
 
-enum class Method { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS }
-
 /** Query parameters or headers, as they are on the wire: in order, and a name can come more than once. */
 typealias Values = List<Pair<String, String>>
 

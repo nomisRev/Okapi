@@ -65,8 +65,13 @@ fun fetchClient(origin: String? = null, fetch: JsAny? = null): HttpClient {
     return HttpClient { request -> exchange(request, request.origin ?: default, fetch) }
 }
 
+/** The methods that `fetch` refuses, whatever their case (Fetch standard, 2.2.1: a forbidden method). */
+private val FORBIDDEN = setOf("CONNECT", "TRACE", "TRACK")
+
 private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): Response {
     requireNotNull(origin) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or fetchClient(\"https://…\")." }
+    // The Fetch standard forbids these, and the runtime would throw a `TypeError` that does not say why.
+    require(request.method.name.uppercase() !in FORBIDDEN) { "`fetch` cannot send a request of the method ${request.method}: the Fetch standard forbids CONNECT, TRACE and TRACK." }
     val controller = newAbortController()
     val headers = newPairs()
     for ((name, value) in request.headers) if (!framing(name)) addPair(headers, name, value)
@@ -184,11 +189,12 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
     var failure: Throwable? = null
     var responded = false
     try {
-        val method = Method.entries.firstOrNull { it.name == methodOf(incoming) }
+        val name = methodOf(incoming)
         val stream = bodyOf(incoming)
         val headers = pairsOf(headersOf(incoming))
         val length = headers.firstOrNull { it.first.equals("Content-Length", ignoreCase = true) }?.second?.toLongOrNull()
-        val request = method?.let {
+        // Any token is a method: one that no route declares goes to the routes like any other.
+        val request = if (!Method.valid(name)) null else Method(name).let {
             val body = when {
                 stream == null -> Content.Empty
                 length != null && length <= WHOLE_AT_MOST -> whole(incoming)
@@ -199,7 +205,7 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
         if (request == null) {
             // A request that this engine cannot read is not a request for the handler.
             responded = true
-            return respond(newResponse(null, (if (method == null) Status.NotImplemented else Status.BadRequest).code, newPairs()))
+            return respond(newResponse(null, Status.BadRequest.code, newPairs()))
         }
         val response = try {
             handler(request)

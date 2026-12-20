@@ -7,9 +7,13 @@ import http.HttpClient
 import http.HttpHandler
 import http.Method
 import http.Method.GET
+import http.Method.DELETE
 import http.Method.HEAD
+import http.Method.OPTIONS
+import http.Method.PATCH
 import http.Method.POST
 import http.Method.PUT
+import http.Method.QUERY
 import http.Origin
 import http.Port
 import http.Request
@@ -116,8 +120,10 @@ abstract class EngineContract {
 
     @Test
     fun `every method arrives and a response to HEAD has no body`() = live {
+        // `CONNECT` and `TRACE` are left out: `fetch` refuses to send them. `PURGE` is in no registry.
+        val methods = [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, QUERY, Method("PURGE")]
         served({ request -> Response(Status.Ok, listOf("X-Method" to request.method.name), Content("a body")) }) { http ->
-            for (method in Method.entries) {
+            for (method in methods) {
                 val response = http(Request(method, listOf("any")))
                 assertEquals(listOf(method.name), response.headers.listed("x-method"))
                 assertEquals(if (method == HEAD) "" else "a body", response.body.decodeToString(), "$method")

@@ -256,7 +256,10 @@ internal class ServerConnection(
                 },
             )
         }
-        val method = Method.entries.firstOrNull { it.name == head.method().name() } ?: return refuse(HttpResponseStatus.NOT_IMPLEMENTED)
+        // Any token is a method: one that no route declares goes to the routes like any other.
+        val name = head.method().name()
+        if (!Method.valid(name)) return refuse(HttpResponseStatus.BAD_REQUEST)
+        val method = Method(name)
         val headers = head.headers().entries().map { it.key to it.value }
         val hosts = head.headers().getAll(HttpHeaderNames.HOST)
         val origin = when {

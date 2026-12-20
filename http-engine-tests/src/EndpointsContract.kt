@@ -12,6 +12,7 @@ import http.HttpHandler
 import http.Method.GET
 import http.Method.POST
 import http.Method.PUT
+import http.Method.QUERY
 import http.Output
 import http.Pair
 import http.Parts
@@ -74,6 +75,9 @@ abstract class EndpointsContract {
         Parts.Triple(Query.string("name"), Query.int("page").default(1), Header.string("X-Tag").list())
     }
 
+    /** `QUERY`: a request that only reads, and has a body. */
+    private val find = Endpoint(QUERY, "users/search", ok(json<List<User>>())) { json<User>() }
+
     private val changes = Endpoint(GET, "users/changes", ok(json.lines<User>()))
 
     private val upload = Endpoint(PUT, "files" / Path.string("name"), ok(json<Long>())) { name -> Parts.Pair(name, stream()) }
@@ -104,6 +108,14 @@ abstract class EndpointsContract {
             val call = search.client(http)
             assertEquals(listOf(User(1, "ad a & b=c"), User(2, "x+y")), call(Triple("ad a & b=c", 1, listOf("x", "y"))))
             assertEquals(listOf(User(3, "é"), User(0, "")), call(Triple("é", 3, emptyList())))
+        }
+    }
+
+    @Test
+    fun `a request of QUERY carries a body in both directions`() = live {
+        val server = routes(find.server { example -> listOf(example, User(example.id + 1, example.name.reversed())) })
+        served(server) { http ->
+            assertEquals(listOf(User(1, "Ada"), User(2, "adA")), find.client(http)(User(1, "Ada")))
         }
     }
 

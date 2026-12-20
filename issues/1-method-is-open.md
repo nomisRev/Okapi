@@ -48,6 +48,11 @@ value class Method(val name: String) {
   - The binaries stay release (`xi=48`).
 
   Turn the flag on in every module.yaml, next to `CollectionLiterals`.
+
+  Found while building it (2026-12-20): **code that uses a member of a companion block needs the flag as well**, qualified (`Method.GET`) or not.
+  Without it the compiler says `the feature "companion blocks" is experimental and should be enabled explicitly`.
+  So every user of `http` turns on `-XXLanguage:+CompanionBlocks`. Kept on purpose: the feature is expected to stabilise soon,
+  and a move to it later would break call sites and binaries. `MisuseTest` compiles its snippets with the flag.
 - **A `when` over a method needs an `else`.** No code in `src/` does that today.
 - **No route for the method.** Today a path that exists but has no route for this method gets a `404`. With open methods, a `405 Method Not Allowed` with `Allow` is the honest answer. It is out of scope here; open a separate issue if wanted.
 - **`fetch` forbids `CONNECT`, `TRACE` and `TRACK` in browsers.** The fetch client should fail with a clear message rather than the runtime's `TypeError`.

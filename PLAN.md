@@ -14,7 +14,7 @@ The numbers come from the OpenAPI-kt corpus (run `census-2026-12-03`: 2,528 API 
 Every later item reads headers and media types, so the three type changes come first. Each feature that is built before them makes them more expensive.
 
 - [x] **`Status`, `Scheme` and `Port` are types**, and collection literals are on. See [Domain types without allocation](#domain-types-without-allocation).
-- [ ] **`Method` is an open set** ([issue 1](issues/1-method-is-open.md), small).
+- [x] **`Method` is an open set** ([issue 1](issues/1-method-is-open.md), small).
 - [ ] **`MediaType` instead of strings** ([issue 2](issues/2-media-type.md), medium).
 - [ ] **A `Headers` type** ([issue 3](issues/3-headers.md), large). It changes `Security.kt` and `Part.kt`.
 - [ ] **`405 Method Not Allowed` with `Allow`.** `routes(…)` answers 404 when a path has routes but none for the method. It follows from issue 1.
@@ -97,5 +97,5 @@ Measured on 2026-12-19 with the 2.5.0 compiler.
 | `CollectionLiterals` | on | `[a, b]` for `List` and `Set`, and for any type with `operator fun of`. Map literals don't parse. Binaries stay release (`xi=48`). |
 | `FullValueClasses` | off | Without `@JvmInline`, a value class is an ordinary identity class on the JVM, so it allocates. With `@JvmInline`, the bytecode is identical with or without the flag. The only effect is the pre-release bit (`xi` 48 → 50), and a release compiler refuses to read such binaries. Revisit when the JVM can flatten these classes (Valhalla). |
 | Multi-field `@JvmInline` | not available | Refused: "exactly one primary constructor parameter". This is why `Origin` stays a data class. |
-| `CompanionBlocks` | to turn on with #1 | `companion { … }` makes real static members, so `import X.*` works with no companion instance. A `when` over them doesn't box. Works on JVM, Wasm and macOS. Binaries stay release (`xi=48`). |
+| `CompanionBlocks` | on | `companion { … }` makes real static members, so `import X.*` works with no companion instance. A `when` over them doesn't box. Works on JVM, Wasm and macOS. Binaries stay release (`xi=48`). **A caller needs the flag too**: `Method.GET`, a bare `GET` and `M.GET` in a `when` are all refused without it. Kept on purpose (2026-12-20): the feature is expected to stabilise soon, and moving to it later would break call sites and binaries. |
 | `CustomEqualsInValueClasses` | off | The custom `equals` is honoured on JVM and Wasm, without boxing for `==`. On macOS (native) it is ignored by `==` and `when` and honoured only when the value is boxed, so a comparison depends on how it is written. Binaries stay release. Unusable while `http` targets native. Adding `FullValueClasses` makes Wasm and native ignore it everywhere, boxed values included. Still broken on native in 2.5.20-dev-9017. That nightly refuses it together with full value classes. |

@@ -214,7 +214,7 @@ private class ClientConnection(
                 else -> {
                     val bytes = (body as? Content.Bytes)?.bytes
                     // A method that has a body says that this time it is empty.
-                    if (bytes != null || request.method == Method.POST || request.method == Method.PUT || request.method == Method.PATCH) {
+                    if (bytes != null || request.method == Method.POST || request.method == Method.PUT || request.method == Method.PATCH || request.method == Method.QUERY) {
                         headers.set(HttpHeaderNames.CONTENT_LENGTH, bytes?.size ?: 0)
                     }
                     val content = bytes?.asByteBuf() ?: Unpooled.EMPTY_BUFFER

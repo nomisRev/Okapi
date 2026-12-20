@@ -169,7 +169,7 @@ that `malformed` names). S11 is for what nobody declared.
 
 | Request | Answer |
 |---|---|
-| A method that `Method` does not have. | `501` |
+| A method that is not a token (RFC 9110 §9.1). Any token is a method, and reaches the handler. | `400` |
 | A target that cannot be read: it does not begin with `/`, an escape is not one, or the bytes are not UTF-8. This includes `OPTIONS *` and the absolute form that a proxy receives. | `400` |
 | HTTP/1.1 without `Host`, with two of them, or with one that is not a host and a port (RFC 9112 §3.2). | `400` |
 | A request line or headers longer than the engine reads (Netty: 4096 and 8192 bytes). | `414` / `431` |

@@ -96,10 +96,17 @@ class NettyServerTest {
         var called = 0
         val counting: HttpHandler = { called++; Response(Status.Ok) }
         assertTrue(exchange(counting, "GET /users/%zz HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
-        assertTrue(exchange(counting, "BREW /pot HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 501 Not Implemented"))
+        // A method is a token: `B@EW` is not one.
+        assertTrue(exchange(counting, "B@EW /pot HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
+        assertTrue(exchange(counting, "GE T /pot HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
         assertTrue(exchange(counting, "GET /${"a".repeat(5000)} HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 414 "))
         assertTrue(exchange(counting, "this is not HTTP\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
         assertEquals(0, called)
+    }
+
+    @Test
+    fun `a method that no registry names reaches the handler`() = live {
+        assertTrue(exchange(echo, "BREW /pot HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").let { it.startsWith("HTTP/1.1 200 OK") && it.endsWith("BREW /pot ") })
     }
 
     @Test
