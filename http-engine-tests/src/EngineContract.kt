@@ -121,6 +121,19 @@ internal val awkwardRequests: List<Request> = [
     Request(DELETE, ["b"], body = Content("\u0000")),
 ]
 
+/**
+ * Ways to cut a body into chunks: one byte each, sizes that do not divide anything, empty chunks among the others, only
+ * empty chunks, none at all, and one chunk just over 64 KiB, beyond the buffers of most engines.
+ */
+internal val awkwardCuts: List<List<ByteString>> = [
+    List(256) { ByteString(byteArrayOf(it.toByte())) },
+    [1, 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47].map { size -> ByteString(ByteArray(size) { (it * 7 + size).toByte() }) },
+    [ByteString(), "a".encodeToByteString(), ByteString(), ByteString(), "b".encodeToByteString(), ByteString()],
+    [ByteString(), ByteString()],
+    [],
+    [bytes(65_537)],
+]
+
 internal fun bytes(size: Int, seed: Int = 0): ByteString = ByteString(ByteArray(size) { (it * 31 + seed).toByte() })
 
 /**
@@ -234,6 +247,28 @@ abstract class EngineContract {
             assertEquals(all, http(Request(POST, listOf("stream"), body = Content(chunks.asFlow()))).body.toByteString())
         }
         assertEquals(all, seen.await())
+    }
+
+    @Test
+    fun `a body arrives whole however it is cut in both directions`() = live {
+        val seen = Channel<ByteString>(Channel.UNLIMITED)
+        // The path says which cut to answer with, and whether to say its length: a length or chunked encoding.
+        fun cut(i: Int, sized: Boolean): Content {
+            val chunks = awkwardCuts[i]
+            return Content(chunks.asFlow(), if (sized) chunks.sumOf { it.size.toLong() } else null)
+        }
+        served({ request ->
+            seen.send(request.body.toByteString())
+            val (i, sized) = request.path
+            Response(Status.Ok, body = cut(i.toInt(), sized.toBoolean()))
+        }) { http ->
+            for (i in awkwardCuts.indices) for (sized in [false, true]) {
+                val whole = Content(awkwardCuts[i].asFlow()).toByteString()
+                val response = http(Request(POST, ["$i", "$sized"], body = cut(i, sized)))
+                assertEquals(whole, response.body.toByteString(), "the response of cut $i, sized: $sized")
+                assertEquals(whole, seen.receive(), "the request of cut $i, sized: $sized")
+            }
+        }
     }
 
     @Test
@@ -507,6 +542,37 @@ abstract class EngineContract {
         val request = seen.await()
         assertEquals(listOf("aX-Injected: request"), request.all("x-next"))
         assertEquals(emptyList(), request.all("x-injected"))
+    }
+
+    @Test
+    fun `a CR or an LF or a NUL anywhere in a header does not make another header`() = live {
+        // Each of them, and a blank line, at the start, in the middle and at the end of a value and of a name. The
+        // header that each case would make is `X-Injected`; what is left of the field must be all that arrives.
+        val bad = ["\r", "\n", "\r\n", "\u0000", "\r\n\r\n"]
+        val fields = ArrayList<Pair<String, String>>()
+        val expected = ArrayList<Pair<String, String>>()
+        for ((i, cut) in bad.withIndex()) for (at in 0..2) {
+            val value = "ab".substring(0, at) + cut + "X-Injected: $i" + "ab".substring(at)
+            fields += "X-Value-$i-$at" to value
+            expected += "X-Value-$i-$at" to value.filterNot { it == '\r' || it == '\n' || it == '\u0000' }
+            val name = "X-Name-$i-$at"
+            val split = at * name.length / 2
+            fields += name.substring(0, split) + cut + name.substring(split) to "v"
+            expected += name to "v"
+        }
+        val headers = Headers.of(*fields.toTypedArray())
+        val seen = CompletableDeferred<Headers>()
+        served({ request ->
+            seen.complete(request.headers)
+            Response(Status.Ok, headers)
+        }) { http ->
+            val response = http(Request(GET, ["x"], headers = headers))
+            for ((name, value) in expected) assertEquals(listOf(value), response.headers.all(name), "$name in the response")
+            assertEquals(emptyList(), response.headers.all("x-injected"), "the response")
+        }
+        val request = seen.await()
+        for ((name, value) in expected) assertEquals(listOf(value), request.all(name), "$name in the request")
+        assertEquals(emptyList(), request.all("x-injected"), "the request")
     }
 
     @Test

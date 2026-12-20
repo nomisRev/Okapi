@@ -32,7 +32,11 @@ Generated inputs were tried first, with kotest-property: `checkAll(200, Arb.requ
 
 `awkwardResponses` and `a response with awkward parts arrives as it was sent`: 33 statuses from 200 to 599, with names and without (`299`, `499`, `599`), each with the awkward headers and every byte. `204`, `205` and `304` carry no body, and a redirect has a `Location`.
 
-Both pass on Netty, the in-memory `fetch` engine, Node and Deno.
+`awkwardCuts` and `a body arrives whole however it is cut in both directions`: one byte per chunk, odd sizes, empty chunks among others, only empty chunks, no chunks, and one chunk over 64 KiB. Each is sent with its length and without one (chunked), as a request and as a response.
+
+`a CR or an LF or a NUL anywhere in a header does not make another header`: CR, LF, CRLF, NUL and a blank line, at the start, the middle and the end of a value and of a name, in a request and in a response (issue 5).
+
+All of them pass on Netty, the in-memory `fetch` engine, Node and Deno.
 
 ## What an engine may change
 
@@ -47,18 +51,15 @@ A table states what "as it was sent" allows. Each exclusion has a comment next t
 
 - **`[""]` and `[]` are the same target.** Both are written as `/`, and `/` arrives as `[]`. So `Request` had two values for one target, and a round trip changed the request on every engine. **Decided (2026-12-20):** `Request` turns `[""]` into `[]`, so one target has one path. `Request` is no longer a data class, because a data class cannot change what its constructor is given; `copy`, `equals`, `hashCode` and `toString` are written out. The table now sends both. A route for the root therefore answers `[""]` too. A trailing slash anywhere else is still a segment of its own: `/a/` is `["a", ""]`.
 
-## Next
-
-- A body cut into chunks of 1 byte, of odd sizes, and with empty chunks, in both directions.
-- A CR, an LF or a NUL at each position of a name and of a value (issue 5).
-
 ## Open questions
 
 - **Any token as a method.** `docs/engines.md` says any token reaches the handler. Node's parser (llhttp) answers 400 to a method it does not know. An engine could declare the methods it carries, as http4k's `requiredMethods` does.
 - **The Node and Deno runner.** `http-fetch-live` lists the tests by hand, so a third party's engine on Node misses a test that is added later. The suite could provide that list itself.
 - **Fuzzing**, for when an engine of ours parses bytes: Jazzer against its server, in a module of its own as in flow-codec.
 
-## Done when
+## Done when (done 2026-12-20)
 
-- ~~The response cases~~ (done) and the chunk cases are in the table and pass on every engine.
-- ~~The `[""]` question is decided.~~ Done.
+- The tables of requests, responses, cuts and bad characters pass on every engine.
+- The `[""]` question is decided.
+
+The open questions stay open; each can become an issue of its own.
