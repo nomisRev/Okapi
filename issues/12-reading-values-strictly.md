@@ -85,7 +85,7 @@ Every item but 12 is fixed, with a test for each, in seven commits from `f35cb23
 - **3:** an empty segment is no capture for every scalar, one of your own included, and a client refuses to write one.
 - **13:** `.` and `..` are refused in the constructor of `Request`, so a server engine answers such a target with a 400 too.
 - **15:** a client refuses to send a bearer token that is not token68.
-- **16:** an `Authorization` header of another scheme is no credential for an optional bearer, not a broken one. A required security still answers a broken credential with 401, and not RFC 6750's 400.
+- **16:** an `Authorization` header of another scheme is no credential for a bearer, not a broken one. A credential that cannot be read is a 400 for a required security too (RFC 9110, 15.5.1), with `Bearer error="invalid_request"` (RFC 6750, 3.1): decided after review, "fix and respect RFC".
 - **9:** a wildcard is refused when a body is made. `image/*` accepting every image can come later.
 - **10:** at run time, when the case is made. 205 is refused there without changing `Status.bodiless`, which the engines read.
 - **12 is not changed:** by the WHATWG algorithm (9.2.6), a `data` line that is empty adds a line feed, so the buffer is not empty and the event `""` is dispatched. Only an event with no `data` line is dropped, and that was already so.
