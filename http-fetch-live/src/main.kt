@@ -138,6 +138,8 @@ fun main() {
         "nobody who listens is a connection that failed" to engine::`nobody who listens is a connection that failed`,
         "a request that is sent slowly is echoed whole" to engine::`a request that is sent slowly is echoed whole`,
         "a request goes on as its response is read" to engine::`a request goes on as its response is read`,
+        "a request whose stream fails before its response fails the call with its exception" to engine::`a request whose stream fails before its response fails the call with its exception`,
+        "a request whose stream fails after its response began fails the response with its exception" to engine::`a request whose stream fails after its response began fails the response with its exception`,
         "a client that was given no origin refuses a request that does not say where it goes" to ::refusesWithoutAnOrigin,
         "the client of the server of a function is that function" to endpoints::`the client of the server of a function is that function`,
         "a query and a header that is a list arrive as they were given" to endpoints::`a query and a header that is a list arrive as they were given`,

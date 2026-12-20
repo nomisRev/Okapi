@@ -12,7 +12,6 @@ import http.engine.TestCertificates
 import http.toByteString
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -78,17 +77,5 @@ class FullDuplexTest {
                 }
             }
         }
-    }
-
-    @Test
-    fun `a request whose stream fails after its response began fails the response`() = served(tls = false) { http ->
-        val failure = assertFailsWith<IllegalStateException> {
-            http.exchange(Request(POST, ["echo"], body = Content(flow {
-                emit("first".encodeToByteString())
-                delay(200.milliseconds)
-                error("the stream of the request broke")
-            }))) { response -> response.body.toByteString() }
-        }
-        assertEquals("the stream of the request broke", failure.message)
     }
 }

@@ -219,11 +219,20 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
         val headers = fieldsOf(headersOf(incoming))
         val length = headers["Content-Length"]?.toLongOrNull()
         // Any token is a method: one that no route declares goes to the routes like any other.
+        // A body that breaks off is a client that is gone (S9). Deno says so with the body before it aborts the signal.
+        val exchange = currentCoroutineContext()[Job]
+        val gone = { e: ConnectionFailed -> exchange?.cancel(CancellationException("The client is gone", e)); CancellationException("The client is gone", e) }
         val request = if (!Method.valid(name)) null else Method(name).let {
             val body = when {
                 stream == null -> Content.Empty
-                length != null && length <= WHOLE_AT_MOST -> whole(incoming)
-                else -> Content.Stream(length, Arriving(stream).chunks)
+                length != null && length <= WHOLE_AT_MOST -> try { whole(incoming) } catch (e: ConnectionFailed) { throw gone(e) }
+                else -> Content.Stream(length, flow {
+                    try {
+                        Arriving(stream).chunks.collect { emit(it) }
+                    } catch (e: ConnectionFailed) {
+                        throw gone(e)
+                    }
+                })
             }
             requestOrNull(it, targetOf(incoming), headers, body, origin)
         }
@@ -248,7 +257,6 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
         val body = response.body
         if (body is Content.Stream && !bodiless) {
             body.length?.let { addPair(out, "Content-Length", it.toString()) }
-            val exchange = currentCoroutineContext()[Job]
             val leaving = leaving(cancelled = { exchange?.cancel(CancellationException("The client is gone")) })
             // The response is handed over before the first chunk: a client of events waits for it.
             respond(newResponse(leaving.stream, status.code, out))

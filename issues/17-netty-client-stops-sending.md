@@ -64,3 +64,19 @@ Simon: "we want to stream back at cost of background job".
   request stream that fails after the head. Both duplex tests time out on the code before.
 - `docs/engines.md`: C2, C3 and the steps of a call say so; C3 had no test.
 
+## Decided after building (2026-12-20)
+
+**A request stream that fails** fails the call with its own exception, and not with `ConnectionFailed`: it is the
+caller's code that failed, and a middleware that retries a network failure would retry a bug. After the head, the
+collection of the response fails with it. Simon agreed. `SocketContract` tests both, on Netty, Node and Deno.
+On Deno this needed the server to take a request body that breaks off for a client that is gone (S9): Deno fails the
+body before it aborts the signal, and the handler's read was reported as its failure.
+
+**Open, for the timeouts:** a server that answers whole before it has the request, and does not close. The client
+stops sending when the response is all here, and closes the connection. RFC 9112, 9.5 stops only when the server
+closes, so a server that answers `202` at once and goes on reading an upload loses the rest of it. Keeping sending
+until the request is done needs a bound: Netty and Node drop the rest of a body and close, but a server that stops
+reading and does not close would hold the call for ever. When the engines have timeouts, the call waits for the
+request, bounded by the timeout of sending. Closing the connection after a request that was cut stays either way: an
+HTTP/1.1 connection cannot carry the next request while one is half sent.
+

@@ -708,4 +708,32 @@ abstract class SocketContract : EngineContract() {
             assertEquals(["0", "1", "2", "3", "4"], heard)
         }
     }
+
+    // A stream of the request that fails is the caller's own failure and not the network's: the call fails with its exception,
+    // and not with ConnectionFailed, which a middleware may retry. After the head of the response, the collection of the body does.
+
+    private fun broken() = Content(flow {
+        emit("first".encodeToByteString())
+        delay(200.milliseconds)
+        error("the stream of the request broke")
+    })
+
+    @Test
+    fun `a request whose stream fails before its response fails the call with its exception`() = live {
+        // The server answers when it has the whole request, which never comes.
+        served({ request -> Response(Status.Ok, body = Content(request.body.toByteString())) }) { http ->
+            val failure = assertFailsWith<IllegalStateException> { http(Request(POST, ["whole"], body = broken())) }
+            assertEquals("the stream of the request broke", failure.message)
+        }
+    }
+
+    @Test
+    fun `a request whose stream fails after its response began fails the response with its exception`() = live {
+        served({ request -> Response(Status.Ok, body = Content(request.body.chunks())) }) { http ->
+            val failure = assertFailsWith<IllegalStateException> {
+                http.exchange(Request(POST, ["echo"], body = broken())) { response -> response.body.toByteString() }
+            }
+            assertEquals("the stream of the request broke", failure.message)
+        }
+    }
 }
