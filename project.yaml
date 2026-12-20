@@ -3,6 +3,7 @@ modules:
   - experiments/cloudflare-worker
   - experiments/coroutines
   - experiments/headers
+  - experiments/routing
   - http
   - http-checker
   - http-engine-tests
