@@ -130,7 +130,11 @@ to start.
   over `Host`, on Netty, Node and Deno. A target whose scheme is not the one of the connection is answered 400.
 - 1xx: answered 500 by the engines. The alternative is to refuse a 1xx when a `Response` is made, which would also
   refuse it in memory.
-- Item 1: the read-ahead is 64 KiB, the size of a body that is read whole. A client that has sent more than that and
-  leaves is seen when the handler reads or answers.
+- Item 1, decided (2026-12-20): the read-ahead stays at 64 KiB, the size of a body that is read whole. A client that
+  has sent more than that and leaves is seen when the handler reads or answers. The servers that see a client leave
+  read ahead too, each by its general buffer between socket and application: Node 64 KiB (`highWaterMark`), Kestrel
+  1 MiB (`MaxRequestBufferSize`), Ktor about 1 MiB (`ByteChannel`, and it cancels only with `HttpRequestLifecycle`),
+  Tapir on Netty without a bound. Go, hyper (axum), Deno, http4s Ember and http4k do not read ahead, and do not see
+  the client leave until the handler reads or writes, or at all.
 - Item 5: a stopping Netty server takes no pipelined request after the one in progress, even when that response was
   written before the stop (RFC 9112, 9.3.2 has the client ask again). The alternative is to answer it within grace.
