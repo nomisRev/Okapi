@@ -65,7 +65,7 @@ class SecurityTest {
     }
 
     @Test
-    fun `a request without a credential that can be read is answered and never verified`() = runTest {
+    fun `a request without a credential or with one that cannot be read is answered and never verified`() = runTest {
         val security = Security.bearer()
         var verified = 0
         val counted = Authentication(security, unauthenticated = { Refusal.Unauthorized }) { token ->
@@ -74,18 +74,23 @@ class SecurityTest {
         }
         val bearer = routes(whoAmI.secured(security).server(counted) { who -> who })
         val notLetIn = Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"])
-        val without: List<Headers> = listOf(
-            [],
-            ["Authorization" to aladdin],
+        // None, or one of another scheme: a 401 (RFC 9110, 15.5.2), with no error code (RFC 6750, 3.1).
+        val without: List<Headers> = listOf([], ["Authorization" to aladdin])
+        for (headers in without) assertEquals(notLetIn, bearer(Request(GET, listOf("me"), headers = headers)), headers.toString())
+        // One that cannot be read is a request that cannot be read: a 400 (RFC 9110, 15.5.1), and `invalid_request` (RFC 6750, 3.1).
+        val broken: List<Headers> = listOf(
             ["Authorization" to "Bearer"],
             ["Authorization" to "Bearer   "],
             ["Authorization" to "Bearer a", "authorization" to "Bearer b"],
-            // A token is token68 (RFC 6750): not `a b c`.
+            // A token is token68 (RFC 6750, 2.1): not `a b c`.
             ["Authorization" to "Bearer a b c"],
             ["Authorization" to "Bearer a,b"],
             ["Authorization" to "Bearer =="],
         )
-        for (headers in without) assertEquals(notLetIn, bearer(Request(GET, listOf("me"), headers = headers)), headers.toString())
+        for (headers in broken) {
+            val answer = bearer(Request(GET, listOf("me"), headers = headers))
+            assertEquals(Status.BadRequest to "Bearer error=\"invalid_request\"", answer.status to answer.headers["WWW-Authenticate"], headers.toString())
+        }
         assertEquals(0, verified)
         // The name of the header and the name of the scheme are the same names in any case.
         assertEquals(jsonResponse(Status.Ok, "\"abc\""), bearer(Request(GET, listOf("me"), headers = ["authorization" to "bearer abc"])))
@@ -93,20 +98,22 @@ class SecurityTest {
 
         // A 401 names the scheme, when the scheme has a name for it.
         val basic = echo(Security.basic("staff"))
+        assertEquals(
+            Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Basic realm=\"staff\", charset=\"UTF-8\""]),
+            basic(Request(GET, listOf("me"), headers = ["Authorization" to "Bearer abc"])),
+        )
         // `dTr/` is `u:` and the byte 0xFF, which is not UTF-8: a password that would read as U+FFFD, like 0xFE.
-        for (value in listOf("Basic !!!", "Basic bm9jb2xvbg==", "Bearer abc", "Basic dTr/", "Basic dTr+")) {
-            assertEquals(
-                Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Basic realm=\"staff\", charset=\"UTF-8\""]),
-                basic(Request(GET, listOf("me"), headers = ["Authorization" to value])),
-                value,
-            )
+        // Basic has no error code (RFC 7617), so its 400 says nothing in `WWW-Authenticate`.
+        for (value in listOf("Basic !!!", "Basic bm9jb2xvbg==", "Basic dTr/", "Basic dTr+")) {
+            val answer = basic(Request(GET, listOf("me"), headers = ["Authorization" to value]))
+            assertEquals(Status.BadRequest to null, answer.status to answer.headers["WWW-Authenticate"], value)
         }
         // A client does not send a token that a server cannot read.
         assertFailsWith<IllegalArgumentException> { whoAmI.secured(security).encode(Unit, "a b") }
 
         val key = echo(Security.apiKey(Query.int("key")))
         assertEquals(Response(Status.Unauthorized), key(Request(GET, listOf("me"))))
-        assertEquals(Response(Status.Unauthorized), key(Request(GET, listOf("me"), query = ["key" to "x"])))
+        assertEquals(Status.BadRequest, key(Request(GET, listOf("me"), query = ["key" to "x"])).status)
 
         // Which error answers such a request is for the API to say. Only a 401 names the scheme.
         val hidden = Authentication(security, unauthenticated = { Refusal.Forbidden }) { token -> token }

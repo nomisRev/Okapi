@@ -48,8 +48,9 @@ sealed class Security<C, out K : Security.Kind> {
     internal abstract val docs: List<Doc>
 
     /**
-     * What a request has for this security, or a [NoCredential] when a credential that must be there is not:
-     * none at all, or one that cannot be read. A part that cannot be read is a [Rejected], as for an input.
+     * What a request has for this security, or [NoCredential] when a credential that must be there is not.
+     * A credential that is there and cannot be read is a [Rejected], as a part that cannot be read is: a request that
+     * cannot be read (RFC 9110, 15.5.1), whether the credential must be there or not.
      */
     internal abstract fun read(message: Incoming): Any?
 
@@ -82,35 +83,29 @@ sealed class Security<C, out K : Security.Kind> {
 }
 
 /**
- * What [Security.read] returns for a request without a credential that must be there: [Absent], or one that is there
- * and cannot be read, with its [problems]. Null is a credential that may be missing.
- *
- * A security that needs a credential answers both with a 401. An optional one reads the first as nobody, and the
- * second as a request that cannot be read: a client that sends a broken credential is told so, and is not let in as nobody.
+ * What [Security.read] returns for a request without a credential that must be there. Null is a credential that may be missing.
+ * A security that needs a credential answers it with a 401 (RFC 9110, 15.5.2), and an optional one reads it as nobody.
  */
-internal class NoCredential(val problems: List<Problem>) {
-    companion object {
-        val Absent = NoCredential(emptyList())
-    }
-}
+internal object NoCredential
 
 private const val AUTHORIZATION = "Authorization"
 
-private fun unreadable(reason: String) = NoCredential(listOf(Problem(In.Header, AUTHORIZATION, false, reason)))
+private fun unreadable(reason: String): Nothing = throw Rejected(listOf(Problem(In.Header, AUTHORIZATION, false, reason)))
 
 /**
- * The credential of the one `Authorization` header when it is of [scheme], or a [NoCredential]: absent when there is
- * none of [scheme], and unreadable when it is empty or there are two headers. Which of two would it be?
+ * The credential of the one `Authorization` header when it is of [scheme], or [NoCredential] when there is none of [scheme].
+ * It is unreadable when it is empty, or when there are two headers: which of the two would it be?
  */
 private fun Incoming.authorization(scheme: String): Any {
     val values = headers.all(AUTHORIZATION)
-    if (values.isEmpty()) return NoCredential.Absent
-    if (values.size > 1) return unreadable("has ${values.size} values, and one is expected")
+    if (values.isEmpty()) return NoCredential
+    if (values.size > 1) unreadable("has ${values.size} values, and one is expected")
     val value = values[0].trim()
     // `Bearer`, alone, is a bearer credential that is empty. `Bearerish x` is of another scheme.
-    if (!value.startsWith(scheme, ignoreCase = true) || (value.length > scheme.length && value[scheme.length] != ' ')) return NoCredential.Absent
+    if (!value.startsWith(scheme, ignoreCase = true) || (value.length > scheme.length && value[scheme.length] != ' ')) return NoCredential
     val credential = value.substring(scheme.length).trim()
-    return if (credential.isEmpty()) unreadable("has no credential after $scheme") else credential
+    if (credential.isEmpty()) unreadable("has no credential after $scheme")
+    return credential
 }
 
 private data object Bearer : Security<String, Security.Required>() {
@@ -196,7 +191,7 @@ private class ApiKey<C>(private val key: Parameter<C, InRequest>) : Security<C, 
     override fun read(message: Incoming): Any? = try {
         key.read(message)
     } catch (e: Rejected) {
-        if (e.problems.all { it.missing }) NoCredential.Absent else NoCredential(e.problems)
+        if (e.problems.all { it.missing }) NoCredential else throw e
     }
 
     override fun write(credential: C, message: Outgoing) = key.write(credential, message)
@@ -283,7 +278,7 @@ private class With<A, B, C, K : Security.Kind>(
             null
         }
         // A caller without a credential is told that, and not what else its request lacks.
-        if (credential is NoCredential) return credential
+        if (credential === NoCredential) return NoCredential
         val value = try {
             part.read(message)
         } catch (e: Rejected) {
@@ -323,9 +318,7 @@ private class Maybe<C : Any, K : Security.Kind>(val security: Security<C, *>) : 
 
     override fun read(message: Incoming): Any? {
         val credential = security.read(message)
-        if (credential !is NoCredential) return credential
-        if (credential.problems.isEmpty()) return null
-        throw Rejected(credential.problems)
+        return if (credential === NoCredential) null else credential
     }
 
     override fun write(credential: C?, message: Outgoing) {
@@ -359,7 +352,7 @@ private class Transformed<A, B, K : Security.Kind>(val security: Security<A, K>,
 
     override fun read(message: Incoming): Any? {
         val value = security.read(message)
-        if (value is NoCredential) return value
+        if (value === NoCredential) return NoCredential
         return try {
             @Suppress("UNCHECKED_CAST")
             to(value as A)
@@ -484,17 +477,22 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     val unauthenticated = verifying.unauthenticated
     val challenge = security.challenge
     val notLetIn = Response(Status.Unauthorized, headers = if (challenge == null) Headers.Empty else ["WWW-Authenticate" to challenge])
+    // A bearer token that cannot be read is answered with `error="invalid_request"` (RFC 6750, 3.1). No other scheme has an error code.
+    val invalid = if (challenge == "Bearer") "Bearer error=\"invalid_request\"" else null
     return Route(this) { request ->
         val message = endpoint.match(request) ?: return@Route null
+        var broken = false
         val response = endpoint.answer(request.accept) {
             val credential = try {
                 security.read(message)
             } catch (e: Rejected) {
-                // A part of the security that cannot be read is a request that cannot be read: the errors of the endpoint say which error that is.
+                // A credential or a part of the security that cannot be read is a request that cannot be read (RFC 9110, 15.5.1),
+                // and not a request without a credential: the errors of the endpoint say which error that is.
+                broken = e.problems.any { it.location == In.Header && it.name == AUTHORIZATION }
                 throw Unreadable(e.problems)
             }
             // Only a security whose credential must be there reads none. Its authentication says which error answers that, or the plain 401 does.
-            if (credential is NoCredential) {
+            if (credential === NoCredential) {
                 if (unauthenticated == null) return@Route notLetIn
                 raise(unauthenticated())
             }
@@ -503,7 +501,12 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
         }
         // A 401 names the scheme, whoever raised it.
         val named = challenge == null || response.status != Status.Unauthorized || "WWW-Authenticate" in response.headers
-        if (named) response else response.copy(headers = response.headers + ("WWW-Authenticate" to challenge))
+        val told = invalid == null || !broken || response.status != Status.BadRequest || "WWW-Authenticate" in response.headers
+        when {
+            !named -> response.copy(headers = response.headers + ("WWW-Authenticate" to challenge))
+            !told -> response.copy(headers = response.headers + ("WWW-Authenticate" to invalid))
+            else -> response
+        }
     }
 }
 
