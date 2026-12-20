@@ -1,0 +1,42 @@
+# A Cloudflare Worker from `http`
+
+An experiment, not a part of the library: does an API written with `http` run as a Cloudflare Worker, with
+`fetchHandler` of `http-fetch` as it is? It does, in workerd (the runtime of Workers), on 2026-12-20. It was not
+deployed to Cloudflare: that needs an account.
+
+## Run it
+
+    ./kotlin build -m cloudflare-worker -v release
+    cd experiments/cloudflare-worker/worker
+    npx wrangler@4 dev            # workerd on localhost:8787
+    npx wrangler@4 deploy         # needs `wrangler login` first
+
+`src/main.kt` is the API, and it exports `serve(request)`. `worker/worker.mjs` is the Worker. The `.mjs` that the
+toolchain writes cannot be the entry: it reads the `.wasm` from a file (Node, Deno) or fetches it (a browser), and a
+Worker can do neither. A Worker gets a Wasm module as a compiled import, so `worker.mjs` instantiates it with the
+`importObject` that the toolchain wrote. The module is compiled without `builtins: ['js-string']`, and the import
+object brings the polyfills for those, so it works unchanged.
+
+## What was measured (wrangler 4.176.0, workerd local)
+
+| | Result |
+|---|---|
+| Size | `.wasm` 1.78 MB in release, 1.89 MB uploaded, **528 KB gzip**. The free plan allows 3 MB gzip, the paid one 10 MB. Debug is 2.97 MB, 766 KB gzip. |
+| Start | In Node 22: compile 4 ms, instantiate and `main` 9 ms, first request 12 ms. Workers limit the start to 1 s of CPU. |
+| `GET`, JSON body, typed 404, route 404 | as on every other engine |
+| Upload of 5 MB, and a chunked one | read as a stream, every byte counted |
+| A response that is a stream (`json.lines`) | chunks arrive 50 ms apart, as made |
+| 8 requests that wait at once, 6 that call `fetchClient` while others wait | all answered, no "I/O on behalf of a different request" error |
+| A client that leaves during a stream | the handler's flow is cancelled: `CancellationException: The client is gone` |
+| `HEAD` on a `GET` route | **404**: `routes` has no `HEAD` for a `GET`. Not specific to Workers. |
+
+## What is missing for a real Worker
+
+1. **`env` and `ctx` do not reach a handler.** `fetchHandler` gives the handler the `Request` only. Bindings (KV,
+   D1, R2, secrets, other Workers) arrive in `env`, per request, and `ctx.waitUntil` is how work outlives the
+   response. A handler cannot read a secret today, other than through a global that `worker.mjs` sets.
+2. **The scope is `GlobalScope`.** After the response, a Worker may be frozen or evicted; a coroutine left running
+   is not guaranteed to finish. `waitUntil` is the way to keep it.
+3. **The client's address** is the header `CF-Connecting-IP`; `connection()` is `null` (as `docs/engines.md`, 8.3, says).
+4. **No build step for the Worker.** `worker.mjs` points into `build/tasks/…`. A toolchain product for Workers, or
+   a template that the toolchain copies, would remove it.

@@ -1,5 +1,6 @@
 modules:
   - example
+  - experiments/cloudflare-worker
   - experiments/coroutines
   - experiments/headers
   - http
