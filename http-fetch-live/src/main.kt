@@ -69,6 +69,7 @@ fun main() {
     val endpoints = Endpoints()
     val tests: List<Pair<String, () -> TestResult>> = listOf(
         "a request arrives as it was sent" to engine::`a request arrives as it was sent`,
+        "a request with awkward parts arrives as it was sent" to engine::`a request with awkward parts arrives as it was sent`,
         "a response arrives as it was sent" to engine::`a response arrives as it was sent`,
         "every method arrives and a response to HEAD has no body" to engine::`every method arrives and a response to HEAD has no body`,
         "a body of megabytes arrives whole in both directions" to engine::`a body of megabytes arrives whole in both directions`,

@@ -18,6 +18,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **`MediaType` instead of strings** ([issue 2](issues/2-media-type.md), medium).
 - [x] **A `Headers` type** ([issue 3](issues/3-headers.md), large). It changes `Security.kt` and `Part.kt`.
 - [x] **CR, LF and NUL are stripped from a header when it is made** ([issue 5](issues/5-header-validation.md), small), as http4k does.
+- [ ] **Awkward inputs in the contract of the engines** ([issue 6](issues/6-engine-laws.md), small): a table of what an engine escapes, splits, trims or decodes. Requests are built; responses and chunks are next.
 - [ ] **`405 Method Not Allowed` with `Allow`.** `routes(…)` answers 404 when a path has routes but none for the method. It follows from issue 1.
 - [ ] **TLS**, on the Netty server and the Netty client. Without it the JVM has no client of ours for an `https` address, so `http-jwt` cannot fetch a real key set there.
 - [ ] **Timeouts and limits in the engines**: a slow client, an idle connection, a handler that takes too long. None is built ([`docs/engines.md`](docs/engines.md), 8.1).

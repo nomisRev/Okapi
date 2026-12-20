@@ -44,6 +44,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -69,6 +70,35 @@ internal fun live(block: suspend CoroutineScope.() -> Unit): TestResult = runTes
 /** The values of a header, whether they came as one header each or as one header with a comma between them. */
 internal fun Headers.listed(name: String): List<String> =
     all(name).flatMap { it.split(',') }.map { it.trim() }
+
+/**
+ * Requests whose parts are hard to carry: what an engine escapes, splits, trims or decodes. Each part is one that every
+ * engine must carry as it is; what an engine may change is left out, and the comments say why (docs/engines.md, 8).
+ */
+internal val awkward: List<Request> = [
+    // Empty segments, inside and at both ends. `[""]` alone is left out: it is the target `/`, as `[]` is, and arrives as `[]`.
+    Request(POST, ["", "a", "", "b", ""]),
+    // What a path escapes: `%`, `/`, `?`, `#`, a space, a `+`, a control character, non-ASCII and a surrogate pair.
+    // `.` and `..` are left out: `fetch` removes them.
+    Request(GET, ["%", "%25", "/", "?", "#", "a b", "a+b", "\u0001", "é", "日本", "😀", "..."]),
+    // What a query escapes, an empty name and an empty value, and names that repeat in their order.
+    Request(GET, ["q"], ["" to "", "a" to "", "" to "b", "%" to "&", "a=b" to "c&d", "+" to " ", "é" to "😀", "a" to "2", "a" to "1"]),
+    // A name of every character of a token, and values with what a value may hold: a tab and spaces inside, a comma,
+    // quotes, a colon and every visible ASCII character. None starts or ends with a space: a runtime trims it.
+    Request(GET, ["h"], headers = [
+        "!#$%&'*+-.^_`|~09AZaz" to "token",
+        "X-Inside" to "a\tb  c",
+        "X-Comma" to "a, b",
+        "X-Quoted" to "\"a, b\"; c=\"d\"",
+        "X-Colon" to "a: b",
+        "X-Visible" to ('!'..'~').joinToString(""),
+    ]),
+    // Every byte, in methods that are in the registry and in none. `GET` and `HEAD` are left out: `fetch` sends no body with them.
+    Request(PUT, ["b"], body = Content(ByteString(ByteArray(256) { it.toByte() }))),
+    Request(QUERY, ["b"], body = Content("a\r\n\r\nb")),
+    Request(Method("PURGE"), ["b"], body = Content(ByteString())),
+    Request(DELETE, ["b"], body = Content("\u0000")),
+]
 
 internal fun bytes(size: Int, seed: Int = 0): ByteString = ByteString(ByteArray(size) { (it * 31 + seed).toByte() })
 
@@ -104,6 +134,25 @@ abstract class EngineContract {
         assertEquals(listOf("t1"), request.headers.listed("x-trace"))
         assertEquals(listOf("text/plain"), request.headers.listed("content-type"))
         assertEquals("héllo", body)
+    }
+
+    @Test
+    fun `a request with awkward parts arrives as it was sent`() = live {
+        val seen = Channel<Pair<Request, ByteString>>(Channel.UNLIMITED)
+        served({ request ->
+            seen.send(request to request.body.toByteString())
+            Response(Status.NoContent)
+        }) { http ->
+            for (sent in awkward) {
+                assertEquals(Status.NoContent, http(sent).status, "$sent")
+                val (request, body) = seen.receive()
+                assertEquals(sent.method, request.method, "the method of $sent")
+                assertEquals(sent.path, request.path, "the path of $sent")
+                assertEquals(sent.query, request.query, "the query of $sent")
+                sent.headers.forEach { name, value -> assertEquals(listOf(value), request.headers.all(name), name) }
+                assertEquals(sent.body.toByteString(), body, "the body of $sent")
+            }
+        }
     }
 
     @Test

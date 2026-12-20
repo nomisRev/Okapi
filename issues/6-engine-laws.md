@@ -1,0 +1,63 @@
+# 6. Awkward inputs in the contract of the engines
+
+## Problem
+
+`http-engine-tests` is the suite that every engine runs on itself: `EngineContract` (every engine), `SocketContract` (an engine with a connection of its own) and `EndpointsContract` (typed endpoints over it). An engine extends one and says how a handler is served and called. A third party's engine does the same, and is done when the suite passes (`docs/engines.md`, 9).
+
+Its tests send ordinary inputs. `a request arrives as it was sent` has six path segments, four query parameters and two headers. What an engine escapes, splits, trims or decodes was not checked: an empty segment, a `%` in a query name, a tab inside a header value, every byte value in a body.
+
+## What others do
+
+| | Engines | Generated inputs |
+|---|---|---|
+| http4k | `ServerContract`, `HttpClientContract`: abstract classes that an engine extends, with chosen inputs. `requiredMethods` lets an engine leave out a method. | none |
+| http4s | `ClientRouteTestBattery` (abstract, chosen inputs) and a suite per server | for its codecs, not its engines: `org.http4s.laws` (`parse(render(a)) == a`) on ScalaCheck generators |
+| Arrow | none | kotest-property, on kotlin-test |
+| flow-codec | none | Jazzer: coverage-guided fuzzing of the decoders, JVM only, in a module of its own |
+
+## Decision (2026-12-20)
+
+**A table of awkward inputs in the contract, with no dependency.** Each engine, ours or a third party's, gets every case by extending the contract.
+
+Generated inputs were tried first, with kotest-property: `checkAll(200, Arb.request())`. They were dropped because kotest-property 6 depends on `kotest-framework-engine` (it imports `IterationSkippedException` from it), as well as `kotlin-reflect`, `rgxgen` and `java-diff-utils`. All of these would reach every third party through `http-engine-tests`. Randomness also adds little here: Netty, Node and Deno parse the HTTP, and they are tested far harder than we can. Most of the value is in knowing which inputs are hard, and a table holds that. Random inputs and fuzzing pay off for code that parses bytes itself, such as a native engine of our own.
+
+## Built
+
+`awkward` in `EngineContract.kt`, and `a request with awkward parts arrives as it was sent`. It covers:
+- empty path segments;
+- what a path escapes: `%`, `/`, `?`, `#`, a space, `+`, a control character, non-ASCII, a surrogate pair;
+- query names and values that are empty, that need escaping, or that repeat;
+- a header name made of every token character, and values with a tab and spaces inside, a comma, quotes, a colon, and every visible ASCII character;
+- every byte value in a body, under a registry method and a non-registry one.
+
+It passes on Netty, the in-memory `fetch` engine, Node and Deno.
+
+## What an engine may change
+
+A table states what "as it was sent" allows. Each exclusion has a comment next to it:
+- `.` and `..` as a segment: `fetch` removes them (8.1, 8.2).
+- Spaces or tabs at the ends of a header value: a runtime trims them, and RFC 9110, 5.5 says they are not part of the value.
+- A body with `GET` or `HEAD`: `fetch` sends none.
+- `CONNECT`, `TRACE` and `TRACK`: `fetch` refuses them.
+- A repeated header: `fetch` joins it with `, `. The test `a header that is sent twice…` covers that.
+
+## Found
+
+- **`[""]` and `[]` are the same target.** Both are written as `/`, and `/` arrives as `[]`. So `Request` has two values for one target, and a round trip changes the request on every engine. Options: `Request` turns `[""]` into `[]`, or the docs say so. Until that is decided, the table leaves it out, with a comment.
+
+## Next
+
+- The same for a response: every status from 200 to 599, the awkward headers, and every byte. A 204, a 304 and the answer to a `HEAD` have no body.
+- A body cut into chunks of 1 byte, of odd sizes, and with empty chunks, in both directions.
+- A CR, an LF or a NUL at each position of a name and of a value (issue 5).
+
+## Open questions
+
+- **Any token as a method.** `docs/engines.md` says any token reaches the handler. Node's parser (llhttp) answers 400 to a method it does not know. An engine could declare the methods it carries, as http4k's `requiredMethods` does.
+- **The Node and Deno runner.** `http-fetch-live` lists the tests by hand, so a third party's engine on Node misses a test that is added later. The suite could provide that list itself.
+- **Fuzzing**, for when an engine of ours parses bytes: Jazzer against its server, in a module of its own as in flow-codec.
+
+## Done when
+
+- The response and chunk cases are in the table and pass on every engine.
+- The `[""]` question is decided.
