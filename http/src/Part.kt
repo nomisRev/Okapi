@@ -63,8 +63,10 @@ class Scalar<A> internal constructor(
         val ulong: Scalar<ULong> = of("unsigned long", "an unsigned long") { if (integer(it, signed = false)) it.toULongOrNull() else null }
 
         // A fraction is a JSON number (RFC 8259, 6), and finite: not `NaN`, `Infinity`, `1d`, `0x1p3` or ` 1`.
-        val float: Scalar<Float> = of("float", "a float") { if (number(it)) it.toFloatOrNull()?.takeIf(Float::isFinite) else null }
-        val double: Scalar<Double> = of("double", "a double") { if (number(it)) it.toDoubleOrNull()?.takeIf(Double::isFinite) else null }
+        // A JSON number is a number to `toDouble` on every platform, so it is called without the screening of `toDoubleOrNull`,
+        // which is a regular expression on the JVM: the grammar costs nothing then.
+        val float: Scalar<Float> = of("float", "a float") { if (number(it)) it.toFloat().takeIf(Float::isFinite) else null }
+        val double: Scalar<Double> = of("double", "a double") { if (number(it)) it.toDouble().takeIf(Double::isFinite) else null }
 
         /** `123e4567-e89b-12d3-a456-426614174000` */
         val uuid: Scalar<Uuid> = of("uuid", "a UUID") { Uuid.parseOrNull(it) }
