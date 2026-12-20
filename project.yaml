@@ -1,6 +1,7 @@
 modules:
   - example
   - experiments/coroutines
+  - experiments/headers
   - http
   - http-checker
   - http-engine-tests
