@@ -1,0 +1,7 @@
+{
+  "lsp-servers": {
+    "intellij-server": {
+      "languages": { "kotlin": ["*.kt", "*.kts"] }
+    }
+  }
+}
