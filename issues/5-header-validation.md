@@ -71,7 +71,7 @@ Settled in the work: the engine path uses `Headers.Builder.addUnsafe`, which add
 
 ## Left out of this issue
 
-Neither is decided, and neither blocks what this issue built. Each needs its own issue before work starts.
+Neither is decided, and neither blocks what this issue built. Both are in [issue 18](18-header-value-ends-and-non-ascii.md), with what other frameworks do.
 
 - **Whitespace around a value.** RFC 9110, 5.5 excludes leading and trailing spaces and tabs from a value, and `fetch` trims them. Refuse, trim, or keep? Today they are kept, and an engine may trim them (issue 6, "What an engine may change").
 - **Non-ASCII characters in a value** (obs-text). RFC 9110 allows them for old reasons. `fetch` and Netty take them, but they are not text on the wire: we send UTF-8 bytes. Today they are kept.
