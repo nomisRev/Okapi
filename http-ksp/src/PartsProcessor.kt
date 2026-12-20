@@ -48,14 +48,17 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
         }
         if (type.classKind != ClassKind.CLASS) return refuse("@Parts is for a class with a primary constructor.")
         if (type.typeParameters.isNotEmpty()) return refuse("@Parts does not support a generic class.")
+        if (Modifier.ABSTRACT in type.modifiers) return refuse("@Parts does not support an abstract class: it has no instance to make.")
+        if (Modifier.INNER in type.modifiers) return refuse("@Parts does not support an inner class: it needs an instance of the class around it. Leave out 'inner'.")
         val visibility = visibility(type) ?: return refuse("@Parts needs a class that generated code can see: public or internal.")
         val constructor = type.primaryConstructor ?: return refuse("@Parts needs a primary constructor.")
+        if (!visible(constructor)) return refuse("@Parts needs a constructor that generated code can call: public or internal.")
         val parameters = constructor.parameters
         parameters.firstOrNull { !it.isVal && !it.isVar }?.let {
             return refuse("@Parts needs every constructor parameter to be a property, to take a value apart again.", it)
         }
-        val private = type.getAllProperties().filter { it.getVisibility() == Visibility.PRIVATE }.map { it.simpleName.asString() }.toSet()
-        parameters.firstOrNull { it.name!!.asString() in private }?.let {
+        val hidden = type.getAllProperties().filterNot(::visible).map { it.simpleName.asString() }.toSet()
+        parameters.firstOrNull { it.name!!.asString() in hidden }?.let {
             return refuse("@Parts needs every constructor property to be readable by generated code.", it)
         }
         val name = type.qualifiedName!!.asString()
@@ -75,11 +78,13 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
     /** An object has nothing on the wire, so its case is only a status: `Case<Unit>`. */
     private fun sum(type: KSClassDeclaration) {
         val visibility = visibility(type) ?: return logger.error("@Cases needs a type that generated code can see: public or internal.", type)
+        if (type.typeParameters.isNotEmpty()) return logger.error("@Cases does not support a generic sealed type.", type)
         val subclasses = type.getSealedSubclasses().sortedBy { (it.location as? FileLocation)?.lineNumber ?: 0 }.toList() // as written
         if (subclasses.isEmpty()) return logger.error("@Cases needs a sealed type with subclasses.", type)
         for (subclass in subclasses) {
             if (Modifier.SEALED in subclass.modifiers) return logger.error("@Cases does not support a sealed subclass. Give ${type.simpleName.asString()} its cases directly.", subclass)
             if (subclass.typeParameters.isNotEmpty()) return logger.error("@Cases does not support a generic subclass.", subclass)
+            if (visibility(subclass) == null) return logger.error("@Cases needs every subclass to be one that generated code can see: public or internal.", subclass)
         }
         val parameters = subclasses.map { quoted(it.simpleName.asString().replaceFirstChar(Char::lowercase)) }
         parameters.groupBy { it }.filterValues { it.size > 1 }.keys.firstOrNull()?.let {
@@ -154,6 +159,9 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
         }
         return if (internal) "internal " else ""
     }
+
+    private fun visible(declaration: KSDeclaration): Boolean =
+        declaration.getVisibility().let { it == Visibility.PUBLIC || it == Visibility.INTERNAL }
 
     private fun quoted(name: String): String = if (name in keywords) "`$name`" else name
 

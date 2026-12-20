@@ -1,0 +1,184 @@
+package http.ksp
+
+import com.google.devtools.ksp.impl.KotlinSymbolProcessing
+import com.google.devtools.ksp.processing.KSPJvmConfig
+import com.google.devtools.ksp.processing.KSPLogger
+import com.google.devtools.ksp.symbol.FileLocation
+import com.google.devtools.ksp.symbol.KSNode
+import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.PrintStream
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * The generator on a snippet: KSP runs it, and the Kotlin compiler compiles the snippet with what it wrote.
+ * A shape that the generator cannot serve is refused with a message at the user's class, and nothing it writes fails to compile.
+ */
+class GeneratorTest {
+    /** What KSP said, as `line: message`, and then what the compiler said, as `file:line: message`. */
+    private class Result(val refused: List<String>, val compiled: List<String>)
+
+    private fun generate(code: String): Result {
+        val directory = Files.createTempDirectory("generator").toFile()
+        try {
+            val sources = File(directory, "src").apply { mkdirs() }
+            File(sources, "Source.kt").writeText("package probe\n\nimport http.*\n\n${code.trimIndent()}\n")
+            val classpath = System.getProperty("java.class.path").split(File.pathSeparator).map(::File)
+            val refused = ArrayList<String>()
+            val config = KSPJvmConfig.Builder().apply {
+                moduleName = "probe"
+                sourceRoots = listOf(sources)
+                libraries = classpath
+                jdkHome = File(System.getProperty("java.home"))
+                jvmTarget = System.getProperty("java.specification.version")
+                languageVersion = "2.3"
+                apiVersion = "2.3"
+                projectBaseDir = directory
+                outputBaseDir = File(directory, "out")
+                cachesDir = File(directory, "caches")
+                classOutputDir = File(directory, "out/classes")
+                kotlinOutputDir = File(directory, "out/kotlin")
+                javaOutputDir = File(directory, "out/java")
+                resourceOutputDir = File(directory, "out/resources")
+            }.build()
+            KotlinSymbolProcessing(config, listOf(PartsProvider()), Logger(refused)).execute()
+            if (refused.isNotEmpty()) return Result(refused, emptyList())
+
+            val files = directory.walk().filter { it.isFile && it.extension == "kt" }.toList()
+            val output = ByteArrayOutputStream()
+            K2JVMCompiler().exec(
+                PrintStream(output),
+                "-no-stdlib", "-no-reflect",
+                "-XXLanguage:+CompanionBlocks",
+                "-classpath", classpath.joinToString(File.pathSeparator),
+                "-jvm-target", System.getProperty("java.specification.version"),
+                "-d", File(directory, "out/compiled").path,
+                *files.map { it.path }.toTypedArray(),
+            )
+            val found = Regex("""([^/\\]+\.kt):(\d+):\d+: error: (.*)""")
+            return Result(emptyList(), output.toString().lines().mapNotNull { found.find(it) }.map { "${it.groupValues[1]}:${it.groupValues[2]}: ${it.groupValues[3]}" })
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private class Logger(val errors: MutableList<String>) : KSPLogger {
+        override fun error(message: String, symbol: KSNode?) {
+            errors += "${(symbol?.location as? FileLocation)?.lineNumber}: $message"
+        }
+
+        override fun exception(e: Throwable) {
+            errors += "exception: $e"
+        }
+
+        override fun logging(message: String, symbol: KSNode?) {}
+        override fun info(message: String, symbol: KSNode?) {}
+        override fun warn(message: String, symbol: KSNode?) {}
+    }
+
+    /** A message is at the line of the class it is about: the snippet starts at line 5 of its file. */
+    private fun refused(code: String, vararg messages: String) {
+        val result = generate(code)
+        assertEquals(emptyList(), result.compiled, "the generator wrote code that does not compile")
+        assertEquals(messages.toList(), result.refused)
+    }
+
+    private fun compiles(code: String) {
+        val result = generate(code)
+        assertEquals(emptyList(), result.refused + result.compiled)
+    }
+
+    @Test
+    fun `a record and its cases`() = compiles(
+        """
+        @Parts
+        data class Page(val number: Int)
+
+        @Cases
+        sealed interface Saved {
+            data class Created(val id: Int) : Saved
+            data object Gone : Saved
+        }
+
+        val page = Parts.Page(number = Query.int("page"))
+        """,
+    )
+
+    // ───────────── issue 13 ─────────────
+
+    @Test
+    fun `a generic sealed type is refused`() = refused(
+        """
+        @Cases
+        sealed interface Generic<out T> {
+            data class One(val value: Int) : Generic<Int>
+        }
+        """,
+        "6: @Cases does not support a generic sealed type.",
+    )
+
+    @Test
+    fun `a private constructor is refused`() = refused(
+        """
+        @Parts
+        class Hidden private constructor(val id: Int)
+        """,
+        "6: @Parts needs a constructor that generated code can call: public or internal.",
+    )
+
+    @Test
+    fun `an abstract class is refused`() = refused(
+        """
+        @Parts
+        abstract class Shape(val id: Int)
+        """,
+        "6: @Parts does not support an abstract class: it has no instance to make.",
+    )
+
+    @Test
+    fun `an inner class is refused`() = refused(
+        """
+        class Outer {
+            @Parts
+            inner class Inside(val id: Int)
+        }
+        """,
+        "7: @Parts does not support an inner class: it needs an instance of the class around it. Leave out 'inner'.",
+    )
+
+    @Test
+    fun `a protected property is refused`() = refused(
+        """
+        @Parts
+        open class Guarded(val id: Int, protected val secret: String)
+        """,
+        "6: @Parts needs every constructor property to be readable by generated code.",
+    )
+
+    @Test
+    fun `a private subclass of cases is refused`() = refused(
+        """
+        @Cases
+        sealed interface Outcome {
+            data object Done : Outcome
+            private data class Secret(val id: Int) : Outcome
+        }
+        """,
+        "8: @Cases needs every subclass to be one that generated code can see: public or internal.",
+    )
+
+    @Test
+    fun `a value class is a record`() = compiles(
+        """
+        @Parts
+        @JvmInline
+        value class Id(val value: Int)
+
+        val id = Parts.Id(value = Query.int("id"))
+        """,
+    )
+}
