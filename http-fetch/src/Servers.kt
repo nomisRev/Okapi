@@ -33,7 +33,7 @@ private fun import(module: String): Promise<JsAny?> = js("import(module)")
  * This is the way between the two. The body of the request is read when the handler asks, and what the handler leaves of it is dropped.
  * The body of the response is written when the connection takes it. A connection that ends aborts the signal of the request.
  */
-private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?): Promise<JsAny?> = js(
+private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?): Promise<JsAny?> = js(
     """new Promise((resolve, reject) => {
         const listener = async (req, res) => {
             const controller = new AbortController();
@@ -48,19 +48,21 @@ private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?) -> Promi
                 req.on('data', (chunk) => { dropped += chunk.length; if (dropped > 1048576) req.destroy(); });
                 req.resume();
             };
-            // Node hands on the target as it came. The absolute form is accepted, and its host is taken over `Host`
-            // (RFC 9112, 3.2.2), when its scheme is the one of the connection. The asterisk of `OPTIONS *` (RFC 9112, 3.2.4),
-            // and any other target that is not a path, is not a request for the handler (S13).
+            // Node hands on the target as it came. The absolute form is accepted, and it is the URL of the request, its scheme
+            // and its host over those of the connection and of `Host` (RFC 9112, 3.2.2 and 3.3). The asterisk of `OPTIONS *`
+            // (RFC 9112, 3.2.4), and any other target that is not a path, is not a request for the handler (S13).
             let target = req.url;
             let authority = null;
+            let scheme = null;
             if (!target.startsWith('/')) {
                 const absolute = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?]*)(.*)$/.exec(target);
-                if (absolute === null || absolute[1].toLowerCase() !== (cert === null ? 'http' : 'https')) {
+                if (absolute === null) {
                     res.statusCode = 400;
                     res.setHeader('Connection', 'close');
                     res.end();
                     return;
                 }
+                scheme = absolute[1];
                 authority = absolute[2];
                 target = absolute[3].startsWith('/') ? absolute[3] : '/' + absolute[3];
             }
@@ -83,7 +85,7 @@ private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?) -> Promi
                 // Node answers a request of HTTP/1.1 that names no host by itself. One that names two, it lets in with the first.
                 const hosts = headers.filter(([name]) => name.toLowerCase() === 'host');
                 if (hosts.length > 1) throw new TypeError('The request names more than one host');
-                const response = await handler(request, req.socket.remoteAddress ?? null, req.socket.remotePort ?? 0, authority ?? (hosts.length === 1 ? hosts[0][1] : null));
+                const response = await handler(request, req.socket.remoteAddress ?? null, req.socket.remotePort ?? 0, authority ?? (hosts.length === 1 ? hosts[0][1] : null), scheme);
                 res.statusCode = response.status;
                 for (const [name, value] of response.headers) res.appendHeader(name, value);
                 // A response that is written while the server stops says so, and Node closes its connection after it (S2).
@@ -125,8 +127,10 @@ private fun peer(address: String?, port: Int): Connection? = if (address != null
  * The origin is read from the host that the request named, and not from its URL: the runtime gives a request that named none
  * the URL of the address that the server listens on. Its scheme is what the server speaks.
  */
-private fun named(scope: CoroutineScope, handler: HttpHandler, request: JsAny, peer: Connection?, authority: String?, scheme: Scheme): Promise<JsAny?> {
-    val origin = authority?.let { originOrNull(scheme, it.trim()) }
+private fun named(scope: CoroutineScope, handler: HttpHandler, request: JsAny, peer: Connection?, authority: String?, scheme: Scheme, said: String?): Promise<JsAny?> {
+    // A target in the absolute form says its scheme, and that is the one of the request (RFC 9112, 3.3).
+    val of = if (said == null) scheme else Scheme.of(said) ?: return refused(Status.BadRequest)
+    val origin = authority?.let { originOrNull(of, it.trim()) }
     return if (authority != null && origin == null) refused(Status.BadRequest) else exchange(scope, handler, request, peer, origin)
 }
 
@@ -167,7 +171,7 @@ suspend fun ResourceScope.nodeServer(
     val scope = CoroutineScope(exchanges + context)
     val server = install({
         val http = import(if (tls != null) "node:https" else "node:http").await()!!
-        val listener = { request: JsAny, address: String?, from: Int, authority: String? -> named(scope, handler, request, peer(address, from), authority, scheme) }
+        val listener = { request: JsAny, address: String?, from: Int, authority: String?, said: String? -> named(scope, handler, request, peer(address, from), authority, scheme, said) }
         listen(http, listener, port?.number ?: 0, host, tls?.chain, tls?.privateKey).await()!!
     }) { server, _ ->
         val closed = stopListening(server)
@@ -184,7 +188,7 @@ suspend fun ResourceScope.nodeServer(
     return Server(Port(portOf(server)))
 }
 
-private fun serve(handler: (JsAny, String?, Int, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?): JsAny = js(
+private fun serve(handler: (JsAny, String?, Int, String?, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?): JsAny = js(
     """Deno.serve(
         cert === null ? { port, hostname: host, onListen() {} } : { port, hostname: host, cert, key, onListen() {} },
         // Over TLS Deno speaks HTTP/2 with a client that offers it, and a request of HTTP/2 names its host in `:authority`,
@@ -192,11 +196,9 @@ private fun serve(handler: (JsAny, String?, Int, String?) -> Promise<JsAny?>, po
         (request, info) => {
             const host = request.headers.get('host');
             // Deno builds the URL of a request from its target when that is in the absolute form, and from its `Host`
-            // otherwise: the host of the URL is the one to take (RFC 9112, 3.2.2). A scheme that is not the one of the
-            // connection is not read.
+            // otherwise: its scheme and its host are the ones to take (RFC 9112, 3.2.2 and 3.3).
             const url = new URL(request.url);
-            if (url.protocol !== (cert === null ? 'http:' : 'https:')) return new Response(null, { status: 400, headers: { connection: 'close' } });
-            return handler(request, info.remoteAddr.hostname ?? null, info.remoteAddr.port ?? 0, host === null && cert === null ? null : url.host);
+            return handler(request, info.remoteAddr.hostname ?? null, info.remoteAddr.port ?? 0, host === null && cert === null ? null : url.host, url.protocol.slice(0, -1));
         },
     )""",
 )
@@ -225,7 +227,7 @@ suspend fun ResourceScope.denoServer(
     val exchanges = SupervisorJob()
     val scope = CoroutineScope(exchanges + context)
     val server = install({
-        serve({ request, address, from, authority -> named(scope, handler, request, peer(address, from), authority, scheme) }, port?.number ?: 0, host, tls?.chain, tls?.privateKey)
+        serve({ request, address, from, authority, said -> named(scope, handler, request, peer(address, from), authority, scheme, said) }, port?.number ?: 0, host, tls?.chain, tls?.privateKey)
     }) { server, _ ->
         val stopped = shutdown(server)
         withTimeoutOrNull(grace) { exchanges.joinChildren() }

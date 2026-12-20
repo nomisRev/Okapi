@@ -49,8 +49,10 @@ class EngineTest {
         assertEquals(Request(GET, listOf("users", "7"), ["q" to "a b"], origin = sent), requestOrNull(GET, "http://elsewhere.example:8080/users/7?q=a+b", origin = Origin("http://x")))
         assertEquals(Request(GET, [], origin = Origin("https://a.example")), requestOrNull(GET, "HTTPS://a.example", origin = Origin("https://x")))
         assertEquals(Request(GET, [], ["q" to "1"], origin = Origin("http://a.example")), requestOrNull(GET, "http://a.example?q=1"))
-        // Its scheme is the one of the connection, its host is one, and its path is read as any other.
-        for (target in listOf("https://a.example/x", "ftp://a.example/x", "http:///x", "http://user@a.example/x", "http://a.example/../x")) {
+        // Its scheme too, whatever the connection was (RFC 9112, 3.3).
+        assertEquals(Origin("https://a.example"), requestOrNull(GET, "https://a.example/x", origin = Origin("http://x"))?.origin)
+        // Its scheme is `http` or `https`, its host is one, and its path is read as any other.
+        for (target in listOf("ftp://a.example/x", "http:///x", "http://user@a.example/x", "http://a.example/../x")) {
             assertEquals(null, requestOrNull(GET, target, origin = Origin("http://x")), target)
         }
     }

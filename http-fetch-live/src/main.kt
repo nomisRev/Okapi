@@ -185,24 +185,24 @@ private suspend fun ResourceScope.serve(handler: HttpHandler) =
     if (deno) denoServer(handler, host = "127.0.0.1") else nodeServer(handler, host = "127.0.0.1")
 
 /**
- * A target in the absolute form is read with its own host (RFC 9112, 3.2.2), and one whose scheme is not the one of the
- * connection is not. Any other target that is not a path does not reach the handler (S13). Deno gives `OPTIONS *` a URL whose
+ * A target in the absolute form is read with its own scheme and host (RFC 9112, 3.2.2 and 3.3). Any other target that is not a path does not reach the handler (S13). Deno gives `OPTIONS *` a URL whose
  * path is an asterisk, which cannot be told from a request for that path: on Deno it reaches the handler, as the path `["*"]`.
  */
 private fun readsTheAbsoluteFormAndRefusesOtherTargets(): TestResult = runTest {
     val called = ArrayList<Pair<List<String>, String?>>()
     resourceScope {
-        val port = serve({ request -> called += request.path to request.origin?.host; Response(Status.Ok) }).port.number
+        val port = serve({ request -> called += request.path to request.origin?.toString(); Response(Status.Ok) }).port.number
         val absolute = raw(port, "GET http://elsewhere.example/x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await<JsString>().toString()
         check(absolute.startsWith("HTTP/1.1 200")) { absolute }
         val secure = raw(port, "GET https://elsewhere.example/x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await<JsString>().toString()
-        check(secure.startsWith("HTTP/1.1 400")) { secure }
+        check(secure.startsWith("HTTP/1.1 200")) { secure }
         val asterisk = raw(port, "OPTIONS * HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await<JsString>().toString()
         if (!deno) check(asterisk.startsWith("HTTP/1.1 400")) { asterisk }
         val path = raw(port, "GET /x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await<JsString>().toString()
         check(path.startsWith("HTTP/1.1 200")) { path }
     }
-    val expected = listOf(listOf("x") to "elsewhere.example") + (if (deno) listOf(listOf("*") to "x") else emptyList()) + listOf(listOf("x") to "x")
+    val expected = listOf(listOf("x") to "http://elsewhere.example", listOf("x") to "https://elsewhere.example") +
+        (if (deno) listOf(listOf("*") to "http://x") else emptyList()) + listOf(listOf("x") to "http://x")
     check(called == expected) { "$called" }
 }
 

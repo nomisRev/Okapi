@@ -173,7 +173,7 @@ that `malformed` names). S11 is for what nobody declared.
 | Request | Answer |
 |---|---|
 | A method that is not a token (RFC 9110 §9.1). Any token is a method, and reaches the handler, except on `nodeServer`: Node's parser knows only the methods of `http.METHODS` and answers `400` to any other. An engine that carries only some methods says which in `EngineContract.methods`. | `400` |
-| A target that cannot be read: it is neither a path nor the absolute form, an escape is not one, or the bytes are not UTF-8. This includes `OPTIONS *`. The absolute form, `GET http://host/x`, is read, and the host of the target is taken over `Host` (RFC 9112 §3.2.2); one whose scheme is not the one of the connection cannot be read. | `400` |
+| A target that cannot be read: it is neither a path nor the absolute form, an escape is not one, or the bytes are not UTF-8. This includes `OPTIONS *`. The absolute form, `GET http://host/x`, is read: its scheme and its host are taken over those of the connection and of `Host` (RFC 9112 §3.2.2 and §3.3). | `400` |
 | HTTP/1.1 without `Host`, with two of them, or with one that is not a host and a port (RFC 9112 §3.2). | `400` |
 | A request line or headers longer than the engine reads (Netty: 4096 and 8192 bytes). | `414` / `431` |
 | Bytes that are not HTTP. | `400` |
@@ -399,7 +399,7 @@ its documentation.
 | Two `Host` headers | `400` | `400` | `400`, by Deno | the platform's |
 | A method | any token | those of `http.METHODS`; any other is `400`, by Node | any token | the platform's |
 | Path segments `.` and `..` | arrive as they were sent | removed before the handler | removed before the handler | removed before the handler |
-| The absolute form, `GET http://host/x` | read, with the host of the target | read, with the host of the target | read, with the host of the target | the platform's |
+| The absolute form, `GET http://host/x` | read, with the scheme and host of the target | read, with the scheme and host of the target | read, with the scheme and host of the target | the platform's |
 | `OPTIONS *` | `400` | `400` | reaches the handler as the path `["*"]`, because Deno gives it a URL that cannot be told from one for that path | the platform's |
 | A header sent twice | two pairs | one pair, joined with a comma | one pair, joined | one pair, joined |
 | Client gone cancels the exchange | yes | yes | yes | when the platform says so |
