@@ -1,0 +1,45 @@
+# typed-http
+
+An HTTP endpoint described once, as a value, for server and client. Kotlin 2.5.0 on Kotlin
+Toolchain 0.15.0, errors with Arrow's `Raise`, on JVM, Wasm and macOS. `PLAN.md` is the roadmap;
+an item's design is in `issues/`.
+
+`http` is the library; `http-netty` and `http-fetch` are engines, `http-engine-tests` their shared
+suite and `docs/engines.md` their contract; `http-jwt` verifies tokens; `http-ksp` and
+`http-checker` are the KSP generator and the FIR checker; `example` is an API written with it.
+
+`.agents/memory/` holds what agents learned in earlier sessions: Simon's decisions, the designs he
+rejected, how to ask him. `MEMORY.md` indexes it; open a note when it applies. Claude Code's
+memory for this project is a link to it, so a new note is a change to review and commit.
+
+## Build and test
+
+- `tack test <module>[,<module>|all] [Suite] [part of a name] [-p jvm|wasmJs|macosArm64]`: one
+  line per module that passes, and for a failure its message and `file:line`.
+- `tack build <module> -p <platform>`: compile only, errors as `file:line:column`.
+- Before a commit, every platform: `./kotlin test >build/test.log 2>&1; echo $?`. Open the log
+  only when the status is not 0.
+- `example/test/MisuseTest.kt` asserts what the compiler says about wrong code;
+  `MISUSE_PRINT=1` prints it. Its snippets compile without the module's compiler flags.
+- No `,` in a test name: Kotlin/Native refuses it.
+
+## Reading code
+
+- Outline with `ide file-symbols --file <path>`, then read only the lines needed. Read a whole
+  file only when it is under about 150 lines.
+- Find with `ide locate "<question>"`, `ide search --query <text>` and `ide find-files --query <name>`.
+  `ide usages` and `ide diagnostics` do not work here: IDE CLI cannot import a Toolchain project.
+- With IntelliJ open (`idea .`): `tack ij callers <function>`, `tack ij info <file>:<line>:<name>`
+  and `tack ij problems <file>...`.
+- A library's API: `tack dep find <name> -m <module>`, never the caches or jars.
+
+## Working here
+
+- Others edit this tree at the same time, tests included. Re-read a region before editing it,
+  keep edits small, and never revert a change you did not make.
+- Commit tested work in small commits. Never push.
+- No `Either` as a value in library code: raise, `recover({ }) { }`, `inline`.
+- An endpoint is described with values and functions, never annotations.
+- A choice Simon has not made does not stop the work: take the simplest option that can be
+  changed later, list it in the reply as a choice to review, and say why in the commit message.
+  Ask only when the answer changes what to build next, with the code of each option.
