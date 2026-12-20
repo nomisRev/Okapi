@@ -49,5 +49,5 @@ value class Method(val name: String) {
 }
 
 /** `tchar` of RFC 9110, 5.6.2. */
-private fun Char.isTokenChar(): Boolean =
+internal fun Char.isTokenChar(): Boolean =
     this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9' || this in "!#$%&'*+-.^_`|~"

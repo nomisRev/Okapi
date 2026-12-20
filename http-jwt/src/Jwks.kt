@@ -4,6 +4,7 @@ import arrow.core.raise.Raise
 import http.Endpoint
 import http.Format
 import http.HttpClient
+import http.MediaType
 import http.Method.GET
 import http.client
 import http.json
@@ -106,7 +107,7 @@ fun Jwks(
     clock: Clock = Clock.System,
 ): Jwks {
     // Issuers serve it as `application/json`, and the registered name is `application/jwk-set+json` (RFC 7517, 8.5.1).
-    val keySet = json or Format("application/jwk-set+json", Json)
+    val keySet = json or Format(MediaType("application/jwk-set+json"), Json)
     val fetch: suspend () -> JsonObject = Endpoint(GET, path, ok(keySet<JsonObject>().limit(DOCUMENT_LIMIT))).client(issuer)
     return Jwks(fetch, rsa, refresh, retry, clock)
 }

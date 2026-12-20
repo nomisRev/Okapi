@@ -17,17 +17,14 @@ internal const val CONTENT_TYPE = "Content-Type"
 
 internal fun Values.header(name: String): String? = firstOrNull { it.first.equals(name, ignoreCase = true) }?.second
 
-/** A media type without its parameters, for comparison: `Application/JSON; charset=utf-8` is `application/json`. */
-internal fun String.essence(): String = substringBefore(';').trim().lowercase()
-
 /** One way to write an [A]: a media type, and the bytes of a value in it. */
-internal class Wire<A>(val mediaType: String, val encode: (A) -> ByteString, val decode: (ByteString) -> A)
+internal class Wire<A>(val mediaType: MediaType, val encode: (A) -> ByteString, val decode: (ByteString) -> A)
 
 /**
  * Which of [offered] an `Accept` asks for: the one with the highest `q`, and of equals the first.
  * The first one when it asks for none of them, as HTTP allows: a client that reads the answer is served better than by a 406.
  */
-internal fun preferred(accept: List<String>, offered: List<String>): Int {
+internal fun preferred(accept: List<String>, offered: List<MediaType>): Int {
     if (offered.size < 2 || accept.isEmpty()) return 0
     val ranges = accept.flatMap { it.split(',') }.mapNotNull { range ->
         val pieces = range.split(';').map { it.trim() }
@@ -37,10 +34,11 @@ internal fun preferred(accept: List<String>, offered: List<String>): Int {
     }
 
     // The most specific range that names a type says its quality: `application/json`, then `application/*`, then `*/*`.
-    fun quality(mediaType: String): Double {
-        val essence = mediaType.essence()
-        val range = ranges.firstOrNull { it.first == essence }
-            ?: ranges.firstOrNull { it.first == essence.substringBefore('/') + "/*" }
+    // A range is compared with the type and the subtype alone: its parameters are not.
+    fun quality(mediaType: MediaType): Double {
+        val type = mediaType.type
+        val range = ranges.firstOrNull { it.first == type + "/" + mediaType.subtype }
+            ?: ranges.firstOrNull { it.first == "$type/*" }
             ?: ranges.firstOrNull { it.first == "*/*" }
         return range?.second ?: 0.0
     }
@@ -56,11 +54,15 @@ internal fun preferred(accept: List<String>, offered: List<String>): Int {
     return best
 }
 
-/** The media type that [headers] say, when it is not one of [expected]. A message that says none is taken as the first. */
-internal fun unexpectedMediaType(headers: Values, expected: List<String>): Problem? {
-    val said = headers.header(CONTENT_TYPE) ?: return null
-    if (expected.any { it.essence() == said.essence() }) return null
-    return Problem(In.Body, "body", false, "is ${said.essence()}, and ${expected.joinToString(" or ") { it.essence() }} is expected", status = Status.UnsupportedMediaType)
+/**
+ * Which of [expected] reads a message with these [headers]: the first that accepts its `Content-Type`.
+ * A message that says none is taken as the first. One that says another is refused with [Status.UnsupportedMediaType].
+ */
+internal fun accepting(headers: Values, expected: List<MediaType>): Int {
+    val text = headers.header(CONTENT_TYPE) ?: return 0
+    val said = MediaType.parseOrNull(text)
+    if (said != null) for ((index, mediaType) in expected.withIndex()) if (mediaType.accepts(said)) return index
+    throw Rejected(listOf(Problem(In.Body, "body", false, "is ${said ?: text}, and ${expected.joinToString(" or ")} is expected", status = Status.UnsupportedMediaType)))
 }
 
 /**
@@ -71,9 +73,9 @@ internal fun unexpectedMediaType(headers: Values, expected: List<String>): Probl
  */
 class Body<A> internal constructor(private val wires: List<Wire<A>>, private val limit: Long?) : Part<A, Anywhere> {
     /** A body of your own: one media type, and the bytes of a value. [decode] may throw [IllegalArgumentException]. */
-    constructor(mediaType: String, encode: (A) -> ByteString, decode: (ByteString) -> A) : this(listOf(Wire(mediaType, encode, decode)), null)
+    constructor(mediaType: MediaType, encode: (A) -> ByteString, decode: (ByteString) -> A) : this(listOf(Wire(mediaType, encode, decode)), null)
 
-    val mediaTypes: List<String> get() = wires.map { it.mediaType }
+    val mediaTypes: List<MediaType> get() = wires.map { it.mediaType }
 
     override val docs: List<Doc> get() = listOf(Doc(In.Body, "body", mediaTypes.joinToString(" | "), true, mediaTypes, limit))
 
@@ -84,9 +86,7 @@ class Body<A> internal constructor(private val wires: List<Wire<A>>, private val
             // A server and a client read such a body to its end before they ask a part for it.
             is Content.Stream -> error("A body that is read whole needs all of its bytes: Content.toByteString() reads a stream to its end.")
         }
-        unexpectedMediaType(message.headers, mediaTypes)?.let { throw Rejected(listOf(it)) }
-        val said = message.headers.header(CONTENT_TYPE)?.essence()
-        val wire = wires.firstOrNull { it.mediaType.essence() == said } ?: wires.first()
+        val wire = wires[accepting(message.headers, mediaTypes)]
         return try {
             wire.decode(bytes)
         } catch (e: IllegalArgumentException) {
@@ -96,7 +96,7 @@ class Body<A> internal constructor(private val wires: List<Wire<A>>, private val
 
     override fun write(value: A, message: Outgoing) {
         val wire = wires[preferred(message.accept, mediaTypes)]
-        message.headers += CONTENT_TYPE to wire.mediaType
+        message.headers += CONTENT_TYPE to wire.mediaType.text
         message.body = Content.Bytes(wire.encode(value))
     }
 
@@ -125,7 +125,7 @@ fun <A : Any> Body<A>.optional(): Part<A?, Anywhere> =
     PartOf(docs.notRequired(), { orElse({ null }) { read(it) } }, { value, out -> if (value != null) write(value, out) })
 
 @PublishedApi
-internal class Codec(val mediaType: String, val format: SerialFormat) {
+internal class Codec(val mediaType: MediaType, val format: SerialFormat) {
     fun <A> wire(serializer: KSerializer<A>): Wire<A> = when (format) {
         is StringFormat -> Wire(mediaType, { format.encodeToString(serializer, it).encodeToByteString() }, { format.decodeFromString(serializer, it.decodeToString()) })
         is BinaryFormat -> Wire(mediaType, { ByteString(format.encodeToByteArray(serializer, it)) }, { format.decodeFromByteArray(serializer, it.toByteArray()) })
@@ -137,7 +137,7 @@ internal class Codec(val mediaType: String, val format: SerialFormat) {
  * A way to write any serializable value as a body. Called with a type it is that body: `json<User>()`,
  * and inside a record or a case the type comes from the property: `user = json()`.
  *
- * It is a value, so an API has its own where it needs one: `val json = Format("application/json", Json { ignoreUnknownKeys = true })`.
+ * It is a value, so an API has its own where it needs one: `val json = Format(MediaType.Application.Json, Json { ignoreUnknownKeys = true })`.
  * Two formats together are a body in either: `val wire = json or cbor`.
  */
 open class Format internal constructor(@PublishedApi internal val codecs: List<Codec>) {
@@ -153,23 +153,36 @@ open class Format internal constructor(@PublishedApi internal val codecs: List<C
     internal fun <A> body(serializer: (SerializersModule) -> KSerializer<A>): Body<A> =
         Body(codecs.map { it.wire(serializer(it.format.serializersModule)) }, null)
 
-    override fun toString(): String = codecs.joinToString(" or ") { it.mediaType }
+    override fun toString(): String = codecs.joinToString(" or ") { it.mediaType.text }
 }
 
 /** A format that writes text. Its values can also be the elements of a stream: [lines] and [events]. */
-class TextFormat internal constructor(mediaType: String, @PublishedApi internal val text: StringFormat) : Format(listOf(Codec(mediaType, text)))
+class TextFormat internal constructor(mediaType: MediaType, @PublishedApi internal val text: StringFormat) : Format(listOf(Codec(mediaType, text)))
 
-/** A format for the text formats of kotlinx.serialization: `Format("application/json", Json { … })`. */
-fun Format(mediaType: String, format: StringFormat): TextFormat = TextFormat(mediaType, format)
+/** A format for the text formats of kotlinx.serialization: `Format(MediaType.Application.Json, Json { … })`. */
+fun Format(mediaType: MediaType, format: StringFormat): TextFormat = TextFormat(mediaType, format)
 
-/** A format for the binary formats of kotlinx.serialization: `Format("application/cbor", Cbor)`. */
-fun Format(mediaType: String, format: BinaryFormat): Format = Format(listOf(Codec(mediaType, format)))
+/** A format for the binary formats of kotlinx.serialization: `Format(MediaType.Application.Cbor, Cbor)`. */
+fun Format(mediaType: MediaType, format: BinaryFormat): Format = Format(listOf(Codec(mediaType, format)))
 
 /** JSON as `Json` writes it by default. */
-val json: TextFormat = Format("application/json", Json)
+val json: TextFormat = Format(MediaType.Application.Json, Json)
 
-/** Text as it is: `ok(text())`, or `text("text/csv")`. It is UTF-8. */
-fun text(mediaType: String = "text/plain; charset=utf-8"): Body<String> = Body(mediaType, { it.encodeToByteString() }, { it.decodeToString() })
+/**
+ * Text as it is: `ok(text())`, or `text(MediaType.Text.Csv)`. It is UTF-8: a `text/…` type says `charset=utf-8` when it does not say a charset,
+ * and a body in another charset is refused with [Status.UnsupportedMediaType]. It throws [IllegalArgumentException] for a [mediaType] in another charset.
+ */
+fun text(mediaType: MediaType = MediaType.Text.Plain): Body<String> = Body(mediaType.utf8(), { it.encodeToByteString() }, { it.decodeToString() })
 
-/** Bytes as they are: `ok(bytes("image/png"))`. They are read whole: a file of any size is a [stream]. */
-fun bytes(mediaType: String = "application/octet-stream"): Body<ByteString> = Body(mediaType, { it }, { it })
+/** `text/plain; charset=utf-8` for `text/plain`. */
+private fun MediaType.utf8(): MediaType = when (val charset = parameter("charset")) {
+    null -> if (type == "text") MediaType("$text; charset=utf-8") else this
+    "utf-8" -> this
+    else -> throw IllegalArgumentException("text() reads and writes UTF-8, and $this says $charset.")
+}
+
+/** `text/plain; charset=utf-8`: what [text] reads and writes by default, and what a request that cannot be read is answered in. */
+internal val Utf8Text: MediaType = text().mediaTypes.single()
+
+/** Bytes as they are: `ok(bytes(MediaType.Image.Png))`. They are read whole: a file of any size is a [stream]. */
+fun bytes(mediaType: MediaType = MediaType.Application.OctetStream): Body<ByteString> = Body(mediaType, { it }, { it })

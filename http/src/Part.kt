@@ -79,7 +79,7 @@ class Doc(
     val type: String,
     val required: Boolean,
     /** Of a body: the media types that it can be in, the preferred one first. */
-    val mediaTypes: List<String> = emptyList(),
+    val mediaTypes: List<MediaType> = emptyList(),
     /** Of a body that is read whole: the most bytes that are read of it, when the body says so itself. */
     val limit: Long? = null,
     /** Of a body: it is read as it arrives, and not whole. */

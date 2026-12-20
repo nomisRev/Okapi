@@ -162,13 +162,13 @@ class MisuseTest {
 
         right("a format of the API, text, bytes and the three kinds of stream") {
             """
-            val problem = Format("application/problem+json", kotlinx.serialization.json.Json { ignoreUnknownKeys = true })
+            val problem = Format(MediaType.Application.ProblemJson, kotlinx.serialization.json.Json { ignoreUnknownKeys = true })
             val wire = json or problem
             val upload = Endpoint(PUT, "files" / Path.string("name"), ok(wire<User>()), case(Status.UnprocessableContent, problem<NewUser>())) { name ->
-                Parts.Pair(name, stream("application/zip"))
+                Parts.Pair(name, stream(MediaType.Application.Zip))
             }
-            val csv = Endpoint(GET, "users.csv", ok(text("text/csv")))
-            val icon = Endpoint(GET, "icon", ok(bytes("image/png").limit(64 * 1024)))
+            val csv = Endpoint(GET, "users.csv", ok(text(MediaType.Text.Csv)))
+            val icon = Endpoint(GET, "icon", ok(bytes(MediaType.Image.Png).limit(64 * 1024)))
             val watch = Endpoint(GET, "watch", ok(problem.events<User>()))
             val load = Endpoint(POST, "load", ok(json<Int>())) { json.lines<NewUser>() }
             val served = routes(

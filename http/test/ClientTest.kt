@@ -73,7 +73,7 @@ class ClientTest {
     private val watch = Endpoint(GET, "watch", ok(json.lines<Int>()))
 
     // A file: its name in a header, and its bytes as they come.
-    private val download = Endpoint(GET, "files" / Path.string("name"), ok(Parts.Pair(Header.string("X-Name"), stream("application/octet-stream")))) { name -> name }
+    private val download = Endpoint(GET, "files" / Path.string("name"), ok(Parts.Pair(Header.string("X-Name"), stream()))) { name -> name }
 
     private val network = Network(
         routes(

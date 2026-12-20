@@ -242,7 +242,7 @@ class MiddlewareTest {
     @OptIn(ExperimentalSerializationApi::class)
     @Test
     fun `the answer of a middleware is written in the format that is accepted`() {
-        val either = json or Format("application/cbor", Cbor)
+        val either = json or Format(MediaType.Application.Cbor, Cbor)
         val busy = case(Status.TooManyRequests, either<TooMany>())
         fun mediaType(vararg accept: String): String =
             busy.response(TooMany(30), accept = accept.toList()).headers.single().second

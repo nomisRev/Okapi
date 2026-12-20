@@ -49,7 +49,7 @@ internal inline fun <E, O> Endpoint<*, E, O>.answer(accept: List<String>, block:
     // Without that it is the status of the problems when they agree on one, and their text.
     errors.unreadable?.let { errors.encode(it(e.problems), accept) } ?: Response(
         e.problems.map { it.status }.distinct().singleOrNull() ?: Status.BadRequest,
-        [CONTENT_TYPE to "text/plain; charset=utf-8"],
+        [CONTENT_TYPE to Utf8Text.text],
         Content(e.problems.joinToString("; ") { it.message }),
     )
 }

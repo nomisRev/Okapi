@@ -100,7 +100,7 @@ object UserApi {
     val export = Endpoint(GET, "users/export", ok(json.lines<User>()))
 
     // And bytes as they arrive are a flow of them: an upload of any size.
-    val avatar = Endpoint(PUT, user / "avatar", ok(json<Long>()), apiError) { id -> Parts.Pair(id, stream("image/png")) }
+    val avatar = Endpoint(PUT, user / "avatar", ok(json<Long>()), apiError) { id -> Parts.Pair(id, stream(MediaType.Image.Png)) }
 }
 
 // Two captures, a record inside a record, and an endpoint without an input.

@@ -1,0 +1,68 @@
+package http
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class MediaTypeTest {
+    @Test
+    fun `a media type is normalised as RFC 9110 compares it`() {
+        val utf8 = MediaType("Application/JSON; Charset=\"UTF-8\"")
+        assertEquals("application/json; charset=utf-8", utf8.text)
+        assertEquals(MediaType("application/json;charset=utf-8"), utf8)
+        assertEquals("application" to "json", utf8.type to utf8.subtype)
+        assertEquals("utf-8", utf8.parameter("CHARSET"))
+        assertNull(utf8.parameter("profile"))
+
+        // A boundary is case-sensitive, and a value that is not a token keeps its quotes.
+        val form = MediaType("multipart/form-data ; Boundary=AbC ;; name=\"a \\\"b\\\"; c\"")
+        assertEquals("multipart/form-data; boundary=AbC; name=\"a \\\"b\\\"; c\"", form.text)
+        assertEquals("AbC", form.parameter("boundary"))
+        assertEquals("a \"b\"; c", form.parameter("name"))
+        assertEquals(form, MediaType(form.text))
+    }
+
+    @Test
+    fun `what is not a media type is refused`() {
+        for (text in listOf("", "json", "application/", "/json", "a b/c", "a/b c", "a/b; x", "a/b; x=", "a/b; =1", "a/b; x=\"open", "a/b x=1")) {
+            assertFalse(MediaType.valid(text), text)
+            assertFailsWith<IllegalArgumentException>(text) { MediaType(text) }
+        }
+        assertTrue(MediaType.valid("a/b;"))
+    }
+
+    @Test
+    fun `a media type accepts one with the parameters that it names`() {
+        assertTrue(MediaType.Application.Json.accepts(MediaType("application/json; charset=utf-8")))
+        assertFalse(MediaType.Application.Json.accepts(MediaType.Application.ProblemJson))
+        val utf8 = MediaType("text/plain; charset=utf-8")
+        assertTrue(utf8.accepts(MediaType("text/plain; format=flowed; charset=UTF-8")))
+        assertFalse(utf8.accepts(MediaType("text/plain; charset=iso-8859-1")))
+        // A parameter that the message leaves out is no conflict: a client that sends `text/plain` means UTF-8 often enough.
+        assertTrue(utf8.accepts(MediaType.Text.Plain))
+        assertTrue(MediaType.Text.Plain.accepts(MediaType("text/plain; charset=iso-8859-1")))
+        assertFalse(MediaType("multipart/form-data; boundary=abc").accepts(MediaType("multipart/form-data; boundary=ABC")))
+    }
+
+    @Test
+    fun `a body reads what its media type accepts`() {
+        val json = json<Int>()
+        assertEquals(1, json.read(message("1", "Application/JSON; Charset=\"UTF-8\"")))
+
+        val text = text()
+        assertEquals("x", text.read(message("x", "text/plain")))
+        val latin1 = assertFailsWith<Rejected> { text.read(message("é", "text/plain; charset=iso-8859-1")) }.problems.single()
+        assertEquals("body: is text/plain; charset=iso-8859-1, and text/plain; charset=utf-8 is expected" to Status.UnsupportedMediaType, latin1.message to latin1.status)
+        // A `text/…` type says the charset that text() writes, and another type keeps what it says.
+        assertEquals(listOf(MediaType("text/csv; charset=utf-8")), text(MediaType.Text.Csv).mediaTypes)
+        assertEquals(listOf(MediaType.Application.Yaml), text(MediaType.Application.Yaml).mediaTypes)
+        assertEquals("a,b", text(MediaType.Text.Csv).read(message("a,b", "text/csv")))
+        assertFailsWith<IllegalArgumentException> { text(MediaType("text/csv; charset=iso-8859-1")) }
+
+        val broken = assertFailsWith<Rejected> { text.read(message("é", "text/plain; charset")) }.problems.single()
+        assertEquals(Status.UnsupportedMediaType, broken.status)
+    }
+}

@@ -42,7 +42,7 @@ Two media types are then equal exactly when their normalised text is equal.
 ### Matching: what a received `Content-Type` must be to be read as an expected one
 
 - The type and subtype must be equal.
-- Every parameter that the **expected** type names must be present with an equal value.
+- No parameter that both name may have another value. A parameter that the received type leaves out is allowed (decided 2026-12-20: requiring it, as Ktor's `match` does, refused a bare `text/plain`).
 - Parameters the expected type doesn't name are allowed.
 
 So `json` (`application/json`) reads `application/json; charset=utf-8`. A body declared as `text("text/plain; charset=utf-8")` refuses `charset=iso-8859-1` with a 415 instead of decoding it wrongly.
@@ -50,6 +50,10 @@ So `json` (`application/json`) reads `application/json; charset=utf-8`. A body d
 `Accept` keeps its own rules (RFC 9110, 12.5.1): `*/*`, `type/*`, `q=`, and the most specific range wins. That logic moves from `preferred(...)` onto the type.
 
 ## Design
+
+As built (2026-12-20): `MediaType("…")` through `operator fun invoke` on a `companion object` (`parse` on the JVM), with a private constructor;
+the constants grouped by type as in Ktor (`MediaType.Image.Png`), without parameters; `text()` adds `charset=utf-8` to a `text/…` type.
+The sketch below is the earlier one.
 
 ```kotlin
 /** A `String` at run time, normalised once when it is made: `application/json; charset=utf-8`. */

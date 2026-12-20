@@ -21,15 +21,15 @@ import kotlinx.serialization.serializer
 
 /** A body as a flow of [A]: a media type, and the framing in both directions. */
 internal class Streamed<A>(
-    private val mediaType: String,
+    private val mediaType: MediaType,
     private val encode: (Flow<A>) -> Flow<ByteString>,
     private val decode: (Flow<ByteString>) -> Flow<A>,
 ) : Part<Flow<A>, Anywhere> {
-    override val docs: List<Doc> get() = listOf(Doc(In.Body, "body", mediaType, true, listOf(mediaType), streamed = true))
+    override val docs: List<Doc> get() = listOf(Doc(In.Body, "body", mediaType.text, true, listOf(mediaType), streamed = true))
 
     /** No body is the stream without an element. */
     override fun read(message: Incoming): Flow<A> {
-        unexpectedMediaType(message.headers, listOf(mediaType))?.let { throw Rejected(listOf(it)) }
+        accepting(message.headers, listOf(mediaType))
         val refused = message.refused
         // Only what the framing refuses is a problem of the message: what the collector throws is not caught here.
         return decode(message.body.chunks()).catch { e ->
@@ -38,16 +38,16 @@ internal class Streamed<A>(
     }
 
     override fun write(value: Flow<A>, message: Outgoing) {
-        message.headers += CONTENT_TYPE to mediaType
+        message.headers += CONTENT_TYPE to mediaType.text
         message.body = Content.Stream(null, encode(value))
     }
 }
 
 /**
  * A body as the bytes that arrive, cut where the network cut them: a file, a download, an upload.
- * `Endpoint(PUT, "files" / Path.string("name"), noContent()) { name -> Parts.Pair(name, stream()) }`.
+ * `Endpoint(PUT, "files" / Path.string("name"), noContent()) { name -> Parts.Pair(name, stream(MediaType.Image.Png)) }`.
  */
-fun stream(mediaType: String = "application/octet-stream"): Part<Flow<ByteString>, Anywhere> = Streamed(mediaType, { it }, { it })
+fun stream(mediaType: MediaType = MediaType.Application.OctetStream): Part<Flow<ByteString>, Anywhere> = Streamed(mediaType, { it }, { it })
 
 private const val NEWLINE = '\n'.code.toByte()
 
@@ -99,10 +99,10 @@ internal fun Flow<ByteString>.splitEvents(limit: Long = Body.DEFAULT_LIMIT): Flo
  * The values of this format as the lines of a stream: `ok(json.lines<Token>())` is a `Flow<Token>` on both sides.
  * It is `application/x-ndjson` unless [mediaType] says another name for it.
  */
-inline fun <reified A> TextFormat.lines(mediaType: String = "application/x-ndjson"): Part<Flow<A>, Anywhere> =
+inline fun <reified A> TextFormat.lines(mediaType: MediaType = MediaType.Application.NdJson): Part<Flow<A>, Anywhere> =
     lines(text.serializersModule.serializer<A>(), mediaType)
 
-fun <A> TextFormat.lines(serializer: KSerializer<A>, mediaType: String = "application/x-ndjson"): Part<Flow<A>, Anywhere> = Streamed(
+fun <A> TextFormat.lines(serializer: KSerializer<A>, mediaType: MediaType = MediaType.Application.NdJson): Part<Flow<A>, Anywhere> = Streamed(
     mediaType,
     { values ->
         values.map { value ->
@@ -121,7 +121,7 @@ fun <A> TextFormat.lines(serializer: KSerializer<A>, mediaType: String = "applic
 inline fun <reified A> TextFormat.events(): Part<Flow<A>, Anywhere> = events(text.serializersModule.serializer<A>())
 
 fun <A> TextFormat.events(serializer: KSerializer<A>): Part<Flow<A>, Anywhere> = Streamed(
-    "text/event-stream",
+    MediaType.Text.EventStream,
     { values ->
         values.map { value ->
             (text.encodeToString(serializer, value).lineSequence().joinToString("") { "data: $it\n" } + "\n").encodeToByteString()

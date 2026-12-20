@@ -58,7 +58,7 @@ class StreamTest {
         val stream = ": hello\n\nevent: tick\nid: 7\ndata: one\n\ndata: two\ndata:lines\n\nretry: 5\n\ndata\n\ndata: lost"
         for (chunks in cuts(stream.encodeToByteString())) assertEquals(listOf("one", "two\nlines", ""), chunks.splitEvents().toList())
         // A value that the format prints over more than one line is still one event.
-        val pretty = Format("application/json", Json { prettyPrint = true })
+        val pretty = Format(MediaType.Application.Json, Json { prettyPrint = true })
         val written = pretty.events<Token>().sent(flowOf(Token("a", 1)))
         assertEquals(listOf(Token("a", 1)), pretty.events<Token>().read(written.arrives()).toList())
         // On a line it cannot be read back, so writing it is refused.
@@ -96,7 +96,7 @@ class StreamTest {
     @Test
     fun `a request can be a stream and is read while its handler runs`() = runTest {
         // Bytes as they are: an upload of any size, with the name from the path.
-        val upload = Endpoint(PUT, "files" / Path.string("name"), ok(json<String>())) { name -> Parts.Pair(name, stream("image/png")) }
+        val upload = Endpoint(PUT, "files" / Path.string("name"), ok(json<String>())) { name -> Parts.Pair(name, stream(MediaType.Image.Png)) }
         val files = routes(upload.server { (name, bytes) -> "$name: ${bytes.toList().sumOf { it.size }} bytes" })
         val megabyte = ByteString(ByteArray(1 shl 20))
         // It is not read whole, so it has no limit.

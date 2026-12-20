@@ -15,7 +15,7 @@ Every later item reads headers and media types, so the three type changes come f
 
 - [x] **`Status`, `Scheme` and `Port` are types**, and collection literals are on. See [Domain types without allocation](#domain-types-without-allocation).
 - [x] **`Method` is an open set** ([issue 1](issues/1-method-is-open.md), small).
-- [ ] **`MediaType` instead of strings** ([issue 2](issues/2-media-type.md), medium).
+- [x] **`MediaType` instead of strings** ([issue 2](issues/2-media-type.md), medium).
 - [ ] **A `Headers` type** ([issue 3](issues/3-headers.md), large). It changes `Security.kt` and `Part.kt`.
 - [ ] **`405 Method Not Allowed` with `Allow`.** `routes(…)` answers 404 when a path has routes but none for the method. It follows from issue 1.
 - [ ] **TLS**, on the Netty server and the Netty client. Without it the JVM has no client of ours for an `https` address, so `http-jwt` cannot fetch a real key set there.

@@ -20,7 +20,7 @@ class FormatTest {
     @Serializable
     data class Point(val x: Int, val y: Int = 0)
 
-    private val cbor = Format("application/cbor", Cbor)
+    private val cbor = Format(MediaType.Application.Cbor, Cbor)
     private val either = json or cbor
 
     @Test
@@ -76,7 +76,7 @@ class FormatTest {
 
     @Test
     fun `a format is a value so an API has its own`() {
-        val lenient = Format("application/json", Json { ignoreUnknownKeys = true })
+        val lenient = Format(MediaType.Application.Json, Json { ignoreUnknownKeys = true })
         val more = message("""{"x":1,"z":9}""")
         assertEquals(Point(1), lenient<Point>().read(more))
         assertFailsWith<Rejected> { json<Point>().read(more) }
@@ -87,7 +87,7 @@ class FormatTest {
         // A body is still a body in another type, in every format.
         val xs = either<Point>().transform({ it.x }, { Point(it) })
         assertEquals(7, xs.read(cbor<Point>().sent(Point(7)).arrives()))
-        assertEquals(listOf("application/json", "application/cbor"), xs.mediaTypes)
+        assertEquals(listOf(MediaType.Application.Json, MediaType.Application.Cbor), xs.mediaTypes)
     }
 
     @Test
@@ -95,11 +95,11 @@ class FormatTest {
         val written = text().sent("héllo ✓")
         assertEquals(listOf("Content-Type" to "text/plain; charset=utf-8"), written.headers)
         assertEquals("héllo ✓", text().read(written.arrives()))
-        assertEquals("a,b", text("text/csv").read(message("a,b", "text/csv")))
-        assertEquals(Status.UnsupportedMediaType, assertFailsWith<Rejected> { text("text/csv").read(message("a,b", "text/plain")) }.problems.single().status)
+        assertEquals("a,b", text(MediaType.Text.Csv).read(message("a,b", "text/csv")))
+        assertEquals(Status.UnsupportedMediaType, assertFailsWith<Rejected> { text(MediaType.Text.Csv).read(message("a,b", "text/plain")) }.problems.single().status)
 
         val png = ByteString(0x89.toByte(), 0x50, 0x4E, 0x47)
-        assertEquals(png, bytes("image/png").read(bytes("image/png").sent(png).arrives()))
+        assertEquals(png, bytes(MediaType.Image.Png).read(bytes(MediaType.Image.Png).sent(png).arrives()))
         // Content prints as its text when it is text.
         assertEquals(listOf("héllo ✓", "<4 bytes>", "Empty"), listOf(written.body, Content(png), Content.Empty).map { it.toString() })
     }

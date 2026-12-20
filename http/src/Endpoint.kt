@@ -62,9 +62,9 @@ private class Described<I, E, O>(
         }
     }
 
-    /** What a client says that it reads: the media types of the bodies of every response. */
+    /** What a client says that it reads: the media types of the bodies of every response, without their parameters. */
     val accept: String? = (output.cases + errors.cases).flatMap { case -> case.docs.flatMap { it.mediaTypes } }
-        .map { it.essence() }.distinct().joinToString(", ").ifEmpty { null }
+        .map { it.type + "/" + it.subtype }.distinct().joinToString(", ").ifEmpty { null }
 
     override fun encode(input: I): Request = request(Outgoing().also { this.input.write(input, it) })
 
