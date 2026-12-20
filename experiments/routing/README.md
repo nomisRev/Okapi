@@ -26,6 +26,10 @@ Per request, through the `HttpHandler` that `routes(…)` returns, called with n
 - `first`: the whole table, asked for its first route.
 - `all`: the whole table, asked for each of its routes in turn.
 - `miss`: the whole table, asked for `GET /nowhere/at/all`: a 404.
+- `around`: the whole table, each route inside a middleware that does nothing, asked for each route in turn.
+- `fall`: `/users/{id: Int}` and `/users/{name}`, asked for `/users/ada`: the `Int` refuses it, the string answers.
+- `caps`: `/a/{w: Int}/b/{x: Int}/c/{y}/d/{z}` alone: what four captures cost.
+- `uuids`: `/orgs/{org: Uuid}/repos/{repo: Uuid}` alone: captures that cost more to parse.
 
 Time is the median of 7 rounds of 200,000 requests, after 7 rounds of warm-up; bytes are what the thread allocated. Each table runs in its own JVM.
 
@@ -57,9 +61,31 @@ What it says:
 - A walk in a loop instead of the recursion was measured, and was no faster.
 - `Router` keys its trees by `method.name`: with a `Method` key every request boxed one (16 B). The search returns an index, not a route or a list, and does not suspend: a `suspend` search allocated its continuation (64 B).
 
+## Since: the captures of a match (2026-12-20)
+
+One fork each, after `71e0bb2`. `fall`, `caps` and `uuids` do not depend on the table; the GitHub run is shown.
+
+| | qualtrics | twitter | github |
+|---|---|---|---|
+| one | 108 ns, 440 B | 84 ns, 392 B | 55 ns, 392 B |
+| first | 82 ns, 440 B | 67 ns, 392 B | 31 ns, 392 B |
+| all | 79 ns, 642 B | 133 ns, 533 B | 171 ns, 620 B |
+| miss | 27 ns, 64 B | 30 ns, 64 B | 35 ns, 64 B |
+| around | 97 ns, 742 B | 155 ns, 637 B | 203 ns, 773 B |
+| fall | | | 110 ns, 800 B |
+| caps | | | 186 ns, 768 B |
+| uuids | | | 149 ns, 720 B |
+
+What changed, and what it bought:
+
+- **A capture is matched without an exception** (`Scalar.tryParse`, `9788907`): a type that refuses a segment answers a sentinel instead of throwing. `fall` went from 449 ns to 123 ns.
+- **The captures of a match are two arrays** (`Captured`, `942465d`), not a `LinkedHashMap`: `github all` 739 B to 609 B, `around` 1044 B to 722 B, `caps` 928 B to 688 B.
+- **A capture is parsed once** (`181cc50`): the value that matching parsed is the value the handler reads. `uuids` went from 211–224 ns to 154–161 ns.
+- **A 404 now also searches every other method's tree**, for the `Allow` of a 405. That took a miss from 9 ns to 27–35 ns; `71e0bb2` keeps it at 64 B (it was 144 B) by allocating the list of methods only once a method has the path.
+- Splitting a `Route` into a match and an answer was measured and reverted: the request and an empty map no longer stayed inside one compiled lambda, and escape analysis lost them (+88 B a request).
+
 ## Not measured, and left as it is
 
-- A route that is a candidate matches its path again, and parses its captures twice: once to match (`Scalar.accepts`), once to read. A capture that does not parse throws, with a message, before the next candidate is asked.
-- A route inside `around { }` matches its path three times: `answers`, then the route itself.
-- `Path.match` allocates a `LinkedHashMap` for the captures of each route that matches.
+- A route inside `around { }` matches its path twice: `answers`, then the route itself.
+- The search costs 15–20 ns on a path of 3–5 segments.
 - Wasm and native.
