@@ -8,7 +8,7 @@ deployed to Cloudflare: that needs an account.
 
     ./kotlin build -m cloudflare-worker -v release
     cd experiments/cloudflare-worker/worker
-    npx wrangler@4 dev            # workerd on localhost:8787
+    npx wrangler@4 dev --port 8799   # workerd; `/proxy` calls this port
     npx wrangler@4 deploy         # needs `wrangler login` first
 
 `src/main.kt` is the API, and it exports `serve(request)`. `worker/worker.mjs` is the Worker. The `.mjs` that the
