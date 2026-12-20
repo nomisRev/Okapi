@@ -98,7 +98,34 @@ internal fun newStream(wanted: () -> Unit, cancelled: () -> Unit): JsArray<JsAny
     "(() => { let controller; const stream = new ReadableStream({ start(c) { controller = c; }, pull() { wanted(); }, cancel() { cancelled(); } }, { highWaterMark: 0 }); return [stream, controller]; })()",
 )
 
-internal fun enqueue(controller: JsAny, chunk: JsAny): Unit = js("void controller.enqueue(chunk)")
+/**
+ * [stream], read ahead by up to [limit] bytes whether or not anyone reads it, and no further: the runtime reads the
+ * connection while a handler does not, and so sees a client that leaves (S9). [broken] is called when the stream fails.
+ */
+internal fun readAhead(stream: JsAny, limit: Int, broken: () -> Unit): JsAny = js(
+    """(() => {
+        const reader = stream.getReader();
+        // Over: the stream ended, failed, or its reader left. A read that was under way when its reader left is dropped.
+        let over = false;
+        return new ReadableStream({
+            async pull(c) {
+                let result;
+                try {
+                    result = await reader.read();
+                } catch (e) {
+                    if (!over) { over = true; broken(); c.error(e); }
+                    return;
+                }
+                if (over) return;
+                if (result.done) { over = true; c.close(); } else c.enqueue(result.value);
+            },
+            cancel(reason) { over = true; return reader.cancel(reason).catch(() => {}); },
+        }, new ByteLengthQueuingStrategy({ highWaterMark: limit }));
+    })()""",
+)
+
+/** `false` when the stream is over: its reader left. */
+internal fun enqueue(controller: JsAny, chunk: JsAny): Boolean = js("(() => { try { controller.enqueue(chunk); return true; } catch (e) { return false; } })()")
 
 internal fun close(controller: JsAny): Unit = js("(() => { try { controller.close(); } catch (e) { } })()")
 

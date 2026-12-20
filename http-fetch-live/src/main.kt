@@ -117,6 +117,7 @@ fun main() {
         "a stream is sent as it is produced" to engine::`a stream is sent as it is produced`,
         "a reader that waits holds the writer back" to engine::`a reader that waits holds the writer back`,
         "a client that goes away cancels the handler" to engine::`a client that goes away cancels the handler`,
+        "a client that goes away while its body is unread cancels the handler" to engine::`a client that goes away while its body is unread cancels the handler`,
         "a stream that its reader leaves is stopped" to engine::`a stream that its reader leaves is stopped`,
         "a stream that its block does not read is given back when the block ends" to engine::`a stream that its block does not read is given back when the block ends`,
         "a stream that is carried out of its block is over" to engine::`a stream that is carried out of its block is over`,

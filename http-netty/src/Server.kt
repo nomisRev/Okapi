@@ -211,6 +211,9 @@ internal class ServerConnection(
 
         /** The handler waits for a chunk. */
         var wanting = false
+
+        /** Bytes of the body that were read before the handler asked for them. */
+        var ahead = 0L
         var dropped = 0L
 
         /** A short body of which the length is said is waited for, so that the handler gets it whole. */
@@ -308,7 +311,7 @@ internal class ServerConnection(
             }
             else -> {
                 if (chunk.bytes.size > 0) {
-                    exchange.wanting = false
+                    if (exchange.wanting) exchange.wanting = false else exchange.ahead += chunk.bytes.size
                     body.offer(chunk.bytes)
                 }
                 if (chunk.last) {
@@ -336,7 +339,9 @@ internal class ServerConnection(
             !now.dispatched -> true
             // While a request is answered the connection is read too. That is how a client that goes away is seen.
             now.received -> later.isEmpty()
-            else -> now.wanting || now.answered
+            // A body that the handler does not ask for is read ahead, up to 64 KiB, so that a client that goes away is seen
+            // then too (S9). A client that has sent more than that is held back until the handler reads (B4).
+            else -> now.wanting || now.answered || now.ahead < WHOLE_AT_MOST
         }
         if (read) ctx.read()
     }
@@ -344,6 +349,7 @@ internal class ServerConnection(
     private fun streamed(exchange: Exchange): Content {
         val inbound = Inbound(ctx.executor(), more = {
             if (current === exchange && !exchange.received && !over) {
+                exchange.ahead = 0
                 exchange.wanting = true
                 ctx.read()
             }

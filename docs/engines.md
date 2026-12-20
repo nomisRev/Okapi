@@ -312,7 +312,8 @@ promise (S11, C4). A stream without one is sent in chunks, or ends where the con
 
 **B4. Backpressure is end to end.** The producer of a stream is asked for the next chunk when the one before it is
 with the connection, and the connection is read when the collector has nothing left. A reader that waits holds the
-writer back, with only the buffers on the way in between.
+writer back, with only the buffers on the way in between. A server reads up to 64 KiB of a request body that its
+handler has not asked for, and no more, so that it sees a client that leaves (S9).
 
 **B5. A response to `HEAD`, and one with status 1xx, 204 or 304, has no body**, whatever the handler answered. To
 `HEAD` the `Content-Length` is the one the body would have had.
@@ -477,7 +478,7 @@ Node and Deno through `http-fetch-live`.
 | S6 | NS `requests that do not wait for their responses are answered in their order`, `a thousand requests in one write are a thousand responses`; EC `requests at the same time are each answered` |
 | S7 | EC `a handler that fails is answered with 500 and the server goes on` (the handler of exceptions in `context`); a dispatcher in `context`: **no test** |
 | S8 | **no test** |
-| S9 | EC `a client that goes away cancels the handler`, `a stream that its reader leaves is stopped` |
+| S9 | EC `a client that goes away cancels the handler`, `a client that goes away while its body is unread cancels the handler`, `a stream that its reader leaves is stopped` |
 | S10 | not testable: a property of coroutines |
 | S11 | EC `a handler that fails is answered with 500 and the server goes on`, `a stream that fails ends the response and the client is told`. A cancellation of the handler's own, and a wrong `length`: **no test** |
 | S12 | `EndpointsContract`: `a request that cannot be read is told why`, `a body over its limit is refused and the server goes on` |

@@ -58,6 +58,7 @@ import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.decodeToString
 import kotlinx.io.bytestring.encodeToByteString
@@ -343,6 +344,30 @@ abstract class EngineContract {
                 arrived.await()
                 call.cancelAndJoin()
                 cancelled.await()
+            }
+        }
+    }
+
+    @Test
+    fun `a client that goes away while its body is unread cancels the handler`() = live {
+        val arrived = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        served({
+            // The handler does not ask for the body: the engine still sees the client go (S9).
+            arrived.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.complete(Unit)
+            }
+        }) { http ->
+            coroutineScope {
+                // Three bytes of the million that the request says, and then nothing.
+                val body = Content(flow { emit("abc".encodeToByteString()); awaitCancellation() }, length = 1_000_000)
+                val call = launch { http(Request(POST, listOf("slow"), body = body)) }
+                arrived.await()
+                call.cancelAndJoin()
+                assertNotNull(withTimeoutOrNull(5.seconds) { cancelled.await() }, "The handler was not cancelled within 5 seconds")
             }
         }
     }

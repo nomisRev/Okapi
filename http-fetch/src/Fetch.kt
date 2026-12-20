@@ -159,7 +159,8 @@ private class Leaving(val stream: JsAny, private val controller: JsAny, private 
                 if (chunk.size > 0) {
                     // The next chunk is made when the reader waits for it: a slow reader is a slow stream.
                     wanted.receive()
-                    enqueue(controller, chunk.toJs())
+                    // A reader that left while this chunk was made wants no more of it.
+                    if (!enqueue(controller, chunk.toJs())) throw CancellationException("The reader of the stream left")
                 }
             }
             close(controller)
@@ -226,13 +227,17 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
             val body = when {
                 stream == null -> Content.Empty
                 length != null && length <= WHOLE_AT_MOST -> try { whole(incoming) } catch (e: ConnectionFailed) { throw gone(e) }
-                else -> Content.Stream(length, flow {
-                    try {
-                        Arriving(stream).chunks.collect { emit(it) }
-                    } catch (e: ConnectionFailed) {
-                        throw gone(e)
-                    }
-                })
+                else -> {
+                    // Read ahead, as Netty does: a runtime that reads a connection only for a reader (Deno) does not see a client leave otherwise.
+                    val ahead = readAhead(stream, WHOLE_AT_MOST.toInt()) { exchange?.cancel(CancellationException("The client is gone")) }
+                    Content.Stream(length, flow {
+                        try {
+                            Arriving(ahead).chunks.collect { emit(it) }
+                        } catch (e: ConnectionFailed) {
+                            throw gone(e)
+                        }
+                    })
+                }
             }
             requestOrNull(it, targetOf(incoming), headers, body, origin)
         }
