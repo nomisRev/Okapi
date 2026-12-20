@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -188,6 +189,57 @@ class NettyServerTest {
             // And it does not listen any more.
             assertFailsWith<ConnectionFailed> { http(Request(GET, listOf("x"))) }
         }
+    }
+
+    @Test
+    fun `a request whose body arrives while the server stops is answered`() = live {
+        val outer = this
+        resourceScope {
+            val clients = this
+            val rest = CompletableDeferred<Unit>()
+            val answer = resourceScope {
+                val server = nettyServer(echo, host = "127.0.0.1")
+                val http = clients.nettyClient("http://127.0.0.1:${server.port}")
+                // A body of a length that is said is waited for whole: the handler is not called before the rest arrives.
+                val body = Content(flow { emit("hello".encodeToByteString()); rest.await(); emit(" world".encodeToByteString()) }, length = 11)
+                val answer = outer.async { http(Request(POST, listOf("x"), body = body)).body.decodeToString() }
+                delay(200.milliseconds)
+                // The rest arrives after the server began to stop, and well within its grace.
+                outer.launch { delay(300.milliseconds); rest.complete(Unit) }
+                answer
+            }
+            assertEquals("POST /x hello world", answer.await())
+        }
+    }
+
+    @Test
+    fun `a request that waits behind one answered while the server stops is not taken`() = live {
+        val first = CompletableDeferred<Unit>()
+        val handler: HttpHandler = { request ->
+            if (request.path.last() == "1") first.complete(Unit)
+            delay(300.milliseconds)
+            Response(Status.Ok, body = Content("<${request.path.last()}>"))
+        }
+        val outer = this
+        val answer = resourceScope {
+            val server = nettyServer(handler, host = "127.0.0.1")
+            val socket = withContext(Dispatchers.IO) { Socket("127.0.0.1", server.port.number) }
+            val answer = outer.async(Dispatchers.IO) {
+                socket.use {
+                    it.getOutputStream().apply { write("GET /n/1 HTTP/1.1\r\nHost: x\r\n\r\n".toByteArray()); flush() }
+                    first.await()
+                    delay(100.milliseconds)
+                    it.getOutputStream().apply { write("GET /n/2 HTTP/1.1\r\nHost: x\r\n\r\n".toByteArray()); flush() }
+                    it.getInputStream().readBytes().decodeToString()
+                }
+            }
+            first.await()
+            answer
+        }.await()
+        // The response that is written while the server stops says `close`, and the server takes no request after it
+        // (RFC 9112, 9.6). A client that sent one asks again (RFC 9112, 9.3.2).
+        assertTrue("<1>" in answer && "connection: close" in answer.lowercase(), answer)
+        assertTrue("<2>" !in answer, answer)
     }
 
     @Test

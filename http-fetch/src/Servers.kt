@@ -17,6 +17,7 @@ import kotlin.js.Promise
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.await
 import kotlinx.coroutines.cancelAndJoin
@@ -77,6 +78,8 @@ private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?) -> Promi
                 const response = await handler(request, req.socket.remoteAddress ?? null, req.socket.remotePort ?? 0, hosts.length === 1 ? hosts[0][1] : null);
                 res.statusCode = response.status;
                 for (const [name, value] of response.headers) res.appendHeader(name, value);
+                // A response that is written while the server stops says so, and Node closes its connection after it (S2).
+                if (server.stopping) res.setHeader('Connection', 'close');
                 if (req.method === 'HEAD' || response.body === null) { res.end(); return; }
                 // The head goes out before the first chunk: a client of events waits for it.
                 res.flushHeaders();
@@ -123,8 +126,11 @@ private fun refused(status: Status): Promise<JsAny?> = Promise { resolve, _ -> r
 
 private fun portOf(server: JsAny): Int = js("server.address().port")
 
-/** No new connection is taken, and the ones that wait for a request are closed. */
-private fun stopListening(server: JsAny): Promise<JsAny?> = js("new Promise((resolve) => { server.close(() => resolve(null)); })")
+/**
+ * No new connection is taken, and the ones that wait for a request are closed. A response that is written from now on
+ * closes its connection. The answer is kept when every connection has closed.
+ */
+private fun stopListening(server: JsAny): Promise<JsAny?> = js("new Promise((resolve) => { server.stopping = true; server.close(() => resolve(null)); })")
 
 private fun closeConnections(server: JsAny): Unit = js("void server.closeAllConnections()")
 
@@ -157,7 +163,12 @@ suspend fun ResourceScope.nodeServer(
         listen(http, listener, port?.number ?: 0, host, tls?.chain, tls?.privateKey).await()!!
     }) { server, _ ->
         val closed = stopListening(server)
-        withTimeoutOrNull(grace) { exchanges.children.toList().joinAll() }
+        // Until every connection has closed, each after the response it was in, and every exchange has ended. An exchange
+        // that began during grace, for a request that came after another on its connection, is waited for too.
+        withTimeoutOrNull(grace) {
+            closed.await()
+            exchanges.joinChildren()
+        }
         exchanges.cancelAndJoin()
         closeConnections(server)
         closed.await()
@@ -208,9 +219,18 @@ suspend fun ResourceScope.denoServer(
         serve({ request, address, from, authority -> named(scope, handler, request, peer(address, from), authority, scheme) }, port?.number ?: 0, host, tls?.chain, tls?.privateKey)
     }) { server, _ ->
         val stopped = shutdown(server)
-        withTimeoutOrNull(grace) { exchanges.children.toList().joinAll() }
+        withTimeoutOrNull(grace) { exchanges.joinChildren() }
         exchanges.cancelAndJoin()
         stopped.await()
     }
     return Server(Port(denoPortOf(server)))
+}
+
+/** Waits for the children of this job, the ones that begin while it waits included. */
+private suspend fun Job.joinChildren() {
+    while (true) {
+        val running = children.toList()
+        if (running.isEmpty()) return
+        running.joinAll()
+    }
 }

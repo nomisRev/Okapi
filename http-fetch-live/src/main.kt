@@ -4,6 +4,7 @@ import arrow.fx.coroutines.ResourceScope
 import arrow.fx.coroutines.resourceScope
 import http.Certificate
 import http.HttpClient
+import http.Content
 import http.HttpHandler
 import http.Method.GET
 import http.Request
@@ -18,9 +19,14 @@ import http.fetch.fetchClient
 import http.fetch.nodeServer
 import kotlin.coroutines.CoroutineContext
 import kotlin.js.Promise
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.await
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
@@ -122,6 +128,59 @@ private fun raw(port: Int, text: String): Promise<JsString> = js(
     })()""",
 )
 
+/** Writes [first] to a connection to [port], and [second] [gap] milliseconds later, and reads until the server closes it. */
+private fun rawTwice(port: Int, first: String, second: String, gap: Int): Promise<JsString> = js(
+    """(async () => {
+        const later = () => new Promise((resolve) => setTimeout(resolve, gap));
+        if (typeof Deno !== 'undefined') {
+            const connection = await Deno.connect({ hostname: '127.0.0.1', port });
+            await connection.write(new TextEncoder().encode(first));
+            const writing = later().then(() => connection.write(new TextEncoder().encode(second))).catch(() => {});
+            const buffer = new Uint8Array(65536);
+            let read = '';
+            for (;;) {
+                const n = await connection.read(buffer).catch(() => null);
+                if (n === null) break;
+                read += new TextDecoder().decode(buffer.subarray(0, n));
+            }
+            await writing;
+            try { connection.close(); } catch (e) { }
+            return read;
+        }
+        const net = process.getBuiltinModule('node:net');
+        return new Promise((resolve) => {
+            const socket = net.connect(port, '127.0.0.1', () => { socket.write(first); later().then(() => { if (!socket.destroyed) socket.write(second); }); });
+            let read = '';
+            socket.on('data', (chunk) => read += chunk);
+            socket.on('close', () => resolve(read));
+            socket.on('error', () => resolve(read));
+        });
+    })()""",
+)
+
+/**
+ * A request that arrives on a kept connection while the server stops is answered, or is not taken: it is not cut off
+ * after the exchanges that were there when the server began to stop (S2).
+ */
+@OptIn(DelicateCoroutinesApi::class)
+private fun givesGraceToARequestThatArrivesWhileStopping(): TestResult = runTest {
+    val first = CompletableDeferred<Unit>()
+    // Out of the virtual time of `runTest`, where the grace of the server would pass at once.
+    val answer = withContext(Dispatchers.Default) { resourceScope {
+        val port = serve({ request ->
+            if (request.path.last() == "1") first.complete(Unit)
+            delay(300.milliseconds)
+            Response(Status.Ok, body = Content("<${request.path.last()}>"))
+        }).port.number
+        val answer = rawTwice(port, "GET /n/1 HTTP/1.1\r\nHost: x\r\n\r\n", "GET /n/2 HTTP/1.1\r\nHost: x\r\n\r\n", 150)
+        first.await()
+        answer
+        // The server stops here, with the first request being answered and the second one on its way.
+    } }.await<JsString>().toString()
+    check("<1>" in answer) { answer }
+    check(" 503 " !in answer) { answer }
+}
+
 private suspend fun ResourceScope.serve(handler: HttpHandler) =
     if (deno) denoServer(handler, host = "127.0.0.1") else nodeServer(handler, host = "127.0.0.1")
 
@@ -195,6 +254,7 @@ fun main() {
         "a request whose stream fails after its response began fails the response with its exception" to engine::`a request whose stream fails after its response began fails the response with its exception`,
         "a client that was given no origin refuses a request that does not say where it goes" to ::refusesWithoutAnOrigin,
         "a target that is not a path is refused before the handler" to ::refusesTargetsThatAreNotPaths,
+        "a request that arrives while the server stops is answered or not taken" to ::givesGraceToARequestThatArrivesWhileStopping,
         "the client of the server of a function is that function" to endpoints::`the client of the server of a function is that function`,
         "a query and a header that is a list arrive as they were given" to endpoints::`a query and a header that is a list arrive as they were given`,
         "a HEAD is answered by the route of a GET without a body and a DELETE by 405" to endpoints::`a HEAD is answered by the route of a GET without a body and a DELETE by 405`,

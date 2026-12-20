@@ -123,7 +123,17 @@ private class Listening(
         stopping.set(true)
         acceptor.close().done()
         for (channel in connections) channel.eventLoop().execute { channel.pipeline().get(ServerConnection::class.java)?.closeWhenIdle() }
-        withTimeoutOrNull(grace) { exchanges.children.toList().joinAll() }
+        // Until every exchange has ended and every connection has closed. An exchange can begin during grace: the handler of
+        // a request whose length is said is called when the rest of it arrives, and its connection stays open until then.
+        withTimeoutOrNull(grace) {
+            while (true) {
+                val running = exchanges.children.toList()
+                val open = connections.toList()
+                if (running.isEmpty() && open.isEmpty()) break
+                running.joinAll()
+                for (channel in open) channel.closeFuture().done()
+            }
+        }
         exchanges.cancelAndJoin()
         connections.close().done()
         group.shutdownGracefully(0, 0, TimeUnit.SECONDS).done()
@@ -227,6 +237,8 @@ internal class ServerConnection(
     }
 
     override fun channelActive(ctx: ChannelHandlerContext) {
+        // Accepted as the server began to stop: it takes no request.
+        if (stopping.get()) return end()
         ctx.read()
         ctx.fireChannelActive()
     }
@@ -452,7 +464,9 @@ internal class ServerConnection(
         exchange.answered = true
         exchange.body?.end(IllegalStateException("The request is gone: its response was sent."))
         when {
-            !keep -> end()
+            // Once the server stops, no request is taken after this one, even when its response was written before (RFC 9112, 9.3.2:
+            // a client asks again for what a closed connection did not answer).
+            !keep || stopping.get() -> end()
             exchange.received -> next()
             // What is left of the request is dropped as it arrives: see `take`.
             else -> ctx.read()

@@ -69,7 +69,9 @@ port it got, which matters when it asked for any (`port = 0`).
 
 1. The server takes no new connection.
 2. Connections that wait for a request are closed. A response that is being written says `Connection: close`.
-3. The server waits `grace` (5 seconds unless given) for the exchanges it is in.
+3. The server waits `grace` (5 seconds unless given) for the exchanges it is in, and for those that begin meanwhile: a
+   request whose body was still arriving, or one that came on a connection after a response that kept it. A response
+   written from step 1 on says `Connection: close`, and no request is taken after it on its connection (RFC 9112, 9.6).
 4. The exchanges that are left are cancelled, and the server waits for them to end.
 5. All connections are closed and the threads of the engine are given back.
 
@@ -473,7 +475,7 @@ Node and Deno through `http-fetch-live`.
 | Rule | Test |
 |---|---|
 | S1 | every test of the contract starts and stops a server |
-| S2 | NS `a server that stops lets the exchange it is in end`. Cancelling after `grace`: **no test** |
+| S2 | NS `a server that stops lets the exchange it is in end`, `a request whose body arrives while the server stops is answered`, `a request that waits behind one answered while the server stops is not taken`; `http-fetch-live` `a request that arrives while the server stops is answered or not taken`. Cancelling after `grace`: **no test** |
 | S3 | EC `the stream of a response is collected in the coroutine that called the handler` |
 | S4 | EC `a handler that fails is answered with 500 and the server goes on`; FE `a handler that fails ends neither the other exchanges nor the scope it was given` |
 | S5 | **no test** |
