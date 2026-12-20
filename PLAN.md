@@ -29,6 +29,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [ ] **Shapes that `http-ksp` and `http-checker` get wrong** ([issue 13](issues/13-ksp-and-checker-shapes.md), small).
 - [ ] **Documentation that no longer says what the code does** ([issue 14](issues/14-docs-drift.md), small).
 - [ ] **Timeouts and limits in the engines**: a slow client, an idle connection, a handler that takes too long. None is built ([`docs/engines.md`](docs/engines.md), 8.1).
+- [ ] **HTTP/2, and then HTTP/3**, on the engines that we run ourselves: Netty first (`netty-codec-http2`; HTTP/3 with `netty-codec-http3` over QUIC), and the Node server (`node:http2`). Deno and `fetch` speak what their runtime speaks. HTTP/2 needs TLS with ALPN, which issue 16 leaves at `http/1.1`. In HTTP/2 an exchange is a stream of a connection: rule S6 becomes "one coroutine per stream" ([`docs/engines.md`](docs/engines.md), 8.1). Needs an issue.
 - [ ] **An engine for native.** `http` and `http-jwt` build for macOS, and no engine runs there. The candidate for a server is Kronos (Linux, io_uring), on which the `fast-http-experiment` spike serves a `GET`. It needs a Linux target in `http`.
 - [ ] **A credential that a client is given once.** Today every `endpoint.client(http) { credential }` takes it.
 - [ ] **`given` and `secured` on one endpoint.** Today a part next to a credential is written into the security: `oauth.with(version)`.
@@ -37,7 +38,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [ ] **A route inside `around { }` parses its captures twice** ([issue 15](issues/15-around-parses-twice.md)): about 490 ns for two UUIDs on Wasm. Splitting every route costs 88 B a request on the JVM. Undecided.
 - [ ] **Run-time checks that the FIR checker can make.** Three are known: a body or a capture of a path given to `with` or `given`, a stream that is carried out of its block, and `client(http)` on an endpoint with a stream inside a larger value.
 
-What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) under "Not built": HTTP/2, a limit on the pool of the Netty client, `Forwarded` as a middleware, and the lifecycle hooks of a Workers-style platform.
+What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) under "Not built": a limit on the pool of the Netty client, `Forwarded` as a middleware, and the lifecycle hooks of a Workers-style platform.
 
 ## Features
 

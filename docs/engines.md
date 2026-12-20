@@ -518,7 +518,7 @@ Node and Deno through `http-fetch-live`.
   `withTimeout` (S11, second row).
 - A limit on the Netty client's pool, and a retry of a request that was sent on a connection the server had just
   closed.
-- HTTP/2. Rule S6 becomes "one coroutine per stream" there, and C3 no longer has to hold.
+- HTTP/2 and HTTP/3 on the Netty engine and the Node server. Rule S6 becomes "one coroutine per stream" there, and C3 no longer has to hold.
 - `ctx.waitUntil` and the other lifecycle hooks of a Workers-style platform.
 - A native engine, and the Kronos engine.
 - Reading `Forwarded` and `X-Forwarded-*` as a middleware (R2).
