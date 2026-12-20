@@ -70,7 +70,7 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
         write(type, "PartsOf", listOf("http.record", "$name as Record"), "UNCHECKED_CAST") {
             "@http.PartsConstructor\n" +
                 "${visibility}fun <W : http.InRequest> ${receiver(type)}.${type.simpleName.asString()}($signature): http.Part<$name, W> =\n" +
-                "    record(\"${flat(type).replace('_', '.')}\", listOf(${parameters.joinToString { "\"${it.name!!.asString()}\"" }}), " +
+                "    record(\"${nested(type)}\", listOf(${parameters.joinToString { "\"${it.name!!.asString()}\"" }}), " +
                 "listOf(${names.joinToString()}), { arrayOf(${names.joinToString { "it.$it" }}) }) { Record($build) }\n"
         }
     }
@@ -126,9 +126,15 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
         }
     }
 
-    /** `Saved_Created` for the class `Created` nested in `Saved`. */
-    private fun flat(type: KSClassDeclaration): String =
-        type.qualifiedName!!.asString().removePrefix(type.packageName.asString() + ".").replace('.', '_')
+    /** `Saved.Created` for the class `Created` nested in `Saved`: its name without the package. */
+    private fun nested(type: KSClassDeclaration): String =
+        type.qualifiedName!!.asString().removePrefix(type.packageName.asString() + ".")
+
+    /**
+     * `Saved_Created` for the class `Created` nested in `Saved`, a name for a file. A `_` of the name is doubled,
+     * so that the top-level class `Saved_Created` is `Saved__Created` and the two do not collide.
+     */
+    private fun flat(type: KSClassDeclaration): String = nested(type).replace("_", "__").replace('.', '_')
 
     /** `Parts` for a top-level class, and what is behind `Parts.Saved` for a class nested in `Saved`: the class is named as you would write it. */
     private fun receiver(type: KSClassDeclaration): String =

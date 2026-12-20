@@ -19,8 +19,8 @@ import kotlin.test.assertTrue
  * A shape that the generator cannot serve is refused with a message at the user's class, and nothing it writes fails to compile.
  */
 class GeneratorTest {
-    /** What KSP said, as `line: message`, and then what the compiler said, as `file:line: message`. */
-    private class Result(val refused: List<String>, val compiled: List<String>)
+    /** What KSP said, as `line: message`, what it wrote, by file name, and then what the compiler said, as `file:line: message`. */
+    private class Result(val refused: List<String>, val written: Map<String, String>, val compiled: List<String>)
 
     private fun generate(code: String): Result {
         val directory = Files.createTempDirectory("generator").toFile()
@@ -46,9 +46,10 @@ class GeneratorTest {
                 resourceOutputDir = File(directory, "out/resources")
             }.build()
             KotlinSymbolProcessing(config, listOf(PartsProvider()), Logger(refused)).execute()
-            if (refused.isNotEmpty()) return Result(refused, emptyList())
-
             val files = directory.walk().filter { it.isFile && it.extension == "kt" }.toList()
+            val written = files.filter { it.name != "Source.kt" }.associate { it.name to it.readText() }
+            if (refused.isNotEmpty()) return Result(refused, written, emptyList())
+
             val output = ByteArrayOutputStream()
             K2JVMCompiler().exec(
                 PrintStream(output),
@@ -60,7 +61,7 @@ class GeneratorTest {
                 *files.map { it.path }.toTypedArray(),
             )
             val found = Regex("""([^/\\]+\.kt):(\d+):\d+: error: (.*)""")
-            return Result(emptyList(), output.toString().lines().mapNotNull { found.find(it) }.map { "${it.groupValues[1]}:${it.groupValues[2]}: ${it.groupValues[3]}" })
+            return Result(emptyList(), written, output.toString().lines().mapNotNull { found.find(it) }.map { "${it.groupValues[1]}:${it.groupValues[2]}: ${it.groupValues[3]}" })
         } finally {
             directory.deleteRecursively()
         }
@@ -88,8 +89,14 @@ class GeneratorTest {
     }
 
     private fun compiles(code: String) {
+        written(code)
+    }
+
+    /** What the generator wrote, by file name, for code that compiles with it. */
+    private fun written(code: String): Map<String, String> {
         val result = generate(code)
         assertEquals(emptyList(), result.refused + result.compiled)
+        return result.written
     }
 
     @Test
@@ -200,4 +207,24 @@ class GeneratorTest {
         val named = Parts.Named(http = Query.int("a"), probe = Query.int("b"), kotlin = Query.int("c"), record = Query.int("d"))
         """,
     )
+
+    @Test
+    fun `a nested name and a top-level name with an underscore do not collide`() {
+        val written = written(
+            """
+            @Parts
+            data class Signup_Created(val id: Int)
+
+            @Cases
+            sealed interface Signup {
+                data class Created(val id: Int) : Signup
+            }
+
+            val a = Parts.Signup_Created(id = Query.int("a"))
+            val b = Parts.Signup.Created(id = Query.int("b"))
+            """,
+            )
+        assertTrue("record(\"Signup_Created\"" in written.getValue("PartsOfSignup__Created.kt"))
+        assertTrue("record(\"Signup.Created\"" in written.getValue("PartsOfSignup_Created.kt"))
+    }
 }
