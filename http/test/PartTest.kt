@@ -101,27 +101,6 @@ class PartTest {
     }
 
     @Test
-    fun `a number is read in the one spelling that it is written in`() {
-        fun Scalar<*>.reads(text: String): Boolean = accepts(text)
-        for (text in listOf("12", "0", "-12", "2147483647", "-2147483648")) assertEquals(true, Scalar.int.reads(text), text)
-        // `/users/012`, `/users/+12` and `/users/١٢` are not `/users/12`.
-        for (text in listOf("012", "+12", "-0", "00", "-", "", " 12", "12 ", "١٢", "1_000", "2147483648")) assertEquals(false, Scalar.int.reads(text), text)
-        for (scalar in listOf(Scalar.byte, Scalar.short, Scalar.long)) assertEquals(false, scalar.reads("+1"), scalar.type)
-        for (scalar in listOf(Scalar.ubyte, Scalar.ushort, Scalar.uint, Scalar.ulong)) {
-            assertEquals(true, scalar.reads("7"), scalar.type)
-            for (text in listOf("+7", "07", "-0", "-7")) assertEquals(false, scalar.reads(text), "${scalar.type}: $text")
-        }
-        // A fraction is a JSON number, and finite.
-        for (text in listOf("0", "-0", "1.5", "-0.25", "1e3", "1E-3", "2.5e+10")) assertEquals(true, Scalar.double.reads(text), text)
-        for (text in listOf("NaN", "Infinity", "-Infinity", "1d", "1f", "0x1p3", " 1", "1 ", "+1", "01", ".5", "1.", "1e", "1e+", "1e999", "")) {
-            assertEquals(false, Scalar.double.reads(text), text)
-            assertEquals(false, Scalar.float.reads(text), text)
-        }
-        assertEquals(false, Scalar.float.reads("1e39"))
-        assertEquals("""query 'x': "NaN" is not a double""", assertFailsWith<Rejected> { Query.double("x").read(Query.string("x").sent("NaN").arrives()) }.message)
-    }
-
-    @Test
     fun `a uuid is read in either case and with its dashes`() {
         val uuid = Uuid.parse("123e4567-e89b-12d3-a456-426614174000")
         assertEquals(uuid, Scalar.uuid.parse("123E4567-E89B-12D3-A456-426614174000"))

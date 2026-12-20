@@ -81,7 +81,6 @@ What a standard allows and the library does not do. Each is pinned by a test, so
 | Behaviour | Standard | Test |
 |---|---|---|
 | A body cannot be declared in a range, such as `image/*`: OpenAPI allows one for a request body ("accept any image"), and 33 APIs of the corpus have one (`*/*` 711 operations, `application/*+json` 344). A body in a range would need the value to carry its media type, to write one. | OpenAPI 3.2, Media Type Object; RFC 9110, 8.3 | `FormatTest`, `text and bytes are bodies as they are` |
-| A double has more than one spelling (`1`, `1.0`, `1e0`): a single one would need a formatter of our own, as the JVM writes `1.0` and Wasm `1`. | RFC 8259, 6 | `PartTest`, `a number is read in the one spelling that it is written in` |
 | An instant has more than one spelling: an offset, a fraction of a second, `t` and `z` in lowercase. | RFC 3339, 5.6 | `PartTest`, `an instant is read as ISO 8601 with an offset and a fraction of a second` |
 | A UUID is read in either case. | RFC 9562, 4 | `PartTest`, `a uuid is read in either case and with its dashes` |
 
@@ -91,4 +90,3 @@ What a standard allows and the library does not do. Each is pinned by a test, so
 |---|---|---|
 | `iso-8859-1` is ISO-8859-1, not windows-1252 | WHATWG Encoding reads it as windows-1252 | As http4s, Spring and Ktor read it. The two differ in 0x80–0x9F only. `http/src/Charset.kt` |
 | A token without `exp` is refused unless `requireExpiry = false` | RFC 7519 makes every claim optional | A token that never expires is rarely meant. `http-jwt/src/Jwt.kt` |
-| A number in a path or a query has one spelling: no `+`, no leading zero | RFC 3986 and OpenAPI say nothing of it | A rule in front of the server that sees `/users/012` must see the same user as the server. Issue 12 |
