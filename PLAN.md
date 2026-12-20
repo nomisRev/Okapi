@@ -26,7 +26,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **The Netty client stops sending a request when the response comes first** ([issue 17](issues/17-netty-client-stops-sending.md), small): an answer that streams the request back hangs.
 - [x] **A value is read in one spelling only** ([issue 12](issues/12-reading-values-strictly.md), medium): numbers, media types, events, paths and credentials.
 - [ ] **Where the engines break their contract** ([issue 11](issues/11-engine-contract-gaps.md), medium), with a test in `http-engine-tests` for each.
-- [ ] **Shapes that `http-ksp` and `http-checker` get wrong** ([issue 13](issues/13-ksp-and-checker-shapes.md), small).
+- [x] **Shapes that `http-ksp` and `http-checker` get wrong** ([issue 13](issues/13-ksp-and-checker-shapes.md), small).
 - [ ] **Documentation that no longer says what the code does** ([issue 14](issues/14-docs-drift.md), small).
 - [ ] **Timeouts and limits in the engines**: a slow client, an idle connection, a handler that takes too long. None is built ([`docs/engines.md`](docs/engines.md), 8.1) A client that waits for its request to be sent after a whole answer, as RFC 9112 asks, needs one too ([issue 17](issues/17-netty-client-stops-sending.md), at the end).
 - [ ] **HTTP/2, and then HTTP/3**, on the engines that we run ourselves: Netty first (`netty-codec-http2`; HTTP/3 with `netty-codec-http3` over QUIC), and the Node server (`node:http2`). Deno and `fetch` speak what their runtime speaks. HTTP/2 needs TLS with ALPN, which issue 16 leaves at `http/1.1`. In HTTP/2 an exchange is a stream of a connection: rule S6 becomes "one coroutine per stream" ([`docs/engines.md`](docs/engines.md), 8.1). Needs an issue.

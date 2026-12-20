@@ -39,3 +39,41 @@ failure is a compile error in the generated file, not a message at the user's `@
    library then throws at run time, when the endpoint is created. Fix: follow a reference to a `const val` initializer.
 8. **More than 16 `/` in a path** turns off the checks of names without a message. Read in the code. Raise the limit,
    or report that the path is too long to check.
+
+## Done (2026-12-20)
+
+Every item is fixed, item 5 included, after it was reproduced. Each has a test: items 1–5 in the new
+`http-ksp/test/GeneratorTest.kt`, which runs the generator with KSP2 on a snippet and compiles what it wrote,
+and items 6–8 in `example/test/MisuseTest.kt`.
+
+1. A generic sealed type under `@Cases` is refused at the type.
+2. The generated body calls `record`, `oneOf` and `only` through imports, the class as `Record` and an object case
+   as `Case0`, `Case1`…; types stay qualified. A parameter cannot be called and a case parameter starts with a
+   small letter, so none hides them.
+3. Refused at the class: an abstract class, an inner class, a constructor or a property that is not public or
+   internal, and a subclass of a `@Cases` type that generated code cannot see. A `@JvmInline value class` has a test.
+4. A `_` is doubled in a file name (`Signup_Created` writes `PartsOfSignup__Created.kt`), and the name of a record
+   in messages is its qualified name without the package.
+5. Reproduced: a property of a type that does not resolve crashed KSP with a `NullPointerException` in
+   `render`, which hid the unresolved type. A class that does not `validate()` is deferred to the next round;
+   one that never resolves gets nothing written, and the compiler reports the type at the user's code.
+6. The uses of a capture are counted on the path through the block that uses it most: a branch of an `if` or a
+   `when` is its subject, the conditions up to its own, and its result.
+7. The name of a capture is read through a `const val` of the same module.
+8. The limit is gone rather than raised or reported: it guarded against a cycle of properties, and the properties
+   a path was read through now stop one. That needs no new message and leaves no path unchecked.
+
+Choices to review:
+
+- **2:** imports and aliases (`Record`, `Case0`) in place of the parameter names being changed: the names are what
+  a caller writes, so they stay. An alternative is aliases that cannot look like a property, e.g. `__record`.
+- **5:** a class that never resolves is skipped silently by the generator, as KSP processors usually do; the
+  compiler's own error is the message. The alternative is an error from the generator in the last round.
+- **8:** no limit, instead of a larger limit or a message that a path is too long to check.
+- **The test of the generator** runs KSP 2.3.14 in the test of `http-ksp`, the version the build uses. A snippet
+  is compiled with `CompanionBlocks` only, as in `MisuseTest`.
+- **7:** only a `const val` of the module being compiled is followed; one of another module has no initializer to
+  read, and its block is then only counted, as for a path of another module.
+
+Not in this issue, seen on the way: the object `SavedParts` that names the classes nested in `Saved` would collide
+with a class of the user named `SavedParts` in the same package.
