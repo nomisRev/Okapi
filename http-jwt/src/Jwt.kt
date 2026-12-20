@@ -38,6 +38,9 @@ sealed interface JwtProblem {
 
     data class NotYetValid(val from: Instant) : JwtProblem
 
+    /** The token says that it was issued later than now, by more than the leeway: a clock is wrong, or the token is made up. */
+    data class IssuedInTheFuture(val at: Instant) : JwtProblem
+
     data class WrongIssuer(val issuer: String?) : JwtProblem
 
     data class WrongAudience(val audience: List<String>) : JwtProblem
@@ -103,8 +106,8 @@ private fun String.mediaType(): String = lowercase().removePrefix("application/"
 class JwtVerifier<C> internal constructor(
     private val claims: DeserializationStrategy<C>,
     private val keys: KeySource,
-    private val issuer: String?,
-    private val audience: String?,
+    private val issuers: Set<String>,
+    private val audiences: Set<String>,
     private val type: String?,
     private val leeway: Duration,
     private val requireExpiry: Boolean,
@@ -133,19 +136,21 @@ class JwtVerifier<C> internal constructor(
         val expires = time("exp")
         if (expires != null) ensure(now < expires + leeway) { JwtProblem.Expired(expires) } else ensure(!requireExpiry) { JwtProblem.NoExpiry }
         time("nbf")?.let { ensure(now >= it - leeway) { JwtProblem.NotYetValid(it) } }
-        if (issuer != null) ensure(payload.string("iss") == issuer) { JwtProblem.WrongIssuer(payload.string("iss")) }
+        time("iat")?.let { ensure(it <= now + leeway) { JwtProblem.IssuedInTheFuture(it) } }
+        if (issuers.isNotEmpty()) ensure(payload.string("iss") in issuers) { JwtProblem.WrongIssuer(payload.string("iss")) }
         // A token for an audience is refused by a verifier that is not in it, and by one that names no audience:
         // "If the principal processing the claim does not identify itself with a value in the "aud" claim when this claim
         // is present, then the JWT MUST be rejected" (RFC 7519, 4.1.3).
+        // A verifier with several audiences is a service known by several names: one of them is enough.
         val aud = payload["aud"]
-        if (audience != null || (aud != null && aud !is JsonNull)) {
+        if (audiences.isNotEmpty() || (aud != null && aud !is JsonNull)) {
             // One audience is a string, and more than one are an array.
-            val audiences = when (aud) {
+            val of = when (aud) {
                 is JsonArray -> aud.mapNotNull { (it as? JsonPrimitive)?.takeIf { one -> one.isString }?.content }
                 is JsonPrimitive -> listOfNotNull(aud.takeIf { it.isString }?.content)
                 else -> emptyList()
             }
-            ensure(audience != null && audience in audiences) { JwtProblem.WrongAudience(audiences) }
+            ensure(of.any { it in audiences }) { JwtProblem.WrongAudience(of) }
         }
         return try {
             parser.decodeFromJsonElement(claims, payload)
@@ -157,35 +162,38 @@ class JwtVerifier<C> internal constructor(
 
 object Jwt {
     /**
-     * A verifier of the tokens of one issuer: `Jwt.verifier<Claims>(keys, issuer = "https://id.example.com", audience = "api")`.
+     * A verifier of tokens: `Jwt.verifier<Claims>(keys, issuers = setOf("https://id.example.com"), audiences = setOf("api"))`.
      *
-     * A token that has `exp` or `nbf` is checked against the [clock], and a clock that is off by [leeway] is not a reason to refuse.
+     * A token that has `exp`, `nbf` or `iat` is checked against the [clock], and a clock that is off by [leeway] is not a reason
+     * to refuse: one that expired, that is not valid yet, or that was issued in the future is refused.
      * A token without `exp` is refused, as one that never expires, unless [requireExpiry] is false. RFC 7519 makes every claim
      * optional; an access token (RFC 9068, 2.2) and an ID token (OpenID Connect Core, 2) must have `exp`.
-     * [issuer] is checked when it is given. A token with an `aud` is refused unless [audience] is in it, and so by a verifier
-     * without an [audience]: a token of an issuer for one service is not taken by another (RFC 7519, 4.1.3, and RFC 8725, 3.9). [type] is the `typ` that a token must say,
-     * such as `at+jwt` for an access token (RFC 9068): a token for one purpose is then not taken for another.
+     *
+     * With [issuers], a token's `iss` is one of them. A token with an `aud` is refused unless one of [audiences] is in it, and so
+     * by a verifier without [audiences]: a token of an issuer for one service is not taken by another (RFC 7519, 4.1.3, and
+     * RFC 8725, 3.9). [type] is the `typ` that a token must say, such as `at+jwt` for an access token (RFC 9068): a token for
+     * one purpose is then not taken for another.
      */
     inline fun <reified C> verifier(
         keys: KeySource,
-        issuer: String? = null,
-        audience: String? = null,
+        issuers: Set<String> = emptySet(),
+        audiences: Set<String> = emptySet(),
         type: String? = null,
         leeway: Duration = 30.seconds,
         requireExpiry: Boolean = true,
         clock: Clock = Clock.System,
-    ): JwtVerifier<C> = verifier(serializer<C>(), keys, issuer, audience, type, leeway, requireExpiry, clock)
+    ): JwtVerifier<C> = verifier(serializer<C>(), keys, issuers, audiences, type, leeway, requireExpiry, clock)
 
     fun <C> verifier(
         claims: DeserializationStrategy<C>,
         keys: KeySource,
-        issuer: String? = null,
-        audience: String? = null,
+        issuers: Set<String> = emptySet(),
+        audiences: Set<String> = emptySet(),
         type: String? = null,
         leeway: Duration = 30.seconds,
         requireExpiry: Boolean = true,
         clock: Clock = Clock.System,
-    ): JwtVerifier<C> = JwtVerifier(claims, keys, issuer, audience, type, leeway, requireExpiry, clock)
+    ): JwtVerifier<C> = JwtVerifier(claims, keys, issuers, audiences, type, leeway, requireExpiry, clock)
 
     /** A token of our own: [claims] signed with [key]. The header says the algorithm and the `kid` of the key, and [type]. */
     suspend inline fun <reified C> sign(claims: C, key: SigningKey, type: String = "JWT"): String = sign(serializer<C>(), claims, key, type)

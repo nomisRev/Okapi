@@ -589,7 +589,7 @@ class MisuseTest {
 
         right("a verifier of the tokens of an issuer, and the authentication that asks it") {
             """
-            val access = Jwt.verifier<Access>(Jwks(HttpClient(routes())), issuer = ISSUER, audience = AUDIENCE, type = "at+jwt")
+            val access = Jwt.verifier<Access>(Jwks(HttpClient(routes())), issuers = setOf(ISSUER), audiences = setOf(AUDIENCE), type = "at+jwt")
             val tokens = Authentication(oauth, unauthenticated = { Unauthorized }) { token, scopes ->
                 val granted = withError({ _: JwtProblem -> Unauthorized }) { access.verify(token) }
                 if (granted.scopes.containsAll(scopes)) granted.sub else raise(Forbidden)

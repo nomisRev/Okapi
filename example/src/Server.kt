@@ -28,7 +28,7 @@ fun app(issuer: HttpClient): HttpHandler {
     val db = sortedMapOf(1 to User(1, "Ada"), 2 to User(2, "Grace"), 3 to User(3, "Edsger"))
     val admins = mapOf("s3cret" to Admin("root"))
     // The keys of the issuer are asked for when the first token arrives, and again when a token names a key that is new.
-    val access = Jwt.verifier<Access>(Jwks(issuer), issuer = ISSUER, audience = AUDIENCE, type = "at+jwt")
+    val access = Jwt.verifier<Access>(Jwks(issuer), issuers = setOf(ISSUER), audiences = setOf(AUDIENCE), type = "at+jwt")
 
     // How a credential is verified is written once for its scheme. A request without one never comes here: it is answered 401.
     val sessions = Authentication(bearer) { token -> admins[token] ?: raise(Unauthorized) }

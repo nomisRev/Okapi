@@ -7,6 +7,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
@@ -45,7 +46,7 @@ class JwtTest {
     private val rs256 = Key.jwk(Rfc7515.A2_KEY)
     private val es256 = Key.jwk(Rfc7515.A3_KEY)
 
-    private fun joes(keys: KeySource, clock: Clock = then) = Jwt.verifier<Joe>(keys, issuer = "joe", clock = clock)
+    private fun joes(keys: KeySource, clock: Clock = then) = Jwt.verifier<Joe>(keys, issuers = setOf("joe"), clock = clock)
 
     private fun with(key: String, vararg members: Pair<String, String>): String =
         JsonObject(parser.parseToJsonElement(key).jsonObject + members.map { (name, value) -> name to JsonPrimitive(value) }).toString()
@@ -142,32 +143,32 @@ class JwtTest {
         assertEquals(Either.Right(joe), joes(rs256, clock = Now(expires + 20.seconds)).read(Rfc7515.A2_TOKEN))
         assertEquals(Either.Left(JwtProblem.Expired(expires)), joes(rs256, clock = Now(expires + 40.seconds)).read(Rfc7515.A2_TOKEN))
         assertEquals(Either.Left(JwtProblem.Expired(expires)), Jwt.verifier<Joe>(rs256, leeway = 0.seconds, clock = Now(expires)).read(Rfc7515.A2_TOKEN))
-        assertEquals(Either.Left(JwtProblem.WrongIssuer("joe")), Jwt.verifier<Joe>(rs256, issuer = "jane", clock = then).read(Rfc7515.A2_TOKEN))
+        assertEquals(Either.Left(JwtProblem.WrongIssuer("joe")), Jwt.verifier<Joe>(rs256, issuers = setOf("jane"), clock = then).read(Rfc7515.A2_TOKEN))
         // A token that is not signed by the key is not told what else is wrong with it.
-        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), Jwt.verifier<Joe>(es256, issuer = "jane").read(Rfc7515.A2_TOKEN))
+        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), Jwt.verifier<Joe>(es256, issuers = setOf("jane")).read(Rfc7515.A2_TOKEN))
 
         val signer = SigningKey.generate(Algorithm.ES256, kid = "k1")
         val now = Now(Instant.parse("2026-12-19T12:00:00Z"))
         val claims = Claims("me", "ada", now.instant.epochSeconds + 600, now.instant.epochSeconds + 300, listOf("a", "b"))
         val token = Jwt.sign(claims, signer)
-        fun verifier(audience: String?, clock: Clock = Now(now.instant + 5.minutes)) = Jwt.verifier<Claims>(signer.verifyingKey, "me", audience, clock = clock)
+        fun verifier(audience: String, clock: Clock = Now(now.instant + 5.minutes)) = Jwt.verifier<Claims>(signer.verifyingKey, setOf("me"), setOf(audience), clock = clock)
         assertEquals(Either.Right(claims), verifier("b").read(token))
         assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a", "b"))), verifier("c").read(token))
         assertEquals(Either.Left(JwtProblem.NotYetValid(now.instant + 5.minutes)), verifier("a", now).read(token))
         // One audience is a string, and the claims are any class.
         val one = Jwt.sign(OneAudience("me", "a"), signer)
-        assertEquals(Either.Right(OneAudience("me", "a")), Jwt.verifier<OneAudience>(signer.verifyingKey, audience = "a", requireExpiry = false).read(one))
-        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a"))), Jwt.verifier<OneAudience>(signer.verifyingKey, audience = "b", requireExpiry = false).read(one))
-        assertEquals(Either.Left(JwtProblem.WrongAudience(emptyList())), Jwt.verifier<Joe>(rs256, audience = "a", clock = then).read(Rfc7515.A2_TOKEN))
-        assertEquals(Either.Left(JwtProblem.WrongIssuer(null)), Jwt.verifier<JsonObject>(signer.verifyingKey, issuer = "me", requireExpiry = false).read(Jwt.sign(mapOf("sub" to "ada"), signer)))
+        assertEquals(Either.Right(OneAudience("me", "a")), Jwt.verifier<OneAudience>(signer.verifyingKey, audiences = setOf("a"), requireExpiry = false).read(one))
+        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a"))), Jwt.verifier<OneAudience>(signer.verifyingKey, audiences = setOf("b"), requireExpiry = false).read(one))
+        assertEquals(Either.Left(JwtProblem.WrongAudience(emptyList())), Jwt.verifier<Joe>(rs256, audiences = setOf("a"), clock = then).read(Rfc7515.A2_TOKEN))
+        assertEquals(Either.Left(JwtProblem.WrongIssuer(null)), Jwt.verifier<JsonObject>(signer.verifyingKey, issuers = setOf("me"), requireExpiry = false).read(Jwt.sign(mapOf("sub" to "ada"), signer)))
         // A token for an audience is refused by a verifier that names none: it is meant for another service.
-        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a", "b"))), Jwt.verifier<Claims>(signer.verifyingKey, "me", clock = Now(now.instant + 5.minutes)).read(token))
+        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a", "b"))), Jwt.verifier<Claims>(signer.verifyingKey, setOf("me"), clock = Now(now.instant + 5.minutes)).read(token))
         assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a"))), Jwt.verifier<OneAudience>(signer.verifyingKey, requireExpiry = false).read(one))
         // A token without one is taken by it.
         assertEquals(Either.Right(joe), Jwt.verifier<Joe>(rs256, clock = then).read(Rfc7515.A2_TOKEN))
 
         // The signature is right, and the claims are not of the expected class: a claim without a default is one that a token must have.
-        assertEquals(true, Jwt.verifier<Claims>(signer.verifyingKey, audience = "a", requireExpiry = false).read(one).leftOrNull() is JwtProblem.WrongClaims)
+        assertEquals(true, Jwt.verifier<Claims>(signer.verifyingKey, audiences = setOf("a"), requireExpiry = false).read(one).leftOrNull() is JwtProblem.WrongClaims)
         // A time can have a fraction, and a time that is not a number is not left unchecked.
         val fraction = Jwt.sign(JsonObject.serializer(), parser.parseToJsonElement("""{"exp":1300819380.5}""").jsonObject, signer)
         assertEquals(Either.Left(JwtProblem.Expired(Instant.fromEpochMilliseconds(1300819380500))), Jwt.verifier<JsonObject>(signer.verifyingKey).read(fraction))
@@ -176,6 +177,34 @@ class JwtTest {
             val odd = Jwt.sign(JsonObject.serializer(), parser.parseToJsonElement("""{"exp":$exp}""").jsonObject, signer)
             assertEquals(Either.Left(JwtProblem.Malformed), Jwt.verifier<JsonObject>(signer.verifyingKey, clock = then).read(odd), exp)
         }
+    }
+
+    @Test
+    fun `a token issued in the future is refused`() = runTest {
+        val signer = SigningKey.generate(Algorithm.EdDSA)
+        val now = Now(Instant.parse("2026-12-19T12:00:00Z"))
+        suspend fun issued(at: Instant) = Jwt.sign(mapOf("exp" to now.instant.epochSeconds + 3600, "iat" to at.epochSeconds), signer)
+        val verifier = Jwt.verifier<Map<String, Long>>(signer.verifyingKey, clock = now)
+        assertEquals(true, verifier.read(issued(now.instant - 5.minutes)).isRight())
+        // A clock that is a little off is not a reason to refuse.
+        assertEquals(true, verifier.read(issued(now.instant + 30.seconds)).isRight())
+        val later = now.instant + 31.seconds
+        assertEquals(Either.Left(JwtProblem.IssuedInTheFuture(later)), verifier.read(issued(later)))
+        assertEquals(true, Jwt.verifier<Map<String, Long>>(signer.verifyingKey, leeway = 1.minutes, clock = now).read(issued(later)).isRight())
+    }
+
+    @Test
+    fun `a verifier of several issuers and audiences takes a token of any of them`() = runTest {
+        val signer = SigningKey.generate(Algorithm.EdDSA)
+        val verifier = Jwt.verifier<JsonObject>(signer.verifyingKey, issuers = setOf("eu", "us"), audiences = setOf("api", "https://api.example.com"), requireExpiry = false)
+        suspend fun token(iss: String, vararg aud: String) = Jwt.sign(JsonObject(mapOf("iss" to JsonPrimitive(iss), "aud" to JsonArray(aud.map(::JsonPrimitive)))), signer)
+        assertEquals(true, verifier.read(token("eu", "api")).isRight())
+        assertEquals(true, verifier.read(token("us", "https://api.example.com")).isRight())
+        // One audience of the verifier in the token is enough: it is for this service, and for others as well.
+        assertEquals(true, verifier.read(token("us", "billing", "api")).isRight())
+        assertEquals(Either.Left(JwtProblem.WrongIssuer("asia")), verifier.read(token("asia", "api")))
+        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("billing"))), verifier.read(token("eu", "billing")))
+        assertEquals(Either.Left(JwtProblem.WrongAudience(emptyList())), verifier.read(Jwt.sign(mapOf("iss" to "eu"), signer)))
     }
 
     @Test

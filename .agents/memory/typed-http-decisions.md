@@ -50,3 +50,5 @@ The code shows each of these, and this note keeps who decided and why. All are f
   - WebSockets, static files and runtimes of our own: yes.
   - A benchmark of io_uring through Panama: "for later".
 - **A JWT must expire (2026-12-20).** A token without `exp` is refused (`JwtProblem.NoExpiry`) unless the verifier says `requireExpiry = false`. Asked whether to require it: "I think B." He asked whether `exp` is required by the spec (it is not, RFC 7519 4.1; RFC 9068 and OIDC require it) and how auth0 compares: the table is in `issues/8-jwt-hardening.md`.
+- **JWT claims after comparing libraries (2026-12-20).** An `iat` in the future is refused ("Yes, iat in future needs to be refused"); one leeway for every claim ("Sounds good"); `issuers` and `audiences` are sets, any one of them matches ("Let's do it now"). He asked to rethink requiring `exp` after seeing that auth0, golang-jwt, go-jose, jwx and jwt-scala all accept a token without one: still open.
+

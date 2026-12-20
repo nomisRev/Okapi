@@ -14,6 +14,7 @@ import http.ok
 import http.routes
 import http.server
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
@@ -126,6 +127,7 @@ class JwksTest {
         assertEquals(1, requests)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `keys that are old keep verifying while the issuer does not answer`() = runTest {
         val key = SigningKey.generate(Algorithm.ES256, kid = "k1")

@@ -105,3 +105,25 @@ to a cache of tokens keyed by their text. Low priority. A probe on each platform
 | Keys, cached | 10 hours, 5 keys; a known key never leaves `UrlJwkProvider`'s list | read again after `refresh` (1 hour); a key taken out of the document is no longer believed |
 | An unknown `kid` | read again, 10 at once and 1 more each minute (a bucket) | read again, at most every `retry` (1 minute) |
 | A slow issuer | waits, synchronously | old keys keep verifying; `timeout` (10 seconds) |
+
+### Others than auth0 (read 2026-12-20)
+
+No library refuses a token without `exp` by default. golang-jwt v5 has `WithExpirationRequired()`. go-jose v4, lestrrat-go/jwx v3
+and jwt-scala have no way to require one. http4s has no JWT of its own, and its documentation names no library for it.
+
+| | golang-jwt v5 | go-jose v4 | jwx v3 | jwt-scala |
+|---|---|---|---|---|
+| `exp` missing | accepted; `WithExpirationRequired()` | accepted | accepted | accepted |
+| `iat` in the future | refused with `WithIssuedAt()` | refused | refused | not checked |
+| Leeway | 0, one for all | 1 minute, one for all | 0, one for all | 0, for `exp` and `nbf` |
+| `aud` without an audience | accepted | accepted | accepted | not checked |
+| Audiences | any of several; `WithAllAudiences` all | any of several | | not checked |
+| Issuers | one | one | | not checked |
+
+### After the comparison (2026-12-20)
+
+Simon: "iat in future needs to be refused", one leeway is enough, and several issuers and audiences now.
+- `iat` later than now by more than the leeway is refused with `JwtProblem.IssuedInTheFuture`, as go-jose and jwx do.
+- `issuers` and `audiences` are sets. A token's `iss` is one of the issuers, and one of the audiences is in its `aud`:
+  a service known by several names, as golang-jwt's `WithAudience` and go-jose's `AnyAudience`.
+
