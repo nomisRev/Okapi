@@ -17,6 +17,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **`Method` is an open set** ([issue 1](issues/1-method-is-open.md), small).
 - [x] **`MediaType` instead of strings** ([issue 2](issues/2-media-type.md), medium).
 - [x] **A `Headers` type** ([issue 3](issues/3-headers.md), large). It changes `Security.kt` and `Part.kt`.
+- [ ] **Header names and values are checked when they are made** ([issue 5](issues/5-header-validation.md), small). Today only some engines refuse a CR or an LF, and only when they write.
 - [ ] **`405 Method Not Allowed` with `Allow`.** `routes(…)` answers 404 when a path has routes but none for the method. It follows from issue 1.
 - [ ] **TLS**, on the Netty server and the Netty client. Without it the JVM has no client of ours for an `https` address, so `http-jwt` cannot fetch a real key set there.
 - [ ] **Timeouts and limits in the engines**: a slow client, an idle connection, a handler that takes too long. None is built ([`docs/engines.md`](docs/engines.md), 8.1).
