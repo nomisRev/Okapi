@@ -10,6 +10,8 @@ dependencies:
 
 test-dependencies:
   - ../http-engine-tests
+  # A key set of an issuer, read over https with the client of this engine.
+  - ../http-jwt
 
 settings:
   kotlin:
