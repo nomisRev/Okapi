@@ -91,6 +91,22 @@ sealed class Path<in F>(internal val segments: List<Any>) { // String | Capture<
         return Captured(names, values, parsed)
     }
 
+    /** Whether [match] finds this path, without keeping the captures: for a check that does not read them. */
+    internal fun matches(path: List<String>): Boolean {
+        if (path.size != words.size) return false
+        for (index in words.indices) {
+            val word = words[index] ?: continue
+            if (word != path[index]) return false
+        }
+        for (capture in positions.indices) {
+            val segment = path[positions[capture]]
+            val scalar = scalars[capture]
+            val tryParse = scalar.tryParse
+            if (if (tryParse == null) !scalar.accepts(segment) else tryParse(segment) === Refused) return false
+        }
+        return true
+    }
+
     internal fun render(captured: Map<String, String>): List<String> =
         segments.map { if (it is Capture<*>) captured.getValue(it.name) else it as String }
 

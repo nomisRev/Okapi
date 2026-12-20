@@ -176,6 +176,18 @@ class MiddlewareTest {
         assertEquals(mapOf("GET /hello/{name} 200" to 2, "GET /hello/{name} 429" to 1, "GET /health 200" to 1), counts)
     }
 
+    @Test
+    fun `a middleware around a route does not see a request whose capture does not parse`() = runTest {
+        val seen = ArrayList<String>()
+        fun watched(operation: Operation): Middleware = { next -> { request -> seen += "$operation"; next(request) } }
+        val byId = Endpoint(GET, "users" / Path.int("id"), ok(json<String>())).server { id -> "id $id" }
+        val byName = Endpoint(GET, "users" / Path.string("name"), ok(json<String>())).server { name -> "name $name" }
+        val server = routes(listOf(byId.around(::watched), byName))
+        assertEquals(listOf(Status.Ok, Status.Ok), listOf("7", "ada").map { server(Request(GET, listOf("users", it))).status })
+        // `ada` is not an Int: for the route of {id} it is another path, and its middleware never hears of it.
+        assertEquals(listOf("GET /users/{id}"), seen)
+    }
+
     private enum class Refusal { Unauthorized, Forbidden }
 
     @OptIn(GeneratedApi::class)

@@ -33,7 +33,7 @@ typealias Middleware = (HttpHandler) -> HttpHandler
  */
 fun HttpHandler.with(vararg middleware: Middleware): HttpHandler = middleware.foldRight(this) { outer, inner -> outer(inner) }
 
-internal fun Operation.answers(request: Request): Boolean = request.method == method && path.match(request.path) != null
+internal fun Operation.answers(request: Request): Boolean = request.method == method && path.matches(request.path)
 
 /**
  * This route inside the middleware that [middleware] makes for its operation: `get.server { … }.around { operation -> counted(operation) }`.

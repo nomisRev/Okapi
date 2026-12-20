@@ -134,8 +134,8 @@ internal class Router(private val routes: Array<out Route>) {
     /** A route under [tree] matches [path], its captures included. */
     private fun has(tree: Node, path: List<String>): Boolean = when (val only = single(tree, path, 0)) {
         NONE -> false
-        SEVERAL -> IntList().also { collect(tree, path, 0, it) }.let { found -> (0 until found.size).any { routes[found[it]].operation.path.match(path) != null } }
-        else -> routes[only].operation.path.match(path) != null
+        SEVERAL -> IntList().also { collect(tree, path, 0, it) }.let { found -> (0 until found.size).any { routes[found[it]].operation.path.matches(path) } }
+        else -> routes[only].operation.path.matches(path)
     }
 
     private fun collect(node: Node, path: List<String>, depth: Int, found: IntList) {
