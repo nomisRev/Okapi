@@ -72,10 +72,38 @@ internal fun Headers.listed(name: String): List<String> =
     all(name).flatMap { it.split(',') }.map { it.trim() }
 
 /**
+ * A name of every character of a token, and values with what a value may hold: a tab and spaces inside, a comma,
+ * quotes, a colon and every visible ASCII character. None starts or ends with a space: a runtime trims it.
+ */
+internal val awkwardHeaders: Headers = [
+    "!#$%&'*+-.^_`|~09AZaz" to "token",
+    "X-Inside" to "a\tb  c",
+    "X-Comma" to "a, b",
+    "X-Quoted" to "\"a, b\"; c=\"d\"",
+    "X-Colon" to "a: b",
+    "X-Visible" to ('!'..'~').joinToString(""),
+]
+
+/** Every value of a byte. */
+internal val everyByte: ByteString = ByteString(ByteArray(256) { it.toByte() })
+
+/**
+ * Responses of every class but 1xx, with statuses that have a name and some that have none (`299`, `499`, `599`),
+ * each with [awkwardHeaders] and [everyByte]. `204`, `205` and `304` have no body: HTTP gives them none (RFC 9110, 15).
+ * A redirect has a `Location`, and a client returns it as it is (docs/engines.md, 8.2).
+ */
+internal val awkwardResponses: List<Response> =
+    [200, 201, 202, 203, 204, 205, 206, 226, 299, 300, 301, 302, 303, 304, 307, 308, 400, 401, 404, 405, 409, 410, 418, 422, 429, 451, 499, 500, 501, 502, 503, 504, 599]
+        .map { code ->
+            val headers = if (code in 300..399) awkwardHeaders + ("Location" to "/elsewhere") else awkwardHeaders
+            Response(Status(code), headers, if (code == 204 || code == 205 || code == 304) Content.Empty else Content(everyByte))
+        }
+
+/**
  * Requests whose parts are hard to carry: what an engine escapes, splits, trims or decodes. Each part is one that every
  * engine must carry as it is; what an engine may change is left out, and the comments say why (docs/engines.md, 8).
  */
-internal val awkward: List<Request> = [
+internal val awkwardRequests: List<Request> = [
     // Empty segments, inside and at both ends, and the path `/`.
     Request(POST, ["", "a", "", "b", ""]),
     Request(POST, [""]),
@@ -85,18 +113,9 @@ internal val awkward: List<Request> = [
     Request(GET, ["%", "%25", "/", "?", "#", "a b", "a+b", "\u0001", "é", "日本", "😀", "..."]),
     // What a query escapes, an empty name and an empty value, and names that repeat in their order.
     Request(GET, ["q"], ["" to "", "a" to "", "" to "b", "%" to "&", "a=b" to "c&d", "+" to " ", "é" to "😀", "a" to "2", "a" to "1"]),
-    // A name of every character of a token, and values with what a value may hold: a tab and spaces inside, a comma,
-    // quotes, a colon and every visible ASCII character. None starts or ends with a space: a runtime trims it.
-    Request(GET, ["h"], headers = [
-        "!#$%&'*+-.^_`|~09AZaz" to "token",
-        "X-Inside" to "a\tb  c",
-        "X-Comma" to "a, b",
-        "X-Quoted" to "\"a, b\"; c=\"d\"",
-        "X-Colon" to "a: b",
-        "X-Visible" to ('!'..'~').joinToString(""),
-    ]),
+    Request(GET, ["h"], headers = awkwardHeaders),
     // Every byte, in methods that are in the registry and in none. `GET` and `HEAD` are left out: `fetch` sends no body with them.
-    Request(PUT, ["b"], body = Content(ByteString(ByteArray(256) { it.toByte() }))),
+    Request(PUT, ["b"], body = Content(everyByte)),
     Request(QUERY, ["b"], body = Content("a\r\n\r\nb")),
     Request(Method("PURGE"), ["b"], body = Content(ByteString())),
     Request(DELETE, ["b"], body = Content("\u0000")),
@@ -145,7 +164,7 @@ abstract class EngineContract {
             seen.send(request to request.body.toByteString())
             Response(Status.NoContent)
         }) { http ->
-            for (sent in awkward) {
+            for (sent in awkwardRequests) {
                 assertEquals(Status.NoContent, http(sent).status, "$sent")
                 val (request, body) = seen.receive()
                 assertEquals(sent.method, request.method, "the method of $sent")
@@ -166,6 +185,18 @@ abstract class EngineContract {
             assertEquals(listOf("/users/1"), response.headers.listed("location"))
             assertEquals(listOf("t2"), response.headers.listed("X-TRACE"))
             assertEquals(every, response.body.toByteString())
+        }
+    }
+
+    @Test
+    fun `a response with awkward parts arrives as it was sent`() = live {
+        served({ request -> awkwardResponses[request.path.single().toInt()] }) { http ->
+            for ((i, sent) in awkwardResponses.withIndex()) {
+                val response = http(Request(GET, ["$i"]))
+                assertEquals(sent.status, response.status, "the status of $sent")
+                sent.headers.forEach { name, value -> assertEquals(listOf(value), response.headers.all(name), "$name of $sent") }
+                assertEquals(sent.body.toByteString(), response.body.toByteString(), "the body of $sent")
+            }
         }
     }
 

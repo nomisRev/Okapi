@@ -30,7 +30,9 @@ Generated inputs were tried first, with kotest-property: `checkAll(200, Arb.requ
 - a header name made of every token character, and values with a tab and spaces inside, a comma, quotes, a colon, and every visible ASCII character;
 - every byte value in a body, under a registry method and a non-registry one.
 
-It passes on Netty, the in-memory `fetch` engine, Node and Deno.
+`awkwardResponses` and `a response with awkward parts arrives as it was sent`: 33 statuses from 200 to 599, with names and without (`299`, `499`, `599`), each with the awkward headers and every byte. `204`, `205` and `304` carry no body, and a redirect has a `Location`.
+
+Both pass on Netty, the in-memory `fetch` engine, Node and Deno.
 
 ## What an engine may change
 
@@ -47,7 +49,6 @@ A table states what "as it was sent" allows. Each exclusion has a comment next t
 
 ## Next
 
-- The same for a response: every status from 200 to 599, the awkward headers, and every byte. A 204, a 304 and the answer to a `HEAD` have no body.
 - A body cut into chunks of 1 byte, of odd sizes, and with empty chunks, in both directions.
 - A CR, an LF or a NUL at each position of a name and of a value (issue 5).
 
@@ -59,5 +60,5 @@ A table states what "as it was sent" allows. Each exclusion has a comment next t
 
 ## Done when
 
-- The response and chunk cases are in the table and pass on every engine.
+- ~~The response cases~~ (done) and the chunk cases are in the table and pass on every engine.
 - ~~The `[""]` question is decided.~~ Done.
