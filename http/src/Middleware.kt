@@ -46,7 +46,8 @@ internal fun Operation.answers(request: Request): Boolean = request.method == me
  * what is true of every request is a [Middleware] around [routes].
  */
 fun Route.around(middleware: (Operation) -> Middleware): Route {
-    // The route is asked only for a request that it answers, so it has an answer.
+    // The route is asked only for a request that it answers, so it has an answer. It matches the path again, and parses
+    // a typed capture a second time: issues/15-around-parses-twice.md says why, and what that costs.
     val route: HttpHandler = { request -> handle(request) ?: Response(Status.NotFound) }
     val wrapped = middleware(operation)(route)
     return Route(operation) { request -> if (operation.answers(request)) wrapped(request) else null }
