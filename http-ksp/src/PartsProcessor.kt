@@ -17,6 +17,7 @@ import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Modifier
 import com.google.devtools.ksp.symbol.Variance
 import com.google.devtools.ksp.symbol.Visibility
+import com.google.devtools.ksp.validate
 
 /**
  * For a `@Parts` class: `Parts.TheClass(…)`, its constructor, taking a part where the class takes a value.
@@ -26,16 +27,23 @@ import com.google.devtools.ksp.symbol.Visibility
 class PartsProcessor(private val generator: CodeGenerator, private val logger: KSPLogger) : SymbolProcessor {
     private val written = HashSet<String>()
 
+    /**
+     * A class whose types do not resolve yet, as one that another processor makes, waits for the next round.
+     * If they never resolve, nothing is written for it, and the compiler reports the type at the user's code.
+     */
     override fun process(resolver: Resolver): List<KSAnnotated> {
+        val deferred = ArrayList<KSAnnotated>()
         for (type in resolver.getSymbolsWithAnnotation("http.Parts").filterIsInstance<KSClassDeclaration>()) {
-            if (Modifier.SEALED in type.modifiers) logger.error("@Parts is for a class. A sealed type takes @Cases.", type)
+            if (!type.validate()) deferred += type
+            else if (Modifier.SEALED in type.modifiers) logger.error("@Parts is for a class. A sealed type takes @Cases.", type)
             else record(type, asked = true)
         }
         for (type in resolver.getSymbolsWithAnnotation("http.Cases").filterIsInstance<KSClassDeclaration>()) {
-            if (Modifier.SEALED !in type.modifiers) logger.error("@Cases is for a sealed type. A class takes @Parts.", type)
+            if (!type.validate() || type.getSealedSubclasses().any { !it.validate() }) deferred += type
+            else if (Modifier.SEALED !in type.modifiers) logger.error("@Cases is for a sealed type. A class takes @Parts.", type)
             else sum(type)
         }
-        return emptyList()
+        return deferred
     }
 
     /**

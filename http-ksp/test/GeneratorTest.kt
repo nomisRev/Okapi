@@ -227,4 +227,22 @@ class GeneratorTest {
         assertTrue("record(\"Signup_Created\"" in written.getValue("PartsOfSignup__Created.kt"))
         assertTrue("record(\"Signup.Created\"" in written.getValue("PartsOfSignup_Created.kt"))
     }
+
+    @Test
+    fun `a type that does not resolve is left to the compiler`() {
+        val result = generate(
+            """
+            @Parts
+            data class Broken(val a: Missing, val b: List<AlsoMissing>)
+
+            @Cases
+            sealed interface Answer {
+                data class Wrong(val a: Missing) : Answer
+            }
+            """,
+        )
+        assertEquals(emptyList(), result.refused)
+        assertEquals(emptySet(), result.written.keys)
+        assertTrue(result.compiled.isNotEmpty() && result.compiled.all { it.startsWith("Source.kt:") && "unresolved reference" in it }, result.compiled.toString())
+    }
 }
