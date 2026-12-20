@@ -135,12 +135,16 @@ private class Client(private val default: Origin?, private val tls: SslContext) 
             val connection = waiting.pollFirst() ?: break
             if (connection.channel.isActive) return connection
         }
+        // The handlers are kept here, not looked up in the pipeline later: Netty empties the pipeline of a channel that has
+        // closed, and a server that does not believe this client closes it before this coroutine may run again.
+        var handshake: SslHandler? = null
+        var connection: ClientConnection? = null
         val connecting: ChannelFuture = bootstrap.clone().handler(object : ChannelInitializer<SocketChannel>() {
             override fun initChannel(channel: SocketChannel) {
                 open.add(channel)
                 // The host goes to the server as SNI, and the certificate is checked against it.
-                if (origin.secure) channel.pipeline().addLast(tls.newHandler(channel.alloc(), origin.host, origin.port.number))
-                channel.pipeline().addLast(HttpClientCodec(), ClientConnection(origin.authority, waiting))
+                if (origin.secure) handshake = tls.newHandler(channel.alloc(), origin.host, origin.port.number).also { channel.pipeline().addLast(it) }
+                connection = ClientConnection(origin.authority, waiting).also { channel.pipeline().addLast(HttpClientCodec(), it) }
             }
         }).connect(origin.host, origin.port.number)
         try {
@@ -152,7 +156,7 @@ private class Client(private val default: Origin?, private val tls: SslContext) 
             throw ConnectionFailed("Nothing answers at $origin: ${e.message ?: e}", e)
         }
         val channel = connecting.channel()
-        channel.pipeline().get(SslHandler::class.java)?.let { handshake ->
+        handshake?.let { handshake ->
             try {
                 handshake.handshakeFuture().done()
             } catch (e: CancellationException) {
@@ -163,7 +167,7 @@ private class Client(private val default: Origin?, private val tls: SslContext) 
                 throw ConnectionFailed("$origin is not believed: ${e.message ?: e}", e)
             }
         }
-        return channel.pipeline().get(ClientConnection::class.java)
+        return checkNotNull(connection) { "The channel to $origin was connected without being initialised." }
     }
 
     suspend fun close() {
