@@ -232,6 +232,7 @@ sees a client that went away (S9). The connection is not used again.
 | The connection ends before the response began, or before it ended. | `ConnectionFailed`, from the call or from the collection of the stream, whichever is running. |
 | The response is not HTTP. | `ConnectionFailed` |
 | The request says nowhere to go, and neither does the engine. | `IllegalArgumentException` |
+| A request of `GET` or `HEAD` has a body (RFC 9110, 9.3.1 and 9.3.2: it has no defined meaning, and `fetch` cannot send one). | `IllegalArgumentException`, before anything is sent |
 | The stream of the request throws, or lies about its `length`. | That exception. The connection is closed. |
 
 `ConnectionFailed` is the one failure of a network. A status is never a failure of the engine: `500` is a
@@ -480,19 +481,19 @@ Node and Deno through `http-fetch-live`.
 | S8 | **no test** |
 | S9 | EC `a client that goes away cancels the handler`, `a client that goes away while its body is unread cancels the handler`, `a stream that its reader leaves is stopped` |
 | S10 | not testable: a property of coroutines |
-| S11 | EC `a handler that fails is answered with 500 and the server goes on`, `a stream that fails ends the response and the client is told`. A cancellation of the handler's own, and a wrong `length`: **no test** |
+| S11 | EC `a handler that fails is answered with 500 and the server goes on`, `a stream that fails ends the response and the client is told`, `a stream of a response that is not as long as it says ends the response`. A cancellation of the handler's own: **no test** |
 | S12 | `EndpointsContract`: `a request that cannot be read is told why`, `a body over its limit is refused and the server goes on` |
 | S13 | NS `a request that cannot be read is refused before the handler`, `a request of HTTP 1_1 names its host once and the handler is told which`; ET `a target that cannot be read is no request` |
 | C1 | every test of the contract ends the scope of its client |
 | C2 | FD `a request is stopped when its response is all here`; the streamed response: see C6 |
 | C3 | SC `a request that is sent slowly is echoed whole`, `a request goes on as its response is read`, `a request whose stream fails before its response fails the call with its exception`, `a request whose stream fails after its response began fails the response with its exception`; FD `a request that is sent slowly over TLS is echoed whole` |
-| C4 | EC `a client that goes away cancels the handler`; SC `nobody who listens is a connection that failed`; EC `a stream that fails ends the response and the client is told` |
+| C4 | EC `a client that goes away cancels the handler`; SC `nobody who listens is a connection that failed`; EC `a stream that fails ends the response and the client is told`; EC `a stream of a request that is not as long as it says fails the call`, `a body on a GET or a HEAD is refused before it is sent` |
 | C5 | EC `a stream that its reader leaves is stopped`; SC `a connection is used again for a request after the one it was opened for`; NS `requests after each other go over one connection` |
 | C6 | EC `a response that is asked for whole is read to its end`, `a stream that its block does not read is given back when the block ends`, `a stream that is carried out of its block is over`, `a block that is cancelled gives its stream back`; CT `a block that does not read its stream gives it back when it ends`, `a collection that goes on after its block is ended with it`, `a response that a middleware forgets is given back when its call ends`, `a middleware that calls on from a coroutine of its own is told so` |
 | C7 | CT `a stream is given to a block and is read inside it`, `an error of the endpoint is raised before the block`, `a response with a stream inside is read in a block too`, `a secured endpoint with a stream takes a block as well`; `EndpointsContract` `a stream of values arrives while it is produced`; OT `the body of a response that is not read is left` |
 | B1 | EC `a body of megabytes arrives whole in both directions`. The 64 KiB boundary: **no test** |
 | B2 | **no test** |
-| B3 | NS `a body in chunks and a body that waits for 100 Continue are read`, `a stream to HTTP 1_0 ends where the connection ends`. A wrong `length`: **no test** |
+| B3 | NS `a body in chunks and a body that waits for 100 Continue are read`, `a stream to HTTP 1_0 ends where the connection ends`; EC `a stream of a response that is not as long as it says ends the response`, `a stream of a request that is not as long as it says fails the call` |
 | B4 | EC `a stream is sent as it is produced`, `a reader that waits holds the writer back` |
 | B5 | EC `every method arrives and a response to HEAD has no body` |
 | B6 | `EndpointsContract` `a body over its limit is refused and the server goes on`. The 1 MiB boundary: **no test** |

@@ -68,10 +68,18 @@ fun fetchClient(origin: String? = null, fetch: JsAny? = null): HttpClient {
 /** The methods that `fetch` refuses, whatever their case (Fetch standard, 2.2.1: a forbidden method). */
 private val FORBIDDEN = setOf("CONNECT", "TRACE", "TRACK")
 
+/** `GET` and `HEAD`, whose requests have no body. */
+private val Method.bodiless: Boolean get() = this == Method.GET || this == Method.HEAD
+
+private val Content.empty: Boolean get() = this == Content.Empty || (this is Content.Bytes && bytes.size == 0)
+
 private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): Response {
     requireNotNull(origin) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or fetchClient(\"https://…\")." }
     // The Fetch standard forbids these, and the runtime would throw a `TypeError` that does not say why.
     require(request.method.name.uppercase() !in FORBIDDEN) { "`fetch` cannot send a request of the method ${request.method}: the Fetch standard forbids CONNECT, TRACE and TRACK." }
+    // RFC 9110, 9.3.1 and 9.3.2: a body of GET or HEAD has no defined meaning, and a client should not send one.
+    // `fetch` throws a `TypeError` for one, so every engine refuses it.
+    require(!request.method.bodiless || request.body.empty) { "A request of ${request.method} is sent without a body: RFC 9110 gives one no meaning (9.3.1 and 9.3.2), and `fetch` cannot send one." }
     val controller = newAbortController()
     val headers = newPairs()
     request.headers.forEach { name, value -> if (!framing(name)) addPair(headers, name, value) }
@@ -81,13 +89,13 @@ private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): 
     var failed: Throwable? = null
     val sent = when (val content = request.body) {
         Content.Empty -> null
-        is Content.Bytes -> content.bytes.toJs()
+        is Content.Bytes -> if (content.bytes.size == 0) null else content.bytes.toJs()
         is Content.Stream -> {
             val leaving = leaving()
             // In the context of the caller: the stream of the request is collected there (B4).
             CoroutineScope(currentCoroutineContext().minusKey(Job) + sending).launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
-                    leaving.send(content.chunks)
+                    leaving.send(content.chunks, content.length, "request")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -100,6 +108,8 @@ private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): 
         }
     }
     sending.complete()
+    // The stream failed before its first chunk, or lied about its length with it: nothing is sent.
+    failed?.let { throw it }
     val answered = try {
         fetch(fetch, origin.toString() + request.target(), request.method.name, headers, sent, signalOf(controller)).await()!!
     } catch (e: Throwable) {
@@ -107,6 +117,9 @@ private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): 
         abort(controller)
         throw failed ?: if (e is CancellationException) e else ConnectionFailed("The request to $origin failed: ${e.message}", e)
     }
+    // The stream of the request failed before its response was handed over: a server that answered the broken request
+    // with an error of its own does not hide that from the caller.
+    failed?.let { abort(controller); throw it }
     // A redirect that a browser hides has the status 0: there is no response to read. See `fetchClient`.
     val code = statusOf(answered)
     if (!Status.valid(code)) {
@@ -153,16 +166,21 @@ private suspend fun whole(message: JsAny, cancelled: () -> Unit = {}): Content {
 
 /** A body on its way out: a `ReadableStream`, and the chunks that go into it when its reader asks for one. */
 private class Leaving(val stream: JsAny, private val controller: JsAny, private val wanted: Channel<Unit>) {
-    suspend fun send(chunks: Flow<ByteString>) {
+    /** Sends [chunks], and fails with an [IllegalStateException] when they are not the [length] bytes that they said (B3). */
+    suspend fun send(chunks: Flow<ByteString>, length: Long?, what: String) {
         try {
+            var written = 0L
             chunks.collect { chunk ->
                 if (chunk.size > 0) {
+                    written += chunk.size
+                    check(length == null || written <= length) { "The stream of the $what is longer than the $length bytes it said." }
                     // The next chunk is made when the reader waits for it: a slow reader is a slow stream.
                     wanted.receive()
                     // A reader that left while this chunk was made wants no more of it.
                     if (!enqueue(controller, chunk.toJs())) throw CancellationException("The reader of the stream left")
                 }
             }
+            check(length == null || written == length) { "The stream of the $what ended after $written of the $length bytes it said." }
             close(controller)
         } catch (e: Throwable) {
             // A body that ends before its end is one that failed: its reader is told, and does not take it for a whole one.
@@ -266,7 +284,7 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
             // The response is handed over before the first chunk: a client of events waits for it.
             respond(newResponse(leaving.stream, status.code, out))
             responded = true
-            leaving.send(body.chunks)
+            leaving.send(body.chunks, body.length, "response")
         } else {
             val bytes = (body as? Content.Bytes)?.bytes?.takeIf { !bodiless && it.size > 0 }
             if (body is Content.Bytes && status.kind != Status.Kind.Informational && status != Status.NoContent) addPair(out, "Content-Length", body.bytes.size.toString())

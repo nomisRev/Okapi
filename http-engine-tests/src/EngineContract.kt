@@ -52,6 +52,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestResult
@@ -370,6 +371,45 @@ abstract class EngineContract {
                 assertNotNull(withTimeoutOrNull(5.seconds) { cancelled.await() }, "The handler was not cancelled within 5 seconds")
             }
         }
+    }
+
+    @Test
+    fun `a stream of a response that is not as long as it says ends the response`() = live {
+        val reported = Channel<Throwable>(Channel.UNLIMITED)
+        served({ request ->
+            // Three bytes, where the stream says ten, or two.
+            Response(Status.Ok, body = Content(flowOf("abc".encodeToByteString()), length = request.path.single().toLong()))
+        }, context = CoroutineExceptionHandler { _, failure -> reported.trySend(failure) }) { http ->
+            for (length in ["10", "2"]) {
+                assertFailsWith<ConnectionFailed>(length) { http(Request(GET, [length])) }
+                assertTrue(reported.receive() is IllegalStateException, length)
+            }
+        }
+    }
+
+    @Test
+    fun `a stream of a request that is not as long as it says fails the call`() = live {
+        served({ request -> Response(Status.Ok, body = Content(request.body.toByteString())) }) { http ->
+            for (length in [10L, 2L]) {
+                val body = Content(flowOf("abc".encodeToByteString()), length = length)
+                assertFailsWith<IllegalStateException>("$length") { http(Request(POST, ["x"], body = body)) }
+            }
+        }
+    }
+
+    @Test
+    fun `a body on a GET or a HEAD is refused before it is sent`() = live {
+        var called = 0
+        served({ called++; Response(Status.NoContent) }) { http ->
+            for (method in [GET, HEAD]) {
+                // RFC 9110, 9.3.1 and 9.3.2: a body of these has no meaning, and `fetch` cannot send one.
+                assertFailsWith<IllegalArgumentException>("$method") { http(Request(method, ["x"], body = Content("a body"))) }
+                assertFailsWith<IllegalArgumentException>("$method") { http(Request(method, ["x"], body = Content(flowOf("a body".encodeToByteString())))) }
+                // An empty one is no body.
+                assertEquals(Status.NoContent, http(Request(method, ["x"], body = Content(""))).status)
+            }
+        }
+        assertEquals(2, called)
     }
 
     @Test

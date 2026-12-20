@@ -43,7 +43,9 @@ All of them pass on Netty, the in-memory `fetch` engine, Node and Deno.
 A table states what "as it was sent" allows. Each exclusion has a comment next to it:
 - `.` and `..` as a segment: `fetch` removes them (8.1, 8.2).
 - Spaces or tabs at the ends of a header value: a runtime trims them, and RFC 9110, 5.5 says they are not part of the value.
-- A body with `GET` or `HEAD`: `fetch` sends none.
+- A body with `GET` or `HEAD`: no engine sends one. Every client refuses it with an `IllegalArgumentException` before it
+  sends anything (RFC 9110, 9.3.1 and 9.3.2), because `fetch` cannot send one (issue 11, item 4). Before that, `fetch`
+  failed with `ConnectionFailed` and Netty sent it.
 - `CONNECT`, `TRACE` and `TRACK`: `fetch` refuses them.
 - A repeated header: `fetch` joins it with `, `. The test `a header that is sent twice…` covers that.
 
