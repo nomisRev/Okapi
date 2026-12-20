@@ -31,9 +31,15 @@ sealed class Security<C, out K : Security.Kind> {
     /** OAuth 2 is in it: an endpoint can ask a token for scopes. */
     sealed interface Scoped : Kind
 
-    sealed interface RequiredScoped : Required, Scoped
+    // Neither is a `Required` or an `Optional`: then the verification of a security without scopes, which does not take
+    // them, would take OAuth 2 as well, and the scopes of an endpoint would go nowhere. The verification of OAuth 2 takes
+    // the scopes, and one that ignores them says so: `Authentication(oauth) { token, _ -> … }`.
 
-    sealed interface OptionalScoped : Optional, Scoped
+    /** OAuth 2, and a credential must be there. */
+    sealed interface RequiredScoped : Scoped
+
+    /** OAuth 2, and a credential may be there. */
+    sealed interface OptionalScoped : Scoped
 
     /** The scheme that this security is made of. A scheme is its own. */
     internal abstract val scheme: Security<*, *>

@@ -56,6 +56,13 @@ The same holds for `Optional` and `OptionalScoped`.
 Option 1. It is a type change in one place, the mistake cannot be written, and the `_` says that scopes are ignored.
 Option 2 is the fallback if the `_` is too much noise for OAuth 2 without scopes.
 
+## Built (2026-12-20)
+
+Option 1, as recommended. `RequiredScoped` and `OptionalScoped` are only `Scoped`, so `Authentication(oauth) { token -> … }`
+and `Authentication(oauth.optional()) { token -> … }` no longer compile: "none of the following candidates is
+applicable". Two tests in `SecurityTest` were themselves the mistake: a round trip of OAuth 2 through a helper for
+`Required`, and a destructured `oauth.with(…)` that ignored the scopes. Both now take them, and ignore them with `_`.
+
 ## Tests
 
 In `SecurityTest`: an endpoint with a scope, a token without it, and an authentication that checks scopes → 403 (or

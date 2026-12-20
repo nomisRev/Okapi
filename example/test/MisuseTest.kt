@@ -507,6 +507,16 @@ class MisuseTest {
         wrong("scopes for a scheme that has none", "actual type is 'Security<String, Security.Required>', but 'Security<", "Security.Scoped>' was expected") {
             """val x = Endpoint(GET, "report", ok(json<Int>()), apiError).secured(bearer, "report:read")"""
         }
+        // A verification that does not take the scopes would let in a token without them (issue 7).
+        wrong("a verification of OAuth 2 that does not take the scopes", "none of the following candidates is applicable") {
+            """val x = Authentication(oauth) { token -> token }"""
+        }
+        wrong("a verification of an optional OAuth 2 that does not take the scopes", "none of the following candidates is applicable") {
+            """val x = Authentication(oauth.optional()) { token -> token }"""
+        }
+        right("a verification of OAuth 2 that ignores the scopes, and says so") {
+            """val x = Authentication(oauth, unauthenticated = { Unauthorized }) { token, _ -> token }"""
+        }
         wrong("the scopes in the verification of a scheme that has none", "none of the following candidates is applicable") {
             """val x = Authentication(bearer, unauthenticated = { Unauthorized }) { token, scopes -> token }"""
         }

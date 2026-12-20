@@ -20,7 +20,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **CR, LF and NUL are stripped from a header when it is made** ([issue 5](issues/5-header-validation.md), small), as http4k does.
 - [x] **Awkward inputs in the contract of the engines** ([issue 6](issues/6-engine-laws.md), small): tables of requests, responses, cuts of a body and bad characters in headers, which every engine runs.
 - [x] **`HEAD` for every `GET`, and `405 Method Not Allowed` with `Allow`** ([issue 10](issues/10-head-and-405.md), small).
-- [ ] **The scopes of an endpoint are dropped by an authentication that does not take them** ([issue 7](issues/7-oauth-scopes-dropped.md), small). A token without the scope is let in.
+- [x] **The scopes of an endpoint are dropped by an authentication that does not take them** ([issue 7](issues/7-oauth-scopes-dropped.md), small). A token without the scope is let in.
 - [ ] **`http-jwt`: a key set that hangs, an audience that is not checked, a key that throws** ([issue 8](issues/8-jwt-hardening.md), small).
 - [ ] **TLS**, on the Netty server and client, and the Node and Deno servers. Without it the JVM has no client of ours for an `https` address, so `http-jwt` cannot fetch a real key set there. The `fetch` client speaks `https` already, but trusts only what its runtime trusts.
 - [ ] **A value is read in one spelling only** ([issue 12](issues/12-reading-values-strictly.md), medium): numbers, media types, events, paths and credentials.

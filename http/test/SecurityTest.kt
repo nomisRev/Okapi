@@ -40,9 +40,14 @@ class SecurityTest {
             return secured.encode(Unit, credential) to either { call() }
         }
         assertEquals(Request(GET, listOf("me"), headers = ["Authorization" to "Bearer abc", acceptsJson]) to Either.Right("abc"), sent(Security.bearer(), "abc"))
+        // OAuth 2 writes its token as a bearer does. Its verification takes the scopes, and says here that it ignores them.
+        val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
+        val token = whoAmI.secured(oauth)
+        val anyToken = Authentication(oauth, unauthenticated = { Refusal.Unauthorized }) { credential, _ -> credential }
+        val callWithToken = token.client(HttpClient(routes(token.server(anyToken) { who -> who }))) { "abc" }
         assertEquals(
             Request(GET, listOf("me"), headers = ["Authorization" to "Bearer abc", acceptsJson]) to Either.Right("abc"),
-            sent(Security.oauth2(clientCredentials("https://id.example.com/token")), "abc"),
+            token.encode(Unit, "abc") to either<Refusal, String> { callWithToken() },
         )
         // The example of RFC 7617. The text of the credentials does not show the password.
         assertEquals(
@@ -360,7 +365,7 @@ class SecurityTest {
         assertEquals(listOf(oneByOne, oneByOne), listOf(atOnce, inGroups))
 
         val digits = Endpoint(GET, "digits", ok(json<String>()), refusal).secured(oneByOne)
-        val all = Authentication(inGroups, unauthenticated = { Refusal.Unauthorized }) { [token, a, b, c, d, e, f, g, h] -> "$token$a$b$c$d$e$f$g$h" }
+        val all = Authentication(inGroups, unauthenticated = { Refusal.Unauthorized }) { [token, a, b, c, d, e, f, g, h], _ -> "$token$a$b$c$d$e$f$g$h" }
         val call = digits.client(HttpClient(routes(digits.server(all) { read -> read }))) { Tuple9("t", 1, 2, 3, 4, 5, 6, 7, 8) }
         val answer: Either<Refusal, String> = either { call() }
         assertEquals(Either.Right("t12345678"), answer)
