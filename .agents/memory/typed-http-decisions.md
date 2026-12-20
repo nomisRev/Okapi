@@ -21,6 +21,7 @@ The code shows each of these, and this note keeps who decided and why. All are f
   - The principal is the handler's first parameter, and `with` chains are flat.
   - `unauthenticated` is a lambda ("Lambda is fine"), and leaving it out answers 401: "can we assign a default here".
 - **The client.** A response is read whole, or inside a block: "C looks great with blocks for Flow's."
+- **Experimental features that users must turn on too.** `CompanionBlocks` stays although every caller of `Method.GET` needs the flag (2026-12-20): "This is a new experiment, and those and value classes will stabalise super fast so we can use them to our full desire and writing futureproof code not only helps test the features so we can create issue reports but it also saves us the time of refactoring it soon and potentially also breaking the binaries." Do not offer a plain-Kotlin fallback (companion object, top-level constants) for that reason alone ([[value-classes-and-2-5-features]]).
 - **Engines.** Boundary questions are decided from more than one engine. `docs/engines.md` specifies the lifecycle and structured concurrency, as he asked. "Complete Request, and clearly document connection and Workers style runtime limitations".
 - **Middleware.** "Looks good to me", said after he read the code. `response(value, accept)` takes only the `Accept` header: "lets reduce scope to just accept".
 - **The roadmap.**
