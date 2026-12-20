@@ -47,6 +47,14 @@ private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?) -> Promi
                 req.on('data', (chunk) => { dropped += chunk.length; if (dropped > 1048576) req.destroy(); });
                 req.resume();
             };
+            // A target that is not a path is not a request for the handler (S13): the asterisk of `OPTIONS *`
+            // (RFC 9112, 3.2.4) and the absolute form that a proxy receives (RFC 9112, 3.2.2). Node hands both on as they are.
+            if (!req.url.startsWith('/')) {
+                res.statusCode = 400;
+                res.setHeader('Connection', 'close');
+                res.end();
+                return;
+            }
             try {
                 const headers = [];
                 for (let i = 0; i < req.rawHeaders.length; i += 2) headers.push([req.rawHeaders[i], req.rawHeaders[i + 1]]);
@@ -162,8 +170,14 @@ private fun serve(handler: (JsAny, String?, Int, String?) -> Promise<JsAny?>, po
         cert === null ? { port, hostname: host, onListen() {} } : { port, hostname: host, cert, key, onListen() {} },
         // Over TLS Deno speaks HTTP/2 with a client that offers it, and a request of HTTP/2 names its host in `:authority`,
         // which is in its URL and not in a `Host`.
-        (request, info) => handler(request, info.remoteAddr.hostname ?? null, info.remoteAddr.port ?? 0,
-            request.headers.get('host') ?? (cert === null ? null : new URL(request.url).host)),
+        (request, info) => {
+            const host = request.headers.get('host');
+            // Deno builds the URL of a request in the absolute form from its target, and not from its `Host`. Where the two
+            // differ, the target was not a path, and that is not a request for the handler (S13, RFC 9112, 3.2.2).
+            const named = (() => { try { return host === null ? null : new URL((cert === null ? 'http://' : 'https://') + host).host; } catch (e) { return null; } })();
+            if (named !== null && named !== new URL(request.url).host) return new Response(null, { status: 400, headers: { connection: 'close' } });
+            return handler(request, info.remoteAddr.hostname ?? null, info.remoteAddr.port ?? 0, host ?? (cert === null ? null : new URL(request.url).host));
+        },
     )""",
 )
 

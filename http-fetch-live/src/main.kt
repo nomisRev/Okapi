@@ -1,5 +1,6 @@
 @file:OptIn(ExperimentalWasmJsInterop::class)
 
+import arrow.fx.coroutines.ResourceScope
 import arrow.fx.coroutines.resourceScope
 import http.Certificate
 import http.HttpClient
@@ -94,6 +95,54 @@ private class Endpoints : EndpointsContract() {
     }
 }
 
+/** Writes [text] to a connection to [port], and reads until the server closes it. */
+private fun raw(port: Int, text: String): Promise<JsString> = js(
+    """(async () => {
+        if (typeof Deno !== 'undefined') {
+            const connection = await Deno.connect({ hostname: '127.0.0.1', port });
+            await connection.write(new TextEncoder().encode(text));
+            const buffer = new Uint8Array(65536);
+            let read = '';
+            for (;;) {
+                const n = await connection.read(buffer).catch(() => null);
+                if (n === null) break;
+                read += new TextDecoder().decode(buffer.subarray(0, n));
+            }
+            try { connection.close(); } catch (e) { }
+            return read;
+        }
+        const net = process.getBuiltinModule('node:net');
+        return new Promise((resolve) => {
+            const socket = net.connect(port, '127.0.0.1', () => socket.write(text));
+            let read = '';
+            socket.on('data', (chunk) => read += chunk);
+            socket.on('close', () => resolve(read));
+            socket.on('error', () => resolve(read));
+        });
+    })()""",
+)
+
+private suspend fun ResourceScope.serve(handler: HttpHandler) =
+    if (deno) denoServer(handler, host = "127.0.0.1") else nodeServer(handler, host = "127.0.0.1")
+
+/**
+ * A target that is not a path does not reach the handler (S13). Deno gives `OPTIONS *` a URL whose path is an asterisk,
+ * which cannot be told from a request for that path: on Deno it reaches the handler, as the path `["*"]`.
+ */
+private fun refusesTargetsThatAreNotPaths(): TestResult = runTest {
+    val called = ArrayList<List<String>>()
+    resourceScope {
+        val port = serve({ request -> called += request.path; Response(Status.Ok) }).port.number
+        val absolute = raw(port, "GET http://elsewhere.example/x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await<JsString>().toString()
+        check(absolute.startsWith("HTTP/1.1 400")) { absolute }
+        val asterisk = raw(port, "OPTIONS * HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await<JsString>().toString()
+        if (!deno) check(asterisk.startsWith("HTTP/1.1 400")) { asterisk }
+        val path = raw(port, "GET /x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await<JsString>().toString()
+        check(path.startsWith("HTTP/1.1 200")) { path }
+    }
+    check(called == (if (deno) listOf(listOf("*"), listOf("x")) else listOf(listOf("x")))) { "$called" }
+}
+
 /** There is no page here, so a client without an origin has none. */
 private fun refusesWithoutAnOrigin(): TestResult = runTest {
     val refused = runCatching { fetchClient()(Request(GET, listOf("x"))) }.exceptionOrNull()
@@ -145,6 +194,7 @@ fun main() {
         "a request whose stream fails before its response fails the call with its exception" to engine::`a request whose stream fails before its response fails the call with its exception`,
         "a request whose stream fails after its response began fails the response with its exception" to engine::`a request whose stream fails after its response began fails the response with its exception`,
         "a client that was given no origin refuses a request that does not say where it goes" to ::refusesWithoutAnOrigin,
+        "a target that is not a path is refused before the handler" to ::refusesTargetsThatAreNotPaths,
         "the client of the server of a function is that function" to endpoints::`the client of the server of a function is that function`,
         "a query and a header that is a list arrive as they were given" to endpoints::`a query and a header that is a list arrive as they were given`,
         "a HEAD is answered by the route of a GET without a body and a DELETE by 405" to endpoints::`a HEAD is answered by the route of a GET without a body and a DELETE by 405`,
