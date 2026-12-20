@@ -24,7 +24,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **`http-jwt`: a key set that hangs, an audience that is not checked, a key that throws** ([issue 8](issues/8-jwt-hardening.md), small).
 - [x] **TLS** ([issue 16](issues/16-tls.md), medium), on the Netty server and client, and the Node and Deno servers. Without it the JVM has no client of ours for an `https` address, so `http-jwt` cannot fetch a real key set there. The `fetch` client speaks `https` already, but trusts only what its runtime trusts.
 - [x] **The Netty client stops sending a request when the response comes first** ([issue 17](issues/17-netty-client-stops-sending.md), small): an answer that streams the request back hangs.
-- [ ] **A value is read in one spelling only** ([issue 12](issues/12-reading-values-strictly.md), medium): numbers, media types, events, paths and credentials.
+- [x] **A value is read in one spelling only** ([issue 12](issues/12-reading-values-strictly.md), medium): numbers, media types, events, paths and credentials.
 - [ ] **Where the engines break their contract** ([issue 11](issues/11-engine-contract-gaps.md), medium), with a test in `http-engine-tests` for each.
 - [ ] **Shapes that `http-ksp` and `http-checker` get wrong** ([issue 13](issues/13-ksp-and-checker-shapes.md), small).
 - [ ] **Documentation that no longer says what the code does** ([issue 14](issues/14-docs-drift.md), small).

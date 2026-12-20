@@ -76,3 +76,18 @@ for a double the grammar of a JSON number. A string capture refuses an empty seg
 
 1 to 3 and 14 to 15 first: these are the ones that a rule in front of the server can trip on. Then 4, 10 and 13.
 The rest is small and can go one at a time.
+
+## Done (2026-12-20)
+
+Every item but 12 is fixed, with a test for each, in seven commits from `f35cb23` to `602f5b3`. Choices made along the way, to review:
+
+- **1–2:** a grammar for each scalar, not `render(parse(s)) == s`. A double is written `1.0` on the JVM and `1` on Wasm, so that check would refuse on one platform what the other writes. A double reads any JSON number, so `1`, `1.0` and `1e0` are still one value.
+- **3:** an empty segment is no capture for every scalar, one of your own included, and a client refuses to write one.
+- **13:** `.` and `..` are refused in the constructor of `Request`, so a server engine answers such a target with a 400 too.
+- **15:** a client refuses to send a bearer token that is not token68.
+- **16:** an `Authorization` header of another scheme is no credential for an optional bearer, not a broken one. A required security still answers a broken credential with 401, and not RFC 6750's 400.
+- **9:** a wildcard is refused when a body is made. `image/*` accepting every image can come later.
+- **10:** at run time, when the case is made. 205 is refused there without changing `Status.bodiless`, which the engines read.
+- **12 is not changed:** by the WHATWG algorithm (9.2.6), a `data` line that is empty adds a line feed, so the buffer is not empty and the event `""` is dispatched. Only an event with no `data` line is dropped, and that was already so.
+
+Not in this issue, and the same kind: `uuid` reads upper case and the form without dashes, and `instant` reads offsets and fractions of a second, so each has more than one spelling.
