@@ -154,12 +154,26 @@ fun Request.target(): String = buildString {
 /**
  * The request that a server engine received: [target] is the line that [Request.target] writes, and [origin] is where it was sent,
  * which [originOrNull] reads from the scheme of the connection and from `Host`.
- * `null` when it cannot be read: it does not begin with `/`, an escape is not one, the bytes are not UTF-8,
+ * In the absolute form, `http://host/users/7`, the origin is the one of the target and not of `Host` (RFC 9112, 3.2.2).
+ * `null` when it cannot be read: it is neither a path nor the absolute form, its scheme is not the one of [origin],
+ * an escape is not one, the bytes are not UTF-8,
  * or a segment is `.` or `..`, escaped or not (see [Request]).
  * A segment is unescaped after the path is cut, so an escaped `/` stays inside its segment. In a query `+` is a space.
  */
 fun requestOrNull(method: Method, target: String, headers: Headers = Headers.Empty, body: Content = Content.Empty, origin: Origin? = null): Request? {
-    if (!target.startsWith('/')) return null
+    if (!target.startsWith('/')) {
+        // The absolute form, `http://host/x`: a server must accept it, and its host is taken over `Host` (RFC 9112, 3.2.2).
+        // Its scheme is the one of the connection: one that says `https` over a connection without TLS is not read.
+        val mark = target.indexOf("://")
+        if (mark < 0) return null
+        val scheme = Scheme.of(target.substring(0, mark)) ?: return null
+        if (origin != null && origin.scheme != scheme) return null
+        val start = mark + 3
+        val end = target.indexOfAny(charArrayOf('/', '?'), start).let { if (it < 0) target.length else it }
+        val named = originOrNull(scheme, target.substring(start, end)) ?: return null
+        val rest = target.substring(end)
+        return requestOrNull(method, if (rest.startsWith('/')) rest else "/$rest", headers, body, named)
+    }
     val mark = target.indexOf('?')
     val rawPath = if (mark < 0) target else target.substring(0, mark)
     val path: List<String> = if (rawPath == "/") [] else rawPath.substring(1).split('/').map { unescaped(it, plusIsSpace = false)?.takeIf(::segment) ?: return null }

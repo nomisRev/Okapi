@@ -173,7 +173,7 @@ that `malformed` names). S11 is for what nobody declared.
 | Request | Answer |
 |---|---|
 | A method that is not a token (RFC 9110 §9.1). Any token is a method, and reaches the handler, except on `nodeServer`: Node's parser knows only the methods of `http.METHODS` and answers `400` to any other. An engine that carries only some methods says which in `EngineContract.methods`. | `400` |
-| A target that cannot be read: it does not begin with `/`, an escape is not one, or the bytes are not UTF-8. This includes `OPTIONS *` and the absolute form that a proxy receives. | `400` |
+| A target that cannot be read: it is neither a path nor the absolute form, an escape is not one, or the bytes are not UTF-8. This includes `OPTIONS *`. The absolute form, `GET http://host/x`, is read, and the host of the target is taken over `Host` (RFC 9112 §3.2.2); one whose scheme is not the one of the connection cannot be read. | `400` |
 | HTTP/1.1 without `Host`, with two of them, or with one that is not a host and a port (RFC 9112 §3.2). | `400` |
 | A request line or headers longer than the engine reads (Netty: 4096 and 8192 bytes). | `414` / `431` |
 | Bytes that are not HTTP. | `400` |
@@ -399,7 +399,8 @@ its documentation.
 | Two `Host` headers | `400` | `400` | `400`, by Deno | the platform's |
 | A method | any token | those of `http.METHODS`; any other is `400`, by Node | any token | the platform's |
 | Path segments `.` and `..` | arrive as they were sent | removed before the handler | removed before the handler | removed before the handler |
-| A target that is not a path: `OPTIONS *`, or the absolute form | `400` | `400` | `400` for the absolute form; `OPTIONS *` reaches the handler as the path `["*"]`, because Deno gives it a URL that cannot be told from one for that path | the platform's |
+| The absolute form, `GET http://host/x` | read, with the host of the target | read, with the host of the target | read, with the host of the target | the platform's |
+| `OPTIONS *` | `400` | `400` | reaches the handler as the path `["*"]`, because Deno gives it a URL that cannot be told from one for that path | the platform's |
 | A header sent twice | two pairs | one pair, joined with a comma | one pair, joined | one pair, joined |
 | Client gone cancels the exchange | yes | yes | yes | when the platform says so |
 | Stop with `grace` | yes | yes | yes | no: the platform ends the function |
@@ -490,7 +491,7 @@ Node and Deno through `http-fetch-live`.
 | S10 | not testable: a property of coroutines |
 | S11 | EC `a handler that fails is answered with 500 and the server goes on`, `a stream that fails ends the response and the client is told`, `a stream of a response that is not as long as it says ends the response`, `a handler that times out by itself is answered with 500`, `a handler that answers 1xx is answered with 500` |
 | S12 | `EndpointsContract`: `a request that cannot be read is told why`, `a body over its limit is refused and the server goes on` |
-| S13 | NS `a request that cannot be read is refused before the handler`, `a request of HTTP 1_1 names its host once and the handler is told which`; ET `a target that cannot be read is no request`; `http-fetch-live` `a target that is not a path is refused before the handler`, on Node and Deno |
+| S13 | NS `a request that cannot be read is refused before the handler`, `a request of HTTP 1_1 names its host once and the handler is told which`; ET `a target that cannot be read is no request`; NS `a target in the absolute form is read with its own host`; ET `a target in the absolute form is read with its own host`; `http-fetch-live` `a target in the absolute form is read with its own host and any other that is not a path is refused`, on Node and Deno |
 | C1 | every test of the contract ends the scope of its client |
 | C2 | FD `a request is stopped when its response is all here`; the streamed response: see C6 |
 | C3 | SC `a request that is sent slowly is echoed whole`, `a request goes on as its response is read`, `a request whose stream fails before its response fails the call with its exception`, `a request whose stream fails after its response began fails the response with its exception`; FD `a request that is sent slowly over TLS is echoed whole` |

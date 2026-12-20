@@ -43,9 +43,22 @@ class EngineTest {
     }
 
     @Test
+    fun `a target in the absolute form is read with its own host`() {
+        // RFC 9112, 3.2.2: a server accepts it, and the host of the target is taken over `Host`.
+        val sent = Origin("http://elsewhere.example:8080")
+        assertEquals(Request(GET, listOf("users", "7"), ["q" to "a b"], origin = sent), requestOrNull(GET, "http://elsewhere.example:8080/users/7?q=a+b", origin = Origin("http://x")))
+        assertEquals(Request(GET, [], origin = Origin("https://a.example")), requestOrNull(GET, "HTTPS://a.example", origin = Origin("https://x")))
+        assertEquals(Request(GET, [], ["q" to "1"], origin = Origin("http://a.example")), requestOrNull(GET, "http://a.example?q=1"))
+        // Its scheme is the one of the connection, its host is one, and its path is read as any other.
+        for (target in listOf("https://a.example/x", "ftp://a.example/x", "http:///x", "http://user@a.example/x", "http://a.example/../x")) {
+            assertEquals(null, requestOrNull(GET, target, origin = Origin("http://x")), target)
+        }
+    }
+
+    @Test
     fun `a target that cannot be read is no request`() {
         // No `/` at its beginning, an escape that is not one, and bytes that are not UTF-8.
-        for (target in listOf("users", "", "http://host/users", "/%zz", "/a%2", "/%C3", "/a?b=%E9", "/a?%ZZ=1")) assertEquals(null, requestOrNull(GET, target), target)
+        for (target in listOf("users", "", "*", "/%zz", "/a%2", "/%C3", "/a?b=%E9", "/a?%ZZ=1")) assertEquals(null, requestOrNull(GET, target), target)
         // `.` and `..`, escaped or not: a URL removes them, so a server would see another path than a rule in front of it.
         for (target in listOf("/files/../secret", "/files/./a", "/..", "/files/%2e%2E", "/files/%2E")) assertEquals(null, requestOrNull(GET, target), target)
         assertEquals(listOf("files", "...", ".a"), requestOrNull(GET, "/files/.../.a")?.path)

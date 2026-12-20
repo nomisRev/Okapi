@@ -20,6 +20,7 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | CR, LF and NUL are stripped from a header | RFC 9110, 5.5 | `http/src/Headers.kt` |
 | A header that is a list is cut at commas outside quotes | RFC 9110, 5.6.1 | `members` in `http/src/Part.kt` |
 | A request of HTTP/1.1 says its `Host` once | RFC 9112, 3.2 | `http-netty/src/Server.kt` |
+| A target in the absolute form (`GET http://host/x`) is read, and its host is taken over `Host`; its scheme is the one of the connection | RFC 9112, 3.2.2 | `requestOrNull` in `http/src/Engine.kt`; `http-fetch/src/Servers.kt` |
 | No `Content-Length` on a 1xx or a 204 | RFC 9110, 8.6 | `http-netty/src/Server.kt` |
 | A client stops sending when the server answered and closed | RFC 9112, 9.5 | `http-netty/src/Client.kt` |
 | A client of TLS checks the host name | RFC 9110, 4.3.4 | `http-netty/src/Client.kt` |
@@ -93,6 +94,5 @@ What a standard allows and the library does not do. Each is pinned by a test, so
 
 | Behaviour | Standard | Why |
 |---|---|---|
-| A request in the absolute form (`GET http://host/x`) is answered 400, and `OPTIONS *` too (but on Deno, which cannot tell it from the path `/*`) | RFC 9112, 3.2.2: a server must accept the absolute form, and take its host over `Host`; 3.2.4 for `*` | `requestOrNull` takes a path only, and S13 in `docs/engines.md` says 400 for every engine. Accepting it is a change to `requestOrNull` and to each engine (issue 11, a choice to review). |
 | `iso-8859-1` is ISO-8859-1, not windows-1252 | WHATWG Encoding reads it as windows-1252 | As http4s, Spring and Ktor read it. The two differ in 0x80–0x9F only. `http/src/Charset.kt` |
 | A token without `exp` is refused unless `requireExpiry = false` | RFC 7519 makes every claim optional | A token that never expires is rarely meant. `http-jwt/src/Jwt.kt` |

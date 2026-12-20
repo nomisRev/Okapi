@@ -185,21 +185,25 @@ private suspend fun ResourceScope.serve(handler: HttpHandler) =
     if (deno) denoServer(handler, host = "127.0.0.1") else nodeServer(handler, host = "127.0.0.1")
 
 /**
- * A target that is not a path does not reach the handler (S13). Deno gives `OPTIONS *` a URL whose path is an asterisk,
- * which cannot be told from a request for that path: on Deno it reaches the handler, as the path `["*"]`.
+ * A target in the absolute form is read with its own host (RFC 9112, 3.2.2), and one whose scheme is not the one of the
+ * connection is not. Any other target that is not a path does not reach the handler (S13). Deno gives `OPTIONS *` a URL whose
+ * path is an asterisk, which cannot be told from a request for that path: on Deno it reaches the handler, as the path `["*"]`.
  */
-private fun refusesTargetsThatAreNotPaths(): TestResult = runTest {
-    val called = ArrayList<List<String>>()
+private fun readsTheAbsoluteFormAndRefusesOtherTargets(): TestResult = runTest {
+    val called = ArrayList<Pair<List<String>, String?>>()
     resourceScope {
-        val port = serve({ request -> called += request.path; Response(Status.Ok) }).port.number
+        val port = serve({ request -> called += request.path to request.origin?.host; Response(Status.Ok) }).port.number
         val absolute = raw(port, "GET http://elsewhere.example/x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await<JsString>().toString()
-        check(absolute.startsWith("HTTP/1.1 400")) { absolute }
+        check(absolute.startsWith("HTTP/1.1 200")) { absolute }
+        val secure = raw(port, "GET https://elsewhere.example/x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await<JsString>().toString()
+        check(secure.startsWith("HTTP/1.1 400")) { secure }
         val asterisk = raw(port, "OPTIONS * HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await<JsString>().toString()
         if (!deno) check(asterisk.startsWith("HTTP/1.1 400")) { asterisk }
         val path = raw(port, "GET /x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await<JsString>().toString()
         check(path.startsWith("HTTP/1.1 200")) { path }
     }
-    check(called == (if (deno) listOf(listOf("*"), listOf("x")) else listOf(listOf("x")))) { "$called" }
+    val expected = listOf(listOf("x") to "elsewhere.example") + (if (deno) listOf(listOf("*") to "x") else emptyList()) + listOf(listOf("x") to "x")
+    check(called == expected) { "$called" }
 }
 
 /** There is no page here, so a client without an origin has none. */
@@ -262,7 +266,7 @@ fun main() {
         "a request whose stream fails before its response fails the call with its exception" to engine::`a request whose stream fails before its response fails the call with its exception`,
         "a request whose stream fails after its response began fails the response with its exception" to engine::`a request whose stream fails after its response began fails the response with its exception`,
         "a client that was given no origin refuses a request that does not say where it goes" to ::refusesWithoutAnOrigin,
-        "a target that is not a path is refused before the handler" to ::refusesTargetsThatAreNotPaths,
+        "a target in the absolute form is read with its own host and any other that is not a path is refused" to ::readsTheAbsoluteFormAndRefusesOtherTargets,
         "a request that arrives while the server stops is answered or not taken" to ::givesGraceToARequestThatArrivesWhileStopping,
         "the client of the server of a function is that function" to endpoints::`the client of the server of a function is that function`,
         "a query and a header that is a list arrive as they were given" to endpoints::`a query and a header that is a list arrive as they were given`,

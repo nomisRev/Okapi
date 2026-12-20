@@ -48,13 +48,21 @@ private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?) -> Promi
                 req.on('data', (chunk) => { dropped += chunk.length; if (dropped > 1048576) req.destroy(); });
                 req.resume();
             };
-            // A target that is not a path is not a request for the handler (S13): the asterisk of `OPTIONS *`
-            // (RFC 9112, 3.2.4) and the absolute form that a proxy receives (RFC 9112, 3.2.2). Node hands both on as they are.
-            if (!req.url.startsWith('/')) {
-                res.statusCode = 400;
-                res.setHeader('Connection', 'close');
-                res.end();
-                return;
+            // Node hands on the target as it came. The absolute form is accepted, and its host is taken over `Host`
+            // (RFC 9112, 3.2.2), when its scheme is the one of the connection. The asterisk of `OPTIONS *` (RFC 9112, 3.2.4),
+            // and any other target that is not a path, is not a request for the handler (S13).
+            let target = req.url;
+            let authority = null;
+            if (!target.startsWith('/')) {
+                const absolute = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?]*)(.*)$/.exec(target);
+                if (absolute === null || absolute[1].toLowerCase() !== (cert === null ? 'http' : 'https')) {
+                    res.statusCode = 400;
+                    res.setHeader('Connection', 'close');
+                    res.end();
+                    return;
+                }
+                authority = absolute[2];
+                target = absolute[3].startsWith('/') ? absolute[3] : '/' + absolute[3];
             }
             try {
                 const headers = [];
@@ -71,11 +79,11 @@ private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?) -> Promi
                     pull() { if (!dropping) req.resume(); },
                     cancel() { drop(); },
                 }, { highWaterMark: 0 });
-                const request = new Request('http://' + (req.headers.host ?? 'localhost') + req.url, { method: req.method, headers, signal: controller.signal, body, duplex: 'half' });
+                const request = new Request('http://' + (authority ?? req.headers.host ?? 'localhost') + target, { method: req.method, headers, signal: controller.signal, body, duplex: 'half' });
                 // Node answers a request of HTTP/1.1 that names no host by itself. One that names two, it lets in with the first.
                 const hosts = headers.filter(([name]) => name.toLowerCase() === 'host');
                 if (hosts.length > 1) throw new TypeError('The request names more than one host');
-                const response = await handler(request, req.socket.remoteAddress ?? null, req.socket.remotePort ?? 0, hosts.length === 1 ? hosts[0][1] : null);
+                const response = await handler(request, req.socket.remoteAddress ?? null, req.socket.remotePort ?? 0, authority ?? (hosts.length === 1 ? hosts[0][1] : null));
                 res.statusCode = response.status;
                 for (const [name, value] of response.headers) res.appendHeader(name, value);
                 // A response that is written while the server stops says so, and Node closes its connection after it (S2).
@@ -183,11 +191,12 @@ private fun serve(handler: (JsAny, String?, Int, String?) -> Promise<JsAny?>, po
         // which is in its URL and not in a `Host`.
         (request, info) => {
             const host = request.headers.get('host');
-            // Deno builds the URL of a request in the absolute form from its target, and not from its `Host`. Where the two
-            // differ, the target was not a path, and that is not a request for the handler (S13, RFC 9112, 3.2.2).
-            const named = (() => { try { return host === null ? null : new URL((cert === null ? 'http://' : 'https://') + host).host; } catch (e) { return null; } })();
-            if (named !== null && named !== new URL(request.url).host) return new Response(null, { status: 400, headers: { connection: 'close' } });
-            return handler(request, info.remoteAddr.hostname ?? null, info.remoteAddr.port ?? 0, host ?? (cert === null ? null : new URL(request.url).host));
+            // Deno builds the URL of a request from its target when that is in the absolute form, and from its `Host`
+            // otherwise: the host of the URL is the one to take (RFC 9112, 3.2.2). A scheme that is not the one of the
+            // connection is not read.
+            const url = new URL(request.url);
+            if (url.protocol !== (cert === null ? 'http:' : 'https:')) return new Response(null, { status: 400, headers: { connection: 'close' } });
+            return handler(request, info.remoteAddr.hostname ?? null, info.remoteAddr.port ?? 0, host === null && cert === null ? null : url.host);
         },
     )""",
 )

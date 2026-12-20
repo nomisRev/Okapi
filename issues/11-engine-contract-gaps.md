@@ -126,9 +126,8 @@ to start.
 
 - Item 4: every client refuses a body on `GET` and `HEAD`. The alternative is that Netty sends it and only `fetch`
   refuses; RFC 9110 says a client should not send one.
-- Item 3: the absolute form is answered 400, as S13 says. RFC 9112, 3.2.2 says that a server must accept it and take
-  its host over `Host`. Listed under "Departures" in `docs/standards.md`; accepting it changes `requestOrNull` and
-  every engine.
+- Item 3, decided (2026-12-20): the absolute form is read, as RFC 9112, 3.2.2 says, with the host of the target
+  over `Host`, on Netty, Node and Deno. A target whose scheme is not the one of the connection is answered 400.
 - 1xx: answered 500 by the engines. The alternative is to refuse a 1xx when a `Response` is made, which would also
   refuse it in memory.
 - Item 1: the read-ahead is 64 KiB, the size of a body that is read whole. A client that has sent more than that and

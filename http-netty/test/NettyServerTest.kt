@@ -95,6 +95,18 @@ class NettyServerTest {
     }
 
     @Test
+    fun `a target in the absolute form is read with its own host`() = live {
+        // RFC 9112, 3.2.2: a server accepts it, and takes the host of the target over `Host`.
+        var origin: Origin? = null
+        val seeing: HttpHandler = { request -> origin = request.origin; Response(Status.Ok, body = Content(request.path.joinToString("/"))) }
+        val answer = exchange(seeing, "GET http://elsewhere.example:8080/users/7 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        assertTrue(answer.startsWith("HTTP/1.1 200 OK") && answer.endsWith("users/7"), answer)
+        assertEquals(Origin("http://elsewhere.example:8080"), origin)
+        // Over a connection without TLS, a target that says `https` is not read.
+        assertTrue(exchange(seeing, "GET https://elsewhere.example/x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
+    }
+
+    @Test
     fun `a request that cannot be read is refused before the handler`() = live {
         var called = 0
         val counting: HttpHandler = { called++; Response(Status.Ok) }
@@ -103,6 +115,7 @@ class NettyServerTest {
         assertTrue(exchange(counting, "B@EW /pot HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
         assertTrue(exchange(counting, "GE T /pot HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
         assertTrue(exchange(counting, "GET /${"a".repeat(5000)} HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 414 "))
+        assertTrue(exchange(counting, "OPTIONS * HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
         assertTrue(exchange(counting, "this is not HTTP\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
         assertEquals(0, called)
     }
