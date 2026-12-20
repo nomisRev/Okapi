@@ -46,6 +46,16 @@ class EngineTest {
     fun `a target that cannot be read is no request`() {
         // No `/` at its beginning, an escape that is not one, and bytes that are not UTF-8.
         for (target in listOf("users", "", "http://host/users", "/%zz", "/a%2", "/%C3", "/a?b=%E9", "/a?%ZZ=1")) assertEquals(null, requestOrNull(GET, target), target)
+        // `.` and `..`, escaped or not: a URL removes them, so a server would see another path than a rule in front of it.
+        for (target in listOf("/files/../secret", "/files/./a", "/..", "/files/%2e%2E", "/files/%2E")) assertEquals(null, requestOrNull(GET, target), target)
+        assertEquals(listOf("files", "...", ".a"), requestOrNull(GET, "/files/.../.a")?.path)
+    }
+
+    @Test
+    fun `a client does not send a dot segment`() {
+        for (path in listOf(listOf("files", "..", "secret"), listOf("."))) assertFailsWith<IllegalArgumentException> { Request(GET, path) }
+        val file = Endpoint(GET, "files" / Path.string("name"), ok(json<String>()))
+        assertFailsWith<IllegalArgumentException> { file.encode("..") }
     }
 
     @Test

@@ -196,6 +196,12 @@ class Request(
      */
     val path: List<String> = if (path.size == 1 && path[0].isEmpty()) [] else path
 
+    init {
+        // A URL, a proxy and a server that normalise make `/files/../secret` the path `/secret`, and `%2E` is a dot to them too.
+        // A rule that sees one path and a server that sees another can be bypassed, so `.` and `..` are no segment.
+        for (segment in this.path) require(segment != "." && segment != "..") { "`$segment` is not a segment of a path: a URL removes it (RFC 3986, 5.2.4)." }
+    }
+
     // Not a data class, which cannot change what its constructor is given. These are the members that one would have.
 
     fun copy(
