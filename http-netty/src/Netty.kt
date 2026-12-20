@@ -1,5 +1,6 @@
 package http.netty
 
+import java.util.concurrent.RejectedExecutionException
 import http.Content
 import http.Headers
 import io.netty.buffer.ByteBuf
@@ -36,7 +37,13 @@ internal suspend fun Future<*>.done() {
 }
 
 internal inline fun EventExecutor.onLoop(crossinline block: () -> Unit) {
-    if (inEventLoop()) block() else execute { block() }
+    if (inEventLoop()) return block()
+    // A loop that has stopped has closed its channels, and each failed what it had in flight as it closed: what was for
+    // one of them has nothing left to do. A sending that outlives its call comes here when its client is closed.
+    try {
+        execute { block() }
+    } catch (_: RejectedExecutionException) {
+    }
 }
 
 /**
