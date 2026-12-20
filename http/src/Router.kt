@@ -36,6 +36,10 @@ internal class Router(private val routes: Array<out Route>) {
         for (node in shared) node.ending = order(node.ending)
     }
 
+    // The trees again, as arrays in the same order: [allowed] walks them for every request that misses, with no iterator.
+    private val methods: Array<String> = trees.keys.toTypedArray()
+    private val roots: Array<Node> = trees.values.toTypedArray()
+
     /**
      * The routes of one node, the most specific first: they have their captures at the same segments, of other types.
      * From the left, the first segment where one capture is a plain string and the other is not puts the other first.
@@ -115,16 +119,23 @@ internal class Router(private val routes: Array<out Route>) {
      * route of its own: `routes(…)` answers it with the route of `GET`. Asked only of a request that no route answered.
      */
     fun allowed(path: List<String>): List<Method> {
-        val allowed = ArrayList<Method>()
-        val found = IntList()
-        for ((name, tree) in trees) {
-            found.clear()
-            collect(tree, path, 0, found)
-            if ((0 until found.size).any { routes[found[it]].operation.path.match(path) != null }) allowed += Method(name)
+        // Most requests that miss have no route for any method: they allocate nothing here.
+        var allowed: ArrayList<Method>? = null
+        for (index in roots.indices) {
+            if (!has(roots[index], path)) continue
+            (allowed ?: ArrayList<Method>().also { allowed = it }) += Method(methods[index])
         }
-        val get = allowed.indexOf(Method.GET)
-        if (get >= 0 && Method.HEAD !in allowed) allowed.add(get + 1, Method.HEAD)
-        return allowed
+        val found = allowed ?: return emptyList()
+        val get = found.indexOf(Method.GET)
+        if (get >= 0 && Method.HEAD !in found) found.add(get + 1, Method.HEAD)
+        return found
+    }
+
+    /** A route under [tree] matches [path], its captures included. */
+    private fun has(tree: Node, path: List<String>): Boolean = when (val only = single(tree, path, 0)) {
+        NONE -> false
+        SEVERAL -> IntList().also { collect(tree, path, 0, it) }.let { found -> (0 until found.size).any { routes[found[it]].operation.path.match(path) != null } }
+        else -> routes[only].operation.path.match(path) != null
     }
 
     private fun collect(node: Node, path: List<String>, depth: Int, found: IntList) {
@@ -144,10 +155,6 @@ internal class Router(private val routes: Array<out Route>) {
         }
 
         operator fun get(index: Int): Int = items[index]
-
-        fun clear() {
-            size = 0
-        }
     }
 
     companion object {
