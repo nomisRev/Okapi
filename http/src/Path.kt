@@ -49,20 +49,27 @@ sealed class Path<in F>(internal val segments: List<Any>) { // String | Capture<
     /** The input that [block] builds from the captures of this path. */
     internal abstract fun input(block: F): Part<*, InRequest>
 
+    // For [match], once per path: the word at each segment (`null` at a capture), and the segment, name and scalar of each capture.
+    private val words: Array<String?> = Array(segments.size) { segments[it] as? String }
+    private val positions: IntArray = segments.indices.filter { segments[it] is Capture<*> }.toIntArray()
+    private val names: Array<String> = Array(positions.size) { (segments[positions[it]] as Capture<*>).name }
+    private val scalars: Array<Scalar<*>> = Array(positions.size) { (segments[positions[it]] as Capture<*>).scalar }
+
     /** The captured segments by name, or `null` when the path is another one. A capture that does not parse is another path. */
     internal fun match(path: List<String>): Map<String, String>? {
-        if (path.size != segments.size) return null
-        val captured = LinkedHashMap<String, String>()
-        for ([index, segment] in segments.withIndex()) {
-            when (segment) {
-                is Capture<*> -> {
-                    if (!segment.scalar.accepts(path[index])) return null
-                    captured[segment.name] = path[index]
-                }
-                else -> if (segment != path[index]) return null
-            }
+        if (path.size != words.size) return null
+        for (index in words.indices) {
+            val word = words[index] ?: continue
+            if (word != path[index]) return null
         }
-        return captured
+        if (names.isEmpty()) return emptyMap()
+        val values = arrayOfNulls<String>(names.size)
+        for (capture in names.indices) {
+            val segment = path[positions[capture]]
+            if (!scalars[capture].accepts(segment)) return null
+            values[capture] = segment
+        }
+        return Captured(names, values)
     }
 
     internal fun render(captured: Map<String, String>): List<String> =
@@ -111,6 +118,24 @@ sealed class Path<in F>(internal val segments: List<Any>) { // String | Capture<
  */
 sealed class Captures<in F, T>(segments: List<Any>) : Path<F>(segments) {
     internal abstract fun whole(): Part<T, InRequest>
+}
+
+/**
+ * The captures of a request, by name: the names are the path's, and only the values are made for a request.
+ * A `LinkedHashMap` made for every request cost 56 bytes with no capture, and about 216 with two.
+ */
+private class Captured(private val names: Array<String>, private val segments: Array<String?>) : AbstractMap<String, String>() {
+    override val size: Int get() = names.size
+
+    override fun get(key: String): String? {
+        for (index in names.indices) if (names[index] == key) return segments[index]
+        return null
+    }
+
+    override fun containsKey(key: String): Boolean = names.contains(key)
+
+    override val entries: Set<Map.Entry<String, String>>
+        get() = names.indices.associateTo(LinkedHashMap()) { names[it] to segments[it]!! }.entries
 }
 
 internal fun words(text: String): List<String> = text.split('/').filter { it.isNotEmpty() }

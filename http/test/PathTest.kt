@@ -15,6 +15,12 @@ class PathTest {
         assertEquals(listOf("users", "7", "posts", "hello"), post.render(mapOf("id" to "7", "slug" to "hello")))
         assertEquals(null, post.match(listOf("users", "7", "posts")))
         assertEquals(null, post.match(listOf("users", "seven", "posts", "hello")))
+        // The captures are a map like any other, both ways, and a path without one matches as the empty map.
+        val captured = post.match(listOf("users", "7", "posts", "hello"))!!
+        assertEquals(captured, mapOf("id" to "7", "slug" to "hello"))
+        assertEquals(mapOf("id" to "7", "slug" to "hello").hashCode(), captured.hashCode())
+        assertEquals(null, captured["name"])
+        assertEquals(emptyMap(), literal("users/active").match(listOf("users", "active")))
     }
 
     @Test
