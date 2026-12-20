@@ -39,7 +39,7 @@ abstract class TlsContract {
         fun pieces() = listOf(sent.substring(0, 1), sent.substring(1, 16_385), sent.substring(16_385, sent.size)).asFlow()
         servedOverTls({ request ->
             origins += request.origin
-            // The request is read whole before the answer: an engine need not send and receive at once (issue 17).
+            // The request is read whole before the answer: sending and reading at once is a rule of its own (C3), tested in SocketContract.
             val body = request.body.toByteString()
             Response(Status.Ok, body = if (body.size == 0) Content.Empty else Content(pieces()))
         }, TestCertificates.localhost, trusted = true) { http ->

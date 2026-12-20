@@ -676,4 +676,36 @@ abstract class SocketContract : EngineContract() {
     fun `nobody who listens is a connection that failed`() = live {
         toNobody { http -> assertFailsWith<ConnectionFailed> { http(Request(GET, listOf("x"))) } }
     }
+
+    // Full duplex (C3): a client sends its request while it reads the response, so that a server can answer with the stream
+    // of the request. A browser's `fetch` does not, and has no socket of its own: these are here, and not in EngineContract.
+
+    @Test
+    fun `a request that is sent slowly is echoed whole`() = live {
+        served({ request -> Response(Status.Ok, body = Content(request.body.chunks())) }) { http ->
+            val first = bytes(64 * 1024, seed = 1)
+            val body = Content(flow { emit(first); delay(300.milliseconds); emit("and the rest".encodeToByteString()) })
+            assertEquals(first.size + 12, http(Request(POST, ["echo"], body = body)).body.toByteString().size)
+        }
+    }
+
+    @Test
+    fun `a request goes on as its response is read`() = live {
+        served({ request -> Response(Status.Ok, body = Content(request.body.chunks())) }) { http ->
+            // A piece of the request is sent after the one before it came back: only a client that sends and reads at once gets to the end.
+            // The first is there before the call: Node's `fetch` sends nothing of a request, its head included, before its body has a chunk.
+            val pieces = Channel<String>(1)
+            pieces.send("0")
+            val body = Content(flow { for (piece in pieces) emit(piece.encodeToByteString()) })
+            val heard = http.exchange(Request(POST, ["echo"], body = body)) { response ->
+                val heard = ArrayList<String>()
+                response.body.chunks().collect { chunk ->
+                    heard += chunk.toByteArray().decodeToString()
+                    if (heard.size < 5) pieces.send("${heard.size}") else pieces.close()
+                }
+                heard
+            }
+            assertEquals(["0", "1", "2", "3", "4"], heard)
+        }
+    }
 }

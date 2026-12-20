@@ -49,9 +49,10 @@ import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import io.netty.handler.ssl.SslContext
 import io.netty.handler.ssl.SslContextBuilder
@@ -199,6 +200,9 @@ private class ClientConnection(
         var wanting = false
         var reusable = true
 
+        /** The sending of the request. It goes on after the response is handed over, for as long as the response does. */
+        val sending = Job()
+
         @Volatile
         var notSent: Throwable? = null
     }
@@ -207,26 +211,50 @@ private class ClientConnection(
         this.ctx = ctx
     }
 
+    // Full duplex: the request is sent while the response arrives, so that a server can answer with the stream of the request.
+    // The sending is not a child of the call, which would wait for it: a block that stops reading would wait for a server
+    // that waits for it to read. It ends with the response instead, and the call ends that (C2): when the response is all here,
+    // when its collection ends, when the connection does, and when the call is cancelled before the head of the response.
     suspend fun exchange(request: Request): Response {
         val exchange = Exchange()
         ctx.executor().onLoop {
             current = exchange
             ctx.read()
         }
-        return coroutineScope {
-            val sending = launch(start = CoroutineStart.UNDISPATCHED) { send(exchange, request) }
-            val response = exchange.response.await()
-            if (sending.isActive) {
-                // The server answered before it had the request: it does not want the rest, and the connection is of no more use.
-                sending.cancelAndJoin()
+        // In the context of the caller: the stream of the request is collected there (B4).
+        CoroutineScope(currentCoroutineContext().minusKey(Job) + exchange.sending).launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                send(exchange, request)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // The stream of the request threw, or lied about its length: the call fails with that, or the body of its response does.
                 ctx.executor().onLoop {
-                    exchange.reusable = false
-                    exchange.sent = true
-                    release(exchange)
+                    if (!exchange.response.completeExceptionally(e)) exchange.body?.end(e)
+                    end()
                 }
             }
-            response
         }
+        exchange.sending.complete()
+        val response = try {
+            exchange.response.await()
+        } catch (e: Throwable) {
+            exchange.sending.cancel()
+            throw e
+        }
+        ctx.executor().onLoop {
+            // A server that answers before it has the request and closes the connection does not want the rest (RFC 9112, 9.5).
+            val head = exchange.head
+            if (!exchange.sent && head != null && !HttpUtil.isKeepAlive(head)) stopSending(exchange)
+        }
+        return response
+    }
+
+    /** The rest of the request is not sent, and the connection is not used again: it is in the middle of a request. */
+    private fun stopSending(exchange: Exchange) {
+        exchange.sending.cancel()
+        exchange.sent = true
+        exchange.reusable = false
     }
 
     private suspend fun send(exchange: Exchange, request: Request) {
@@ -362,7 +390,12 @@ private class ClientConnection(
                 }
             },
             // A collection that ends before the body does leaves a connection that is in the middle of a response.
-            ended = { complete -> if (!complete) ctx.executor().onLoop { if (current === exchange && !exchange.received) end() } },
+            ended = { complete ->
+                if (!complete) {
+                    exchange.sending.cancel()
+                    ctx.executor().onLoop { if (current === exchange && !exchange.received) end() }
+                }
+            },
         )
         exchange.early.forEach(inbound::offer)
         exchange.early.clear()
@@ -372,7 +405,9 @@ private class ClientConnection(
 
     /** The connection is free when the request is all sent and the response is all here. */
     private fun release(exchange: Exchange) {
-        if (current !== exchange || !exchange.sent || !exchange.received) return
+        if (current !== exchange || !exchange.received) return
+        // The response is all here and the request is not: nothing of the call goes on after it.
+        if (!exchange.sent) stopSending(exchange)
         current = null
         val head = exchange.head
         if (exchange.reusable && head != null && HttpUtil.isKeepAlive(head) && channel.isActive) {
@@ -397,6 +432,7 @@ private class ClientConnection(
     override fun channelInactive(ctx: ChannelHandlerContext) {
         idle.remove(this)
         current?.let { exchange ->
+            exchange.sending.cancel()
             val failure = ConnectionFailed(
                 if (exchange.head == null) "The connection ended before the response began" else "The connection ended before the response did",
                 exchange.notSent,

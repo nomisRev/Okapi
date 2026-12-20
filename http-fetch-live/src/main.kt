@@ -136,6 +136,8 @@ fun main() {
         "a request that says where it goes is sent there and not where its client was told" to engine::`a request that says where it goes is sent there and not where its client was told`,
         "a connection is used again for a request after the one it was opened for" to engine::`a connection is used again for a request after the one it was opened for`,
         "nobody who listens is a connection that failed" to engine::`nobody who listens is a connection that failed`,
+        "a request that is sent slowly is echoed whole" to engine::`a request that is sent slowly is echoed whole`,
+        "a request goes on as its response is read" to engine::`a request goes on as its response is read`,
         "a client that was given no origin refuses a request that does not say where it goes" to ::refusesWithoutAnOrigin,
         "the client of the server of a function is that function" to endpoints::`the client of the server of a function is that function`,
         "a query and a header that is a list arrive as they were given" to endpoints::`a query and a header that is a list arrive as they were given`,

@@ -193,10 +193,12 @@ resourceScope {
 closes them when its scope ends. `fetchClient` owns nothing, because the runtime owns the connections, and so it
 is made without a scope.
 
-**C2. A call is structured: everything it starts ends before it returns.** Sending the request is a child
-coroutine of the call. It has finished, or has been cancelled, when the call returns. A streamed response is no
-exception: it is read inside the call, and it is over when the call is (C6). Nothing runs in the background on
-behalf of a call that returned, and nothing is held for it.
+**C2. A call is structured: everything it starts ends before it returns.** Sending the request is a coroutine that
+the response holds: it ends when the response is all here, when the collection of its stream ends, or when the call is
+cancelled. A streamed response is read inside the call, and it is over when the call is (C6), so the sending is too:
+it has finished, or has been cancelled, when the call returns. Nothing runs in the background on behalf of a call
+that returned, and nothing is held for it. The sending is not a child of the call, because a child would be waited
+for: a block that stops reading would wait for a server that waits for it to read.
 
 ### 4.2 One call, step by step
 
@@ -205,15 +207,19 @@ behalf of a call that returned, and nothing is held for it.
    `IllegalArgumentException` before anything is sent (rule R3).
 2. **A connection.** Netty takes a waiting connection of that origin, the one used last first, or opens one. The
    pool is per origin and has no limit yet. With `fetch` the runtime chooses.
-3. **The request is sent** as a child of the call. A streamed request body is collected here, in the caller's
+3. **The request is sent**, held by the response (C2). A streamed request body is collected here, in the caller's
    context, chunk by chunk as the connection takes them (rule B4).
-4. **The head of the response arrives.** If the request is not all sent, the server answered early: the rest of the
-   request is not sent, and the connection is not used again.
+4. **The head of the response arrives**, and the request goes on (C3). It stops when the response is all here, or
+   at once when the server says `Connection: close`. A connection whose request was stopped is not used again.
 5. **The engine hands the body over whole or as a stream** (rule B1).
 6. **The client reads it to its end, or gives it to the block** (section 4.4), and the call returns.
 
-**C3. Half duplex.** A response is handed over when its head arrives, and at that moment the request is all sent
-or given up. A client does not read a response while it still writes the request.
+**C3. Full duplex.** A response is handed over when its head arrives, and the request goes on while it is read, so
+that a server can answer with the stream of the request (RFC 9112, 9.5: a client stops sending when the server does
+not want the rest and closes the connection). The rest of the request is not sent once the response is all here.
+A stream of the request that fails after the head fails the collection of the response, with its own exception.
+Node's `fetch` sends nothing of a request, its head included, before its body has a first chunk; a browser's
+`fetch` is half duplex, and sends a stream only over HTTP/2.
 
 ### 4.3 Cancellation and failures
 
@@ -447,7 +453,7 @@ The shared pieces are in `http/src/Engine.kt`: `requestOrNull` and `Request.targ
 
 Checklist, by rule: one coroutine per exchange that also collects the response (S3); a supervisor (S4); stop in the
 order of S2; the context of S7; cancel on a client that goes away (S9); report as S11 says; refuse as S13 says;
-child coroutine for sending (C2); hand a response over at its head (C3); close on cancel (C4); hold, release or
+a sending that the response holds (C2); hand a response over at its head and go on sending (C3); close on cancel (C4); hold, release or
 close a streamed response as C5 says, without a timer; give the client out as `HttpClient(handler)`, which is all
 that C6 asks of an engine; the whole-or-stream decision (B1); single collection (B2); checked lengths
 (B3); no reading ahead of the collector and no producing ahead of the connection (B4).
@@ -455,7 +461,8 @@ that C6 asks of an engine; the whole-or-stream decision (B1); single collection 
 ## 10. Conformance
 
 Tests are named as behaviours. `EC` is `EngineContract`, `SC` is `SocketContract`, both in
-`http-engine-tests/src/EngineContract.kt`. `NS` is `http-netty/test/NettyServerTest.kt`, `FE` is
+`http-engine-tests/src/EngineContract.kt`. `NS` is `http-netty/test/NettyServerTest.kt`, `FD` is
+`http-netty/test/FullDuplexTest.kt`, `FE` is
 `http-fetch/test/FetchEngineTest.kt`, `ET` is `http/test/EngineTest.kt`, `MT` is `http/test/MessageTest.kt`,
 `OT` is `http/test/OutputTest.kt`, `CT` is `http/test/ClientTest.kt`. The contract runs on Netty (JVM), in a browser against the function, and on
 Node and Deno through `http-fetch-live`.
@@ -476,8 +483,8 @@ Node and Deno through `http-fetch-live`.
 | S12 | `EndpointsContract`: `a request that cannot be read is told why`, `a body over its limit is refused and the server goes on` |
 | S13 | NS `a request that cannot be read is refused before the handler`, `a request of HTTP 1_1 names its host once and the handler is told which`; ET `a target that cannot be read is no request` |
 | C1 | every test of the contract ends the scope of its client |
-| C2 | **no test** of its own; EC `a stream arrives in its order in both directions` sends a stream as a child; the streamed response: see C6 |
-| C3 | **no test** |
+| C2 | FD `a request is stopped when its response is all here`; the streamed response: see C6 |
+| C3 | SC `a request that is sent slowly is echoed whole`, `a request goes on as its response is read`; FD `a request that is sent slowly over TLS is echoed whole`, `a request whose stream fails after its response began fails the response` |
 | C4 | EC `a client that goes away cancels the handler`; SC `nobody who listens is a connection that failed`; EC `a stream that fails ends the response and the client is told` |
 | C5 | EC `a stream that its reader leaves is stopped`; SC `a connection is used again for a request after the one it was opened for`; NS `requests after each other go over one connection` |
 | C6 | EC `a response that is asked for whole is read to its end`, `a stream that its block does not read is given back when the block ends`, `a stream that is carried out of its block is over`, `a block that is cancelled gives its stream back`; CT `a block that does not read its stream gives it back when it ends`, `a collection that goes on after its block is ended with it`, `a response that a middleware forgets is given back when its call ends`, `a middleware that calls on from a coroutine of its own is told so` |
@@ -518,7 +525,7 @@ Node and Deno through `http-fetch-live`.
   `withTimeout` (S11, second row).
 - A limit on the Netty client's pool, and a retry of a request that was sent on a connection the server had just
   closed.
-- HTTP/2 and HTTP/3 on the Netty engine and the Node server. Rule S6 becomes "one coroutine per stream" there, and C3 no longer has to hold.
+- HTTP/2 and HTTP/3 on the Netty engine and the Node server. Rule S6 becomes "one coroutine per stream" there.
 - `ctx.waitUntil` and the other lifecycle hooks of a Workers-style platform.
 - A native engine, and the Kronos engine.
 - Reading `Forwarded` and `X-Forwarded-*` as a middleware (R2).

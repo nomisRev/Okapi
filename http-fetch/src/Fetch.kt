@@ -25,10 +25,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.await
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.io.bytestring.ByteString
@@ -75,30 +75,42 @@ private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): 
     val controller = newAbortController()
     val headers = newPairs()
     request.headers.forEach { name, value -> if (!framing(name)) addPair(headers, name, value) }
-    val answered = coroutineScope {
-        var sending: Job? = null
-        val body = when (val content = request.body) {
-            Content.Empty -> null
-            is Content.Bytes -> content.bytes.toJs()
-            is Content.Stream -> {
-                val leaving = leaving()
-                sending = launch(start = CoroutineStart.UNDISPATCHED) { leaving.send(content.chunks) }
-                leaving.stream
+    // Full duplex: the request is sent while the response arrives, so that a server can answer with the stream of the request.
+    // The sending is not a child of the call, which would wait for it. It ends with the response instead (C2).
+    val sending = Job()
+    var failed: Throwable? = null
+    val sent = when (val content = request.body) {
+        Content.Empty -> null
+        is Content.Bytes -> content.bytes.toJs()
+        is Content.Stream -> {
+            val leaving = leaving()
+            // In the context of the caller: the stream of the request is collected there (B4).
+            CoroutineScope(currentCoroutineContext().minusKey(Job) + sending).launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    leaving.send(content.chunks)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // The stream of the request threw, or lied about its length: the call fails with that, or the body of its response does.
+                    failed = e
+                    abort(controller)
+                }
             }
+            leaving.stream
         }
-        try {
-            val response = fetch(fetch, origin.toString() + request.target(), request.method.name, headers, body, signalOf(controller)).await()!!
-            // A server that answers before it has the request does not want the rest of it.
-            sending?.cancel()
-            response
-        } catch (e: Throwable) {
-            abort(controller)
-            throw if (e is CancellationException) e else ConnectionFailed("The request to $origin failed: ${e.message}", e)
-        }
+    }
+    sending.complete()
+    val answered = try {
+        fetch(fetch, origin.toString() + request.target(), request.method.name, headers, sent, signalOf(controller)).await()!!
+    } catch (e: Throwable) {
+        sending.cancel()
+        abort(controller)
+        throw failed ?: if (e is CancellationException) e else ConnectionFailed("The request to $origin failed: ${e.message}", e)
     }
     // A redirect that a browser hides has the status 0: there is no response to read. See `fetchClient`.
     val code = statusOf(answered)
     if (!Status.valid(code)) {
+        sending.cancel()
         abort(controller)
         throw ConnectionFailed("The request to $origin was redirected, and the browser does not show where: a redirect is followed by the code that sent the request, and here the browser does not let it.")
     }
@@ -107,10 +119,24 @@ private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): 
     val responseHeaders = if ("Content-Encoding" !in arrived) arrived else arrived.without("Content-Encoding").without("Content-Length")
     val stream = bodyOf(answered)
     val length = responseHeaders["Content-Length"]?.toLongOrNull()
-    val body = when {
-        stream == null -> Content.Empty
-        length != null && length <= WHOLE_AT_MOST -> whole(answered) { abort(controller) }
-        else -> Content.Stream(length, Arriving(stream).chunks)
+    // The response is all here, or its reader has left: the rest of the request is not sent.
+    val body = try {
+        when {
+            stream == null -> Content.Empty.also { sending.cancel() }
+            length != null && length <= WHOLE_AT_MOST -> whole(answered) { abort(controller) }.also { sending.cancel() }
+            else -> Content.Stream(length, flow {
+                try {
+                    Arriving(stream).chunks.collect { emit(it) }
+                } catch (e: ConnectionFailed) {
+                    throw failed ?: e
+                } finally {
+                    sending.cancel()
+                }
+            })
+        }
+    } catch (e: ConnectionFailed) {
+        sending.cancel()
+        throw failed ?: e
     }
     return Response(Status(code), responseHeaders, body)
 }
