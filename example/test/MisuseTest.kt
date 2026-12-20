@@ -361,6 +361,32 @@ class MisuseTest {
             """val x = Endpoint(PUT, UserApi.user, ok(json<User>())) { _ -> json<NewUser>() }"""
         }
 
+        // ───────────── the checker: a response without a body ─────────────
+
+        // 1xx, 204, 205 and 304 have no body (RFC 9110, 6.4.1). The library refuses one when the case is made, and the checker when it is written.
+        wrong("a body in a 204", "a response of Status.NoContent has no body (RFC 9110, 6.4.1)") {
+            """val x = case(Status.NoContent, json<User>())"""
+        }
+        wrong("an optional body in a 304 written as a number", "a response of Status(304) has no body") {
+            """val x = case(Status(304), text().optional())"""
+        }
+        wrong("a body next to a header", "a response of Status.NotModified has no body") {
+            """val x = case(Status.NotModified, Parts.Pair(Header.string("ETag"), json<User>()))"""
+        }
+        wrong("a stream in a val of its own", "a response of Status.ResetContent has no body") {
+            """
+            val events = json.events<User>()
+            val x = case(Status.ResetContent, events)
+            """
+        }
+        right("headers alone in a 304, and a body in a 200") {
+            """
+            val x = case(Status.NotModified, Header.string("ETag"))
+            val y = case(Status.Ok, json<User>())
+            val z = case(Status(299), json<User>())
+            """
+        }
+
         // ───────────── `transform`: a type of its own for a part ─────────────
 
         right("a transformed part keeps its kind") {

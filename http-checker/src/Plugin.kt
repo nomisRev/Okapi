@@ -38,7 +38,8 @@ class HttpCommandLine : CommandLineProcessor {
 private class Checkers : FirExtensionRegistrar() {
     override fun ExtensionRegistrarContext.configurePlugin() {
         +::CaptureChecks
-        registerDiagnosticContainers(CaptureErrors)
+        +::BodilessChecks
+        registerDiagnosticContainers(CaptureErrors, ResponseErrors)
     }
 }
 
