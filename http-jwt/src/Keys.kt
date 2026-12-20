@@ -76,6 +76,9 @@ internal fun JsonObject.string(name: String): String? = (this[name] as? JsonPrim
 /** The least bits of an RSA key (RFC 7518, 3.3). */
 private const val RSA_BITS = 2048
 
+/** The most bits of an RSA key: the JDK refuses more, and no issuer publishes one. */
+private const val RSA_MAX_BITS = 16384
+
 // A key is made by the cryptography of the platform, and in a browser that is asynchronous.
 // So a key is described when it is created, and made when it is first used: creating one does not suspend.
 internal class Memo<A : Any>(private val make: suspend () -> A) {
@@ -100,22 +103,34 @@ private fun JsonObject.only(members: List<String>): JsonObject = buildJsonObject
 private typealias Check = suspend (signed: ByteArray, signature: ByteArray) -> Boolean
 
 /** What verifies for one algorithm of a key. A signature of that algorithm and key has [size] bytes. */
-internal class Verifying(private val size: Int, private val check: Memo<Check>) {
+internal class Verifying(private val size: Int, make: suspend () -> Check) {
+    // A key that the platform refuses, such as an RSA key of more bits than it takes, verifies nothing.
+    // That is remembered: it is not made again for every token that names it.
+    private val check = Memo { refusedAs({ refuses }) { make() } }
+
     suspend fun accepts(signed: ByteArray, signature: ByteArray): Boolean {
         // A signature of another size is not one, and it does not reach the cryptography of the platform:
         // for an ECDSA signature of the wrong size one provider throws, and CryptoKit's ends the process.
         if (signature.size != size) return false
         val check = check.get()
-        return try {
-            check(signed, signature)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // A provider can throw where another answers false, for bytes that cannot be a signature.
-            false
-        }
+        // A provider can throw where another answers false, for bytes that cannot be a signature.
+        return refusedAs({ false }) { check(signed, signature) }
     }
 }
+
+// What the platform throws when it refuses a key or a signature. In a browser that is a `JsException`, which is no `Exception`:
+// so every `Throwable` is caught, but cancellation, and an `Error` such as running out of memory.
+private inline fun <A> refusedAs(refused: () -> A, block: () -> A): A = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Error) {
+    throw e
+} catch (_: Throwable) {
+    refused()
+}
+
+private val refuses: Check = { _, _ -> false }
 
 // Every byte is compared, however early two differ: how long it takes says nothing about where they differ.
 private fun sameBytes(one: ByteArray, other: ByteArray): Boolean {
@@ -177,6 +192,7 @@ private fun Raise<String>.described(key: JsonObject, rsa: Set<Algorithm>, privat
             val modulus = (bytes("n") ?: raise("it has no modulus")).dropWhile { it == 0.toByte() }
             val bits = if (modulus.isEmpty()) 0 else modulus.size * 8 - ((modulus.first().toInt() and 0xFF).countLeadingZeroBits() - 24)
             if (bits < RSA_BITS) raise("it has $bits bits, and an RSA key has $RSA_BITS or more")
+            if (bits > RSA_MAX_BITS) raise("it has $bits bits, and an RSA key has $RSA_MAX_BITS or fewer")
             if (bytes("e").let { it == null || it.isEmpty() }) raise("it has no exponent")
             (declared?.let(::setOf) ?: rsa).filterTo(LinkedHashSet()) { it.family == Family.RsaPkcs1 || it.family == Family.RsaPss } to modulus.size
         }
@@ -217,7 +233,7 @@ private class Described(val kid: String?, val algorithms: Set<Algorithm>, val si
     /** The key that verifies. Of a key with a private part it is made from the public part alone. */
     fun key(): Key {
         val material = public?.toString()?.encodeToByteArray() ?: material
-        return Key(kid, algorithms.associateWith { algorithm -> Verifying(signature, Memo { check(algorithm, material) }) })
+        return Key(kid, algorithms.associateWith { algorithm -> Verifying(signature) { check(algorithm, material) } })
     }
 }
 
@@ -247,7 +263,7 @@ class Key internal constructor(val kid: String?, internal val verifiers: Map<Alg
         fun secret(algorithm: Algorithm, secret: ByteArray, kid: String? = null): Key {
             requireSecret(algorithm, secret)
             val copy = secret.copyOf()
-            return Key(kid, mapOf(algorithm to Verifying(algorithm.hashSize, Memo { check(algorithm, copy) })))
+            return Key(kid, mapOf(algorithm to Verifying(algorithm.hashSize) { check(algorithm, copy) }))
         }
 
         /**

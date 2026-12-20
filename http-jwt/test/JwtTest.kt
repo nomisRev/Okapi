@@ -246,11 +246,15 @@ class JwtTest {
         assertEquals(Either.Left(JwtProblem.BadSignature), joes(es256).read(Rfc7515.A3_TOKEN.substringBeforeLast('.') + "." + base64.encode(der)))
 
         // A key with members of the right size that is not a key: a point that is not on its curve.
-        // Whether the platform refuses the key or the signature, the token is not let through.
+        // Whether the platform refuses the key or the signature, the token is refused, and nothing throws.
         val coordinate = base64.encode(ByteArray(32) { 1 })
         val notOnCurve = Key.jwk("""{"kty":"EC","crv":"P-256","x":"$coordinate","y":"$coordinate"}""")
-        val outcome = runCatching { joes(notOnCurve).read(Rfc7515.A3_TOKEN) }
-        assertEquals(false, outcome.getOrNull()?.isRight() ?: false, outcome.toString())
+        assertEquals(Either.Left(JwtProblem.BadSignature), joes(notOnCurve).read(Rfc7515.A3_TOKEN))
+        // The JDK refuses an RSA key of more than 3072 bits with an exponent of more than 64 bits.
+        val modulus = base64.encode(ByteArray(512) { if (it == 0) 0xC1.toByte() else 0x35 })
+        val wide = Key.jwk("""{"kty":"RSA","n":"$modulus","e":"${base64.encode(ByteArray(9) { 1 })}"}""")
+        val forged = "${Rfc7515.A2_TOKEN.substringBeforeLast('.')}.${base64.encode(ByteArray(512) { 1 })}"
+        repeat(2) { assertEquals(Either.Left(JwtProblem.BadSignature), joes(wide).read(forged)) }
     }
 
     @Test
@@ -289,6 +293,7 @@ class JwtTest {
         val because = "This JWK is not a key that verifies: "
         val useless = listOf(
             small to "it has 1024 bits, and an RSA key has 2048 or more.",
+            """{"kty":"RSA","n":"${base64.encode(ByteArray(2049) { 1 })}","e":"AQAB"}""" to "it has 16385 bits, and an RSA key has 16384 or fewer.",
             almost to "it has 2047 bits, and an RSA key has 2048 or more.",
             """{"kty":"RSA","e":"AQAB"}""" to "it has no modulus.",
             with(Rfc7515.A2_KEY, "use" to "enc") to "it is a key for encryption.",
