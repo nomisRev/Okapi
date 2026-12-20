@@ -1,0 +1,179 @@
+package http.ksp
+
+import com.google.devtools.ksp.getVisibility
+import com.google.devtools.ksp.processing.CodeGenerator
+import com.google.devtools.ksp.processing.Dependencies
+import com.google.devtools.ksp.processing.KSPLogger
+import com.google.devtools.ksp.processing.Resolver
+import com.google.devtools.ksp.processing.SymbolProcessor
+import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
+import com.google.devtools.ksp.processing.SymbolProcessorProvider
+import com.google.devtools.ksp.symbol.ClassKind
+import com.google.devtools.ksp.symbol.FileLocation
+import com.google.devtools.ksp.symbol.KSAnnotated
+import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSDeclaration
+import com.google.devtools.ksp.symbol.KSType
+import com.google.devtools.ksp.symbol.Modifier
+import com.google.devtools.ksp.symbol.Variance
+import com.google.devtools.ksp.symbol.Visibility
+
+/**
+ * For a `@Parts` class: `Parts.TheClass(…)`, its constructor, taking a part where the class takes a value.
+ * For a `@Cases` sealed type: `Cases.TheType(…)`, one named case for each subclass, with the `when` inside,
+ * and the `Parts` function of each subclass that can have one.
+ */
+class PartsProcessor(private val generator: CodeGenerator, private val logger: KSPLogger) : SymbolProcessor {
+    private val written = HashSet<String>()
+
+    override fun process(resolver: Resolver): List<KSAnnotated> {
+        for (type in resolver.getSymbolsWithAnnotation("http.Parts").filterIsInstance<KSClassDeclaration>()) {
+            if (Modifier.SEALED in type.modifiers) logger.error("@Parts is for a class. A sealed type takes @Cases.", type)
+            else record(type, asked = true)
+        }
+        for (type in resolver.getSymbolsWithAnnotation("http.Cases").filterIsInstance<KSClassDeclaration>()) {
+            if (Modifier.SEALED !in type.modifiers) logger.error("@Cases is for a sealed type. A class takes @Parts.", type)
+            else sum(type)
+        }
+        return emptyList()
+    }
+
+    /**
+     * The record can travel where all of its parts can: that is the type parameter W.
+     * With [asked], a class that cannot have the function is an error. A subclass of a `@Cases` type is skipped instead.
+     */
+    private fun record(type: KSClassDeclaration, asked: Boolean) {
+        fun refuse(message: String, at: KSAnnotated = type) {
+            if (asked) logger.error(message, at)
+        }
+        if (type.classKind != ClassKind.CLASS) return refuse("@Parts is for a class with a primary constructor.")
+        if (type.typeParameters.isNotEmpty()) return refuse("@Parts does not support a generic class.")
+        val visibility = visibility(type) ?: return refuse("@Parts needs a class that generated code can see: public or internal.")
+        val constructor = type.primaryConstructor ?: return refuse("@Parts needs a primary constructor.")
+        val parameters = constructor.parameters
+        parameters.firstOrNull { !it.isVal && !it.isVar }?.let {
+            return refuse("@Parts needs every constructor parameter to be a property, to take a value apart again.", it)
+        }
+        val private = type.getAllProperties().filter { it.getVisibility() == Visibility.PRIVATE }.map { it.simpleName.asString() }.toSet()
+        parameters.firstOrNull { it.name!!.asString() in private }?.let {
+            return refuse("@Parts needs every constructor property to be readable by generated code.", it)
+        }
+        val name = type.qualifiedName!!.asString()
+        if (!written.add(name)) return
+        val names = parameters.map { quoted(it.name!!.asString()) }
+        val types = parameters.map { it.type.resolve().render() }
+        val signature = names.zip(types).joinToString { (name, type) -> "$name: http.Part<$type, W>" }
+        val build = types.withIndex().joinToString { (index, type) -> "it[$index] as $type" }
+        write(type, "PartsOf", "UNCHECKED_CAST") {
+            "@http.PartsConstructor\n" +
+                "${visibility}fun <W : http.InRequest> ${receiver(type)}.${type.simpleName.asString()}($signature): http.Part<$name, W> =\n" +
+                "    http.record(\"${flat(type).replace('_', '.')}\", listOf(${parameters.joinToString { "\"${it.name!!.asString()}\"" }}), " +
+                "listOf(${names.joinToString()}), { arrayOf(${names.joinToString { "it.$it" }}) }) { $name($build) }\n"
+        }
+    }
+
+    /** An object has nothing on the wire, so its case is only a status: `Case<Unit>`. */
+    private fun sum(type: KSClassDeclaration) {
+        val visibility = visibility(type) ?: return logger.error("@Cases needs a type that generated code can see: public or internal.", type)
+        val subclasses = type.getSealedSubclasses().sortedBy { (it.location as? FileLocation)?.lineNumber ?: 0 }.toList() // as written
+        if (subclasses.isEmpty()) return logger.error("@Cases needs a sealed type with subclasses.", type)
+        for (subclass in subclasses) {
+            if (Modifier.SEALED in subclass.modifiers) return logger.error("@Cases does not support a sealed subclass. Give ${type.simpleName.asString()} its cases directly.", subclass)
+            if (subclass.typeParameters.isNotEmpty()) return logger.error("@Cases does not support a generic subclass.", subclass)
+        }
+        val parameters = subclasses.map { quoted(it.simpleName.asString().replaceFirstChar(Char::lowercase)) }
+        parameters.groupBy { it }.filterValues { it.size > 1 }.keys.firstOrNull()?.let {
+            return logger.error("@Cases needs subclasses with different names: two would be the case '$it'.", type)
+        }
+        val name = type.qualifiedName!!.asString()
+        val names = subclasses.map { it.qualifiedName!!.asString() }
+        fun isObject(index: Int) = subclasses[index].classKind == ClassKind.OBJECT
+        val signature = subclasses.indices.joinToString { index ->
+            "${parameters[index]}: http.Case<${if (isObject(index)) "kotlin.Unit" else names[index]}>"
+        }
+        val cases = subclasses.indices.joinToString { index ->
+            if (isObject(index)) "http.only(${parameters[index]}, ${names[index]})" else parameters[index]
+        }
+        val branches = names.withIndex().joinToString("\n") { (index, subclass) -> "            is $subclass -> $index" }
+        write(type, "CasesOf") {
+            "${visibility}fun http.Cases.Companion.${type.simpleName.asString()}($signature): http.Output<$name> =\n" +
+                "    http.oneOf(listOf($cases)) {\n        when (it) {\n$branches\n        }\n    }\n"
+        }
+        subclasses.forEach { record(it, asked = false) }
+    }
+
+    private fun write(type: KSClassDeclaration, prefix: String, vararg suppress: String, function: () -> String) {
+        val packageName = type.packageName.asString()
+        generator.createNewFile(Dependencies(false, type.containingFile!!), packageName, prefix + flat(type)).bufferedWriter().use {
+            val suppressed = (suppress.toList() + listOf("FunctionName", "UnusedReceiverParameter", "RedundantVisibilityModifier", "RemoveRedundantQualifierName"))
+            it.write("// Generated from ${type.qualifiedName!!.asString()}. Do not edit.\n")
+            it.write("@file:OptIn(http.GeneratedApi::class)\n@file:Suppress(${suppressed.joinToString { name -> "\"$name\"" }})\n\n")
+            if (packageName.isNotEmpty()) it.write("package $packageName\n\n")
+            it.write(function())
+        }
+    }
+
+    /** `Saved_Created` for the class `Created` nested in `Saved`. */
+    private fun flat(type: KSClassDeclaration): String =
+        type.qualifiedName!!.asString().removePrefix(type.packageName.asString() + ".").replace('.', '_')
+
+    /** `Parts` for a top-level class, and what is behind `Parts.Saved` for a class nested in `Saved`: the class is named as you would write it. */
+    private fun receiver(type: KSClassDeclaration): String =
+        (type.parentDeclaration as? KSClassDeclaration)?.let(::holder) ?: "http.Parts.Companion"
+
+    /** Makes `Parts.Saved` once, and gives the object behind it. */
+    private fun holder(outer: KSClassDeclaration): String {
+        val packageName = outer.packageName.asString()
+        val name = flat(outer) + "Parts"
+        val qualified = if (packageName.isEmpty()) name else "$packageName.$name"
+        if (written.add(qualified)) {
+            val parent = receiver(outer)
+            val visibility = visibility(outer).orEmpty()
+            generator.createNewFile(Dependencies(false, outer.containingFile!!), packageName, name).bufferedWriter().use {
+                it.write("// Generated from ${outer.qualifiedName!!.asString()}. Do not edit.\n")
+                it.write("@file:Suppress(\"ClassName\", \"UnusedReceiverParameter\", \"RedundantVisibilityModifier\", \"RemoveRedundantQualifierName\")\n\n")
+                if (packageName.isNotEmpty()) it.write("package $packageName\n\n")
+                it.write("/** The classes nested in [${outer.qualifiedName!!.asString()}], as `Parts` names them. */\n")
+                it.write("${visibility}object $name\n\n${visibility}val $parent.${outer.simpleName.asString()}: $qualified get() = $qualified\n")
+            }
+        }
+        return qualified
+    }
+
+    /** `""` for public, `"internal "` when the type or a class around it is internal, `null` when generated code cannot see it. */
+    private fun visibility(type: KSDeclaration): String? {
+        var internal = false
+        var current: KSDeclaration? = type
+        while (current != null) {
+            when (current.getVisibility()) {
+                Visibility.PUBLIC -> {}
+                Visibility.INTERNAL -> internal = true
+                else -> return null
+            }
+            current = current.parentDeclaration
+        }
+        return if (internal) "internal " else ""
+    }
+
+    private fun quoted(name: String): String = if (name in keywords) "`$name`" else name
+
+    private fun KSType.render(): String {
+        val arguments = if (arguments.isEmpty()) "" else arguments.joinToString(", ", "<", ">") { argument ->
+            if (argument.variance == Variance.STAR) "*"
+            else listOf(argument.variance.label, argument.type!!.resolve().render()).filter { it.isNotEmpty() }.joinToString(" ")
+        }
+        return declaration.qualifiedName!!.asString() + arguments + if (isMarkedNullable) "?" else ""
+    }
+
+    private companion object {
+        val keywords = setOf(
+            "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if", "in", "interface", "is", "null",
+            "object", "package", "return", "super", "this", "throw", "true", "try", "typealias", "typeof", "val", "var", "when", "while",
+        )
+    }
+}
+
+class PartsProvider : SymbolProcessorProvider {
+    override fun create(environment: SymbolProcessorEnvironment): SymbolProcessor =
+        PartsProcessor(environment.codeGenerator, environment.logger)
+}

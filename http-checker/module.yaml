@@ -1,0 +1,13 @@
+# The checker: a compiler plugin that reads the block of an endpoint as it is written,
+# and reports a capture that is left out, used twice, or given to the property of another name.
+product: jvm/lib
+
+dependencies:
+  - org.jetbrains.kotlin:kotlin-compiler-embeddable:2.5.0: compile-only
+
+settings:
+  kotlin:
+    version: 2.5.0
+    # `[a, b]` for a list or a set. Experimental in 2.5.0, and it leaves the binaries as they are: they are not pre-release.
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals"]
+    optIns: [org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi]

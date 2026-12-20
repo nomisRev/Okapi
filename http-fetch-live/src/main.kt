@@ -1,0 +1,120 @@
+@file:OptIn(ExperimentalWasmJsInterop::class)
+
+import arrow.fx.coroutines.resourceScope
+import http.HttpClient
+import http.HttpHandler
+import http.Method.GET
+import http.Request
+import http.Response
+import http.Status
+import http.engine.EndpointsContract
+import http.engine.SocketContract
+import http.fetch.denoServer
+import http.fetch.fetchClient
+import http.fetch.nodeServer
+import kotlin.coroutines.CoroutineContext
+import kotlin.js.Promise
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.await
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestResult
+import kotlinx.coroutines.test.runTest
+
+// The tests of every engine with a network between the client and the server: `fetch`, and the server of the runtime that runs this.
+// The toolchain runs the tests of a Wasm module in a browser, where nothing can listen. So this is a program:
+//
+//     ./kotlin build -m http-fetch-live
+//     node build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs
+//     deno run --allow-net --allow-read build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs
+
+private fun runtime(): String = js("(typeof Deno !== 'undefined' ? 'Deno ' + Deno.version.deno : 'Node ' + process.versions.node)")
+
+private fun isDeno(): Boolean = js("typeof Deno !== 'undefined'")
+
+private fun exit(code: Int): Unit = js("void (typeof Deno !== 'undefined' ? Deno.exit(code) : process.exit(code))")
+
+private val deno = isDeno()
+
+private class Engine : SocketContract() {
+    override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A =
+        resourceScope {
+            val server = if (deno) denoServer(handler, host = "127.0.0.1", context = context) else nodeServer(handler, host = "127.0.0.1", context = context)
+            block(fetchClient("http://127.0.0.1:${server.port}"))
+        }
+
+    override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A {
+        // A port that was free a moment ago: a server had it, and has stopped.
+        val port = resourceScope { (if (deno) denoServer({ Response(Status.NoContent) }, host = "127.0.0.1") else nodeServer({ Response(Status.NoContent) }, host = "127.0.0.1")).port }
+        return block(fetchClient("http://127.0.0.1:$port"))
+    }
+}
+
+private class Endpoints : EndpointsContract() {
+    override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A = resourceScope {
+        val server = if (deno) denoServer(handler, host = "127.0.0.1") else nodeServer(handler, host = "127.0.0.1")
+        block(fetchClient("http://127.0.0.1:${server.port}"))
+    }
+}
+
+/** There is no page here, so a client without an origin has none. */
+private fun refusesWithoutAnOrigin(): TestResult = runTest {
+    val refused = runCatching { fetchClient()(Request(GET, listOf("x"))) }.exceptionOrNull()
+    check(refused is IllegalArgumentException && "origin" in refused.message!!) { "$refused" }
+}
+
+@OptIn(DelicateCoroutinesApi::class)
+fun main() {
+    val engine = Engine()
+    val endpoints = Endpoints()
+    val tests: List<Pair<String, () -> TestResult>> = listOf(
+        "a request arrives as it was sent" to engine::`a request arrives as it was sent`,
+        "a response arrives as it was sent" to engine::`a response arrives as it was sent`,
+        "every method arrives and a response to HEAD has no body" to engine::`every method arrives and a response to HEAD has no body`,
+        "a body of megabytes arrives whole in both directions" to engine::`a body of megabytes arrives whole in both directions`,
+        "a stream arrives in its order in both directions" to engine::`a stream arrives in its order in both directions`,
+        "a stream is sent as it is produced" to engine::`a stream is sent as it is produced`,
+        "a reader that waits holds the writer back" to engine::`a reader that waits holds the writer back`,
+        "a client that goes away cancels the handler" to engine::`a client that goes away cancels the handler`,
+        "a stream that its reader leaves is stopped" to engine::`a stream that its reader leaves is stopped`,
+        "a stream that its block does not read is given back when the block ends" to engine::`a stream that its block does not read is given back when the block ends`,
+        "a stream that is carried out of its block is over" to engine::`a stream that is carried out of its block is over`,
+        "a block that is cancelled gives its stream back" to engine::`a block that is cancelled gives its stream back`,
+        "a response that is asked for whole is read to its end" to engine::`a response that is asked for whole is read to its end`,
+        "a streamed response that is let go of is given back at once" to engine::`a streamed response that is let go of is given back at once`,
+        "the stream of a response is collected in the coroutine that called the handler" to engine::`the stream of a response is collected in the coroutine that called the handler`,
+        "a handler that fails is answered with 500 and the server goes on" to engine::`a handler that fails is answered with 500 and the server goes on`,
+        "a stream that fails ends the response and the client is told" to engine::`a stream that fails ends the response and the client is told`,
+        "the headers of the framing are the engine's" to engine::`the headers of the framing are the engine's`,
+        "a header that is sent twice arrives with both of its values" to engine::`a header that is sent twice arrives with both of its values`,
+        "requests at the same time are each answered" to engine::`requests at the same time are each answered`,
+        "a handler is told where its request was sent" to engine::`a handler is told where its request was sent`,
+        "a handler can ask who is calling" to engine::`a handler can ask who is calling`,
+        "a request that says where it goes is sent there and not where its client was told" to engine::`a request that says where it goes is sent there and not where its client was told`,
+        "a connection is used again for a request after the one it was opened for" to engine::`a connection is used again for a request after the one it was opened for`,
+        "nobody who listens is a connection that failed" to engine::`nobody who listens is a connection that failed`,
+        "a client that was given no origin refuses a request that does not say where it goes" to ::refusesWithoutAnOrigin,
+        "the client of the server of a function is that function" to endpoints::`the client of the server of a function is that function`,
+        "a query and a header that is a list arrive as they were given" to endpoints::`a query and a header that is a list arrive as they were given`,
+        "a stream of values arrives while it is produced" to endpoints::`a stream of values arrives while it is produced`,
+        "a stream of bytes is an upload" to endpoints::`a stream of bytes is an upload`,
+        "a secured endpoint lets in who its authentication lets in" to endpoints::`a secured endpoint lets in who its authentication lets in`,
+        "a body over its limit is refused and the server goes on" to endpoints::`a body over its limit is refused and the server goes on`,
+        "a request that cannot be read is told why" to endpoints::`a request that cannot be read is told why`,
+    )
+    GlobalScope.launch {
+        println("${runtime()}: fetch, and the server of the runtime")
+        var failed = 0
+        for ((name, test) in tests) {
+            try {
+                test().unsafeCast<Promise<JsAny?>>().await()
+                println("passed  $name")
+            } catch (e: Throwable) {
+                failed++
+                println("FAILED  $name\n        ${e.message ?: e}")
+            }
+        }
+        println("${tests.size - failed} passed, $failed failed")
+        exit(if (failed == 0) 0 else 1)
+    }
+}

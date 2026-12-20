@@ -1,0 +1,13 @@
+# The `fetch` engine with a network: the tests of every engine as a program for Node and Deno, with `fetch` on one side and the server of the runtime on the other.
+product: wasm-js/app
+
+dependencies:
+  - ../http-fetch
+  - ../http-engine-tests
+
+settings:
+  kotlin:
+    version: 2.5.0
+    # `[a, b]` for a list or a set. Experimental in 2.5.0, and it leaves the binaries as they are: they are not pre-release.
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals"]
+    serialization: enabled

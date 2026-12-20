@@ -1,0 +1,244 @@
+@file:OptIn(ExperimentalWasmJsInterop::class)
+
+package http.fetch
+
+import http.Connection
+import http.ConnectionFailed
+import http.Content
+import http.HttpClient
+import http.HttpHandler
+import http.Method
+import http.Origin
+import http.Request
+import http.Response
+import http.Status
+import http.framing
+import http.originOrNull
+import http.requestOrNull
+import http.target
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.js.Promise
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.await
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.io.bytestring.ByteString
+
+// The engine of a JavaScript runtime. Such a runtime has one way to send a request, `fetch`,
+// and its servers have one shape: a function from a `Request` to a `Response`, which the runtime calls for each request.
+// A browser has the first, Cloudflare Workers and Deno have both, and on Node the second is a few lines away.
+
+/**
+ * A client with `fetch`: `fetchClient("https://api.example.com")`.
+ *
+ * A request goes to its [Request.origin]. A request without one goes to [origin], and in a browser, where no [origin] is given,
+ * to the origin of the page. Without any of them the request is refused with an [IllegalArgumentException].
+ *
+ * A request is all sent before its response is handed over: that is what `fetch` does.
+ * A response of which the body is a stream holds its connection until the collection of the stream ends, in any way.
+ * The [HttpClient] ends the collection of every stream with the call that it was opened for, so this engine has no timer for a stream that nobody reads.
+ *
+ * The runtime has a say that no engine can take from it:
+ *
+ * - It opens and keeps the connections, and it chooses the version of HTTP and everything of TLS.
+ * - It undoes the coding of a response that has `Content-Encoding`. The body arrives decoded, so this engine takes
+ *   `Content-Encoding` and `Content-Length` out of such a response: they are not about the bytes that arrive.
+ * - A browser does not send `Cookie`, `Host`, `Origin`, `User-Agent` and the like for a page, does not show `Set-Cookie`,
+ *   asks the server for its permission before a request to another origin (CORS), and sends a streamed request only over HTTP/2.
+ * - A browser does not show a redirect: what it hands over has no status and nothing else, and this client fails it with [ConnectionFailed].
+ *   A worker and a server show the redirect as it is.
+ * - A segment of a path that is `.` or `..` is taken out of the URL before the request is sent.
+ *
+ * @param fetch a function to call in the place of `fetch`: the `fetch` of a binding to another service, or of a test.
+ */
+fun fetchClient(origin: String? = null, fetch: JsAny? = null): HttpClient {
+    val default = (origin ?: pageOrigin())?.let { Origin(it) }
+    return HttpClient { request -> exchange(request, request.origin ?: default, fetch) }
+}
+
+private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): Response {
+    requireNotNull(origin) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or fetchClient(\"https://…\")." }
+    val controller = newAbortController()
+    val headers = newPairs()
+    for ((name, value) in request.headers) if (!framing(name)) addPair(headers, name, value)
+    val answered = coroutineScope {
+        var sending: Job? = null
+        val body = when (val content = request.body) {
+            Content.Empty -> null
+            is Content.Bytes -> content.bytes.toJs()
+            is Content.Stream -> {
+                val leaving = leaving()
+                sending = launch(start = CoroutineStart.UNDISPATCHED) { leaving.send(content.chunks) }
+                leaving.stream
+            }
+        }
+        try {
+            val response = fetch(fetch, origin.toString() + request.target(), request.method.name, headers, body, signalOf(controller)).await()!!
+            // A server that answers before it has the request does not want the rest of it.
+            sending?.cancel()
+            response
+        } catch (e: Throwable) {
+            abort(controller)
+            throw if (e is CancellationException) e else ConnectionFailed("The request to $origin failed: ${e.message}", e)
+        }
+    }
+    // A redirect that a browser hides has the status 0: there is no response to read. See `fetchClient`.
+    val code = statusOf(answered)
+    if (!Status.valid(code)) {
+        abort(controller)
+        throw ConnectionFailed("The request to $origin was redirected, and the browser does not show where: a redirect is followed by the code that sent the request, and here the browser does not let it.")
+    }
+    val arrived = pairsOf(headersOf(answered))
+    // A body with a coding arrives decoded: see `fetchClient`.
+    val decoded = arrived.any { it.first.equals("Content-Encoding", ignoreCase = true) }
+    val responseHeaders = if (!decoded) arrived else arrived.filter { !it.first.equals("Content-Encoding", ignoreCase = true) && !it.first.equals("Content-Length", ignoreCase = true) }
+    val stream = bodyOf(answered)
+    val length = responseHeaders.firstOrNull { it.first.equals("Content-Length", ignoreCase = true) }?.second?.toLongOrNull()
+    val body = when {
+        stream == null -> Content.Empty
+        length != null && length <= WHOLE_AT_MOST -> whole(answered) { abort(controller) }
+        else -> Content.Stream(length, Arriving(stream).chunks)
+    }
+    return Response(Status(code), responseHeaders, body)
+}
+
+private suspend fun whole(message: JsAny, cancelled: () -> Unit = {}): Content {
+    val bytes = try {
+        bytesOf(message).await()!!.toByteString()
+    } catch (e: Throwable) {
+        cancelled()
+        throw if (e is CancellationException) e else ConnectionFailed("The connection ended before the body did: ${e.message}", e)
+    }
+    return if (bytes.size == 0) Content.Empty else Content.Bytes(bytes)
+}
+
+/** A body on its way out: a `ReadableStream`, and the chunks that go into it when its reader asks for one. */
+private class Leaving(val stream: JsAny, private val controller: JsAny, private val wanted: Channel<Unit>) {
+    suspend fun send(chunks: Flow<ByteString>) {
+        try {
+            chunks.collect { chunk ->
+                if (chunk.size > 0) {
+                    // The next chunk is made when the reader waits for it: a slow reader is a slow stream.
+                    wanted.receive()
+                    enqueue(controller, chunk.toJs())
+                }
+            }
+            close(controller)
+        } catch (e: Throwable) {
+            // A body that ends before its end is one that failed: its reader is told, and does not take it for a whole one.
+            fail(controller, e.message ?: e.toString())
+            throw e
+        }
+    }
+}
+
+/** [cancelled] is called when the reader of the stream leaves. */
+private fun leaving(cancelled: () -> Unit = {}): Leaving {
+    val wanted = Channel<Unit>(Channel.CONFLATED)
+    val made = newStream({ wanted.trySend(Unit) }, cancelled)
+    return Leaving(made[0]!!, made[1]!!, wanted)
+}
+
+/**
+ * [handler] as the function that a JavaScript runtime calls for a request: `(Request) => Promise<Response>`.
+ * It is what `export default { fetch }` is on Cloudflare Workers, and the argument of `Deno.serve`.
+ *
+ * An exchange is one coroutine of [scope]: it calls [handler], and then it collects the stream of the response.
+ * A client that goes away cancels it: the runtime says so with the signal of the request, or by leaving the body of the response.
+ * A [scope] that is cancelled cancels it too, and a client that still waits for its answer is told 503.
+ * A [kotlinx.coroutines.CoroutineExceptionHandler] in [scope] is told what a handler failed with: the client is told 500.
+ * The exchanges are under a supervisor of their own, so one that fails ends neither the others nor [scope].
+ *
+ * What such a runtime does not give a handler:
+ *
+ * - Who is calling. The function gets a request and nothing of its connection, so [http.connection] is `null`.
+ *   Cloudflare says the address of the client in the header `CF-Connecting-IP`. [denoServer] and [nodeServer] do know the peer.
+ * - A request that is not a request of the web. The runtime has read it before the handler sees it: a path with `.` or `..`
+ *   has lost those segments, a header that came twice is one line with a comma, and what the runtime does not accept is answered by it.
+ * - A say over the connection. Whether it is kept, when it is closed and how a response is cut into chunks is the runtime's,
+ *   and so are the limits on the time and the size of an exchange.
+ *
+ * [Request.origin] is the one of the URL of the request, which is where the client sent it.
+ */
+fun fetchHandler(scope: CoroutineScope, handler: HttpHandler): (JsAny) -> Promise<JsAny?> {
+    val exchanges = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+    return { request -> exchange(exchanges, handler, request, null, originOrNull(originOf(request))) }
+}
+
+internal fun exchange(scope: CoroutineScope, handler: HttpHandler, incoming: JsAny, connection: Connection?, origin: Origin?): Promise<JsAny?> =
+    Promise { resolve, _ ->
+        val exchange = scope.launch(connection ?: EmptyCoroutineContext, start = CoroutineStart.UNDISPATCHED) { answer(handler, incoming, origin) { resolve(it) } }
+        whenAborted(incoming) { exchange.cancel(CancellationException("The client is gone")) }
+    }
+
+private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin?, respond: (JsAny) -> Unit) {
+    var failure: Throwable? = null
+    var responded = false
+    try {
+        val method = Method.entries.firstOrNull { it.name == methodOf(incoming) }
+        val stream = bodyOf(incoming)
+        val headers = pairsOf(headersOf(incoming))
+        val length = headers.firstOrNull { it.first.equals("Content-Length", ignoreCase = true) }?.second?.toLongOrNull()
+        val request = method?.let {
+            val body = when {
+                stream == null -> Content.Empty
+                length != null && length <= WHOLE_AT_MOST -> whole(incoming)
+                else -> Content.Stream(length, Arriving(stream).chunks)
+            }
+            requestOrNull(it, targetOf(incoming), headers, body, origin)
+        }
+        if (request == null) {
+            // A request that this engine cannot read is not a request for the handler.
+            responded = true
+            return respond(newResponse(null, (if (method == null) Status.NotImplemented else Status.BadRequest).code, newPairs()))
+        }
+        val response = try {
+            handler(request)
+        } catch (e: Throwable) {
+            // A cancellation that is not the exchange's own is a failure of the handler: a timeout it set, for one.
+            if (e is CancellationException) currentCoroutineContext().ensureActive()
+            failure = e
+            Response(Status.InternalServerError)
+        }
+        val status = response.status
+        val out = newPairs()
+        for ((name, value) in response.headers) if (!framing(name)) addPair(out, name, value)
+        // To HEAD, and with these statuses, a response has no body, whatever the handler answered. `fetch` takes none for a 205 either.
+        val bodiless = request.method == Method.HEAD || status.bodiless || status == Status.ResetContent
+        val body = response.body
+        if (body is Content.Stream && !bodiless) {
+            body.length?.let { addPair(out, "Content-Length", it.toString()) }
+            val exchange = currentCoroutineContext()[Job]
+            val leaving = leaving(cancelled = { exchange?.cancel(CancellationException("The client is gone")) })
+            // The response is handed over before the first chunk: a client of events waits for it.
+            respond(newResponse(leaving.stream, status.code, out))
+            responded = true
+            leaving.send(body.chunks)
+        } else {
+            val bytes = (body as? Content.Bytes)?.bytes?.takeIf { !bodiless && it.size > 0 }
+            if (body is Content.Bytes && status.kind != Status.Kind.Informational && status != Status.NoContent) addPair(out, "Content-Length", body.bytes.size.toString())
+            respond(newResponse(bytes?.toJs(), status.code, out))
+            responded = true
+        }
+    } catch (e: Throwable) {
+        if (e is CancellationException && !currentCoroutineContext().isActive) {
+            // The exchange was cancelled before it had an answer. A client that is gone does not read this one,
+            // and a client of a server that stops is told that it can ask again.
+            if (!responded) respond(newResponse(null, Status.ServiceUnavailable.code, newPairs()))
+            throw e
+        }
+        if (failure == null) failure = e
+        if (!responded) respond(newResponse(null, Status.InternalServerError.code, newPairs()))
+    }
+    // To the scope: its exception handler, or the one of the runtime.
+    failure?.let { throw if (it is CancellationException) IllegalStateException("The handler was cancelled, and not by its exchange", it) else it }
+}

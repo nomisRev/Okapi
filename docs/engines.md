@@ -1,0 +1,523 @@
+# Engines: the lifecycle of an exchange and its structured concurrency
+
+An engine puts an `HttpHandler` on a network. A **server engine** calls a handler for every request that arrives.
+A **client engine** is a handler: it sends the request it is called with and returns the response. What a program
+holds is an `HttpClient` that is made of that handler: it decides how long a response lives (section 4.4).
+
+This document says what every engine does, so that a handler, a middleware and a typed endpoint behave the same
+whichever engine runs them. It is written for two readers: someone who writes a handler and wants to know what
+cancels it and where its failures go, and someone who writes the next engine and needs to know what to build.
+
+Every rule has a number. [Conformance](#10-conformance) maps each rule to the test that checks it, and says which
+rules no test checks yet.
+
+**Status.** Two engines exist: `http-netty` (JVM, HTTP/1.1 over Netty) and `http-fetch` (Wasm/JS: `fetch` as the
+client; the function of a `fetch` handler, `node:http` and `Deno.serve` as servers).
+[Open points](#11-open-points) lists what is not built.
+
+---
+
+## 1. Terms
+
+| Term | Meaning |
+|---|---|
+| handler | `typealias HttpHandler = suspend (Request) -> Response`. A server's routes are one, a client engine is one, and a middleware turns one into another. |
+| client | `HttpClient`: a handler with a server at its other end. It gives a response whole, or to a block. An engine makes one, and `HttpClient(handler)` makes one in memory. |
+| exchange | One request and its response, from the first byte of the request to the last byte of the response. |
+| call | One use of a client: `client(request)` or `client.exchange(request) { … }`. It is one exchange, or several when a middleware asks again. |
+| origin | Where a request goes: scheme, host and port. `Request.origin`. |
+| peer | Who is at the other end of the connection: an address and a port. `connection()`. |
+| whole body | `Content.Bytes`: all the bytes are in memory. |
+| streamed body | `Content.Stream`: a cold `Flow<ByteString>` that reads the connection while it is collected. |
+
+## 2. The model
+
+```kotlin
+data class Request(method, path: List<String>, query, headers, body: Content, origin: Origin? = null)
+data class Response(status: Int, headers, body: Content)
+sealed interface Content { Empty; Bytes(bytes); Stream(length: Long?, chunks: Flow<ByteString>) }
+typealias HttpHandler = suspend (Request) -> Response
+```
+
+Three properties of this model decide most of what follows:
+
+1. **A handler is a suspending function.** It runs inside a coroutine that somebody owns, so cancellation has
+   exactly one meaning: the owner no longer wants the result.
+2. **A streamed body is a `Flow`, and a `Flow` is collected after the function that returned it.** The handler has
+   returned when the first chunk of its response is produced. Somebody still has to collect the flow, and the rules
+   below say who, in which coroutine, and what happens when nobody does.
+3. **A streamed body is the connection.** It is not a copy of what came over the connection. It can be collected
+   once, a slow collector slows the sender down, and leaving it leaves the connection in the middle of a message.
+
+## 3. The server
+
+### 3.1 The lifetime of a server
+
+A server is a resource of a `ResourceScope`:
+
+```kotlin
+resourceScope {
+    val server = nettyServer(routes(...), port = 8080)   // listening when this returns
+    awaitCancellation()
+}                                                         // stopped when the scope ends
+```
+
+**S1. A server listens when its function returns and has stopped when its scope has ended.** `Server.port` is the
+port it got, which matters when it asked for any (`port = 0`).
+
+**S2. Stopping is graceful, in this order:**
+
+1. The server takes no new connection.
+2. Connections that wait for a request are closed. A response that is being written says `Connection: close`.
+3. The server waits `grace` (5 seconds unless given) for the exchanges it is in.
+4. The exchanges that are left are cancelled, and the server waits for them to end.
+5. All connections are closed and the threads of the engine are given back.
+
+A handler therefore sees a stopping server only as a cancellation, and only after `grace`.
+
+### 3.2 The coroutine tree
+
+```
+the caller's ResourceScope ── finalizer: stop(grace) ─────────────┐
+                                                                  │ waits, then cancels
+SupervisorJob "exchanges" (owned by the server, not a child) ◄────┘
+ ├── exchange 1 ── handler(request) ── then: collect response.body
+ ├── exchange 2
+ └── …
+```
+
+**S3. An exchange is one coroutine.** It calls the handler and then, in the same coroutine, collects the stream of
+the response and writes it to the connection. There is no second coroutine for the body. Everything the handler
+starts with `coroutineScope { }` is a child of the exchange and ends with it.
+
+**S4. Exchanges are siblings under a supervisor.** One exchange that fails does not cancel another one, and does
+not stop the server.
+
+**S5. The exchanges are not children of the coroutine that started the server.** The link between the two is the
+finalizer of the resource (S2). So a handler that fails cannot cancel the code that started the server, and
+cancelling that code reaches the handlers through `stop(grace)`: they get their grace period first.
+
+**S6. On one connection, exchanges run one after another, in the order of the requests.** A client that sends its
+next request before it has read the response (pipelining) is made to wait: the next handler is called when the
+response before it is written. Exchanges of different connections run concurrently.
+
+### 3.3 The context of an exchange
+
+**S7. The context of an exchange is, later entries replacing earlier ones:**
+
+1. the supervisor of the exchanges,
+2. the dispatcher of the engine: on Netty the event loop of the connection,
+3. `Connection`, when the engine knows the peer (section 8),
+4. the `context` that the server was given.
+
+On Netty a handler that blocks holds up every connection of its event loop. Give a dispatcher in `context` for
+handlers that block: `nettyServer(handler, context = Dispatchers.IO)`. Without a dispatcher of its own a handler
+starts at once on the thread that read its request, with no dispatch in between.
+
+**S8. A context that a middleware sets covers the call of the handler, and not the stream of the response.**
+`withContext(X) { next(request) }` has returned before the stream is collected (property 2 of the model). A
+middleware that wants `X` while the stream is produced says so on the flow: `chunks.flowOn(X)`.
+
+### 3.4 One exchange, step by step
+
+1. **The head arrives.** The engine reads the request line and the headers.
+2. **The engine may refuse it** without calling the handler (rule S13).
+3. **The body is handed over whole or as a stream** (rule B1). The handler is called when that is decided: for a
+   stream, as soon as the head is here.
+4. **The handler runs** and returns a `Response`, raises, or is cancelled.
+5. **The head of the response is written**, and flushed before the first chunk of a stream, so that a client that
+   waits for events gets the status at once.
+6. **A streamed body is collected and written chunk by chunk.** The next chunk is asked for when the one before it
+   is on the connection (rule B4).
+7. **What the handler left of the request is dropped** (rule B6), and the connection takes the next request or is
+   closed.
+
+### 3.5 Cancellation
+
+**S9. Exactly three things cancel an exchange:**
+
+| Who | When | What the handler sees |
+|---|---|---|
+| The client | Its connection ends before the response is all written, or it cancels the stream of the response. | `CancellationException` at its next suspension point, in the handler or in the flow of its response. |
+| The server | It stops, and the exchange is still running after `grace`. | The same. |
+| The handler itself | `withTimeout`, or a child that fails. | Its own exception. This is **not** a cancellation of the exchange: see S11. |
+
+A client that goes away is nobody's failure: it is not reported, and the supervisor does not see it.
+
+**S10. Cancellation is cooperative.** A handler that never suspends is never cancelled, and a blocking call is not
+interrupted. This is the rule of coroutines, and an engine does not add to it.
+
+### 3.6 Failures
+
+**S11. What a handler or its stream fails with goes to two places: the client, as far as HTTP still can say it, and
+the `CoroutineExceptionHandler` of the server's `context`** (without one: the handler of uncaught exceptions of the
+thread, on the JVM).
+
+| What happens | The client gets | Reported |
+|---|---|---|
+| The handler throws before it returned a response. | `500` with no body. The connection goes on. | The exception. |
+| The handler throws a `CancellationException` while the exchange is not cancelled (a `withTimeout` of its own). | `500`. | An `IllegalStateException` with that cancellation as its cause. |
+| The stream of the response throws after the head was sent. | A body that ends too soon: the connection is closed, and a client of this library fails with `ConnectionFailed`. The status was sent and cannot be taken back. | The exception. |
+| The stream of the response says a `length` and produces more or fewer bytes. | The same as a stream that throws. | An `IllegalStateException`. |
+| Writing to the connection fails. | Nothing: it is gone. | Nothing. The exchange is cancelled (S9). |
+
+**S12. A typed route never reaches S11 for an error that its endpoint declares.** `raise(error)` in a handler is a
+response of the endpoint, and a request that cannot be read is answered by the route (400, 413, 415, or the case
+that `malformed` names). S11 is for what nobody declared.
+
+**S13. What an engine answers by itself.** The handler is not called for:
+
+| Request | Answer |
+|---|---|
+| A method that `Method` does not have. | `501` |
+| A target that cannot be read: it does not begin with `/`, an escape is not one, or the bytes are not UTF-8. This includes `OPTIONS *` and the absolute form that a proxy receives. | `400` |
+| HTTP/1.1 without `Host`, with two of them, or with one that is not a host and a port (RFC 9112 §3.2). | `400` |
+| A request line or headers longer than the engine reads (Netty: 4096 and 8192 bytes). | `414` / `431` |
+| Bytes that are not HTTP. | `400` |
+
+After such an answer the connection is closed. On the JavaScript runtimes the runtime reads the request before this
+library does, and some of these answers are the runtime's own (section 8).
+
+## 4. The client
+
+### 4.1 The lifetime of a client
+
+```kotlin
+resourceScope {
+    val http: HttpClient = nettyClient("https://api.example.com")
+    val users = UserApi.list.client(http)
+}                                                         // its connections are closed here
+```
+
+**C1. A client engine is a resource too, where it owns connections.** `nettyClient` owns its connections and
+closes them when its scope ends. `fetchClient` owns nothing, because the runtime owns the connections, and so it
+is made without a scope.
+
+**C2. A call is structured: everything it starts ends before it returns.** Sending the request is a child
+coroutine of the call. It has finished, or has been cancelled, when the call returns. A streamed response is no
+exception: it is read inside the call, and it is over when the call is (C6). Nothing runs in the background on
+behalf of a call that returned, and nothing is held for it.
+
+### 4.2 One call, step by step
+
+1. **Where it goes.** The request goes to `request.origin`. Without one it goes to the origin that the engine was
+   given, and in a browser to the origin of the page. With none of them the call fails with an
+   `IllegalArgumentException` before anything is sent (rule R3).
+2. **A connection.** Netty takes a waiting connection of that origin, the one used last first, or opens one. The
+   pool is per origin and has no limit yet. With `fetch` the runtime chooses.
+3. **The request is sent** as a child of the call. A streamed request body is collected here, in the caller's
+   context, chunk by chunk as the connection takes them (rule B4).
+4. **The head of the response arrives.** If the request is not all sent, the server answered early: the rest of the
+   request is not sent, and the connection is not used again.
+5. **The engine hands the body over whole or as a stream** (rule B1).
+6. **The client reads it to its end, or gives it to the block** (section 4.4), and the call returns.
+
+**C3. Half duplex.** A response is handed over when its head arrives, and at that moment the request is all sent
+or given up. A client does not read a response while it still writes the request.
+
+### 4.3 Cancellation and failures
+
+**C4. Cancelling a call ends its exchange.** The connection is closed, or the `fetch` is aborted, and the server
+sees a client that went away (S9). The connection is not used again.
+
+| What happens | The call fails with |
+|---|---|
+| Nothing listens, the name does not resolve, the connection is refused. | `ConnectionFailed` |
+| The connection ends before the response began, or before it ended. | `ConnectionFailed`, from the call or from the collection of the stream, whichever is running. |
+| The response is not HTTP. | `ConnectionFailed` |
+| The request says nowhere to go, and neither does the engine. | `IllegalArgumentException` |
+| The stream of the request throws, or lies about its `length`. | That exception. The connection is closed. |
+
+`ConnectionFailed` is the one failure of a network. A status is never a failure of the engine: `500` is a
+`Response`. The typed client adds its own two on top: `UnexpectedStatus` for a status that the endpoint does not
+declare, and `Rejected` for a response that cannot be read as what the endpoint declares.
+
+### 4.4 A response is whole, or it is given to a block
+
+```kotlin
+val response = http(request)                              // whole: the body is all here when the call returns
+
+val first = http.exchange(request) { response ->          // as it arrives
+    response.body.chunks().take(3).toList()
+}                                                         // the stream is over here, and its connection is given back
+```
+
+An `HttpClient` has these two ways to answer a request and no third. There is no call that returns a response whose
+body is still a connection, so there is nothing that a caller has to close, and nothing for a timer to watch.
+
+**C5. A response whose body is a stream holds its connection until the collection of the stream ends.** This is
+the rule of the engine:
+
+| The collection | The connection |
+|---|---|
+| reaches the end of the body | is kept for the next request to that origin (Netty), or is the runtime's again (`fetch`). |
+| is cancelled, or the collector throws | is closed: it is in the middle of a response. The server sees a client that went away. |
+
+An engine does nothing for a stream that nobody collects: no timer and no finalizer. Rule C6 is why it does not
+have to.
+
+**C6. A stream does not outlive the call that opened it.** This is the rule of `HttpClient`, and it holds for
+every engine, and in memory.
+
+- `client(request)` collects the stream to its end before it returns. The body of the response is `Content.Bytes`
+  or `Content.Empty`. It is read however long it is: a client reads what the server that it chose sends.
+- `client.exchange(request) { response -> … }` hands the response to the block. When the block ends, by returning,
+  by throwing or by being cancelled:
+  - a stream that nobody began to collect is given up as `discard()` does (B7), so the engine closes its connection;
+  - a collection that is still going on, in a coroutine that the block started and did not wait for, is cancelled.
+    Its collector fails with an `IllegalStateException` that says that the block is over;
+  - a stream that is collected later fails with the same exception, and touches no connection.
+- The same holds for every response that a **middleware** got and did not hand on, as a retry does: it belongs to
+  the call, and it is given up when the call ends. A middleware that wants the connection back sooner calls
+  `discard()`.
+
+How it works, for whoever writes an engine or a middleware: a call is an element of the coroutine context, as a
+`Job` is. The handler that a client is made of tells the call of its coroutine about every stream that it returns.
+So an engine has nothing to implement for C6, and a middleware stays a function of a handler. The one thing a
+middleware must not do is call the next handler from a coroutine that is not the one it was called in, or a child of
+it: there is no call there, and the client fails with an `IllegalStateException` that says so.
+
+**C7. The typed client reads inside a call.**
+
+- An endpoint whose response is whole has a client that is a function: `val get = UserApi.get.client(http)`. It
+  reads the body inside the call and returns the value.
+- An endpoint whose response is a `Flow` has a client that takes the block: `val export = UserApi.export.client(http)`,
+  and then `export { users -> users.collect { … } }`. Which of the two an endpoint gets is decided by its type, at
+  compile time. An error of the endpoint is raised before the block is called.
+- An endpoint whose response has a stream inside a larger value, a download with the name of the file in a header,
+  is not a `Flow` by its type. Its client is `endpoint.streaming(http)`, which takes the block for any endpoint.
+  `endpoint.client(http)` refuses such an endpoint with an `IllegalStateException` **at run time, when the client is
+  created**: see [Open points](#11-open-points).
+- In every case it discards the body of a status that no case declares, of a case without a body, and of a streamed
+  response that is refused by its headers.
+
+## 5. Bodies
+
+**B1. A body is handed over whole when the engine has all of it without waiting for long, and as a stream
+otherwise.** Today that is: `Content-Length` says at most 64 KiB (both engines), or the whole body arrived together
+with the head (Netty). Code must not depend on which one it gets: `toByteString()`, `decodeToString()` and every
+typed part read both.
+
+**B2. A streamed body is collected once.** A second collection fails with an `IllegalStateException`. A body that
+has to be read twice is read whole first.
+
+**B3. `length` is a promise.** A stream that says a length is sent with `Content-Length`, and the engine checks the
+promise (S11, C4). A stream without one is sent in chunks, or ends where the connection ends for HTTP/1.0.
+
+**B4. Backpressure is end to end.** The producer of a stream is asked for the next chunk when the one before it is
+with the connection, and the connection is read when the collector has nothing left. A reader that waits holds the
+writer back, with only the buffers on the way in between.
+
+**B5. A response to `HEAD`, and one with status 1xx, 204 or 304, has no body**, whatever the handler answered. To
+`HEAD` the `Content-Length` is the one the body would have had.
+
+**B6. A request body lives as long as its exchange.** What the handler did not read when the response is sent is
+dropped: up to 1 MiB is read and thrown away so that the connection can go on, and past that the connection is
+closed. Collecting the request body after the response was sent fails with an `IllegalStateException`.
+
+**B7. `Content.discard()` gives a body up without reading it.** It begins the collection and leaves it at once, so
+the engine learns that nobody wants the rest. It does not wait for a byte, and a failure of the stream is swallowed.
+
+## 6. Headers
+
+**H1. The headers of the framing are the engine's.** `Content-Length`, `Transfer-Encoding`, `Connection`,
+`Keep-Alive` and `Host` in a `Request` or `Response` are ignored when a message is sent: the engine writes its own.
+They do arrive: a handler sees the `Host` and the `Content-Length` that the client sent.
+
+**H2. A header that is sent twice arrives with both of its values.** Whether as two pairs or as one pair with a
+comma is the engine's: Netty keeps two pairs, and a JavaScript runtime joins them. `Header.….list()` reads both.
+
+## 7. A request is complete
+
+A request says where it goes. Who is calling is not part of the request: the request does not say it, the engine
+sees it.
+
+```kotlin
+data class Origin(val scheme: String, val host: String, val port: Int)   // Origin("https://api.example.com")
+class Connection(val address: String, val port: Int)                     // suspend fun connection(): Connection?
+```
+
+**R1. `Origin` is a scheme (`http` or `https`), a host in lower case, and a port.** A port that is not written is
+the one of the scheme. An IPv6 address has no brackets in `host` and has them in text. A host name is written in
+the letters of DNS: an internationalised name is written as `xn--…`.
+
+**R2. On a server, `request.origin` is where the client sent the request:** the scheme that the engine sees and
+the host and port that the request named (`Host`, or the URL that the runtime gives). It is `null` only for a
+request that named no host: HTTP/1.0, or HTTP/1.1 on a runtime that lets such a request in.
+
+Two things it is **not**:
+
+- It is not verified. `Host` is whatever the client wrote. Code that builds links or makes a security decision from
+  it must compare it with the hosts that the server is known under.
+- It is not the original request behind a proxy. A reverse proxy or a load balancer that ends TLS sends `http` and
+  often its own idea of the host, and says the original in `Forwarded` or `X-Forwarded-*`. The engine does not read
+  those headers, because only the deployment knows whether they can be trusted. That is a middleware.
+
+**R3. On a client, a request goes to its `origin`.** Without one it goes to the origin that the engine was given.
+An origin in the request wins over the one of the engine, so one client can call several origins, and Netty keeps
+the connections of each.
+
+**R4. A request that no engine carries has the origin it was made with.** A typed client makes requests without
+one. A handler called in memory, in a test or by another handler, therefore sees `origin == null` and
+`connection() == null`. Code that needs either must say what it does without.
+
+**R5. `connection()` is the peer of the connection: an address and a port.** It is `null` in memory (R4) and on a
+runtime that does not say who is calling (section 8). Behind a proxy the peer is the proxy.
+
+**R6. Whether a request came over TLS is `request.origin?.secure`**, with the caveat of R2: it is what the engine
+sees, and behind a proxy that ends TLS the engine sees `http`.
+
+## 8. What each runtime gives
+
+The rules above are what a handler can rely on. This section is what it cannot, per runtime. "Function" is
+`fetchHandler(scope, handler)`: the function that a platform calls for each request, which is what a Cloudflare
+Worker exports. **No Worker has been deployed for this project**: the Function column is what `http-fetch` does,
+tested in a browser against a `fetch` that calls the function directly, and the facts about the platform are from
+its documentation.
+
+### 8.1 Servers
+
+| | Netty | `nodeServer` | `denoServer` | Function (Workers style) |
+|---|---|---|---|---|
+| Listens on a socket | yes | yes | yes | no: the platform calls the function |
+| `connection()` | the peer | the peer | the peer | **`null`** |
+| `request.origin` | scheme `http`, host from `Host` | scheme `http`, host from `Host` | scheme `http`, host from `Host` | the URL of the request, as the platform gives it |
+| HTTP/1.1 without `Host` | `400` | `400`, by Node | let in, `origin == null` | the platform's |
+| Two `Host` headers | `400` | `400` | `400`, by Deno | the platform's |
+| Path segments `.` and `..` | arrive as they were sent | removed before the handler | removed before the handler | removed before the handler |
+| A header sent twice | two pairs | one pair, joined with a comma | one pair, joined | one pair, joined |
+| Client gone cancels the exchange | yes | yes | yes | when the platform says so |
+| Stop with `grace` | yes | yes | yes | no: the platform ends the function |
+| Limits on time and size | none built | none built | none built | the platform's |
+| TLS | not built | not built | not built | the platform's |
+
+### 8.2 Clients
+
+| | Netty | `fetchClient` on Node and Deno | `fetchClient` in a browser |
+|---|---|---|---|
+| Connections | a pool per origin, owned by the client | the runtime's | the browser's |
+| HTTP version, TLS | HTTP/1.1, no TLS yet | the runtime's | the browser's |
+| A request without an origin | goes to the engine's, or is refused | goes to the engine's, or is refused | goes to the engine's, else to the origin of the page |
+| Response with `Content-Encoding` | bytes as they were sent, headers untouched | decoded by the runtime; the engine removes `Content-Encoding` and `Content-Length` | the same |
+| A redirect | returned as it is | returned as it is | **status 0 and nothing else** |
+| A streamed request body | sent in chunks | sent as a stream | Chromium only, and only over HTTP/2 or later |
+| Headers the caller cannot set | `Host` and the framing (H1) | the same | also `Cookie`, `Origin`, `User-Agent`, `Referer` and the like |
+| `Set-Cookie` in a response | visible | visible | not visible |
+| Another origin | no restriction | no restriction | CORS: the browser asks the server first |
+| Path segments `.` and `..` | sent as they are | removed before sending | removed before sending |
+
+### 8.3 Workers-style runtimes in plain words
+
+A Workers-style runtime is a platform that calls a function with a `Request` and expects a `Response`. There is no
+socket, no listener and no process that the handler owns. For a handler this means:
+
+1. **It does not know who is calling.** The function gets no connection, so `connection()` is `null`. On Cloudflare
+   the address of the client is the header `CF-Connecting-IP`. Reading it is a decision of the deployment, like
+   `Forwarded` in R2, and not something an engine does.
+2. **It does not see the request as it was sent.** The platform parsed it first. Dot segments are gone from the
+   path, repeated headers are joined, and a request that the platform does not accept never arrives. Rule S13 is
+   mostly the platform's there.
+3. **It has no say over the connection.** Keep-alive, the size of chunks, the version of HTTP and TLS are the
+   platform's. So `Connection`-level behaviour of section 3 (S2, S6) does not apply: there is nothing to stop and no
+   connection to order requests on.
+4. **Its exchange is cancelled only when the platform says so.** `http-fetch` cancels an exchange when
+   `request.signal` aborts or when the platform cancels the body of the response. On Cloudflare the signal is
+   delivered by default for a compatibility date of 2026-11-17 or later, and needs the flag `enable_request_signal`
+   before that. Without it a handler keeps running for a client that left.
+5. **It lives inside the platform's limits.** CPU time per request, the size of a request body, the number of
+   outgoing requests and of connections that wait for a response at the same time are limits of the platform and of
+   the plan. An exchange that passes one is ended by the platform, and the handler is not told as a cancellation.
+6. **Its coroutine scope is its own to end.** `fetchHandler(scope, handler)` starts each exchange in `scope`, under
+   a supervisor. Nothing ends that scope: a Worker has no shutdown to hook into. Work that must outlive a response
+   has to be given to the platform (`ctx.waitUntil`), which this library does not do yet.
+7. **Calls to other services go through `fetch`.** `fetchClient(fetch = binding)` takes a function to call in the
+   place of the global `fetch`, which is what a service binding is.
+
+## 9. Writing an engine
+
+An engine is done when its tests extend the contract of `http-engine-tests` and pass:
+
+- `EngineContract`: for every engine. It needs one function: serve a handler, and give a client that calls it.
+- `SocketContract`: in addition, for an engine with a real connection between its client and its server.
+- `EndpointsContract`: typed endpoints over the engine, end to end.
+
+The shared pieces are in `http/src/Engine.kt`: `requestOrNull` and `Request.target()` for the request line,
+`originOrNull` for `Host`, `framing` for H1, `Connection` for the context, `ConnectionFailed` for the network.
+
+Checklist, by rule: one coroutine per exchange that also collects the response (S3); a supervisor (S4); stop in the
+order of S2; the context of S7; cancel on a client that goes away (S9); report as S11 says; refuse as S13 says;
+child coroutine for sending (C2); hand a response over at its head (C3); close on cancel (C4); hold, release or
+close a streamed response as C5 says, without a timer; give the client out as `HttpClient(handler)`, which is all
+that C6 asks of an engine; the whole-or-stream decision (B1); single collection (B2); checked lengths
+(B3); no reading ahead of the collector and no producing ahead of the connection (B4).
+
+## 10. Conformance
+
+Tests are named as behaviours. `EC` is `EngineContract`, `SC` is `SocketContract`, both in
+`http-engine-tests/src/EngineContract.kt`. `NS` is `http-netty/test/NettyServerTest.kt`, `FE` is
+`http-fetch/test/FetchEngineTest.kt`, `ET` is `http/test/EngineTest.kt`, `MT` is `http/test/MessageTest.kt`,
+`OT` is `http/test/OutputTest.kt`, `CT` is `http/test/ClientTest.kt`. The contract runs on Netty (JVM), in a browser against the function, and on
+Node and Deno through `http-fetch-live`.
+
+| Rule | Test |
+|---|---|
+| S1 | every test of the contract starts and stops a server |
+| S2 | NS `a server that stops lets the exchange it is in end`. Cancelling after `grace`: **no test** |
+| S3 | EC `the stream of a response is collected in the coroutine that called the handler` |
+| S4 | EC `a handler that fails is answered with 500 and the server goes on`; FE `a handler that fails ends neither the other exchanges nor the scope it was given` |
+| S5 | **no test** |
+| S6 | NS `requests that do not wait for their responses are answered in their order`, `a thousand requests in one write are a thousand responses`; EC `requests at the same time are each answered` |
+| S7 | EC `a handler that fails is answered with 500 and the server goes on` (the handler of exceptions in `context`); a dispatcher in `context`: **no test** |
+| S8 | **no test** |
+| S9 | EC `a client that goes away cancels the handler`, `a stream that its reader leaves is stopped` |
+| S10 | not testable: a property of coroutines |
+| S11 | EC `a handler that fails is answered with 500 and the server goes on`, `a stream that fails ends the response and the client is told`. A cancellation of the handler's own, and a wrong `length`: **no test** |
+| S12 | `EndpointsContract`: `a request that cannot be read is told why`, `a body over its limit is refused and the server goes on` |
+| S13 | NS `a request that cannot be read is refused before the handler`, `a request of HTTP 1_1 names its host once and the handler is told which`; ET `a target that cannot be read is no request` |
+| C1 | every test of the contract ends the scope of its client |
+| C2 | **no test** of its own; EC `a stream arrives in its order in both directions` sends a stream as a child; the streamed response: see C6 |
+| C3 | **no test** |
+| C4 | EC `a client that goes away cancels the handler`; SC `nobody who listens is a connection that failed`; EC `a stream that fails ends the response and the client is told` |
+| C5 | EC `a stream that its reader leaves is stopped`; SC `a connection is used again for a request after the one it was opened for`; NS `requests after each other go over one connection` |
+| C6 | EC `a response that is asked for whole is read to its end`, `a stream that its block does not read is given back when the block ends`, `a stream that is carried out of its block is over`, `a block that is cancelled gives its stream back`; CT `a block that does not read its stream gives it back when it ends`, `a collection that goes on after its block is ended with it`, `a response that a middleware forgets is given back when its call ends`, `a middleware that calls on from a coroutine of its own is told so` |
+| C7 | CT `a stream is given to a block and is read inside it`, `an error of the endpoint is raised before the block`, `a response with a stream inside is read in a block too`, `a secured endpoint with a stream takes a block as well`; `EndpointsContract` `a stream of values arrives while it is produced`; OT `the body of a response that is not read is left` |
+| B1 | EC `a body of megabytes arrives whole in both directions`. The 64 KiB boundary: **no test** |
+| B2 | **no test** |
+| B3 | NS `a body in chunks and a body that waits for 100 Continue are read`, `a stream to HTTP 1_0 ends where the connection ends`. A wrong `length`: **no test** |
+| B4 | EC `a stream is sent as it is produced`, `a reader that waits holds the writer back` |
+| B5 | EC `every method arrives and a response to HEAD has no body` |
+| B6 | `EndpointsContract` `a body over its limit is refused and the server goes on`. The 1 MiB boundary: **no test** |
+| B7 | MT, all three tests; EC `a streamed response that is let go of is given back at once` |
+| H1 | EC `the headers of the framing are the engine's`; ET `the headers of the framing are the same ones in any case` |
+| H2 | EC `a header that is sent twice arrives with both of its values` |
+| R1 | ET `an origin is a scheme and a host and a port`, `a text that is not an origin is told what an origin is` |
+| R2 | EC `a handler is told where its request was sent`; NS `a request of HTTP 1_1 names its host once and the handler is told which`; ET `the origin of a request that arrived is the scheme of its connection and the host that it named` |
+| R3 | SC `a request that says where it goes is sent there and not where its client was told`; NS `a client that was given no origin sends each request where it says and refuses one that does not say`; FE `a request that does not say where it goes is sent to the page or is refused` |
+| R4 | ET `a handler that no engine runs has no connection` |
+| R5 | SC `a handler can ask who is calling`; FE `a function that a platform calls knows where the request was sent and not who is calling` |
+| R6 | FE `a function that a platform calls knows where the request was sent and not who is calling` |
+| 8.2, decoded responses | FE `a response that the runtime decoded does not say the length and the coding of what was sent` |
+
+## 11. Open points
+
+**Not settled**
+
+- **A response that is handed on.** A proxy wants to answer with the stream of a response that it got from another
+  server. Its handler returns before the server engine collects that stream, and the call of the client has ended by
+  then (C6), so the stream is over. Today a proxy reads the response whole. Handing it on needs the exchange of the
+  server to own the call of the client, and that is not designed.
+- **Two checks that are made at run time and could be made by the compiler.** A stream that is carried out of its
+  block fails when it is collected, and `client(http)` on an endpoint with a stream inside a larger value fails when
+  the client is created (C7). Both are in reach of the FIR checker that this project already has.
+
+**Not built**
+
+- TLS, on any server and on the Netty client.
+- Timeouts: a slow client, an idle connection, a handler that takes too long. A handler sets its own with
+  `withTimeout` (S11, second row).
+- A limit on the Netty client's pool, and a retry of a request that was sent on a connection the server had just
+  closed.
+- HTTP/2. Rule S6 becomes "one coroutine per stream" there, and C3 no longer has to hold.
+- `ctx.waitUntil` and the other lifecycle hooks of a Workers-style platform.
+- A native engine, and the Kronos engine.
+- Reading `Forwarded` and `X-Forwarded-*` as a middleware (R2).

@@ -1,0 +1,216 @@
+package http
+
+import arrow.core.raise.Raise
+import arrow.core.raise.recover
+import kotlin.concurrent.Volatile
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.jvm.JvmName
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+// A server answers with a response, and its engine reads that response to its end: always, and nobody else does.
+// A client is the other side, and there the reader is the code that asked. A response of which the body is a stream is a connection,
+// so a response that is handed out and not read is a connection that is held.
+//
+// That is why a client is not the bare function. It hands a response over in two ways, and there is no third:
+// - whole: the body is read to its end before the call returns, and nothing is held after it;
+// - to a block: the response is there for as long as the block runs, and its stream is over when the block is.
+
+private const val OVER =
+  "This stream was given to a block, and that block is over. The stream of a response is read inside its block."
+
+private const val OUTSIDE =
+  "A client was called from a coroutine that is not a part of its call. " +
+    "A middleware calls the handler that comes after it in the coroutine that it was called in, or in a child of it."
+
+/**
+ * One call of a client: a request, and every stream that was opened to answer it. A middleware can open more than one,
+ * as a retry does. The streams belong to the call, and they are over when the call is.
+ *
+ * The call is in the coroutine, as a `Job` is, so a middleware stays a function of a handler and does not pass the call along.
+ */
+private class Exchange : AbstractCoroutineContextElement(Exchange) {
+  companion object Key : CoroutineContext.Key<Exchange>
+
+  private class Opened(val body: Content.Stream) {
+    var begun = false
+    var collecting: Job? = null
+    var guarded: Content.Stream? = null
+  }
+
+  @Volatile
+  private var over = false
+  private val mutex = Mutex()
+  private val opened = ArrayList<Opened>()
+
+  /** [body] as the call hands it on: the same chunks, for as long as the call goes on. */
+  suspend fun own(body: Content.Stream): Content.Stream {
+    val stream = Opened(body)
+    val guarded = Content.Stream(body.length, flow {
+      try {
+        coroutineScope {
+          val collecting = coroutineContext.job
+          mutex.withLock {
+            check(!over) { OVER }
+            stream.begun = true
+            stream.collecting = collecting
+          }
+          body.chunks.collect { emit(it) }
+        }
+      } catch (e: CancellationException) {
+        if (!over) throw e
+        // The call ended under a collector that is not a part of it. That collector was not cancelled: it made a mistake.
+        currentCoroutineContext().ensureActive()
+        error(OVER)
+      }
+    })
+    stream.guarded = guarded
+    val late = mutex.withLock { over.also { if (!it) opened += stream } }
+    // Opened after the call ended, by a coroutine that kept its context: nothing else would give it back.
+    if (late) body.discard()
+    return guarded
+  }
+
+  /** What the block gets. A stream that a middleware made is over with the call too, like one that the engine opened. */
+  suspend fun handed(body: Content): Content =
+    if (body !is Content.Stream || mutex.withLock { opened.any { it.guarded === body } }) body else own(body)
+
+  /**
+   * A collection that is still going on is ended, and that is how an engine learns that its stream is no longer wanted.
+   * A stream that nobody began to collect is begun and ended here, for the same reason.
+   */
+  suspend fun end() {
+    // Most calls open no stream. Ending one is then a flag, and it needs no coroutine: `tryLock` does not suspend.
+    // It is one step under the lock, so a stream that [own] registers comes before it and is ended below, or after it and is let go of there.
+    if (mutex.tryLock()) {
+      over = true
+      val none = opened.isEmpty()
+      mutex.unlock()
+      if (none) return
+    }
+    ending()
+  }
+
+  private suspend fun ending() = withContext(NonCancellable) {
+    val streams = mutex.withLock {
+      over = true
+      opened.map { Triple(it.body, it.begun, it.collecting) }
+    }
+    for ([body, begun, collecting] in streams) {
+      collecting?.cancelAndJoin()
+      if (!begun) body.discard()
+    }
+  }
+}
+
+/** The handler of a client, with its calls recorded: what the private constructor takes, so that it is not the public one. */
+private class Recorded(val handler: HttpHandler)
+
+/**
+ * An HTTP client: a handler with a server at its other end. An engine makes one, `nettyClient("https://api.example.com")`,
+ * and a handler in memory is one too: `HttpClient(routes(…))`, which is how an API is tested without a network.
+ *
+ * It answers a request in two ways:
+ *
+ * - `client(request)` is the whole response. Its body is read to its end before the call returns.
+ * - `client.exchange(request) { response -> … }` is the response as it arrives, for a body that is too large to hold or that has no end.
+ *   The stream of the body is read inside the block. When the block ends, however it ends, the stream is over and its connection is given back.
+ *
+ * So a response does not hold a connection after the call that asked for it, and there is nothing to close.
+ * A typed client is made of one: `UserApi.get.client(client)`.
+ */
+class HttpClient private constructor(private val wire: Recorded) {
+  /**
+   * [handler] answers the requests. When the body of an answer is a stream, the stream holds what [handler] opened for it
+   * until its collection ends: that is all that an engine has to do.
+   */
+  constructor(handler: HttpHandler) : this(
+    // The handler says what it opened to the call that it is a part of.
+    Recorded { request ->
+      val exchange = currentCoroutineContext()[Exchange] ?: error(OUTSIDE)
+      val response = handler(request)
+      when (val body = response.body) {
+        is Content.Stream -> response.copy(body = exchange.own(body))
+        else -> response
+      }
+    },
+  )
+
+  /** The whole response to [request]: a body that arrives as a stream is read to its end, however long it is. */
+  suspend operator fun invoke(request: Request): Response =
+    exchange(request) { it.copy(body = it.body.whole(Long.MAX_VALUE)) }
+
+  /**
+   * The response to [request] for as long as [read] runs, and what [read] made of it.
+   *
+   * The stream of the body is collected inside [read], once. After [read] the stream is over: whether it was read to its end,
+   * left in the middle or never begun, and also when [read] failed or was cancelled. A stream that is carried out of [read]
+   * fails when it is collected. The same holds for a response that a middleware got and did not hand on.
+   */
+  suspend fun <A> exchange(request: Request, read: suspend (Response) -> A): A {
+    val exchange = Exchange()
+    try {
+      return withContext(exchange) {
+        val response = wire.handler(request)
+        read(response.copy(body = exchange.handed(response.body)))
+      }
+    } finally {
+      exchange.end()
+    }
+  }
+
+  /**
+   * This client inside [middleware]: the same [Middleware] that goes around a server. The first one is the outermost.
+   * `client.with(logged, retried(2))` logs a call once, and not each attempt.
+   */
+  fun with(vararg middleware: Middleware): HttpClient = HttpClient(Recorded(wire.handler.with(*middleware)))
+}
+
+/**
+ * The client of an endpoint whose response is a stream. It is called with the block that reads the stream:
+ * `export { users -> users.collect { … } }`, and with the input first when there is one: `tail(id) { lines -> lines.first() }`.
+ *
+ * The stream is read inside the block, and it is over when the block is: see [HttpClient.exchange]. What the block returns is the result of the call.
+ * An error of the endpoint is raised before the block is called, so the block only sees a response that succeeded.
+ *
+ * It mirrors a server: there the handler is the block in which the stream of a request can be read.
+ */
+class Streaming<I, E, O> internal constructor(
+  private val http: HttpClient,
+  private val encode: suspend (I) -> Request,
+  private val decode: suspend context(Raise<E>) (Response) -> O,
+) {
+  internal suspend fun <R> call(input: I, onError: (E) -> Nothing, block: suspend (O) -> R): R =
+    http.exchange(encode(input)) { response ->
+      recover({ block(decode(response)) }, onError)
+    }
+}
+
+context(raise: Raise<E>)
+suspend operator fun <I, E, O, R> Streaming<I, E, O>.invoke(input: I, block: suspend (O) -> R): R =
+  call(input, { raise.raise(it) }, block)
+
+/** An endpoint without an input takes the block alone. */
+@JvmName("invokeWithoutInput")
+context(raise: Raise<E>)
+suspend operator fun <E, O, R> Streaming<Unit, E, O>.invoke(block: suspend (O) -> R): R =
+  call(Unit, { raise.raise(it) }, block)
+
+/** An endpoint that cannot fail needs no `Raise`. */
+@JvmName("invokeTotal")
+suspend operator fun <I, O, R> Streaming<I, Nothing, O>.invoke(input: I, block: suspend (O) -> R): R =
+  call(input, { it }, block)
+
+@JvmName("invokeTotalWithoutInput")
+suspend operator fun <O, R> Streaming<Unit, Nothing, O>.invoke(block: suspend (O) -> R): R = call(Unit, { it }, block)

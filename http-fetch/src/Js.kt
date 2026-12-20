@@ -1,0 +1,144 @@
+@file:OptIn(ExperimentalWasmJsInterop::class)
+
+package http.fetch
+
+import http.ConnectionFailed
+import http.Values
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.js.Promise
+import kotlinx.coroutines.await
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.io.bytestring.ByteString
+import kotlinx.io.bytestring.unsafe.UnsafeByteStringApi
+import kotlinx.io.bytestring.unsafe.UnsafeByteStringOperations
+
+// What this engine says in JavaScript. A value of JavaScript is a `JsAny` here: the names of the functions say what it is.
+
+/** A body of which the length is said, and is not more than this, is read whole: the handler gets `Content.Bytes`. */
+internal const val WHOLE_AT_MOST = 64L * 1024
+
+// Bytes cross as a string with one character for each byte. A string crosses in one call, and a byte array does not cross at all.
+
+private fun bytesOfBinary(binary: String): JsAny =
+    js("(() => { const n = binary.length; const bytes = new Uint8Array(n); for (let i = 0; i < n; i++) bytes[i] = binary.charCodeAt(i); return bytes; })()")
+
+private fun binaryOfBytes(bytes: JsAny): String =
+    js("(() => { let binary = ''; for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return binary; })()")
+
+/** A `Uint8Array` with these bytes. */
+internal fun ByteString.toJs(): JsAny {
+    val chars = CharArray(size)
+    for (index in 0 until size) chars[index] = (this[index].toInt() and 0xFF).toChar()
+    return bytesOfBinary(chars.concatToString())
+}
+
+/** The bytes of a `Uint8Array`. */
+@OptIn(UnsafeByteStringApi::class)
+internal fun JsAny.toByteString(): ByteString {
+    val binary = binaryOfBytes(this)
+    return UnsafeByteStringOperations.wrapUnsafe(ByteArray(binary.length) { binary[it].code.toByte() })
+}
+
+internal fun newPairs(): JsAny = js("[]")
+
+internal fun addPair(pairs: JsAny, name: String, value: String): Unit = js("void pairs.push([name, value])")
+
+private fun flatPairs(headers: JsAny): JsArray<JsString> = js("Array.from(headers).flat()")
+
+/** The entries of a `Headers`: a name that came twice is here once, with its values after each other and a comma between them. */
+internal fun pairsOf(headers: JsAny): Values {
+    val flat = flatPairs(headers)
+    return List(flat.length / 2) { flat[it * 2].toString() to flat[it * 2 + 1].toString() }
+}
+
+internal fun headersOf(message: JsAny): JsAny = js("message.headers")
+
+internal fun bodyOf(message: JsAny): JsAny? = js("message.body")
+
+/** All the bytes of a `Request` or a `Response`, as a `Uint8Array`. */
+internal fun bytesOf(message: JsAny): Promise<JsAny?> = js("message.arrayBuffer().then(buffer => new Uint8Array(buffer))")
+
+internal fun methodOf(request: JsAny): String = js("request.method")
+
+/** The path and the query of a `Request`, as they were sent. */
+internal fun targetOf(request: JsAny): String = js("(() => { const url = new URL(request.url); return url.pathname + url.search; })()")
+
+/** The scheme, the host and the port of the URL of a `Request`: `https://api.example.com`. */
+internal fun originOf(request: JsAny): String = js("new URL(request.url).origin")
+
+/** The origin of the page, in a browser. A worker and a server have no page. */
+internal fun pageOrigin(): String? = js("(typeof location !== 'undefined' && location && typeof location.origin === 'string' && location.origin.startsWith('http')) ? location.origin : null")
+
+internal fun whenAborted(request: JsAny, aborted: () -> Unit): Unit =
+    js("void (request.signal.aborted ? aborted() : request.signal.addEventListener('abort', () => aborted(), { once: true }))")
+
+internal fun statusOf(response: JsAny): Int = js("response.status")
+
+internal fun newResponse(body: JsAny?, status: Int, headers: JsAny): JsAny = js("new Response(body, { status, headers })")
+
+internal fun newAbortController(): JsAny = js("new AbortController()")
+
+internal fun signalOf(controller: JsAny): JsAny = js("controller.signal")
+
+internal fun abort(controller: JsAny): Unit = js("void controller.abort()")
+
+/** `fetch`, or the function that is given in its place. A redirect is a response like another, where the runtime lets it be one. */
+internal fun fetch(fetch: JsAny?, url: String, method: String, headers: JsAny, body: JsAny?, signal: JsAny): Promise<JsAny?> = js(
+    "(fetch ?? globalThis.fetch)(url, body == null ? { method, headers, signal, redirect: 'manual' } : { method, headers, signal, redirect: 'manual', body, duplex: 'half' })",
+)
+
+/**
+ * A `ReadableStream` that holds nothing: [wanted] is called each time its reader waits for a chunk, and [cancelled] when its reader leaves.
+ * The answer is the stream and its controller.
+ */
+internal fun newStream(wanted: () -> Unit, cancelled: () -> Unit): JsArray<JsAny> = js(
+    "(() => { let controller; const stream = new ReadableStream({ start(c) { controller = c; }, pull() { wanted(); }, cancel() { cancelled(); } }, { highWaterMark: 0 }); return [stream, controller]; })()",
+)
+
+internal fun enqueue(controller: JsAny, chunk: JsAny): Unit = js("void controller.enqueue(chunk)")
+
+internal fun close(controller: JsAny): Unit = js("(() => { try { controller.close(); } catch (e) { } })()")
+
+internal fun fail(controller: JsAny, message: String): Unit = js("(() => { try { controller.error(new Error(message)); } catch (e) { } })()")
+
+private fun readerOf(stream: JsAny): JsAny = js("stream.getReader()")
+
+private fun read(reader: JsAny): Promise<JsAny?> = js("reader.read()")
+
+private fun isDone(result: JsAny): Boolean = js("result.done")
+
+private fun chunkOf(result: JsAny): JsAny = js("result.value")
+
+private fun leave(reader: JsAny): Unit = js("void reader.cancel().catch(() => {})")
+
+/**
+ * The body of a `Request` or a `Response` as it arrives. It is read when its collector asks, so a slow collector is a slow sender.
+ * A collector that leaves before the end cancels the stream, and that closes its connection.
+ */
+internal class Arriving(private val stream: JsAny) {
+    private var started = false
+
+    val chunks: Flow<ByteString> = flow {
+        check(!started) { "A streamed body is collected once: it is the connection, and not a copy of what came over it." }
+        started = true
+        val reader = readerOf(stream)
+        var complete = false
+        try {
+            while (true) {
+                val result = try {
+                    read(reader).await()!!
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    throw ConnectionFailed("The connection ended before the body did: ${e.message}", e)
+                }
+                if (isDone(result)) break
+                emit(chunkOf(result).toByteString())
+            }
+            complete = true
+        } finally {
+            if (!complete) leave(reader)
+        }
+    }
+}

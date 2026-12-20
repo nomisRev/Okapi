@@ -1,0 +1,11 @@
+# The generator: for a @Parts class its constructor over parts, for a @Cases sealed type one case for each subclass.
+product: jvm/lib
+
+dependencies:
+  - com.google.devtools.ksp:symbol-processing-api:2.3.14
+
+settings:
+  kotlin:
+    version: 2.5.0
+    # `[a, b]` for a list or a set. Experimental in 2.5.0, and it leaves the binaries as they are: they are not pre-release.
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals"]

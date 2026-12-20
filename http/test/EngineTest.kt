@@ -1,0 +1,106 @@
+package http
+
+import http.Method.GET
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+
+class EngineTest {
+    @Test
+    fun `a target is the path and the query with their escapes`() {
+        assertEquals("/", Request(GET, emptyList()).target())
+        assertEquals("/users/a%20b/%C3%A9/x%2Fy/100%25", Request(GET, listOf("users", "a b", "é", "x/y", "100%")).target())
+        assertEquals(
+            "/users?name=Ada%20L&name=b%26c%3Dd&empty=&a%2Bb=%2B",
+            Request(GET, listOf("users"), listOf("name" to "Ada L", "name" to "b&c=d", "empty" to "", "a+b" to "+")).target(),
+        )
+        // A segment that is empty is a segment: the path ends with `/`.
+        assertEquals("/users/", Request(GET, listOf("users", "")).target())
+    }
+
+    @Test
+    fun `a request reads back from the target that it writes`() {
+        val requests = listOf(
+            Request(GET, emptyList()),
+            Request(GET, listOf("users", "a b", "é✓", "x/y", "100%", "", "a+b", "😀")),
+            Request(GET, listOf("users"), listOf("name" to "Ada L", "name" to "b&c=d", "empty" to "", "a+b" to "+ ?#", "é" to "✓😀")),
+        )
+        for (request in requests) assertEquals(request, requestOrNull(GET, request.target()))
+    }
+
+    @Test
+    fun `a target that someone else wrote is read as a URL is`() {
+        // An escape in either case, a character that could have been escaped, `+` for a space in a query and not in a path, a name without a value.
+        assertEquals(
+            Request(GET, listOf("a+b", "é", "x/y"), listOf("q" to "a b", "flag" to "", "é" to "=")),
+            requestOrNull(GET, "/a+b/%c3%A9/x%2fy?q=a+b&flag&&é=%3D"),
+        )
+    }
+
+    @Test
+    fun `a target that cannot be read is no request`() {
+        // No `/` at its beginning, an escape that is not one, and bytes that are not UTF-8.
+        for (target in listOf("users", "", "http://host/users", "/%zz", "/a%2", "/%C3", "/a?b=%E9", "/a?%ZZ=1")) assertEquals(null, requestOrNull(GET, target), target)
+    }
+
+    @Test
+    fun `the headers of the framing are the same ones in any case`() {
+        for (name in listOf("Content-Length", "transfer-encoding", "CONNECTION", "Keep-Alive", "host")) assertTrue(framing(name), name)
+        for (name in listOf("Content-Type", "Accept", "Hosts", "")) assertFalse(framing(name), name)
+    }
+
+    @Test
+    fun `a handler that no engine runs has no connection`() = runTest {
+        assertEquals(null, connection())
+        val known = Connection("127.0.0.1", Port(4000))
+        assertEquals(known, withContext(known) { connection() })
+    }
+
+    @Test
+    fun `an origin is a scheme and a host and a port`() {
+        assertEquals(Origin(Scheme.Https, "api.example.com", Port(443)), Origin("https://api.example.com"))
+        assertEquals(Origin(Scheme.Http, "localhost", Port(8080)), Origin("http://localhost:8080"))
+        // The port of the scheme is not written, and the host is the same host in any case.
+        assertEquals("https://api.example.com", Origin("HTTPS://API.Example.com:443/").toString())
+        assertEquals("http://api.example.com:443", Origin("http://api.example.com:443").toString())
+        assertEquals("localhost:8080", Origin("http://localhost:8080").authority)
+        // An address of IPv6 is in brackets where it is written, and not in the host.
+        assertEquals(Origin(Scheme.Http, "::1", Port(8080)), Origin("http://[::1]:8080"))
+        assertEquals("[::1]:8080", Origin(Scheme.Http, "::1", Port(8080)).authority)
+        assertEquals("http://[2001:db8::1]", Origin("http://[2001:DB8::1]").toString())
+        assertTrue(Origin("https://api.example.com").secure)
+        assertFalse(Origin("http://api.example.com").secure)
+    }
+
+    @Test
+    fun `a text that is not an origin is told what an origin is`() {
+        val texts = listOf(
+            "api.example.com", "ftp://example.com", "https://", "https://example.com/v1", "https://example.com?q=1", "https://user@example.com",
+            "https://exa mple.com", "https://example.com:0", "https://example.com:65536", "https://example.com:http", "https://example.com:",
+            "https://[::1", "https://[::1]8080", "https://::1", "https://[example.com]", "https://bücher.example", "https://a.example,b.example",
+        )
+        for (text in texts) {
+            assertEquals(null, originOrNull(text), text)
+            assertTrue("https://api.example.com" in assertFailsWith<IllegalArgumentException> { Origin(text) }.message!!, text)
+        }
+        assertFailsWith<IllegalArgumentException> { Origin(Scheme.Https, "Example.com") }
+        assertFailsWith<IllegalArgumentException> { Port(0) }
+        assertFailsWith<IllegalArgumentException> { Port(65536) }
+        // A scheme that is not http or https is not a [Scheme], so `Origin(ws, …)` is not written. Its text is not one either.
+        assertEquals(null, Scheme.of("ws"))
+    }
+
+    @Test
+    fun `the origin of a request that arrived is the scheme of its connection and the host that it named`() {
+        assertEquals(Origin("http://example.com"), originOrNull(Scheme.Http, "example.com"))
+        assertEquals(Origin("https://example.com:8443"), originOrNull(Scheme.Https, "Example.COM:8443"))
+        assertEquals(Origin(Scheme.Http, "::1", Port(80)), originOrNull(Scheme.Http, "[::1]"))
+        for (authority in listOf("", ":80", "example.com:", "a b", "user@example.com", "example.com/x", "a,b")) assertEquals(null, originOrNull(Scheme.Http, authority), authority)
+        assertEquals(Origin("https://example.com"), requestOrNull(GET, "/users", origin = Origin("https://example.com"))?.origin)
+        assertEquals(null, requestOrNull(GET, "/users")?.origin)
+    }
+}

@@ -1,0 +1,229 @@
+package http.netty
+
+import arrow.fx.coroutines.resourceScope
+import com.sun.net.httpserver.HttpServer
+import http.ConnectionFailed
+import http.Content
+import http.HttpHandler
+import http.Method.GET
+import http.Method.POST
+import http.Origin
+import http.Port
+import http.Request
+import http.Response
+import http.Scheme
+import http.Status
+import http.chunks
+import http.connection
+import http.decodeToString
+import http.toByteString
+import java.io.ByteArrayInputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.io.bytestring.encodeToByteString
+
+/** The Netty engine with someone else at the other end: bytes written by hand, and the client and the server of the JDK. */
+class NettyServerTest {
+    private fun live(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) = runBlocking(Dispatchers.Default) { withTimeout(60.seconds) { block() } }
+
+    /** Writes [bytes] to the server of [handler], and reads until the server closes the connection. */
+    private suspend fun exchange(handler: HttpHandler, bytes: String): String = resourceScope {
+        val server = nettyServer(handler, host = "127.0.0.1")
+        withContext(Dispatchers.IO) {
+            Socket("127.0.0.1", server.port.number).use { socket ->
+                socket.getOutputStream().apply { write(bytes.toByteArray()); flush() }
+                socket.getInputStream().readBytes().decodeToString()
+            }
+        }
+    }
+
+    private val echo: HttpHandler = { request -> Response(Status.Ok, body = Content("${request.method} /${request.path.joinToString("/")} ${request.body.decodeToString()}")) }
+
+    @Test
+    fun `requests after each other go over one connection`() = live {
+        val ports = java.util.concurrent.CopyOnWriteArrayList<Port?>()
+        resourceScope {
+            val server = nettyServer({ request ->
+                ports += connection()?.port
+                Response(Status.Ok, body = Content(request.body.toByteString()))
+            }, host = "127.0.0.1")
+            val http = nettyClient("http://127.0.0.1:${server.port}")
+            repeat(5) { assertEquals("n$it", http(Request(POST, listOf("x"), body = Content("n$it"))).body.decodeToString()) }
+        }
+        assertEquals(5, ports.size)
+        assertEquals(1, ports.toSet().size, "$ports")
+    }
+
+    @Test
+    fun `requests that do not wait for their responses are answered in their order`() = live {
+        // The first one takes the longest. Its response is still the first one.
+        val slowFirst: HttpHandler = { request ->
+            delay((4 - request.path.last().toInt()) * 40L)
+            Response(Status.Ok, body = Content(request.path.last()))
+        }
+        val answer = exchange(slowFirst, "GET /n/1 HTTP/1.1\r\nHost: x\r\n\r\nGET /n/2 HTTP/1.1\r\nHost: x\r\n\r\nGET /n/3 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        assertEquals(listOf("1", "2", "3"), Regex("content-length: 1\r\n(?:.*\r\n)*?\r\n(\\d)", RegexOption.IGNORE_CASE).findAll(answer).map { it.groupValues[1] }.toList(), answer)
+        assertEquals(3, Regex("HTTP/1.1 200 OK").findAll(answer).count(), answer)
+    }
+
+    @Test
+    fun `a thousand requests in one write are a thousand responses`() = live {
+        val requests = (1..1000).joinToString("") { "GET /n/$it HTTP/1.1\r\nHost: x\r\n${if (it == 1000) "Connection: close\r\n" else ""}\r\n" }
+        val answer = exchange({ request -> Response(Status.Ok, body = Content("<${request.path.last()}>")) }, requests)
+        assertEquals((1..1000).map { "<$it>" }, Regex("<\\d+>").findAll(answer).map { it.value }.toList())
+    }
+
+    @Test
+    fun `a request that cannot be read is refused before the handler`() = live {
+        var called = 0
+        val counting: HttpHandler = { called++; Response(Status.Ok) }
+        assertTrue(exchange(counting, "GET /users/%zz HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
+        assertTrue(exchange(counting, "BREW /pot HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 501 Not Implemented"))
+        assertTrue(exchange(counting, "GET /${"a".repeat(5000)} HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 414 "))
+        assertTrue(exchange(counting, "this is not HTTP\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
+        assertEquals(0, called)
+    }
+
+    @Test
+    fun `a request of HTTP 1_1 names its host once and the handler is told which`() = live {
+        val origins = java.util.concurrent.CopyOnWriteArrayList<Origin?>()
+        val telling: HttpHandler = { request -> origins += request.origin; Response(Status.Ok) }
+        assertTrue(exchange(telling, "GET /a HTTP/1.1\r\nHost: Example.COM:8080\r\nConnection: close\r\n\r\n").startsWith("HTTP/1.1 200 OK"))
+        assertTrue(exchange(telling, "GET /a HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n").startsWith("HTTP/1.1 200 OK"))
+        assertTrue(exchange(telling, "GET /a HTTP/1.1\r\nHost: [::1]:9000\r\nConnection: close\r\n\r\n").startsWith("HTTP/1.1 200 OK"))
+        assertEquals(listOf(Origin("http://example.com:8080"), Origin("http://example.com"), Origin(Scheme.Http, "::1", Port(9000))), origins.toList())
+        // No host, two of them, and one that is not a host: the handler is not called.
+        assertTrue(exchange(telling, "GET /a HTTP/1.1\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
+        assertTrue(exchange(telling, "GET /a HTTP/1.1\r\nHost: a.example\r\nHost: b.example\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
+        assertTrue(exchange(telling, "GET /a HTTP/1.1\r\nHost: user@a.example\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
+        assertTrue(exchange(telling, "GET /a HTTP/1.1\r\nHost:\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
+        assertEquals(3, origins.size)
+        // HTTP/1.0 had no `Host`: such a request does not say where it was sent.
+        assertTrue(exchange(telling, "GET /a HTTP/1.0\r\n\r\n").startsWith("HTTP/1.1 200 OK"))
+        assertEquals(null, origins.last())
+    }
+
+    @Test
+    fun `a client that was given no origin sends each request where it says and refuses one that does not say`() = live {
+        resourceScope {
+            val ports = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Port?>>()
+            fun named(name: String): HttpHandler = { ports += name to connection()?.port; Response(Status.Ok, body = Content(name)) }
+            val first = Origin(Scheme.Http, "127.0.0.1", nettyServer(named("first"), host = "127.0.0.1").port)
+            val second = Origin(Scheme.Http, "127.0.0.1", nettyServer(named("second"), host = "127.0.0.1").port)
+            val http = nettyClient()
+            val answers = listOf(first, second, first, second, first).map { http(Request(GET, listOf("x"), origin = it)).body.decodeToString() }
+            assertEquals(listOf("first", "second", "first", "second", "first"), answers)
+            // An origin has connections of its own, and they are kept for its next request.
+            assertEquals(1, ports.filter { it.first == "first" }.map { it.second }.toSet().size, "$ports")
+            assertEquals(1, ports.filter { it.first == "second" }.map { it.second }.toSet().size, "$ports")
+            assertEquals(2, ports.map { it.second }.toSet().size, "$ports")
+            assertTrue("origin" in assertFailsWith<IllegalArgumentException> { http(Request(GET, listOf("x"))) }.message!!)
+            assertTrue("TLS" in assertFailsWith<IllegalArgumentException> { http(Request(GET, listOf("x"), origin = Origin("https://127.0.0.1"))) }.message!!)
+        }
+    }
+
+    @Test
+    fun `a stream to HTTP 1_0 ends where the connection ends`() = live {
+        val ticks: HttpHandler = { Response(Status.Ok, body = Content(flow { repeat(3) { emit("tick $it\n".encodeToByteString()) } })) }
+        val answer = exchange(ticks, "GET /ticks HTTP/1.0\r\n\r\n")
+        assertTrue("transfer-encoding" !in answer.lowercase(), answer)
+        assertEquals("tick 0\ntick 1\ntick 2\n", answer.substringAfter("\r\n\r\n"))
+    }
+
+    @Test
+    fun `a body in chunks and a body that waits for 100 Continue are read`() = live {
+        val chunked = "POST /a HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n1\r\n \r\n5\r\nworld\r\n0\r\n\r\n"
+        val expecting = "POST /b HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\nExpect: 100-continue\r\nConnection: close\r\n\r\nhi"
+        val answer = exchange(echo, chunked + expecting)
+        assertTrue("POST /a hello world" in answer, answer)
+        assertTrue("HTTP/1.1 100 Continue" in answer, answer)
+        assertTrue(answer.endsWith("POST /b hi"), answer)
+    }
+
+    @Test
+    fun `a server that stops lets the exchange it is in end`() = live {
+        val arrived = CompletableDeferred<Unit>()
+        val slow: HttpHandler = {
+            arrived.complete(Unit)
+            delay(300.milliseconds)
+            Response(Status.Ok, body = Content("done"))
+        }
+        resourceScope {
+            val clients = this
+            val (http, answer) = resourceScope {
+                val server = nettyServer(slow, host = "127.0.0.1")
+                val http = clients.nettyClient("http://127.0.0.1:${server.port}")
+                val answer = async { http(Request(GET, listOf("slow"))).body.decodeToString() }
+                arrived.await()
+                http to answer
+                // The scope of the server ends here, with the request still being answered.
+            }
+            assertEquals("done", answer.await())
+            // And it does not listen any more.
+            assertFailsWith<ConnectionFailed> { http(Request(GET, listOf("x"))) }
+        }
+    }
+
+    @Test
+    fun `the client of the JDK and this server understand each other`() = live {
+        resourceScope {
+            val server = nettyServer(echo, host = "127.0.0.1")
+            val client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
+            val origin = "http://127.0.0.1:${server.port}"
+            withContext(Dispatchers.IO) {
+                val get = client.send(HttpRequest.newBuilder(URI("$origin/users/7")).build(), HttpResponse.BodyHandlers.ofString())
+                assertEquals(200 to "GET /users/7 ", get.statusCode() to get.body())
+                // A body of which the JDK does not say the length: it sends it in chunks.
+                val upload = HttpRequest.newBuilder(URI("$origin/files")).POST(HttpRequest.BodyPublishers.ofInputStream { ByteArrayInputStream("x".repeat(100_000).toByteArray()) }).build()
+                assertEquals("POST /files " + "x".repeat(100_000), client.send(upload, HttpResponse.BodyHandlers.ofString()).body())
+                val expecting = HttpRequest.newBuilder(URI("$origin/files")).expectContinue(true).POST(HttpRequest.BodyPublishers.ofString("continued")).build()
+                assertEquals("POST /files continued", client.send(expecting, HttpResponse.BodyHandlers.ofString()).body())
+            }
+            client.close()
+        }
+    }
+
+    @Test
+    fun `this client and the server of the JDK understand each other`() = live {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val body = exchange.requestBody.readBytes()
+            val answer = "${exchange.requestMethod} ${exchange.requestURI} ${body.decodeToString()} host=${exchange.requestHeaders.getFirst("Host")}".toByteArray()
+            // A length of 0 is how this server is told to send in chunks.
+            exchange.sendResponseHeaders(200, if (exchange.requestURI.path == "/chunks") 0 else answer.size.toLong())
+            exchange.responseBody.use { it.write(answer) }
+        }
+        server.start()
+        try {
+            resourceScope {
+                val port = server.address.port
+                val http = nettyClient("http://127.0.0.1:$port")
+                assertEquals("GET /users/a%20b?q=1%2B1  host=127.0.0.1:$port", http(Request(GET, listOf("users", "a b"), listOf("q" to "1+1"))).body.decodeToString())
+                assertEquals("POST /chunks hello host=127.0.0.1:$port", http(Request(POST, listOf("chunks"), body = Content("hello"))).body.decodeToString())
+                val streamed = Content(flow { repeat(3) { emit("part $it,".encodeToByteString()) } })
+                val response = http(Request(POST, listOf("chunks"), body = streamed))
+                assertEquals("POST /chunks part 0,part 1,part 2, host=127.0.0.1:$port", response.body.chunks().let { Content(it).toByteString() }.let { Content(it).toString() })
+            }
+        } finally {
+            server.stop(0)
+        }
+    }
+}

@@ -1,0 +1,485 @@
+package http
+
+import arrow.core.raise.Raise
+import kotlin.io.encoding.Base64
+import kotlin.jvm.JvmName
+import kotlinx.coroutines.flow.Flow
+
+// Security is the one place where the two sides of an endpoint differ:
+// the client sends a credential, and the server turns it into a principal before it reads the input.
+
+/**
+ * How a request says who sends it. [C] is what a client gives and what a server verifies: the credential of a scheme,
+ * and what was added to it with `with`. [K] is what the compiler knows of it: see [Kind].
+ *
+ * A security is a value, like a path: it is declared once, and every endpoint that it secures uses it.
+ * `val xero = oauth.with(Header.string("Xero-Tenant-Id"))` is a security that reads a token and a tenant.
+ */
+sealed class Security<C, out K : Security.Kind> {
+    /**
+     * What the compiler knows of a security. No code says it: [bearer] makes a [Required] one and [oauth2] a [RequiredScoped] one,
+     * and [optional] makes an [Optional] and an [OptionalScoped] one of them. `with` and [transform] keep it.
+     */
+    sealed interface Kind
+
+    /** A credential must be there: a request without one is answered before anything is verified. */
+    sealed interface Required : Kind
+
+    /** A credential may be there: nobody is refused for not having one. */
+    sealed interface Optional : Kind
+
+    /** OAuth 2 is in it: an endpoint can ask a token for scopes. */
+    sealed interface Scoped : Kind
+
+    sealed interface RequiredScoped : Required, Scoped
+
+    sealed interface OptionalScoped : Optional, Scoped
+
+    /** The scheme that this security is made of. A scheme is its own. */
+    internal abstract val scheme: Security<*, *>
+
+    /** What it reads of a request: the scheme first, and then each part in the order in which it was added. */
+    internal abstract val docs: List<Doc>
+
+    /**
+     * What a request has for this security, or [NoCredential] when a credential that must be there is not:
+     * none at all, or one that cannot be read. A part that cannot be read is a [Rejected], as for an input.
+     */
+    internal abstract fun read(message: Incoming): Any?
+
+    internal abstract fun write(credential: C, message: Outgoing)
+
+    /** What a 401 says in `WWW-Authenticate`, when the scheme has a name there. */
+    internal abstract val challenge: String?
+
+    /**
+     * What this security reads, as another type: `oauth.with(tenant).transform({ [token, tenant] -> XeroCall(token, tenant) }, { it.token to it.tenant })`.
+     * A client gives a security and a server reads it, so it takes both directions, as [Part.transform] does.
+     *
+     * [to] may throw [IllegalArgumentException] to refuse a value, and the request is then one that cannot be read.
+     */
+    fun <B> transform(to: (C) -> B, from: (B) -> C): Security<B, K> = Transformed(this, to, from)
+
+    companion object {
+        /** `Authorization: Bearer <token>`. What a token is, is for the server to say: a session, a JWT. */
+        fun bearer(): Security<String, Required> = Bearer
+
+        /** `Authorization: Basic <user:password in base64>`. A 401 names the [realm]. */
+        fun basic(realm: String = "api"): Security<BasicCredentials, Required> = Basic(realm)
+
+        /** A key in a header or in the query: `Security.apiKey(Header.string("X-Api-Key"))`. */
+        fun <C> apiKey(key: Parameter<C, InRequest>): Security<C, Required> = ApiKey(key)
+
+        /** OAuth 2. On the wire it is a bearer token, and the flows say where a client gets one. */
+        fun oauth2(flow: OAuthFlow, vararg flows: OAuthFlow): OAuth2 = OAuth2(listOf(flow) + flows)
+    }
+}
+
+/** What [Security.read] returns for a request without a credential that must be there. Null is a credential that may be missing. */
+internal object NoCredential
+
+private const val AUTHORIZATION = "Authorization"
+
+// The one `Authorization` header, when it is of [scheme]. Two of them are not a credential: which would it be?
+private fun Incoming.authorization(scheme: String): String? {
+    val value = headers.filter { it.first.equals(AUTHORIZATION, ignoreCase = true) }.singleOrNull()?.second?.trim() ?: return null
+    return if (!value.startsWith("$scheme ", ignoreCase = true)) null else value.substring(scheme.length + 1).trim().ifEmpty { null }
+}
+
+private data object Bearer : Security<String, Security.Required>() {
+    override val scheme: Security<*, *> get() = this
+    override val docs: List<Doc> get() = listOf(Doc(In.Header, AUTHORIZATION, "bearer token", true))
+    override val challenge: String get() = "Bearer"
+
+    override fun read(message: Incoming): Any = message.authorization("Bearer") ?: NoCredential
+
+    override fun write(credential: String, message: Outgoing) {
+        message.headers += AUTHORIZATION to "Bearer $credential"
+    }
+
+    override fun toString(): String = "bearer"
+}
+
+/** A user and a password, as [Security.basic] carries them. Its text does not show the password. */
+data class BasicCredentials(val user: String, val password: String) {
+    init {
+        require(':' !in user) { "A user name cannot contain ':': on the wire it ends at the first one." }
+    }
+
+    override fun toString(): String = "BasicCredentials(user=$user, password=***)"
+}
+
+private data class Basic(val realm: String) : Security<BasicCredentials, Security.Required>() {
+    override val scheme: Security<*, *> get() = this
+    override val docs: List<Doc> get() = listOf(Doc(In.Header, AUTHORIZATION, "basic credentials", true))
+    override val challenge: String get() = "Basic realm=\"${realm.replace("\\", "\\\\").replace("\"", "\\\"")}\", charset=\"UTF-8\""
+
+    override fun read(message: Incoming): Any {
+        val text = try {
+            base64.decode(message.authorization("Basic") ?: return NoCredential).decodeToString()
+        } catch (_: IllegalArgumentException) {
+            return NoCredential
+        }
+        val colon = text.indexOf(':')
+        return if (colon < 0) NoCredential else BasicCredentials(text.substring(0, colon), text.substring(colon + 1))
+    }
+
+    override fun write(credential: BasicCredentials, message: Outgoing) {
+        message.headers += AUTHORIZATION to "Basic " + base64.encode("${credential.user}:${credential.password}".encodeToByteArray())
+    }
+
+    override fun toString(): String = "basic"
+
+    private companion object {
+        val base64 = Base64.Default.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL)
+    }
+}
+
+private class ApiKey<C>(private val key: Parameter<C, InRequest>) : Security<C, Security.Required>() {
+    override val scheme: Security<*, *> get() = this
+    override val docs: List<Doc> get() = key.docs
+    override val challenge: String? get() = null
+    private val place: String = key.docs.single().label
+
+    // The name of a header is the same name in any case.
+    private val same: String = if (key.docs.single().location == In.Header) place.lowercase() else place
+
+    override fun read(message: Incoming): Any? = try {
+        key.read(message)
+    } catch (_: Rejected) {
+        NoCredential
+    }
+
+    override fun write(credential: C, message: Outgoing) = key.write(credential, message)
+
+    override fun equals(other: Any?): Boolean = other is ApiKey<*> && other.same == same
+
+    override fun hashCode(): Int = same.hashCode()
+
+    override fun toString(): String = "apiKey in $place"
+}
+
+/** OAuth 2, as [Security.oauth2] makes it. An endpoint can ask a token for scopes: `.secured(oauth, "users:write")`. */
+class OAuth2 internal constructor(val flows: List<OAuthFlow>) : Security<String, Security.RequiredScoped>() {
+    override val scheme: Security<*, *> get() = this
+    override val docs: List<Doc> get() = Bearer.docs
+    override val challenge: String get() = Bearer.challenge
+
+    override fun read(message: Incoming): Any = Bearer.read(message)
+
+    override fun write(credential: String, message: Outgoing) = Bearer.write(credential, message)
+
+    override fun equals(other: Any?): Boolean = other is OAuth2 && other.flows == flows
+
+    override fun hashCode(): Int = flows.hashCode()
+
+    override fun toString(): String = "oauth2"
+}
+
+/** Where a client gets a token, as OAuth 2 names the ways: [authorizationCode], [clientCredentials]. */
+class OAuthFlow internal constructor(val name: String, val authorizationUrl: String?, val tokenUrl: String) {
+    override fun equals(other: Any?): Boolean =
+        other is OAuthFlow && other.name == name && other.authorizationUrl == authorizationUrl && other.tokenUrl == tokenUrl
+
+    override fun hashCode(): Int = 31 * (31 * name.hashCode() + authorizationUrl.hashCode()) + tokenUrl.hashCode()
+
+    override fun toString(): String = name
+}
+
+/** A user logs in at [authorizationUrl], and the client changes the code that it gets for a token at [tokenUrl]. */
+fun authorizationCode(authorizationUrl: String, tokenUrl: String): OAuthFlow = OAuthFlow("authorizationCode", authorizationUrl, tokenUrl)
+
+/** No user: the client gets a token for itself at [tokenUrl]. */
+fun clientCredentials(tokenUrl: String): OAuthFlow = OAuthFlow("clientCredentials", null, tokenUrl)
+
+// ---- What a security is made of besides its scheme. Each is equal to another that reads the same of a request,
+// so a security that is written twice is one security, as a scheme is.
+
+// Where a part is, as two securities compare it. The name of a header is the same name in any case.
+private fun List<Doc>.places(): List<String> = map {
+    (if (it.location == In.Header) it.label.lowercase() else it.label) + ": ${it.type}" + if (it.required) "" else "?"
+}
+
+private class With<A, B, C, K : Security.Kind>(
+    val security: Security<A, K>,
+    val part: Part<B, InRequest>,
+    val build: (A, B) -> C,
+    val first: (C) -> A,
+    val second: (C) -> B,
+) : Security<C, K>() {
+    override val scheme: Security<*, *> get() = security.scheme
+    override val docs: List<Doc> = security.docs + part.docs
+    override val challenge: String? get() = security.challenge
+    private val places: List<String> = part.docs.places()
+
+    init {
+        // What the compiler cannot see is checked here, once, when the value is created.
+        for (doc in part.docs) {
+            check(doc.location != In.Body) {
+                "$security: a security takes a header or a query parameter, and this part is a body. The body of a request is the input of its endpoint."
+            }
+            check(doc.location != In.Path) {
+                "$security: a security takes a header or a query parameter, and this part is the capture '${doc.name}' of a path. A capture is the input of the endpoint with that path."
+            }
+        }
+        docs.requireDistinct("The security '$this'")
+    }
+
+    override fun read(message: Incoming): Any? {
+        var problems: List<Problem> = emptyList()
+        val credential = try {
+            security.read(message)
+        } catch (e: Rejected) {
+            problems = e.problems
+            null
+        }
+        // A caller without a credential is told that, and not what else its request lacks.
+        if (credential === NoCredential) return NoCredential
+        val value = try {
+            part.read(message)
+        } catch (e: Rejected) {
+            problems = problems + e.problems
+            null
+        }
+        // Everything that cannot be read is told at once, as for an input.
+        if (problems.isNotEmpty()) throw Rejected(problems)
+        @Suppress("UNCHECKED_CAST")
+        return build(credential as A, value as B)
+    }
+
+    override fun write(credential: C, message: Outgoing) {
+        security.write(first(credential), message)
+        part.write(second(credential), message)
+    }
+
+    override fun equals(other: Any?): Boolean = other is With<*, *, *, *> && other.security == security && other.places == places
+
+    override fun hashCode(): Int = 31 * security.hashCode() + places.hashCode()
+
+    override fun toString(): String = "$security with ${part.docs.joinToString(" and ") { it.label }}"
+}
+
+/** One part more. [build] makes what the security reads of what was there and the part, and [first] and [second] take that apart again. */
+internal fun <A, B, C, K : Security.Kind> Security<A, K>.withPart(
+    part: Part<B, InRequest>,
+    build: (A, B) -> C,
+    first: (C) -> A,
+    second: (C) -> B,
+): Security<C, K> = With(this, part, build, first, second)
+
+private class Maybe<C : Any, K : Security.Kind>(val security: Security<C, *>) : Security<C?, K>() {
+    override val scheme: Security<*, *> get() = security.scheme
+    override val docs: List<Doc> = security.docs.notRequired()
+    override val challenge: String? get() = security.challenge
+
+    override fun read(message: Incoming): Any? = security.read(message).let { if (it === NoCredential) null else it }
+
+    override fun write(credential: C?, message: Outgoing) {
+        if (credential != null) security.write(credential, message)
+    }
+
+    override fun equals(other: Any?): Boolean = other is Maybe<*, *> && other.security == security
+
+    override fun hashCode(): Int = security.hashCode() + 1
+
+    override fun toString(): String = if (security is With<*, *, *, *>) "optional ($security)" else "optional $security"
+}
+
+/**
+ * This security when its credential may be missing. It reads null then, and nobody is refused for not having one.
+ *
+ * `oauth.optional().with(tenant)` reads a `Pair<String?, String>`: anybody, for a tenant that must be there.
+ * `oauth.with(tenant).optional()` reads a `Pair<String, String>?`: a token and its tenant, or nobody.
+ */
+fun <C : Any> Security<C, Security.Required>.optional(): Security<C?, Security.Optional> = Maybe(this)
+
+@JvmName("optionalScoped")
+fun <C : Any> Security<C, Security.RequiredScoped>.optional(): Security<C?, Security.OptionalScoped> = Maybe(this)
+
+// It is equal to another one of the same security, whatever the two functions are: on the wire they are the same,
+// and the compiler has told their types apart before anything compares them.
+private class Transformed<A, B, K : Security.Kind>(val security: Security<A, K>, val to: (A) -> B, val from: (B) -> A) : Security<B, K>() {
+    override val scheme: Security<*, *> get() = security.scheme
+    override val docs: List<Doc> get() = security.docs
+    override val challenge: String? get() = security.challenge
+
+    override fun read(message: Incoming): Any? {
+        val value = security.read(message)
+        if (value === NoCredential) return NoCredential
+        return try {
+            @Suppress("UNCHECKED_CAST")
+            to(value as A)
+        } catch (e: IllegalArgumentException) {
+            throw Rejected(docs.map { Problem(it.location, it.name, false, e.message ?: "invalid") })
+        }
+    }
+
+    override fun write(credential: B, message: Outgoing) = security.write(from(credential), message)
+
+    override fun equals(other: Any?): Boolean = other is Transformed<*, *, *> && other.security == security
+
+    override fun hashCode(): Int = security.hashCode() + 2
+
+    override fun toString(): String = security.toString()
+}
+
+/**
+ * An [endpoint] that asks who calls it: the client gives what the [security] reads, a [C],
+ * and the server turns it into a principal before it reads the input.
+ */
+class Secured<C, I, E, O> internal constructor(
+    val security: Security<C, Security.Kind>,
+    /** The scopes that a token needs here. Only a security with OAuth 2 in it has them. */
+    val scopes: Set<String>,
+    val endpoint: Endpoint<I, E, O>,
+) : Operation {
+    override val method: Method get() = endpoint.method
+    override val path: Path<*> get() = endpoint.path
+
+    init {
+        (security.docs + endpoint.input.docs).requireDistinct("$endpoint: the security and the input together: the request")
+    }
+
+    /** The request a client sends for [input] with [credential]. */
+    fun encode(input: I, credential: C): Request {
+        val message = Outgoing()
+        endpoint.input.write(input, message)
+        security.write(credential, message)
+        return endpoint.request(message)
+    }
+
+    override fun describe(): String {
+        val lines = endpoint.describe().lines()
+        val asked = if (scopes.isEmpty()) "" else scopes.joinToString(", ", " (", ")")
+        val scheme = security.scheme.docs.size
+        val optional = if (security.docs.take(scheme).all { it.required }) "" else ", optional"
+        val with = security.docs.drop(scheme).map { "  ${it.label}: ${it.type}${if (it.required) "" else " (optional)"}" }
+        return (lines.take(1) + "  security: ${security.scheme}$asked$optional" + with + lines.drop(1)).joinToString("\n")
+    }
+
+    override fun toString(): String = endpoint.toString()
+}
+
+fun <C, I, E, O> Endpoint<I, E, O>.secured(security: Security<C, Security.Kind>): Secured<C, I, E, O> = Secured(security, emptySet(), this)
+
+/** The scopes that a token needs for this endpoint. Only a security with OAuth 2 in it takes them. */
+fun <C, I, E, O> Endpoint<I, E, O>.secured(security: Security<C, Security.Scoped>, scope: String, vararg scopes: String): Secured<C, I, E, O> =
+    Secured(security, setOf(scope) + scopes, this)
+
+/**
+ * How a server turns what a security reads into a principal [P]. It is written once, and the route of
+ * every endpoint that the security secures takes it: `UserApi.delete.server(sessions) { admin, id -> … }`.
+ */
+sealed interface Authentication<C, out P, out E> {
+    val security: Security<C, Security.Kind>
+}
+
+private class Verifying<C, P, E>(
+    override val security: Security<C, Security.Kind>,
+    /** Null when the credential may be missing: nothing is answered before [verify] then. */
+    val unauthenticated: (Raise<E>.() -> E)?,
+    val verify: suspend Raise<E>.(C, Set<String>) -> P,
+) : Authentication<C, P, E>
+
+// `unauthenticated` is a lambda with the receiver of `verify`, and not a value, for the compiler:
+// it then infers `E` from the two together. With a value, `E` is the type of that value,
+// and `Authentication(bearer, Unauthorized) { … raise(Forbidden) }` does not compile without type arguments.
+
+/**
+ * For a security whose credential must be there. [unauthenticated] is the error that answers a request without one,
+ * and [verify] never sees such a request, so its credential is not null:
+ * `Authentication(bearer, unauthenticated = { Unauthorized }) { token -> sessions[token] ?: raise(Unauthorized) }`.
+ *
+ * When that error is the 401 of the API, the route adds the `WWW-Authenticate` of the scheme to it, whichever of the two answers.
+ */
+fun <C, P, E> Authentication(
+    security: Security<C, Security.Required>,
+    unauthenticated: Raise<E>.() -> E,
+    verify: suspend Raise<E>.(credential: C) -> P,
+): Authentication<C, P, E> = Verifying(security, unauthenticated) { credential, _ -> verify(credential) }
+
+/** With OAuth 2 in the security, what it reads is verified together with the scopes that the endpoint asks for. */
+fun <C, P, E> Authentication(
+    security: Security<C, Security.RequiredScoped>,
+    unauthenticated: Raise<E>.() -> E,
+    verify: suspend Raise<E>.(credential: C, scopes: Set<String>) -> P,
+): Authentication<C, P, E> = Verifying(security, unauthenticated, verify)
+
+/**
+ * For a security whose credential may be missing: see [optional]. Nobody is answered before [verify],
+ * and it gets null where the request has no credential: `Authentication(bearer.optional()) { token -> token?.let { sessions[it] } }`.
+ */
+fun <C, P, E> Authentication(security: Security<C, Security.Optional>, verify: suspend Raise<E>.(credential: C) -> P): Authentication<C, P, E> =
+    Verifying(security, null) { credential, _ -> verify(credential) }
+
+fun <C, P, E> Authentication(
+    security: Security<C, Security.OptionalScoped>,
+    verify: suspend Raise<E>.(credential: C, scopes: Set<String>) -> P,
+): Authentication<C, P, E> = Verifying(security, null, verify)
+
+private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
+    authentication: Authentication<C, P, E>,
+    handler: suspend Raise<E>.(P, Incoming) -> O,
+): Route {
+    // Checked when the route is created. Two securities can read the same type, so the compiler cannot tell them apart.
+    check(authentication.security == security) { "$endpoint is secured with $security, and this authentication verifies ${authentication.security}." }
+    @Suppress("UNCHECKED_CAST") // `Verifying` is the only authentication there is.
+    val verifying = authentication as Verifying<C, P, E>
+    val verify = verifying.verify
+    val unauthenticated = verifying.unauthenticated
+    val route = endpoint.route(this) { message ->
+        val credential = try {
+            security.read(message)
+        } catch (e: Rejected) {
+            // A part of the security that cannot be read is a request that cannot be read: the errors of the endpoint say which error that is.
+            throw Unreadable(e.problems)
+        }
+        // Only a security whose credential must be there reads none, and its authentication has the answer: the compiler sees to that.
+        if (credential === NoCredential) raise(checkNotNull(unauthenticated) { "$security read no credential, and its authentication has no answer for that." }())
+        @Suppress("UNCHECKED_CAST")
+        handler(verify(credential as C, scopes), message)
+    }
+    val challenge = security.challenge ?: return route
+    return Route(this) { request ->
+        route.handle(request)?.let { response ->
+            val said = response.headers.any { it.first.equals("WWW-Authenticate", ignoreCase = true) }
+            if (response.status != Status.Unauthorized || said) response else response.copy(headers = response.headers + ("WWW-Authenticate" to challenge))
+        }
+    }
+}
+
+/** The server: [authentication] turns what the security reads into a principal first, and then the input is read. */
+fun <C, P, I, E, O> Secured<C, I, E, O>.server(authentication: Authentication<C, P, E>, handler: suspend Raise<E>.(P, I) -> O): Route {
+    // Nothing of a body is read for a caller that is not let in.
+    val receive = endpoint.input.receiver()
+    return route(authentication) { principal, message -> handler(principal, receive(message)) }
+}
+
+/** An endpoint without an input: its handler takes the principal alone. */
+@JvmName("serverOfUnit")
+fun <C, P, E, O> Secured<C, Unit, E, O>.server(authentication: Authentication<C, P, E>, handler: suspend Raise<E>.(P) -> O): Route =
+    route(authentication) { principal, _ -> handler(principal) }
+
+/** The client: the function that the endpoint is without security. [credential] is asked for every call. */
+fun <C, I, E, O> Secured<C, I, E, O>.client(http: HttpClient, credential: suspend () -> C): suspend Raise<E>.(I) -> O {
+    endpoint.requireWhole()
+    return { input -> http.exchange(encode(input, credential())) { endpoint.decode(it) } }
+}
+
+@JvmName("clientOfUnit")
+fun <C, E, O> Secured<C, Unit, E, O>.client(http: HttpClient, credential: suspend () -> C): suspend Raise<E>.() -> O {
+    endpoint.requireWhole()
+    return { http.exchange(encode(Unit, credential())) { endpoint.decode(it) } }
+}
+
+// A response that is a stream is read in a block: see [Streaming].
+
+@JvmName("clientOfStream")
+fun <C, I, E, A> Secured<C, I, E, Flow<A>>.client(http: HttpClient, credential: suspend () -> C): Streaming<I, E, Flow<A>> = streaming(http, credential)
+
+@JvmName("clientOfUnitStream")
+fun <C, E, A> Secured<C, Unit, E, Flow<A>>.client(http: HttpClient, credential: suspend () -> C): Streaming<Unit, E, Flow<A>> = streaming(http, credential)
+
+/** The client that takes a block, for any secured endpoint: see [Endpoint.streaming]. */
+fun <C, I, E, O> Secured<C, I, E, O>.streaming(http: HttpClient, credential: suspend () -> C): Streaming<I, E, O> =
+    Streaming(http, { encode(it, credential()) }, { endpoint.decode(it) })

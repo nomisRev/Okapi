@@ -1,0 +1,374 @@
+package http.netty
+
+import arrow.fx.coroutines.ResourceScope
+import http.ConnectionFailed
+import http.Content
+import http.HttpClient
+import http.Method
+import http.Origin
+import http.Request
+import http.Response
+import http.Status
+import http.framing
+import http.target
+import io.netty.bootstrap.Bootstrap
+import io.netty.buffer.Unpooled
+import io.netty.channel.Channel
+import io.netty.channel.ChannelFuture
+import io.netty.channel.ChannelFutureListener
+import io.netty.channel.ChannelHandlerContext
+import io.netty.channel.ChannelInboundHandlerAdapter
+import io.netty.channel.ChannelInitializer
+import io.netty.channel.ChannelOption
+import io.netty.channel.MultiThreadIoEventLoopGroup
+import io.netty.channel.group.DefaultChannelGroup
+import io.netty.channel.nio.NioIoHandler
+import io.netty.channel.socket.SocketChannel
+import io.netty.channel.socket.nio.NioSocketChannel
+import io.netty.handler.codec.CodecException
+import io.netty.handler.codec.http.DefaultFullHttpRequest
+import io.netty.handler.codec.http.DefaultHttpContent
+import io.netty.handler.codec.http.DefaultHttpHeaders
+import io.netty.handler.codec.http.DefaultHttpRequest
+import io.netty.handler.codec.http.EmptyHttpHeaders
+import io.netty.handler.codec.http.HttpClientCodec
+import io.netty.handler.codec.http.HttpContent
+import io.netty.handler.codec.http.HttpHeaderNames
+import io.netty.handler.codec.http.HttpHeaderValues
+import io.netty.handler.codec.http.HttpMethod
+import io.netty.handler.codec.http.HttpResponse
+import io.netty.handler.codec.http.HttpStatusClass
+import io.netty.handler.codec.http.HttpUtil
+import io.netty.handler.codec.http.HttpVersion
+import io.netty.handler.codec.http.LastHttpContent
+import io.netty.util.ReferenceCountUtil
+import io.netty.util.concurrent.GlobalEventExecutor
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedDeque
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.io.bytestring.ByteString
+
+/**
+ * A client over HTTP/1.1. Its connections are closed where the scope ends.
+ *
+ * A request goes to its [Request.origin]. A request without one goes to [origin], which is the usual way to use a client:
+ * `nettyClient("http://localhost:8080")`. Without either the request is refused with an [IllegalArgumentException].
+ * The connections of an origin are kept for its next requests.
+ *
+ * A request is all sent before its response is handed over. A server that answers sooner is believed,
+ * and what was not sent of the request is not sent.
+ *
+ * A response of which the body is a stream holds its connection. The connection is free again when the collection of the stream ends:
+ * at the end of the body it is kept for the next request, and when the collection is cancelled or fails it is closed.
+ * The [HttpClient] ends the collection of every stream with the call that it was opened for, so this engine has no timer for a stream that nobody reads.
+ */
+suspend fun ResourceScope.nettyClient(origin: String? = null): HttpClient {
+    val default = origin?.let { Origin(it) }
+    val client = install({ Client(default) }) { client, _ -> client.close() }
+    return HttpClient(client::exchange)
+}
+
+private class Client(private val default: Origin?) {
+    private val group = MultiThreadIoEventLoopGroup(NioIoHandler.newFactory())
+    private val open = DefaultChannelGroup(GlobalEventExecutor.INSTANCE)
+
+    /** For each origin the connections that wait for a request: the one that was used last is used first. */
+    private val idle = ConcurrentHashMap<Origin, ConcurrentLinkedDeque<ClientConnection>>()
+
+    private val bootstrap = Bootstrap().group(group)
+        .channel(NioSocketChannel::class.java)
+        .option(ChannelOption.AUTO_READ, false)
+        .option(ChannelOption.TCP_NODELAY, true)
+
+    suspend fun exchange(request: Request): Response {
+        val origin = request.origin ?: default
+        requireNotNull(origin) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or nettyClient(\"http://…\")." }
+        require(!origin.secure) { "TLS is not built yet, and the request goes to $origin." }
+        val connection = connection(origin)
+        try {
+            return connection.exchange(request)
+        } catch (e: Throwable) {
+            connection.channel.close()
+            throw if (e is IOException || e is CodecException) ConnectionFailed("The request to $origin failed: ${e.message ?: e}", e) else e
+        }
+    }
+
+    private suspend fun connection(origin: Origin): ClientConnection {
+        val waiting = idle.computeIfAbsent(origin) { ConcurrentLinkedDeque() }
+        while (true) {
+            val connection = waiting.pollFirst() ?: break
+            if (connection.channel.isActive) return connection
+        }
+        val connecting: ChannelFuture = bootstrap.clone().handler(object : ChannelInitializer<SocketChannel>() {
+            override fun initChannel(channel: SocketChannel) {
+                open.add(channel)
+                channel.pipeline().addLast(HttpClientCodec(), ClientConnection(origin.authority, waiting))
+            }
+        }).connect(origin.host, origin.port.number)
+        try {
+            connecting.done()
+        } catch (e: CancellationException) {
+            connecting.addListener(ChannelFutureListener.CLOSE)
+            throw e
+        } catch (e: Throwable) {
+            throw ConnectionFailed("Nothing answers at $origin: ${e.message ?: e}", e)
+        }
+        return connecting.channel().pipeline().get(ClientConnection::class.java)
+    }
+
+    suspend fun close() {
+        open.close().done()
+        group.shutdownGracefully(0, 0, TimeUnit.SECONDS).done()
+    }
+}
+
+private class WriteFailed(cause: Throwable) : Exception(cause)
+
+/**
+ * One connection, and one exchange on it at a time. The fields are the event loop's.
+ * A coroutine that sends or collects comes to them through [onLoop].
+ */
+private class ClientConnection(
+    private val authority: String,
+    private val idle: ConcurrentLinkedDeque<ClientConnection>,
+) : ChannelInboundHandlerAdapter() {
+    private lateinit var ctx: ChannelHandlerContext
+    val channel: Channel get() = ctx.channel()
+
+    private var current: Exchange? = null
+
+    private class Exchange {
+        val response = CompletableDeferred<Response>()
+        var head: HttpResponse? = null
+
+        /** A response that is not the answer: `100 Continue` and the like. */
+        var interim = false
+        val early = ArrayList<ByteString>()
+        var body: Inbound? = null
+        var sent = false
+        var received = false
+        var wanting = false
+        var reusable = true
+
+        @Volatile
+        var notSent: Throwable? = null
+    }
+
+    override fun handlerAdded(ctx: ChannelHandlerContext) {
+        this.ctx = ctx
+    }
+
+    suspend fun exchange(request: Request): Response {
+        val exchange = Exchange()
+        ctx.executor().onLoop {
+            current = exchange
+            ctx.read()
+        }
+        return coroutineScope {
+            val sending = launch(start = CoroutineStart.UNDISPATCHED) { send(exchange, request) }
+            val response = exchange.response.await()
+            if (sending.isActive) {
+                // The server answered before it had the request: it does not want the rest, and the connection is of no more use.
+                sending.cancelAndJoin()
+                ctx.executor().onLoop {
+                    exchange.reusable = false
+                    exchange.sent = true
+                    release(exchange)
+                }
+            }
+            response
+        }
+    }
+
+    private suspend fun send(exchange: Exchange, request: Request) {
+        val channel = ctx.channel()
+        try {
+            val headers = DefaultHttpHeaders()
+            for ((name, value) in request.headers) if (!framing(name)) headers.add(name, value)
+            headers.set(HttpHeaderNames.HOST, authority)
+            val method = HttpMethod.valueOf(request.method.name)
+            val target = request.target()
+            when (val body = request.body) {
+                is Content.Stream -> {
+                    val length = body.length
+                    if (length != null) headers.set(HttpHeaderNames.CONTENT_LENGTH, length) else headers.set(HttpHeaderNames.TRANSFER_ENCODING, HttpHeaderValues.CHUNKED)
+                    channel.writeAndFlush(DefaultHttpRequest(HttpVersion.HTTP_1_1, method, target, headers)).wrote()
+                    var written = 0L
+                    body.chunks.collect { chunk ->
+                        if (chunk.size > 0) {
+                            written += chunk.size
+                            check(length == null || written <= length) { "The stream of the request is longer than the $length bytes it said." }
+                            channel.writeAndFlush(DefaultHttpContent(chunk.asByteBuf())).wrote()
+                        }
+                    }
+                    check(length == null || written == length) { "The stream of the request ended after $written of the $length bytes it said." }
+                    channel.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT).wrote()
+                }
+                else -> {
+                    val bytes = (body as? Content.Bytes)?.bytes
+                    // A method that has a body says that this time it is empty.
+                    if (bytes != null || request.method == Method.POST || request.method == Method.PUT || request.method == Method.PATCH) {
+                        headers.set(HttpHeaderNames.CONTENT_LENGTH, bytes?.size ?: 0)
+                    }
+                    val content = bytes?.asByteBuf() ?: Unpooled.EMPTY_BUFFER
+                    channel.writeAndFlush(DefaultFullHttpRequest(HttpVersion.HTTP_1_1, method, target, content, headers, EmptyHttpHeaders.INSTANCE)).wrote()
+                }
+            }
+        } catch (e: WriteFailed) {
+            // The server may have answered and closed. Then its response says what happened, and without one the end of the connection does.
+            exchange.notSent = e.cause
+            ctx.executor().onLoop { exchange.reusable = false }
+        }
+        ctx.executor().onLoop {
+            exchange.sent = true
+            release(exchange)
+        }
+    }
+
+    private suspend fun ChannelFuture.wrote() {
+        try {
+            done()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            throw WriteFailed(e)
+        }
+    }
+
+    override fun channelRead(ctx: ChannelHandlerContext, message: Any) {
+        try {
+            // A server that speaks without being asked is not one to go on with.
+            val exchange = current ?: return end()
+            when (message) {
+                is HttpResponse -> {
+                    val failure = message.decoderResult().cause()
+                    when {
+                        failure != null -> fail(exchange, ConnectionFailed("The response cannot be read: ${failure.message}", failure))
+                        !Status.valid(message.status().code()) ->
+                            fail(exchange, ConnectionFailed("The response cannot be read: ${message.status().code()} is not a status, which is a number from 100 to 599."))
+                        message.status().codeClass() == HttpStatusClass.INFORMATIONAL && message.status().code() != 101 -> exchange.interim = true
+                        else -> exchange.head = message
+                    }
+                }
+                is HttpContent -> {
+                    val last = message is LastHttpContent
+                    val failure = message.decoderResult().cause()
+                    if (failure != null) return fail(exchange, ConnectionFailed("The response cannot be read: ${failure.message}", failure))
+                    if (exchange.interim) {
+                        if (last) exchange.interim = false
+                        return
+                    }
+                    val head = exchange.head ?: return
+                    val bytes = message.content().toByteString()
+                    val body = exchange.body
+                    if (body == null) {
+                        if (bytes.size > 0) exchange.early += bytes
+                        if (last) {
+                            exchange.received = true
+                            exchange.response.complete(response(head, whole(exchange.early)))
+                            release(exchange)
+                        }
+                    } else {
+                        if (bytes.size > 0) {
+                            exchange.wanting = false
+                            body.offer(bytes)
+                        }
+                        if (last) {
+                            exchange.received = true
+                            body.end()
+                            release(exchange)
+                        }
+                    }
+                }
+            }
+        } finally {
+            ReferenceCountUtil.release(message)
+        }
+    }
+
+    private fun response(head: HttpResponse, body: Content): Response =
+        Response(Status(head.status().code()), head.headers().entries().map { it.key to it.value }, body)
+
+    override fun channelReadComplete(ctx: ChannelHandlerContext) {
+        val exchange = current
+        if (exchange != null) {
+            val head = exchange.head
+            // A short body of which the length is said is waited for. Any other body that is not all here is handed over as a stream.
+            val waitsForWhole = head != null && !HttpUtil.isTransferEncodingChunked(head) && HttpUtil.getContentLength(head, -1L) in 0..WHOLE_AT_MOST
+            if (head != null && exchange.body == null && !exchange.received && !waitsForWhole) stream(exchange, head)
+            if (!exchange.received && (exchange.body == null || exchange.wanting)) ctx.read()
+        } else if (channel.isActive) {
+            ctx.read()
+        }
+        ctx.fireChannelReadComplete()
+    }
+
+    private fun stream(exchange: Exchange, head: HttpResponse) {
+        val inbound = Inbound(
+            ctx.executor(),
+            more = {
+                if (current === exchange && !exchange.received) {
+                    exchange.wanting = true
+                    ctx.read()
+                }
+            },
+            // A collection that ends before the body does leaves a connection that is in the middle of a response.
+            ended = { complete -> if (!complete) ctx.executor().onLoop { if (current === exchange && !exchange.received) end() } },
+        )
+        exchange.early.forEach(inbound::offer)
+        exchange.early.clear()
+        exchange.body = inbound
+        exchange.response.complete(response(head, Content.Stream(HttpUtil.getContentLength(head, -1L).takeIf { it >= 0 }, inbound.chunks)))
+    }
+
+    /** The connection is free when the request is all sent and the response is all here. */
+    private fun release(exchange: Exchange) {
+        if (current !== exchange || !exchange.sent || !exchange.received) return
+        current = null
+        val head = exchange.head
+        if (exchange.reusable && head != null && HttpUtil.isKeepAlive(head) && channel.isActive) {
+            idle.addFirst(this)
+            // It is read while it waits: that is how a server that closes it is seen.
+            ctx.read()
+        } else {
+            end()
+        }
+    }
+
+    private fun fail(exchange: Exchange, failure: ConnectionFailed) {
+        exchange.response.completeExceptionally(failure)
+        exchange.body?.end(failure)
+        end()
+    }
+
+    private fun end() {
+        ctx.close()
+    }
+
+    override fun channelInactive(ctx: ChannelHandlerContext) {
+        idle.remove(this)
+        current?.let { exchange ->
+            val failure = ConnectionFailed(
+                if (exchange.head == null) "The connection ended before the response began" else "The connection ended before the response did",
+                exchange.notSent,
+            )
+            exchange.response.completeExceptionally(failure)
+            exchange.body?.end(failure)
+        }
+        current = null
+        ctx.fireChannelInactive()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun exceptionCaught(ctx: ChannelHandlerContext, cause: Throwable) {
+        current?.let { if (it.notSent == null) it.notSent = cause }
+        ctx.close()
+    }
+}

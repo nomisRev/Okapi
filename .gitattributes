@@ -1,0 +1,2 @@
+# A batch file read by cmd.exe keeps its Windows line endings on every machine.
+*.bat text eol=crlf

@@ -1,0 +1,188 @@
+package http.jwt
+
+import arrow.core.raise.Raise
+import arrow.core.raise.ensure
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.SerializationStrategy
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.serializer
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+
+/** Why a token is refused. */
+sealed interface JwtProblem {
+    /** Not three parts of base64url, or not JSON where JSON is expected. */
+    data object Malformed : JwtProblem
+
+    /** The algorithm of the token is not one that its key verifies. This is also the answer to `none`. */
+    data class AlgorithmNotAllowed(val algorithm: String?) : JwtProblem
+
+    data class UnknownKey(val kid: String?) : JwtProblem
+
+    data object BadSignature : JwtProblem
+
+    data class Expired(val at: Instant) : JwtProblem
+
+    data class NotYetValid(val from: Instant) : JwtProblem
+
+    data class WrongIssuer(val issuer: String?) : JwtProblem
+
+    data class WrongAudience(val audience: List<String>) : JwtProblem
+
+    /** The `typ` of the header is not the one that the verifier asks for. */
+    data class WrongType(val type: String?) : JwtProblem
+
+    /** The signature is right, and the claims are not the ones of the expected class. */
+    data class WrongClaims(val reason: String) : JwtProblem
+
+    /**
+     * The keys of the issuer cannot be read, and none are known from before. This says nothing about the token:
+     * an API answers it as a service that is not available, and not as a caller that is not let in.
+     */
+    data class KeysUnavailable(val reason: String) : JwtProblem
+}
+
+private class Signed(val header: JsonObject, val payload: ByteArray)
+
+private suspend fun Raise<JwtProblem>.signed(token: String, keys: KeySource): Signed {
+    val parts = token.split('.')
+    ensure(parts.size == 3) { JwtProblem.Malformed }
+    val (header, signature) = try {
+        parser.parseToJsonElement(base64.decode(parts[0]).decodeToString()).jsonObject to base64.decode(parts[2])
+    } catch (_: IllegalArgumentException) {
+        raise(JwtProblem.Malformed)
+    }
+    val algorithm = algorithm(header.string("alg")) ?: raise(JwtProblem.AlgorithmNotAllowed(header.string("alg") ?: header["alg"]?.toString()))
+    // An extension that must be understood, and this library understands none (RFC 7515, 4.1.11).
+    ensure("crit" !in header) { JwtProblem.Malformed }
+    ensure(header["kid"].let { it == null || (it is JsonPrimitive && it.isString) }) { JwtProblem.Malformed }
+    val kid = header.string("kid")
+    val candidates = keys.find(kid)
+    ensure(candidates.isNotEmpty()) { JwtProblem.UnknownKey(kid) }
+    val verifiers = candidates.mapNotNull { it.verifiers[algorithm] }
+    ensure(verifiers.isNotEmpty()) { JwtProblem.AlgorithmNotAllowed(algorithm.name) }
+    val bytes = "${parts[0]}.${parts[1]}".encodeToByteArray()
+    ensure(verifiers.any { it.accepts(bytes, signature) }) { JwtProblem.BadSignature }
+    val payload = try {
+        base64.decode(parts[1])
+    } catch (_: IllegalArgumentException) {
+        raise(JwtProblem.Malformed)
+    }
+    return Signed(header, payload)
+}
+
+/**
+ * The payload of a compact JWS that one of these keys signed, and nothing about what the payload says.
+ * A JWT is such a payload with claims: [JwtVerifier] reads those.
+ */
+context(raise: Raise<JwtProblem>)
+suspend fun KeySource.payload(token: String): ByteArray = raise.signed(token, this).payload
+
+// `application/jwt` and `JWT` are the same type (RFC 7515, 4.1.9).
+private fun String.mediaType(): String = lowercase().removePrefix("application/")
+
+/**
+ * Reads a token into claims of type [C]: the signature first, and then what the token says about itself.
+ *
+ * A claim that the class [C] has without a default is a claim that a token must have:
+ * `class Claims(val sub: String, val exp: Long)` refuses a token that does not expire.
+ */
+class JwtVerifier<C> internal constructor(
+    private val claims: DeserializationStrategy<C>,
+    private val keys: KeySource,
+    private val issuer: String?,
+    private val audience: String?,
+    private val type: String?,
+    private val leeway: Duration,
+    private val clock: Clock,
+) {
+    /** The claims of [token], or the reason why it is refused. */
+    context(raise: Raise<JwtProblem>)
+    suspend fun verify(token: String): C = raise.verified(token)
+
+    private suspend fun Raise<JwtProblem>.verified(token: String): C {
+        val signed = signed(token, keys)
+        if (type != null) ensure(signed.header.string("typ")?.mediaType() == type.mediaType()) { JwtProblem.WrongType(signed.header.string("typ")) }
+        val payload = try {
+            parser.parseToJsonElement(signed.payload.decodeToString()).jsonObject
+        } catch (_: IllegalArgumentException) {
+            raise(JwtProblem.Malformed)
+        }
+
+        // A time is a number of seconds, and it can have a fraction (RFC 7519, 2). One that is there and is not a number is not skipped.
+        fun time(name: String): Instant? {
+            val claim = payload[name]?.takeIf { it !is JsonNull } ?: return null
+            val seconds = (claim as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.takeIf { it.isFinite() } ?: raise(JwtProblem.Malformed)
+            return Instant.fromEpochMilliseconds((seconds * 1000).toLong())
+        }
+        val now = clock.now()
+        time("exp")?.let { ensure(now < it + leeway) { JwtProblem.Expired(it) } }
+        time("nbf")?.let { ensure(now >= it - leeway) { JwtProblem.NotYetValid(it) } }
+        if (issuer != null) ensure(payload.string("iss") == issuer) { JwtProblem.WrongIssuer(payload.string("iss")) }
+        if (audience != null) {
+            // One audience is a string, and more than one are an array (RFC 7519, 4.1.3).
+            val audiences = when (val aud = payload["aud"]) {
+                is JsonArray -> aud.mapNotNull { (it as? JsonPrimitive)?.takeIf { one -> one.isString }?.content }
+                is JsonPrimitive -> listOfNotNull(aud.takeIf { it.isString }?.content)
+                else -> emptyList()
+            }
+            ensure(audience in audiences) { JwtProblem.WrongAudience(audiences) }
+        }
+        return try {
+            parser.decodeFromJsonElement(claims, payload)
+        } catch (e: SerializationException) {
+            raise(JwtProblem.WrongClaims(e.message.orEmpty()))
+        }
+    }
+}
+
+object Jwt {
+    /**
+     * A verifier of the tokens of one issuer: `Jwt.verifier<Claims>(keys, issuer = "https://id.example.com", audience = "api")`.
+     *
+     * A token that has `exp` or `nbf` is checked against the [clock], and a clock that is off by [leeway] is not a reason to refuse.
+     * [issuer] and [audience] are checked when they are given. [type] is the `typ` that a token must say,
+     * such as `at+jwt` for an access token (RFC 9068): a token for one purpose is then not taken for another.
+     */
+    inline fun <reified C> verifier(
+        keys: KeySource,
+        issuer: String? = null,
+        audience: String? = null,
+        type: String? = null,
+        leeway: Duration = 30.seconds,
+        clock: Clock = Clock.System,
+    ): JwtVerifier<C> = verifier(serializer<C>(), keys, issuer, audience, type, leeway, clock)
+
+    fun <C> verifier(
+        claims: DeserializationStrategy<C>,
+        keys: KeySource,
+        issuer: String? = null,
+        audience: String? = null,
+        type: String? = null,
+        leeway: Duration = 30.seconds,
+        clock: Clock = Clock.System,
+    ): JwtVerifier<C> = JwtVerifier(claims, keys, issuer, audience, type, leeway, clock)
+
+    /** A token of our own: [claims] signed with [key]. The header says the algorithm and the `kid` of the key, and [type]. */
+    suspend inline fun <reified C> sign(claims: C, key: SigningKey, type: String = "JWT"): String = sign(serializer<C>(), claims, key, type)
+
+    suspend fun <C> sign(serializer: SerializationStrategy<C>, claims: C, key: SigningKey, type: String = "JWT"): String {
+        val header = buildJsonObject {
+            put("alg", key.algorithm.name)
+            put("typ", type)
+            key.kid?.let { put("kid", it) }
+        }
+        val signed = base64.encode(header.toString().encodeToByteArray()) + "." + base64.encode(parser.encodeToString(serializer, claims).encodeToByteArray())
+        return signed + "." + base64.encode(key.generator.get().generateSignature(signed.encodeToByteArray()))
+    }
+}

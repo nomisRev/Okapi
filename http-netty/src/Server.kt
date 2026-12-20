@@ -1,0 +1,481 @@
+package http.netty
+
+import arrow.fx.coroutines.ResourceScope
+import http.Connection
+import http.Port
+import http.Scheme
+import http.Status
+import http.ConnectionFailed
+import http.Content
+import http.HttpHandler
+import http.Method
+import http.Request
+import http.Response
+import http.Server
+import http.framing
+import http.originOrNull
+import http.requestOrNull
+import io.netty.bootstrap.ServerBootstrap
+import io.netty.buffer.Unpooled
+import io.netty.channel.Channel
+import io.netty.channel.ChannelFutureListener
+import io.netty.channel.ChannelHandlerContext
+import io.netty.channel.ChannelInboundHandlerAdapter
+import io.netty.channel.ChannelInitializer
+import io.netty.channel.ChannelOption
+import io.netty.channel.EventLoopGroup
+import io.netty.channel.MultiThreadIoEventLoopGroup
+import io.netty.channel.group.ChannelGroup
+import io.netty.channel.group.DefaultChannelGroup
+import io.netty.channel.nio.NioIoHandler
+import io.netty.channel.socket.SocketChannel
+import io.netty.channel.socket.nio.NioServerSocketChannel
+import io.netty.handler.codec.TooLongFrameException
+import io.netty.handler.codec.http.DefaultFullHttpResponse
+import io.netty.handler.codec.http.DefaultHttpContent
+import io.netty.handler.codec.http.DefaultHttpHeaders
+import io.netty.handler.codec.http.DefaultHttpResponse
+import io.netty.handler.codec.http.EmptyHttpHeaders
+import io.netty.handler.codec.http.HttpContent
+import io.netty.handler.codec.http.HttpHeaderNames
+import io.netty.handler.codec.http.HttpHeaderValues
+import io.netty.handler.codec.http.HttpMethod
+import io.netty.handler.codec.http.HttpRequest
+import io.netty.handler.codec.http.HttpResponseStatus
+import io.netty.handler.codec.http.HttpServerCodec
+import io.netty.handler.codec.http.HttpServerExpectContinueHandler
+import io.netty.handler.codec.http.HttpUtil
+import io.netty.handler.codec.http.HttpVersion
+import io.netty.handler.codec.http.LastHttpContent
+import io.netty.handler.codec.http.TooLongHttpHeaderException
+import io.netty.handler.codec.http.TooLongHttpLineException
+import io.netty.util.ReferenceCountUtil
+import io.netty.util.concurrent.GlobalEventExecutor
+import java.net.InetSocketAddress
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableJob
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.bytestring.ByteString
+
+/** What is left of a request that was answered before it was read is read and dropped, up to this. Past it the connection ends. */
+private const val DROPPED_AT_MOST = 1L shl 20
+
+/**
+ * Serves [handler] over HTTP/1.1, until the scope ends.
+ *
+ * An exchange is one coroutine: it calls [handler], and then it collects the stream of the response.
+ * It runs on the thread of its connection, so a handler that blocks holds up the other connections of that thread:
+ * give a dispatcher in [context] for handlers that block. A [kotlinx.coroutines.CoroutineExceptionHandler] in [context]
+ * is told what a handler failed with: the client is told 500.
+ *
+ * A client that goes away cancels its exchange. Where the scope ends, the server takes no new connection,
+ * waits [grace] for the exchanges it is in, and cancels the ones that are left.
+ *
+ * @param port `null` for any port that is free: [Server.port] says which.
+ */
+suspend fun ResourceScope.nettyServer(
+    handler: HttpHandler,
+    port: Port? = null,
+    host: String = "0.0.0.0",
+    context: CoroutineContext = EmptyCoroutineContext,
+    grace: Duration = 5.seconds,
+): Server {
+    val listening = install({ Listening.start(handler, host, port?.number ?: 0, context) }) { server, _ -> server.stop(grace) }
+    return Server(Port(listening.port))
+}
+
+private class Listening(
+    private val group: EventLoopGroup,
+    private val acceptor: Channel,
+    private val connections: ChannelGroup,
+    private val exchanges: CompletableJob,
+    private val stopping: AtomicBoolean,
+) {
+    val port: Int get() = (acceptor.localAddress() as InetSocketAddress).port
+
+    suspend fun stop(grace: Duration) {
+        stopping.set(true)
+        acceptor.close().done()
+        for (channel in connections) channel.eventLoop().execute { channel.pipeline().get(ServerConnection::class.java)?.closeWhenIdle() }
+        withTimeoutOrNull(grace) { exchanges.children.toList().joinAll() }
+        exchanges.cancelAndJoin()
+        connections.close().done()
+        group.shutdownGracefully(0, 0, TimeUnit.SECONDS).done()
+    }
+
+    companion object {
+        suspend fun start(handler: HttpHandler, host: String, port: Int, context: CoroutineContext): Listening {
+            val group = MultiThreadIoEventLoopGroup(NioIoHandler.newFactory())
+            val connections = DefaultChannelGroup(GlobalEventExecutor.INSTANCE)
+            val exchanges = SupervisorJob()
+            val stopping = AtomicBoolean()
+            val bootstrap = ServerBootstrap().group(group)
+                .channel(NioServerSocketChannel::class.java)
+                // A connection is read when there is someone for what it brings: that is the backpressure of a body.
+                .childOption(ChannelOption.AUTO_READ, false)
+                .childOption(ChannelOption.TCP_NODELAY, true)
+                .childHandler(object : ChannelInitializer<SocketChannel>() {
+                    override fun initChannel(channel: SocketChannel) {
+                        connections.add(channel)
+                        channel.pipeline().addLast(HttpServerCodec(), HttpServerExpectContinueHandler(), ServerConnection(handler, exchanges, context, stopping))
+                    }
+                })
+            try {
+                val bound = bootstrap.bind(host, port)
+                bound.done()
+                return Listening(group, bound.channel(), connections, exchanges, stopping)
+            } catch (e: Throwable) {
+                group.shutdownGracefully(0, 0, TimeUnit.SECONDS)
+                throw e
+            }
+        }
+    }
+}
+
+/** A write that failed is a client that is gone. It ends the exchange, and it is nobody's failure. */
+private class Gone(cause: Throwable) : CancellationException("The client is gone") {
+    init {
+        initCause(cause)
+    }
+}
+
+/**
+ * One connection. Everything here runs on the event loop of the connection, but [answer] and [write]:
+ * they are the coroutine of an exchange, and they touch the connection only through Netty and [onLoop].
+ */
+internal class ServerConnection(
+    private val handler: HttpHandler,
+    private val exchanges: Job,
+    private val context: CoroutineContext,
+    private val stopping: AtomicBoolean,
+) : ChannelInboundHandlerAdapter() {
+    private lateinit var ctx: ChannelHandlerContext
+    private lateinit var scope: CoroutineScope
+
+    /** Without a dispatcher of its own a handler runs where its request was read, and begins at once. */
+    private val inline = context[ContinuationInterceptor] == null
+
+    private var current: Exchange? = null
+
+    /** What arrived for the next exchanges while this one is not over: [HttpRequest] and [Chunk]. */
+    private val later = ArrayDeque<Any>()
+    private var replaying = false
+
+    /** The connection is ending: nothing more is read or answered. */
+    private var over = false
+
+    private class Chunk(val bytes: ByteString, val last: Boolean)
+
+    private class Exchange(val head: HttpRequest, val request: Request) {
+        /** The chunks that arrived before the handler was called. */
+        val early = ArrayList<ByteString>()
+        var body: Inbound? = null
+        var dispatched = false
+        var job: Job? = null
+
+        /** The request is all here. */
+        var received = false
+
+        /** The response is all sent. */
+        var answered = false
+
+        /** The handler waits for a chunk. */
+        var wanting = false
+        var dropped = 0L
+
+        /** A short body of which the length is said is waited for, so that the handler gets it whole. */
+        val waitsForWhole: Boolean = !HttpUtil.isTransferEncodingChunked(head) && HttpUtil.getContentLength(head, -1L) in 0..WHOLE_AT_MOST
+    }
+
+    override fun handlerAdded(ctx: ChannelHandlerContext) {
+        this.ctx = ctx
+        val peer = (ctx.channel().remoteAddress() as? InetSocketAddress)?.let { peer -> peer.address?.hostAddress?.takeIf { Port.valid(peer.port) }?.let { Connection(it, Port(peer.port)) } }
+        scope = CoroutineScope(exchanges + ctx.executor().asCoroutineDispatcher() + (peer ?: EmptyCoroutineContext) + context)
+    }
+
+    override fun channelActive(ctx: ChannelHandlerContext) {
+        ctx.read()
+        ctx.fireChannelActive()
+    }
+
+    override fun channelRead(ctx: ChannelHandlerContext, message: Any) {
+        when (message) {
+            is HttpRequest -> accept(message)
+            is HttpContent -> {
+                val chunk = try {
+                    if (message.decoderResult().isFailure) null else Chunk(message.content().toByteString(), message is LastHttpContent)
+                } finally {
+                    message.release()
+                }
+                if (chunk == null) end() else accept(chunk)
+            }
+            else -> ReferenceCountUtil.release(message)
+        }
+    }
+
+    private fun accept(event: Any) {
+        if (over) return
+        // One exchange at a time, in the order of the requests. A client that does not wait for a response is made to.
+        if (later.isNotEmpty() || (event is HttpRequest && current != null)) later += event else process(event)
+    }
+
+    private fun process(event: Any) {
+        when (event) {
+            is HttpRequest -> begin(event)
+            is Chunk -> current?.let { take(it, event) }
+        }
+    }
+
+    private fun begin(head: HttpRequest) {
+        val failure = head.decoderResult().cause()
+        if (failure != null) {
+            return refuse(
+                when (failure) {
+                    is TooLongHttpLineException -> HttpResponseStatus.REQUEST_URI_TOO_LONG
+                    is TooLongHttpHeaderException -> HttpResponseStatus.REQUEST_HEADER_FIELDS_TOO_LARGE
+                    is TooLongFrameException -> HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE
+                    else -> HttpResponseStatus.BAD_REQUEST
+                },
+            )
+        }
+        val method = Method.entries.firstOrNull { it.name == head.method().name() } ?: return refuse(HttpResponseStatus.NOT_IMPLEMENTED)
+        val headers = head.headers().entries().map { it.key to it.value }
+        val hosts = head.headers().getAll(HttpHeaderNames.HOST)
+        val origin = when {
+            // TLS is not built yet, so a request came over http.
+            hosts.size == 1 -> originOrNull(Scheme.Http, hosts[0].trim()) ?: return refuse(HttpResponseStatus.BAD_REQUEST)
+            // HTTP/1.0 had no `Host`. A request of HTTP/1.1 says which host it is for, and says it once (RFC 9112, 3.2).
+            hosts.isEmpty() && !head.protocolVersion().isKeepAliveDefault -> null
+            else -> return refuse(HttpResponseStatus.BAD_REQUEST)
+        }
+        val request = requestOrNull(method, head.uri(), headers, origin = origin) ?: return refuse(HttpResponseStatus.BAD_REQUEST)
+        current = Exchange(head, request)
+    }
+
+    /** A request that this engine cannot read is not a request for the handler. */
+    private fun refuse(status: HttpResponseStatus) {
+        over = true
+        val response = DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, Unpooled.EMPTY_BUFFER)
+        response.headers().set(HttpHeaderNames.CONTENT_LENGTH, 0).set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE)
+        ctx.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE)
+    }
+
+    private fun take(exchange: Exchange, chunk: Chunk) {
+        val body = exchange.body
+        when {
+            exchange.answered -> {
+                exchange.dropped += chunk.bytes.size
+                if (exchange.dropped > DROPPED_AT_MOST) end() else if (chunk.last) next()
+            }
+            body == null -> {
+                if (chunk.bytes.size > 0) exchange.early += chunk.bytes
+                if (chunk.last) {
+                    exchange.received = true
+                    if (!exchange.dispatched) dispatch(exchange, whole(exchange.early))
+                }
+            }
+            else -> {
+                if (chunk.bytes.size > 0) {
+                    exchange.wanting = false
+                    body.offer(chunk.bytes)
+                }
+                if (chunk.last) {
+                    exchange.received = true
+                    body.end()
+                }
+            }
+        }
+    }
+
+    override fun channelReadComplete(ctx: ChannelHandlerContext) {
+        if (!over) settle()
+        ctx.fireChannelReadComplete()
+    }
+
+    /** After what a read brought: a request that is not whole is handed over as a stream, and the connection is read on when someone waits. */
+    private fun settle() {
+        val exchange = current
+        if (exchange != null && !exchange.dispatched && !exchange.waitsForWhole) dispatch(exchange, streamed(exchange))
+        if (over) return
+        val now = current
+        val read = when {
+            // Between two requests: the next one, or the end of the connection.
+            now == null -> true
+            !now.dispatched -> true
+            // While a request is answered the connection is read too. That is how a client that goes away is seen.
+            now.received -> later.isEmpty()
+            else -> now.wanting || now.answered
+        }
+        if (read) ctx.read()
+    }
+
+    private fun streamed(exchange: Exchange): Content {
+        val inbound = Inbound(ctx.executor(), more = {
+            if (current === exchange && !exchange.received && !over) {
+                exchange.wanting = true
+                ctx.read()
+            }
+        })
+        exchange.early.forEach(inbound::offer)
+        exchange.early.clear()
+        exchange.body = inbound
+        return Content.Stream(HttpUtil.getContentLength(exchange.head, -1L).takeIf { it >= 0 }, inbound.chunks)
+    }
+
+    private fun dispatch(exchange: Exchange, body: Content) {
+        exchange.dispatched = true
+        val request = if (body === Content.Empty) exchange.request else exchange.request.copy(body = body)
+        exchange.job = scope.launch(start = if (inline) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) { answer(exchange, request) }
+    }
+
+    private suspend fun answer(exchange: Exchange, request: Request) {
+        var failure: Throwable? = null
+        try {
+            val response = try {
+                handler(request)
+            } catch (e: Throwable) {
+                // A cancellation that is not the exchange's own is a failure of the handler: a timeout it set, for one.
+                if (e is CancellationException) currentCoroutineContext().ensureActive()
+                failure = e
+                Response(Status.InternalServerError)
+            }
+            val keep = write(exchange, response)
+            ctx.executor().onLoop { finished(exchange, keep) }
+        } catch (e: Throwable) {
+            // A response that was begun cannot be taken back. The connection ends, and that is how the client knows.
+            ctx.close()
+            if (e is CancellationException && !currentCoroutineContext().isActive) throw e
+            if (e !is Gone && failure == null) failure = e
+        }
+        // To the scope: the handler in the context of the server, or the one of the thread.
+        failure?.let { throw if (it is CancellationException) IllegalStateException("The handler was cancelled, and not by its exchange", it) else it }
+    }
+
+    /** `true` when the connection can take another request after this response. */
+    private suspend fun write(exchange: Exchange, response: Response): Boolean {
+        val channel = ctx.channel()
+        val head = exchange.head
+        val status = HttpResponseStatus.valueOf(response.status.code)
+        val headers = DefaultHttpHeaders()
+        for ((name, value) in response.headers) if (!framing(name)) headers.add(name, value)
+        var keep = HttpUtil.isKeepAlive(head) && !stopping.get()
+        // To HEAD, and with these statuses, a response has no body, whatever the handler answered.
+        val bodiless = head.method() == HttpMethod.HEAD || response.status.bodiless
+        val body = response.body
+        val length: Long? = when (body) {
+            Content.Empty -> 0L
+            is Content.Bytes -> body.bytes.size.toLong()
+            is Content.Stream -> body.length
+        }
+        if (body is Content.Stream && !bodiless) {
+            when {
+                length != null -> headers.set(HttpHeaderNames.CONTENT_LENGTH, length)
+                head.protocolVersion().isKeepAliveDefault -> headers.set(HttpHeaderNames.TRANSFER_ENCODING, HttpHeaderValues.CHUNKED)
+                // HTTP/1.0 has no chunks: the body ends where the connection ends.
+                else -> keep = false
+            }
+            HttpUtil.setKeepAlive(headers, HttpVersion.HTTP_1_1, keep)
+            // The head goes out before the first chunk: a client of events waits for it.
+            channel.writeAndFlush(DefaultHttpResponse(HttpVersion.HTTP_1_1, status, headers)).sent()
+            var written = 0L
+            body.chunks.collect { chunk ->
+                if (chunk.size > 0) {
+                    written += chunk.size
+                    check(length == null || written <= length) { "The stream of the response is longer than the $length bytes it said." }
+                    // The next chunk is asked for when this one is on the connection: a slow client is a slow stream.
+                    channel.writeAndFlush(DefaultHttpContent(chunk.asByteBuf())).sent()
+                }
+            }
+            check(length == null || written == length) { "The stream of the response ended after $written of the $length bytes it said." }
+            channel.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT).sent()
+        } else {
+            // To HEAD the length is the one the body would have.
+            // Not in a 1xx and not in a 204, which have no body to have a length of (RFC 9110, 8.6). A 304 says the length of what it stands for.
+            if (length != null && response.status.kind != Status.Kind.Informational && response.status != Status.NoContent) headers.set(HttpHeaderNames.CONTENT_LENGTH, length)
+            HttpUtil.setKeepAlive(headers, HttpVersion.HTTP_1_1, keep)
+            val content = if (body is Content.Bytes && !bodiless) body.bytes.asByteBuf() else Unpooled.EMPTY_BUFFER
+            channel.writeAndFlush(DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, content, headers, EmptyHttpHeaders.INSTANCE)).sent()
+        }
+        return keep
+    }
+
+    private suspend fun io.netty.channel.ChannelFuture.sent() {
+        try {
+            done()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            throw Gone(e)
+        }
+    }
+
+    private fun finished(exchange: Exchange, keep: Boolean) {
+        if (over) return
+        exchange.answered = true
+        exchange.body?.end(IllegalStateException("The request is gone: its response was sent."))
+        when {
+            !keep -> end()
+            exchange.received -> next()
+            // What is left of the request is dropped as it arrives: see `take`.
+            else -> ctx.read()
+        }
+    }
+
+    /** The exchange is over: what arrived meanwhile is next. It is a loop, so that a thousand requests in one read are not a thousand calls deep. */
+    private fun next() {
+        current = null
+        if (replaying) return
+        replaying = true
+        try {
+            while (later.isNotEmpty() && !over) {
+                if (later.first() is HttpRequest && current != null) break
+                process(later.removeFirst())
+            }
+        } finally {
+            replaying = false
+        }
+        if (!over) settle()
+    }
+
+    fun closeWhenIdle() {
+        if (current == null && later.isEmpty()) end()
+    }
+
+    private fun end() {
+        over = true
+        ctx.close()
+    }
+
+    override fun channelInactive(ctx: ChannelHandlerContext) {
+        over = true
+        current?.let { exchange ->
+            exchange.body?.end(ConnectionFailed("The connection ended before the request did"))
+            exchange.job?.cancel(CancellationException("The client is gone"))
+        }
+        later.clear()
+        ctx.fireChannelInactive()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun exceptionCaught(ctx: ChannelHandlerContext, cause: Throwable) {
+        ctx.close()
+    }
+}

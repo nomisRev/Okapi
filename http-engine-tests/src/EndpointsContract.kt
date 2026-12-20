@@ -1,0 +1,186 @@
+package http.engine
+
+import arrow.core.Either
+import arrow.core.raise.either
+import http.Authentication
+import http.Content
+import http.Endpoint
+import http.GeneratedApi
+import http.Header
+import http.HttpClient
+import http.HttpHandler
+import http.Method.GET
+import http.Method.POST
+import http.Method.PUT
+import http.Output
+import http.Pair
+import http.Parts
+import http.Path
+import http.Query
+import http.Request
+import http.Security
+import http.Status
+import http.Triple
+import http.case
+import http.client
+import http.decodeToString
+import http.default
+import http.div
+import http.invoke
+import http.json
+import http.lines
+import http.ok
+import http.oneOf
+import http.only
+import http.optional
+import http.routes
+import http.secured
+import http.server
+import http.stream
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
+import kotlinx.serialization.Serializable
+
+/**
+ * Endpoints over an engine: the client of the server of a function is that function, with an engine between them too.
+ * In memory there is none, and the same tests run there: an engine adds nothing to what an endpoint means.
+ */
+abstract class EndpointsContract {
+    /** Serves [handler], and gives [block] a client for it. */
+    abstract suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A
+
+    @Serializable
+    data class User(val id: Int, val name: String)
+
+    @Serializable
+    data class Missing(val id: Int)
+
+    enum class Refusal { Unauthorized, Forbidden }
+
+    private val rename = Endpoint(
+        PUT, "users" / Path.int("id") / "name",
+        case(Status.Ok, Parts.Pair(json<User>(), Header.string("ETag"))),
+        case(Status.NotFound, json<Missing>()),
+    ) { id ->
+        Parts.Triple(id, Header.string("If-Match").optional(), json<String>())
+    }
+
+    private val search = Endpoint(GET, "users", ok(json<List<User>>())) {
+        Parts.Triple(Query.string("name"), Query.int("page").default(1), Header.string("X-Tag").list())
+    }
+
+    private val changes = Endpoint(GET, "users/changes", ok(json.lines<User>()))
+
+    private val upload = Endpoint(PUT, "files" / Path.string("name"), ok(json<Long>())) { name -> Parts.Pair(name, stream()) }
+
+    private val import = Endpoint(POST, "users/import", ok(json<Int>())) { json<List<User>>().limit(1024) }
+
+    @OptIn(GeneratedApi::class)
+    private val refusal: Output<Refusal> = oneOf(listOf(only(case(Status.Unauthorized), Refusal.Unauthorized), only(case(Status.Forbidden), Refusal.Forbidden))) { it.ordinal }
+
+    private val me = Endpoint(GET, "me", ok(json<String>()), refusal).secured(Security.bearer())
+
+    @Test
+    fun `the client of the server of a function is that function`() = live {
+        val server = routes(rename.server { (id, ifMatch, name) -> if (id == 7) User(id, name) to "after ${ifMatch ?: "nothing"}" else raise(Missing(id)) })
+        served(server) { http ->
+            val call = rename.client(http)
+            suspend fun renamed(id: Int, ifMatch: String?, name: String): Either<Missing, Pair<User, String>> = either { call(Triple(id, ifMatch, name)) }
+            assertEquals(Either.Right(User(7, "Ada Lovelace ✓") to "after v1"), renamed(7, "v1", "Ada Lovelace ✓"))
+            assertEquals(Either.Right(User(7, "Ada") to "after nothing"), renamed(7, null, "Ada"))
+            assertEquals(Either.Left(Missing(8)), renamed(8, null, "Ada"))
+        }
+    }
+
+    @Test
+    fun `a query and a header that is a list arrive as they were given`() = live {
+        val server = routes(search.server { (name, page, tags) -> listOf(User(page, name), User(tags.size, tags.joinToString("+"))) })
+        served(server) { http ->
+            val call = search.client(http)
+            assertEquals(listOf(User(1, "ad a & b=c"), User(2, "x+y")), call(Triple("ad a & b=c", 1, listOf("x", "y"))))
+            assertEquals(listOf(User(3, "é"), User(0, "")), call(Triple("é", 3, emptyList())))
+        }
+    }
+
+    @Test
+    fun `a stream of values arrives while it is produced`() = live {
+        val read = CompletableDeferred<Unit>()
+        val server = routes(changes.server {
+            flow {
+                emit(User(1, "first"))
+                // The second value is not made before the client has read the first one.
+                read.await()
+                emit(User(2, "second"))
+            }
+        })
+        served(server) { http ->
+            val call = changes.client(http)
+            val seen = ArrayList<User>()
+            call { users ->
+                users.collect {
+                    seen += it
+                    read.complete(Unit)
+                }
+            }
+            assertEquals(listOf(User(1, "first"), User(2, "second")), seen)
+        }
+    }
+
+    @Test
+    fun `a stream of bytes is an upload`() = live {
+        val chunks = List(300) { bytes(1000, seed = it) }
+        val server = routes(upload.server { (name, bytes) ->
+            var size = name.length.toLong()
+            bytes.collect { size += it.size }
+            size
+        })
+        served(server) { http -> assertEquals(300_005L, upload.client(http)("a.bin" to chunks.asFlow())) }
+    }
+
+    @Test
+    fun `a secured endpoint lets in who its authentication lets in`() = live {
+        val letIn = Authentication(Security.bearer(), unauthenticated = { Refusal.Unauthorized }) { token -> if (token == "open sesame") "ada" else raise(Refusal.Unauthorized) }
+        served(routes(me.server(letIn) { who -> who })) { http ->
+            suspend fun whoIs(token: String): Either<Refusal, String> {
+                val call = me.client(http) { token }
+                return either { call() }
+            }
+            assertEquals(Either.Right("ada"), whoIs("open sesame"))
+            assertEquals(Either.Left(Refusal.Unauthorized), whoIs("let me in"))
+        }
+    }
+
+    @Test
+    fun `a body over its limit is refused and the server goes on`() = live {
+        served(routes(import.server { it.size })) { http ->
+            val call = import.client(http)
+            val large = "[" + (1..2000).joinToString(",") { """{"id":$it,"name":"user $it"}""" } + "]"
+            val json = listOf("Content-Type" to "application/json")
+            // With its length said, the body is refused before a byte of it is read.
+            assertEquals(Status.ContentTooLarge, http(Request(POST, listOf("users", "import"), headers = json, body = Content(large))).status)
+            assertEquals(2, call(listOf(User(1, "a"), User(2, "b"))))
+            // Without, it is read up to the limit.
+            val pieces = large.chunked(1000).map { Content(it) }.asFlow()
+            val streamed = Content(flow { pieces.collect { piece -> emit((piece as Content.Bytes).bytes) } })
+            assertEquals(Status.ContentTooLarge, http(Request(POST, listOf("users", "import"), headers = json, body = streamed)).status)
+            assertEquals(1, call(listOf(User(1, "a"))))
+        }
+    }
+
+    @Test
+    fun `a request that cannot be read is told why`() = live {
+        served(routes(search.server { emptyList() }, rename.server { raise(Missing(0)) })) { http ->
+            val unreadable = http(Request(GET, listOf("users"), query = listOf("page" to "two")))
+            assertEquals(Status.BadRequest, unreadable.status)
+            val why = unreadable.body.decodeToString()
+            assertTrue("query 'name'" in why && "query 'page'" in why, why)
+            assertEquals(Status.NotFound, http(Request(PUT, listOf("users", "seven", "name"))).status)
+            assertEquals(Status.NotFound, http(Request(GET, listOf("nowhere"))).status)
+        }
+    }
+}

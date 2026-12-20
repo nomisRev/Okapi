@@ -1,0 +1,133 @@
+package http
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.io.bytestring.ByteString
+import kotlinx.io.bytestring.ByteStringBuilder
+import kotlinx.io.bytestring.append
+import kotlinx.io.bytestring.decodeToString
+import kotlinx.io.bytestring.encodeToByteString
+import kotlinx.io.bytestring.indexOf
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.serializer
+
+// A body that is not read whole is a flow: of bytes, or of the elements that a framing makes of them.
+//
+// A flow is read after the function that returned it. So for a stream that a handler answers with:
+// an error is raised before the flow is returned, and a failure inside it ends the connection.
+// And for a stream that a handler reads: it is the request, and it is gone when the response is sent.
+
+/** A body as a flow of [A]: a media type, and the framing in both directions. */
+internal class Streamed<A>(
+    private val mediaType: String,
+    private val encode: (Flow<A>) -> Flow<ByteString>,
+    private val decode: (Flow<ByteString>) -> Flow<A>,
+) : Part<Flow<A>, Anywhere> {
+    override val docs: List<Doc> get() = listOf(Doc(In.Body, "body", mediaType, true, listOf(mediaType), streamed = true))
+
+    /** No body is the stream without an element. */
+    override fun read(message: Incoming): Flow<A> {
+        unexpectedMediaType(message.headers, listOf(mediaType))?.let { throw Rejected(listOf(it)) }
+        val refused = message.refused
+        // Only what the framing refuses is a problem of the message: what the collector throws is not caught here.
+        return decode(message.body.chunks()).catch { e ->
+            throw if (e is IllegalArgumentException) refused(listOf(Problem(In.Body, "body", false, e.message ?: "invalid"))) else e
+        }
+    }
+
+    override fun write(value: Flow<A>, message: Outgoing) {
+        message.headers += CONTENT_TYPE to mediaType
+        message.body = Content.Stream(null, encode(value))
+    }
+}
+
+/**
+ * A body as the bytes that arrive, cut where the network cut them: a file, a download, an upload.
+ * `Endpoint(PUT, "files" / Path.string("name"), noContent()) { name -> Parts.Pair(name, stream()) }`.
+ */
+fun stream(mediaType: String = "application/octet-stream"): Part<Flow<ByteString>, Anywhere> = Streamed(mediaType, { it }, { it })
+
+private const val NEWLINE = '\n'.code.toByte()
+
+/**
+ * The lines of a stream, without their end: `\n`, or `\r\n`.
+ * The cut is made on bytes, and the byte of `\n` is never a part of another character in UTF-8:
+ * a character that the network cut in two is whole again before it is decoded.
+ * A line of more than [limit] bytes is refused, so that a stream without a line end is not read into memory.
+ */
+internal fun Flow<ByteString>.splitLines(limit: Long = Body.DEFAULT_LIMIT): Flow<String> = flow {
+    var rest = ByteStringBuilder()
+    fun line(): String = rest.toByteString().decodeToString().removeSuffix("\r").also { rest = ByteStringBuilder() }
+    collect { chunk ->
+        var start = 0
+        while (true) {
+            val end = chunk.indexOf(NEWLINE, start)
+            val upTo = if (end < 0) chunk.size else end
+            require(rest.size + (upTo - start).toLong() <= limit) { "a line is longer than $limit bytes" }
+            if (upTo > start) rest.append(chunk.substring(start, upTo))
+            if (end < 0) break
+            emit(line())
+            start = end + 1
+        }
+    }
+    if (rest.size > 0) emit(line())
+}
+
+/** The events of `text/event-stream`: the `data` lines up to an empty line, joined by `\n`. A line that starts with `:` is a comment. */
+internal fun Flow<ByteString>.splitEvents(limit: Long = Body.DEFAULT_LIMIT): Flow<String> = flow {
+    val data = ArrayList<String>()
+    var size = 0L
+    splitLines(limit).collect { line ->
+        when {
+            line.isEmpty() -> if (data.isNotEmpty()) {
+                emit(data.joinToString("\n"))
+                data.clear()
+                size = 0
+            }
+            line.startsWith("data") && (line.length == 4 || line[4] == ':') -> {
+                size += line.length
+                require(size <= limit) { "an event is longer than $limit bytes" }
+                data += line.drop(5).removePrefix(" ")
+            }
+        }
+    }
+}
+
+/**
+ * The values of this format as the lines of a stream: `ok(json.lines<Token>())` is a `Flow<Token>` on both sides.
+ * It is `application/x-ndjson` unless [mediaType] says another name for it.
+ */
+inline fun <reified A> TextFormat.lines(mediaType: String = "application/x-ndjson"): Part<Flow<A>, Anywhere> =
+    lines(text.serializersModule.serializer<A>(), mediaType)
+
+fun <A> TextFormat.lines(serializer: KSerializer<A>, mediaType: String = "application/x-ndjson"): Part<Flow<A>, Anywhere> = Streamed(
+    mediaType,
+    { values ->
+        values.map { value ->
+            val line = text.encodeToString(serializer, value)
+            check('\n' !in line) { "A value on a line cannot have a line break in it: this format prints one. Is it printing prettily?" }
+            (line + "\n").encodeToByteString()
+        }
+    },
+    { chunks -> chunks.splitLines().mapNotBlank { text.decodeFromString(serializer, it) } },
+)
+
+/**
+ * The values of this format as server-sent events: `ok(json.events<Price>())` is a `Flow<Price>` on both sides,
+ * and a browser reads it with `EventSource`. Each value is the `data` of one event.
+ */
+inline fun <reified A> TextFormat.events(): Part<Flow<A>, Anywhere> = events(text.serializersModule.serializer<A>())
+
+fun <A> TextFormat.events(serializer: KSerializer<A>): Part<Flow<A>, Anywhere> = Streamed(
+    "text/event-stream",
+    { values ->
+        values.map { value ->
+            (text.encodeToString(serializer, value).lineSequence().joinToString("") { "data: $it\n" } + "\n").encodeToByteString()
+        }
+    },
+    { chunks -> chunks.splitEvents().map { text.decodeFromString(serializer, it) } },
+)
+
+private fun <A> Flow<String>.mapNotBlank(transform: (String) -> A): Flow<A> = flow { collect { if (it.isNotBlank()) emit(transform(it)) } }

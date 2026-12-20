@@ -1,0 +1,11 @@
+modules:
+  - example
+  - experiments/coroutines
+  - http
+  - http-checker
+  - http-engine-tests
+  - http-fetch
+  - http-fetch-live
+  - http-jwt
+  - http-ksp
+  - http-netty

@@ -1,0 +1,18 @@
+# The engine of the JVM: a server and a client on Netty, and on nothing else.
+product:
+  type: jvm/lib
+
+dependencies:
+  - ../http: exported
+  # A server and a client are held by a scope, and are closed where the scope ends.
+  - io.arrow-kt:arrow-fx-coroutines:2.3.0: exported
+  - io.netty:netty-codec-http:4.2.22.Final
+
+test-dependencies:
+  - ../http-engine-tests
+
+settings:
+  kotlin:
+    version: 2.5.0
+    # `[a, b]` for a list or a set. Experimental in 2.5.0, and it leaves the binaries as they are: they are not pre-release.
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals"]

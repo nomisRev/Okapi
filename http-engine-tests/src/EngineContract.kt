@@ -1,0 +1,500 @@
+package http.engine
+
+import http.Connection
+import http.ConnectionFailed
+import http.Content
+import http.HttpClient
+import http.HttpHandler
+import http.Method
+import http.Method.GET
+import http.Method.HEAD
+import http.Method.POST
+import http.Method.PUT
+import http.Origin
+import http.Port
+import http.Request
+import http.Response
+import http.Scheme
+import http.Status
+import http.Values
+import http.chunks
+import http.connection
+import http.decodeToString
+import http.discard
+import http.toByteString
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestResult
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.io.bytestring.ByteString
+import kotlinx.io.bytestring.decodeToString
+import kotlinx.io.bytestring.encodeToByteString
+
+/** An engine does not live in the virtual time of `runTest`: its timers and its threads are real. So is a test of it. */
+internal fun live(block: suspend CoroutineScope.() -> Unit): TestResult = runTest(timeout = 90.seconds) {
+    withContext(Dispatchers.Default) { withTimeout(60.seconds) { block() } }
+}
+
+/** The values of a header, whether they came as one header each or as one header with a comma between them. */
+internal fun Values.listed(name: String): List<String> =
+    filter { it.first.equals(name, ignoreCase = true) }.flatMap { it.second.split(',') }.map { it.trim() }
+
+internal fun bytes(size: Int, seed: Int = 0): ByteString = ByteString(ByteArray(size) { (it * 31 + seed).toByte() })
+
+/**
+ * What every engine does. An engine runs these tests on itself: it says how a handler is served and called, and that is all it says.
+ * The tests do not know whether there is a network between the client and the server.
+ */
+abstract class EngineContract {
+    /**
+     * Serves [handler] with the server of the engine, and gives [block] the client of the engine for that server.
+     * [context] is for the server.
+     */
+    abstract suspend fun <A> served(handler: HttpHandler, context: CoroutineContext = EmptyCoroutineContext, block: suspend (HttpClient) -> A): A
+
+    @Test
+    fun `a request arrives as it was sent`() = live {
+        val sent = Request(
+            PUT,
+            listOf("users", "a b", "é✓", "x/y", "100%", ""),
+            listOf("tag" to "a", "tag" to "b&c=d", "q" to "1+1 = 2", "empty" to ""),
+            listOf("X-Trace" to "t1", "Content-Type" to "text/plain"),
+            Content("héllo"),
+        )
+        val seen = CompletableDeferred<Pair<Request, String>>()
+        served({ request ->
+            seen.complete(request to request.body.decodeToString())
+            Response(Status.NoContent)
+        }) { http -> assertEquals(Status.NoContent, http(sent).status) }
+        val (request, body) = seen.await()
+        assertEquals(sent.method, request.method)
+        assertEquals(sent.path, request.path)
+        assertEquals(sent.query, request.query)
+        assertEquals(listOf("t1"), request.headers.listed("x-trace"))
+        assertEquals(listOf("text/plain"), request.headers.listed("content-type"))
+        assertEquals("héllo", body)
+    }
+
+    @Test
+    fun `a response arrives as it was sent`() = live {
+        val every = ByteString(ByteArray(1024) { it.toByte() })
+        served({ Response(Status.Created, listOf("Location" to "/users/1", "X-Trace" to "t2"), Content(every)) }) { http ->
+            val response = http(Request(POST, listOf("users"), body = Content("{}")))
+            assertEquals(Status.Created, response.status)
+            assertEquals(listOf("/users/1"), response.headers.listed("location"))
+            assertEquals(listOf("t2"), response.headers.listed("X-TRACE"))
+            assertEquals(every, response.body.toByteString())
+        }
+    }
+
+    @Test
+    fun `every method arrives and a response to HEAD has no body`() = live {
+        served({ request -> Response(Status.Ok, listOf("X-Method" to request.method.name), Content("a body")) }) { http ->
+            for (method in Method.entries) {
+                val response = http(Request(method, listOf("any")))
+                assertEquals(listOf(method.name), response.headers.listed("x-method"))
+                assertEquals(if (method == HEAD) "" else "a body", response.body.decodeToString(), "$method")
+            }
+        }
+    }
+
+    @Test
+    fun `a body of megabytes arrives whole in both directions`() = live {
+        val large = bytes(3 * 1024 * 1024, seed = 7)
+        served({ request -> Response(Status.Ok, body = Content(request.body.toByteString())) }) { http ->
+            assertEquals(large, http(Request(POST, listOf("echo"), body = Content(large))).body.toByteString())
+        }
+    }
+
+    @Test
+    fun `a stream arrives in its order in both directions`() = live {
+        val chunks = List(200) { bytes(1000, seed = it) }
+        val all = Content(chunks.asFlow()).toByteString()
+        val seen = CompletableDeferred<ByteString>()
+        served({ request ->
+            // A request is read before it is answered: a client sends all of it before it listens.
+            seen.complete(request.body.toByteString())
+            Response(Status.Ok, body = Content(chunks.asFlow()))
+        }) { http ->
+            assertEquals(all, http(Request(POST, listOf("stream"), body = Content(chunks.asFlow()))).body.toByteString())
+        }
+        assertEquals(all, seen.await())
+    }
+
+    @Test
+    fun `a stream is sent as it is produced`() = live {
+        val read = CompletableDeferred<Unit>()
+        served({
+            Response(Status.Ok, body = Content(flow {
+                emit("one\n".encodeToByteString())
+                // The second chunk is not made before the first one was read by the client.
+                read.await()
+                emit("two\n".encodeToByteString())
+            }))
+        }) { http ->
+            var text = ""
+            http.exchange(Request(GET, listOf("ticks"))) { response ->
+                response.body.chunks().collect {
+                    text += it.decodeToString()
+                    if (text == "one\n") read.complete(Unit)
+                }
+            }
+            assertEquals("one\ntwo\n", text)
+        }
+    }
+
+    @Test
+    fun `a reader that waits holds the writer back`() = live {
+        val chunk = bytes(64 * 1024)
+        val total = 1000
+        val produced = MutableStateFlow(0)
+        served({
+            Response(Status.Ok, body = Content(flow {
+                repeat(total) {
+                    produced.value = it + 1
+                    emit(chunk)
+                }
+            }))
+        }) { http ->
+            var held = -1
+            http.exchange(Request(GET, listOf("large"))) { response ->
+                response.body.chunks().take(1).collect {
+                    delay(500.milliseconds)
+                    held = produced.value
+                }
+            }
+            // 64 MB were on offer. What was produced while nobody read is what the buffers on the way hold, and no more.
+            assertTrue(held in 1 until total / 2, "$held of $total chunks were produced while the reader waited")
+        }
+    }
+
+    @Test
+    fun `a client that goes away cancels the handler`() = live {
+        val arrived = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        served({
+            arrived.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.complete(Unit)
+            }
+        }) { http ->
+            coroutineScope {
+                val call = launch { http(Request(GET, listOf("slow"))) }
+                arrived.await()
+                call.cancelAndJoin()
+                cancelled.await()
+            }
+        }
+    }
+
+    @Test
+    fun `a stream that its reader leaves is stopped`() = live {
+        val stopped = CompletableDeferred<Unit>()
+        served({
+            Response(Status.Ok, body = Content(flow {
+                try {
+                    while (true) {
+                        emit("tick\n".encodeToByteString())
+                        delay(10.milliseconds)
+                    }
+                } finally {
+                    stopped.complete(Unit)
+                }
+            }))
+        }) { http ->
+            var read = 0
+            http.exchange(Request(GET, listOf("ticks"))) { response -> response.body.chunks().take(3).collect { read++ } }
+            assertEquals(3, read)
+            stopped.await()
+        }
+    }
+
+    @Test
+    fun `a stream that its block does not read is given back when the block ends`() = live {
+        val stopped = CompletableDeferred<Unit>()
+        served({
+            Response(Status.Ok, body = Content(flow {
+                try {
+                    emit("tick\n".encodeToByteString())
+                    awaitCancellation()
+                } finally {
+                    stopped.complete(Unit)
+                }
+            }))
+        }) { http ->
+            // Nothing is collected in the block. Nobody waits for a timer: the server sees the client go when the block ends.
+            assertEquals(Status.Ok, http.exchange(Request(GET, listOf("ticks"))) { response -> response.status })
+            stopped.await()
+        }
+    }
+
+    @Test
+    fun `a stream that is carried out of its block is over`() = live {
+        val stopped = CompletableDeferred<Unit>()
+        served({
+            Response(Status.Ok, body = Content(flow {
+                try {
+                    emit("tick\n".encodeToByteString())
+                    awaitCancellation()
+                } finally {
+                    stopped.complete(Unit)
+                }
+            }))
+        }) { http ->
+            val carried = http.exchange(Request(GET, listOf("ticks"))) { response -> response.body }
+            // It holds no connection out here, and reading it says where the mistake is.
+            stopped.await()
+            val failure = assertFailsWith<IllegalStateException> { carried.toByteString() }
+            assertEquals("This stream was given to a block, and that block is over. The stream of a response is read inside its block.", failure.message)
+        }
+    }
+
+    @Test
+    fun `a block that is cancelled gives its stream back`() = live {
+        val stopped = CompletableDeferred<Unit>()
+        served({
+            Response(Status.Ok, body = Content(flow {
+                try {
+                    emit("tick\n".encodeToByteString())
+                    awaitCancellation()
+                } finally {
+                    stopped.complete(Unit)
+                }
+            }))
+        }) { http ->
+            coroutineScope {
+                val reading = CompletableDeferred<Unit>()
+                val call = launch {
+                    http.exchange(Request(GET, listOf("ticks"))) { response ->
+                        reading.complete(Unit)
+                        // The block has the response and waits, without reading it.
+                        awaitCancellation()
+                    }
+                }
+                reading.await()
+                call.cancelAndJoin()
+                stopped.await()
+            }
+        }
+    }
+
+    @Test
+    fun `a response that is asked for whole is read to its end`() = live {
+        val chunks = List(200) { bytes(1000, seed = it) }
+        served({ Response(Status.Ok, body = Content(chunks.asFlow())) }) { http ->
+            // The server sends it in pieces and does not say its length. The call returns when all of it is here.
+            val response = http(Request(GET, listOf("stream")))
+            assertTrue(response.body is Content.Bytes)
+            assertEquals(Content(chunks.asFlow()).toByteString(), response.body.toByteString())
+        }
+    }
+
+    @Test
+    fun `a streamed response that is let go of is given back at once`() = live {
+        val stopped = CompletableDeferred<Unit>()
+        served({
+            Response(Status.Ok, body = Content(flow {
+                try {
+                    emit("tick\n".encodeToByteString())
+                    awaitCancellation()
+                } finally {
+                    stopped.complete(Unit)
+                }
+            }))
+        }) { http ->
+            http.exchange(Request(GET, listOf("ticks"))) { response ->
+                // Not one byte is collected, and the end of the block is not waited for: the server sees the client go when it says so.
+                response.body.discard()
+                stopped.await()
+            }
+        }
+    }
+
+    @Test
+    fun `the stream of a response is collected in the coroutine that called the handler`() = live {
+        val jobs = CompletableDeferred<Pair<Job?, Job?>>()
+        served({
+            val calling = currentCoroutineContext()[Job]
+            Response(Status.Ok, body = Content(flow {
+                jobs.complete(calling to currentCoroutineContext()[Job])
+                emit("x".encodeToByteString())
+            }))
+        }) { http -> assertEquals("x", http(Request(GET, listOf("x"))).body.decodeToString()) }
+        val (calling, collecting) = jobs.await()
+        assertNotNull(calling)
+        assertSame(calling, collecting)
+    }
+
+    @Test
+    fun `a handler that fails is answered with 500 and the server goes on`() = live {
+        val reported = CompletableDeferred<Throwable>()
+        served({ request ->
+            if (request.path == listOf("fails")) error("the handler failed") else Response(Status.Ok, body = Content("fine"))
+        }, context = CoroutineExceptionHandler { _, failure -> reported.complete(failure) }) { http ->
+            val failed = http(Request(GET, listOf("fails")))
+            assertEquals(Status.InternalServerError, failed.status)
+            assertEquals("", failed.body.decodeToString())
+            assertEquals("fine", http(Request(GET, listOf("fine"))).body.decodeToString())
+        }
+        assertEquals("the handler failed", reported.await().message)
+    }
+
+    @Test
+    fun `a stream that fails ends the response and the client is told`() = live {
+        val reported = CompletableDeferred<Throwable>()
+        served({
+            Response(Status.Ok, body = Content(flow {
+                emit("one\n".encodeToByteString())
+                error("the stream failed")
+            }))
+        }, context = CoroutineExceptionHandler { _, failure -> reported.complete(failure) }) { http ->
+            // The status was sent before the failure, so it cannot say it. The body that ends too soon does.
+            assertFailsWith<ConnectionFailed> {
+                http.exchange(Request(GET, listOf("ticks"))) { response ->
+                    assertEquals(Status.Ok, response.status)
+                    response.body.toByteString()
+                }
+            }
+            // Asked for whole, such a response does not arrive at all.
+            assertFailsWith<ConnectionFailed> { http(Request(GET, listOf("ticks"))) }
+        }
+        assertEquals("the stream failed", reported.await().message)
+    }
+
+    @Test
+    fun `the headers of the framing are the engine's`() = live {
+        val seen = CompletableDeferred<String>()
+        served({ request ->
+            seen.complete(request.body.decodeToString())
+            Response(Status.Ok, listOf("Content-Length" to "3", "Connection" to "close", "X-Kept" to "yes"), Content("a response"))
+        }) { http ->
+            val response = http(Request(POST, listOf("x"), headers = listOf("Content-Length" to "1", "Host" to "elsewhere.example", "X-Kept" to "yes"), body = Content("a request")))
+            assertEquals("a response", response.body.decodeToString())
+            assertEquals(listOf("yes"), response.headers.listed("x-kept"))
+        }
+        assertEquals("a request", seen.await())
+    }
+
+    @Test
+    fun `a header that is sent twice arrives with both of its values`() = live {
+        val seen = CompletableDeferred<List<String>>()
+        served({ request ->
+            seen.complete(request.headers.listed("x-tag"))
+            Response(Status.Ok, listOf("X-Tag" to "c", "X-Tag" to "d"))
+        }) { http ->
+            assertEquals(listOf("c", "d"), http(Request(GET, listOf("x"), headers = listOf("X-Tag" to "a", "X-Tag" to "b"))).headers.listed("x-tag"))
+        }
+        assertEquals(listOf("a", "b"), seen.await())
+    }
+
+    @Test
+    fun `requests at the same time are each answered`() = live {
+        served({ request ->
+            delay(20.milliseconds)
+            Response(Status.Ok, body = Content(request.path.last()))
+        }) { http ->
+            val answers = coroutineScope { (1..40).map { async { http(Request(GET, listOf("n", "$it"))).body.decodeToString() } }.awaitAll() }
+            assertEquals((1..40).map { "$it" }, answers)
+        }
+    }
+
+    @Test
+    fun `a handler is told where its request was sent`() = live {
+        val seen = ArrayList<Origin?>()
+        served({ request ->
+            seen += request.origin
+            Response(Status.NoContent)
+        }) { http ->
+            // The first request does not say where it goes: it goes where the client was told. The second one says it.
+            assertEquals(Status.NoContent, http(Request(GET, listOf("x"))).status)
+            assertEquals(Status.NoContent, http(Request(GET, listOf("x"), origin = assertNotNull(seen.single()))).status)
+        }
+        assertEquals(2, seen.size)
+        assertEquals(seen[0], seen[1])
+    }
+}
+
+/** What an engine does that has a connection of its own between its client and its server. */
+abstract class SocketContract : EngineContract() {
+    /** The client of the engine, for an origin where nothing listens. */
+    abstract suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A
+
+    @Test
+    fun `a handler can ask who is calling`() = live {
+        val seen = CompletableDeferred<Pair<Connection?, Origin?>>()
+        served({ request ->
+            seen.complete(connection() to request.origin)
+            Response(Status.NoContent)
+        }) { http -> assertEquals(Status.NoContent, http(Request(GET, listOf("x"))).status) }
+        val (connection, origin) = seen.await()
+        // The peer is the client, on a port of its own. The origin is the server, as the client named it.
+        assertEquals("127.0.0.1", assertNotNull(connection).address)
+        // A port is a number from 1 to 65535 by its type, so that it is one is not asked here.
+        assertEquals(Scheme.Http to "127.0.0.1", assertNotNull(origin).let { it.scheme to it.host })
+        assertTrue(origin.port != connection.port)
+    }
+
+    @Test
+    fun `a request that says where it goes is sent there and not where its client was told`() = live {
+        val seen = CompletableDeferred<Origin?>()
+        served({ request ->
+            seen.complete(request.origin)
+            Response(Status.Ok, body = Content("here"))
+        }) { http ->
+            assertEquals("here", http(Request(GET, listOf("x"))).body.decodeToString())
+            val origin = assertNotNull(seen.await())
+            toNobody { elsewhere ->
+                assertEquals("here", elsewhere(Request(GET, listOf("x"), origin = origin)).body.decodeToString())
+                assertFailsWith<ConnectionFailed> { elsewhere(Request(GET, listOf("x"))) }
+            }
+        }
+    }
+
+    @Test
+    fun `a connection is used again for a request after the one it was opened for`() = live {
+        val ports = ArrayList<Port?>()
+        served({ request ->
+            ports += connection()?.port
+            Response(Status.Ok, body = Content(request.body.toByteString()))
+        }) { http ->
+            repeat(5) { assertEquals("n$it", http(Request(POST, listOf("x"), body = Content("n$it"))).body.decodeToString()) }
+        }
+        assertEquals(5, ports.size)
+        // How many connections there are is the engine's, or its runtime's: `fetch` on Node opens a second one. That there are fewer than requests is not.
+        assertTrue(ports.toSet().size < ports.size, "$ports")
+    }
+
+    @Test
+    fun `nobody who listens is a connection that failed`() = live {
+        toNobody { http -> assertFailsWith<ConnectionFailed> { http(Request(GET, listOf("x"))) } }
+    }
+}

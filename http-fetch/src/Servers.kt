@@ -1,0 +1,186 @@
+@file:OptIn(ExperimentalWasmJsInterop::class)
+
+package http.fetch
+
+import arrow.fx.coroutines.ResourceScope
+import http.Connection
+import http.HttpHandler
+import http.Port
+import http.Scheme
+import http.Server
+import http.Status
+import http.originOrNull
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.js.Promise
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.await
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.withTimeoutOrNull
+
+// A server that listens, on the runtimes that can: the function of `fetchHandler`, and the socket of the runtime.
+
+private fun import(module: String): Promise<JsAny?> = js("import(module)")
+
+/**
+ * Node has no server that takes a function of a `Request`: its own takes a request and a response that are streams.
+ * This is the way between the two. The body of the request is read when the handler asks, and what the handler leaves of it is dropped.
+ * The body of the response is written when the connection takes it. A connection that ends aborts the signal of the request.
+ */
+private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?) -> Promise<JsAny?>, port: Int, host: String): Promise<JsAny?> = js(
+    """new Promise((resolve, reject) => {
+        const server = http.createServer(async (req, res) => {
+            const controller = new AbortController();
+            res.on('close', () => controller.abort());
+            // What the handler leaves of the body of a request is dropped, so that the connection can go on. A megabyte of it, and no more.
+            let dropping = false;
+            const drop = () => {
+                if (dropping || req.complete || req.destroyed) return;
+                dropping = true;
+                let dropped = 0;
+                req.removeAllListeners('data');
+                req.on('data', (chunk) => { dropped += chunk.length; if (dropped > 1048576) req.destroy(); });
+                req.resume();
+            };
+            try {
+                const headers = [];
+                for (let i = 0; i < req.rawHeaders.length; i += 2) headers.push([req.rawHeaders[i], req.rawHeaders[i + 1]]);
+                const bodied = req.method !== 'GET' && req.method !== 'HEAD'
+                    && (req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0);
+                const body = !bodied ? undefined : new ReadableStream({
+                    start(c) {
+                        req.on('data', (chunk) => { req.pause(); c.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)); });
+                        req.on('end', () => { if (!dropping) try { c.close(); } catch (e) { } });
+                        req.on('error', (e) => { try { c.error(e); } catch (e) { } });
+                        req.pause();
+                    },
+                    pull() { if (!dropping) req.resume(); },
+                    cancel() { drop(); },
+                }, { highWaterMark: 0 });
+                const request = new Request('http://' + (req.headers.host ?? 'localhost') + req.url, { method: req.method, headers, signal: controller.signal, body, duplex: 'half' });
+                // Node answers a request of HTTP/1.1 that names no host by itself. One that names two, it lets in with the first.
+                const hosts = headers.filter(([name]) => name.toLowerCase() === 'host');
+                if (hosts.length > 1) throw new TypeError('The request names more than one host');
+                const response = await handler(request, req.socket.remoteAddress ?? null, req.socket.remotePort ?? 0, hosts.length === 1 ? hosts[0][1] : null);
+                res.statusCode = response.status;
+                for (const [name, value] of response.headers) res.appendHeader(name, value);
+                if (req.method === 'HEAD' || response.body === null) { res.end(); return; }
+                // The head goes out before the first chunk: a client of events waits for it.
+                res.flushHeaders();
+                const reader = response.body.getReader();
+                controller.signal.addEventListener('abort', () => reader.cancel().catch(() => {}));
+                // A chunk is asked for when the one before it is with the connection: a slow client is a slow stream.
+                const written = (chunk) => new Promise((done) => {
+                    const finish = () => { res.off('close', finish); done(); };
+                    res.once('close', finish);
+                    res.write(chunk, finish);
+                });
+                for (;;) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    await written(value);
+                }
+                res.end();
+            } catch (e) {
+                // A response that has begun cannot say that it failed. A connection that ends before the body does says it.
+                if (res.headersSent) res.destroy(); else { res.statusCode = e instanceof TypeError ? 400 : 500; res.end(); }
+            } finally {
+                drop();
+            }
+        });
+        server.once('error', reject);
+        server.listen(port, host, () => resolve(server));
+    })""",
+)
+
+private fun peer(address: String?, port: Int): Connection? = if (address != null && Port.valid(port)) Connection(address, Port(port)) else null
+
+/**
+ * The origin is read from the host that the request named, and not from its URL: the runtime gives a request that named none
+ * the URL of the address that the server listens on. TLS is not built for these servers, so a request came over http.
+ */
+private fun named(scope: CoroutineScope, handler: HttpHandler, request: JsAny, peer: Connection?, authority: String?): Promise<JsAny?> {
+    val origin = authority?.let { originOrNull(Scheme.Http, it.trim()) }
+    return if (authority != null && origin == null) refused(Status.BadRequest) else exchange(scope, handler, request, peer, origin)
+}
+
+private fun refused(status: Status): Promise<JsAny?> = Promise { resolve, _ -> resolve(newResponse(null, status.code, newPairs())) }
+
+private fun portOf(server: JsAny): Int = js("server.address().port")
+
+/** No new connection is taken, and the ones that wait for a request are closed. */
+private fun stopListening(server: JsAny): Promise<JsAny?> = js("new Promise((resolve) => { server.close(() => resolve(null)); })")
+
+private fun closeConnections(server: JsAny): Unit = js("void server.closeAllConnections()")
+
+/**
+ * Serves [handler] on Node, until the scope ends: the function of [fetchHandler] behind the server of `node:http`.
+ *
+ * An exchange is one coroutine, as it is for [fetchHandler]. A client that goes away cancels it.
+ * Where the scope ends, the server takes no new connection, waits [grace] for the exchanges it is in, and cancels the ones that are left.
+ *
+ * Here [http.connection] knows the peer, and [http.Request.origin] is the host that the request named.
+ * The request is still one that the runtime read first: see [fetchHandler] for what that takes away.
+ *
+ * @param port `null` for any port that is free: [Server.port] says which.
+ */
+suspend fun ResourceScope.nodeServer(
+    handler: HttpHandler,
+    port: Port? = null,
+    host: String = "0.0.0.0",
+    context: CoroutineContext = EmptyCoroutineContext,
+    grace: Duration = 5.seconds,
+): Server {
+    val exchanges = SupervisorJob()
+    val scope = CoroutineScope(exchanges + context)
+    val server = install({
+        val http = import("node:http").await()!!
+        listen(http, { request, address, from, authority -> named(scope, handler, request, peer(address, from), authority) }, port?.number ?: 0, host).await()!!
+    }) { server, _ ->
+        val closed = stopListening(server)
+        withTimeoutOrNull(grace) { exchanges.children.toList().joinAll() }
+        exchanges.cancelAndJoin()
+        closeConnections(server)
+        closed.await()
+    }
+    return Server(Port(portOf(server)))
+}
+
+private fun serve(handler: (JsAny, String?, Int, String?) -> Promise<JsAny?>, port: Int, host: String): JsAny = js(
+    "Deno.serve({ port, hostname: host, onListen() {} }, (request, info) => handler(request, info.remoteAddr.hostname ?? null, info.remoteAddr.port ?? 0, request.headers.get('host')))",
+)
+
+private fun denoPortOf(server: JsAny): Int = js("server.addr.port")
+
+private fun shutdown(server: JsAny): Promise<JsAny?> = js("server.shutdown()")
+
+/**
+ * Serves [handler] on Deno, until the scope ends: `Deno.serve` takes the function of [fetchHandler] as it is.
+ * Where the scope ends, the exchanges that are left after [grace] are cancelled.
+ *
+ * Here [http.connection] knows the peer, and [http.Request.origin] is the host that the request named:
+ * Deno lets in a request of HTTP/1.1 that names none, and that one has no origin.
+ */
+suspend fun ResourceScope.denoServer(
+    handler: HttpHandler,
+    port: Port? = null,
+    host: String = "0.0.0.0",
+    context: CoroutineContext = EmptyCoroutineContext,
+    grace: Duration = 5.seconds,
+): Server {
+    val exchanges = SupervisorJob()
+    val scope = CoroutineScope(exchanges + context)
+    val server = install({
+        serve({ request, address, from, authority -> named(scope, handler, request, peer(address, from), authority) }, port?.number ?: 0, host)
+    }) { server, _ ->
+        val stopped = shutdown(server)
+        withTimeoutOrNull(grace) { exchanges.children.toList().joinAll() }
+        exchanges.cancelAndJoin()
+        stopped.await()
+    }
+    return Server(Port(denoPortOf(server)))
+}
