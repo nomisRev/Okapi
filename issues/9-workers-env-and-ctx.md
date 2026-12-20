@@ -162,3 +162,22 @@ The handler is tied to Cloudflare, and the user brings a scope.
 - `scope`: `worker(…)` makes its own `SupervisorJob`. The user passes no `GlobalScope`, as the spike's `serve` does.
 - The client's address: `CF-Connecting-IP`. `connection()` stays `null` (`docs/engines.md`, 8.3).
 - `request.cf` (country, colo, TLS facts): not read. A later element, if a need comes.
+
+## The edge of the world: a `WorkerApp`
+
+Simon (2026-12-20): make "the edge of the world" Arrow's `SuspendApp`, so that a `CoroutineScope` is a resource of
+the lifecycle, or copy it and improve it for this case, and possibly a `WorkerApp` that behaves differently.
+
+`SuspendApp` (arrow-libs/suspendapp) runs a `main` until `SIGTERM` or `SIGINT`, cancels the app on either, and waits
+`timeout` for the finalizers. On JS and Wasm, `runScope` keeps Node alive with a loop of `delay(1.hours)`.
+
+Probed in workerd, while the module loads and before any request:
+- `launch`, `yield`, `resourceScope` and `install` run;
+- the first `delay` fails: "Disallowed operation called within global scope. Asynchronous I/O (ex: fetch() or
+  connect()), setting a timeout, and generating random values are not allowed within global scope."
+  The `resourceScope` released its resource with that failure.
+
+So `SuspendApp` as it is cannot be the edge of a Worker: its heartbeat is a timer. A Worker also has no signal, no
+shutdown and no exit, so a finalizer of the isolate never runs. Cloudflare's documentation also says that an I/O
+object (a stream, a socket, a `fetch` in flight) belongs to the request that made it, and another request cannot use
+it. Not probed here.
