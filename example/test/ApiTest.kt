@@ -136,7 +136,7 @@ class ApiTest {
     fun `a secured endpoint answers the caller that its scheme lets in`() = runTest {
         val issuer = Issuer(SigningKey.generate(Algorithm.ES256, kid = "2026-12"))
         val server = app(HttpClient(issuer.http))
-        // No credential: the 401 of the API, and it names the scheme.
+        // No credential: a 401 that names the scheme. The authentication is not asked.
         assertEquals(Response(Status.Unauthorized, headers = listOf("WWW-Authenticate" to "Bearer")), server(Request(DELETE, listOf("users", "1"))))
         assertEquals(Request(DELETE, listOf("users", "1"), headers = listOf("Authorization" to "Bearer s3cret", acceptsJson)), UserApi.delete.encode(1, "s3cret"))
         assertEquals(Response(Status.NoContent), server(UserApi.delete.encode(1, "s3cret")))

@@ -30,9 +30,9 @@ fun app(issuer: HttpClient): HttpHandler {
     // The keys of the issuer are asked for when the first token arrives, and again when a token names a key that is new.
     val access = Jwt.verifier<Access>(Jwks(issuer), issuer = ISSUER, audience = AUDIENCE, type = "at+jwt")
 
-    // How a credential is verified is written once for its scheme. A request without one never comes here: `unauthenticated` answers it.
-    val sessions = Authentication(bearer, unauthenticated = { Unauthorized }) { token -> admins[token] ?: raise(Unauthorized) }
-    val tokens = Authentication(oauth, unauthenticated = { Unauthorized }) { token, scopes ->
+    // How a credential is verified is written once for its scheme. A request without one never comes here: it is answered 401.
+    val sessions = Authentication(bearer) { token -> admins[token] ?: raise(Unauthorized) }
+    val tokens = Authentication(oauth) { token, scopes ->
         // Why a token is refused is a `JwtProblem`. The API does not tell it to the sender of the token.
         val granted = withError({ _: JwtProblem -> Unauthorized }) { access.verify(token) }
         ensure(granted.scopes.containsAll(scopes)) { Forbidden }

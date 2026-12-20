@@ -494,6 +494,16 @@ class MisuseTest {
             val x = open.server(Authentication(bearer, unauthenticated = { Unauthorized }) { it }) { who -> who }
             """
         }
+        // Left to the plain 401, a request without a credential needs no error of the API: an endpoint without errors is secured as well.
+        right("a secured endpoint without errors, and an authentication that says no error for a request without a credential") {
+            """
+            val open = Endpoint(GET, "open", ok(json<String>())).secured(bearer)
+            val x = open.server(Authentication(bearer) { it }) { who -> who }
+            val sessions = Authentication(bearer) { token -> if (token.isEmpty()) raise(Forbidden) else token }
+            val y = UserApi.delete.server(sessions) { _, id -> }
+            val z = Authentication(oauth) { token, scopes -> if (scopes.isEmpty()) token else raise(Forbidden) }
+            """
+        }
         wrong("scopes for a scheme that has none", "actual type is 'Security<String, Security.Required>', but 'Security<", "Security.Scoped>' was expected") {
             """val x = Endpoint(GET, "report", ok(json<Int>()), apiError).secured(bearer, "report:read")"""
         }
@@ -506,10 +516,7 @@ class MisuseTest {
 
         // A credential that must be there, and one that may be there.
 
-        // The compiler has four functions to choose from here, and says so. It does not say which argument is missing.
-        wrong("an authentication without an answer for a request that has no credential", "none of the following candidates is applicable") {
-            """val x = Authentication(bearer) { token -> token.length }"""
-        }
+        // The compiler has four functions to choose from here, and says so. It does not say what is wrong with the argument.
         wrong("the answer for a request that has no credential as a value", "none of the following candidates is applicable") {
             """val x = Authentication(bearer, unauthenticated = Unauthorized) { token -> token.length }"""
         }
@@ -519,6 +526,9 @@ class MisuseTest {
         // An authentication that refuses nobody raises nothing, so its error type is said: as for `either { 1 }`.
         wrong("an authentication that lets everyone in, and does not say that it has no error", "cannot infer type for type parameter 'E'") {
             """val anyone = Authentication(bearer.optional()) { token -> token }"""
+        }
+        wrong("an authentication that lets every credential in, and does not say that it has no error", "cannot infer type for type parameter 'E'") {
+            """val x = Authentication(bearer) { token -> token.length }"""
         }
         right("an authentication that lets everyone in, known or not") {
             """

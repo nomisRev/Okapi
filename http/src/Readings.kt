@@ -38,20 +38,20 @@ internal fun <A> Part<A, InRequest>.receiver(): suspend (Incoming) -> A {
 }
 
 internal fun <E, O> Endpoint<*, E, O>.route(operation: Operation = this, handler: suspend Raise<E>.(Incoming) -> O): Route = Route(operation) { request ->
-    match(request)?.let { message ->
-        val accept = request.accept
-        try {
-            encode( accept) { handler(message)  }
-        } catch (e: Unreadable) {
-            // The errors say which of them a request that cannot be read is: see `malformed`.
-            // Without that it is the status of the problems when they agree on one, and their text.
-            errors.unreadable?.let { errors.encode(it(e.problems), accept) } ?: Response(
-                e.problems.map { it.status }.distinct().singleOrNull() ?: Status.BadRequest,
-                [CONTENT_TYPE to "text/plain; charset=utf-8"],
-                Content(e.problems.joinToString("; ") { it.message }),
-            )
-        }
-    }
+    match(request)?.let { message -> answer(request.accept) { handler(message) } }
+}
+
+/** The response for what [block] gives or raises. A request that it could not read is answered as the errors say. */
+internal inline fun <E, O> Endpoint<*, E, O>.answer(accept: List<String>, block: Raise<E>.() -> O): Response = try {
+    encode(accept, block)
+} catch (e: Unreadable) {
+    // The errors say which of them a request that cannot be read is: see `malformed`.
+    // Without that it is the status of the problems when they agree on one, and their text.
+    errors.unreadable?.let { errors.encode(it(e.problems), accept) } ?: Response(
+        e.problems.map { it.status }.distinct().singleOrNull() ?: Status.BadRequest,
+        [CONTENT_TYPE to "text/plain; charset=utf-8"],
+        Content(e.problems.joinToString("; ") { it.message }),
+    )
 }
 
 /** The server: a function becomes a route. */

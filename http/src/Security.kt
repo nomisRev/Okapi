@@ -376,7 +376,7 @@ sealed interface Authentication<C, out P, out E> {
 
 private class Verifying<C, P, E>(
     override val security: Security<C, Security.Kind>,
-    /** Null when the credential may be missing: nothing is answered before [verify] then. */
+    /** The error that answers a request without a credential. Null: the plain 401 answers it. Never asked when the credential may be missing. */
     val unauthenticated: (Raise<E>.() -> E)?,
     val verify: suspend Raise<E>.(C, Set<String>) -> P,
 ) : Authentication<C, P, E>
@@ -386,22 +386,23 @@ private class Verifying<C, P, E>(
 // and `Authentication(bearer, Unauthorized) { … raise(Forbidden) }` does not compile without type arguments.
 
 /**
- * For a security whose credential must be there. [unauthenticated] is the error that answers a request without one,
- * and [verify] never sees such a request, so its credential is not null:
- * `Authentication(bearer, unauthenticated = { Unauthorized }) { token -> sessions[token] ?: raise(Unauthorized) }`.
+ * For a security whose credential must be there. [verify] never sees a request without one, so its credential is not null:
+ * `Authentication(bearer) { token -> sessions[token] ?: raise(Unauthorized) }`.
  *
- * When that error is the 401 of the API, the route adds the `WWW-Authenticate` of the scheme to it, whichever of the two answers.
+ * A request without a credential is answered with the status 401 and the `WWW-Authenticate` of the scheme, and no body.
+ * [unauthenticated] says another answer, as an error of the API: `Authentication(bearer, unauthenticated = { NotFound }) { … }`.
+ * An error with the status 401 gets the `WWW-Authenticate` of the scheme as well, whether [unauthenticated] or [verify] raised it.
  */
 fun <C, P, E> Authentication(
     security: Security<C, Security.Required>,
-    unauthenticated: Raise<E>.() -> E,
+    unauthenticated: (Raise<E>.() -> E)? = null,
     verify: suspend Raise<E>.(credential: C) -> P,
 ): Authentication<C, P, E> = Verifying(security, unauthenticated) { credential, _ -> verify(credential) }
 
 /** With OAuth 2 in the security, what it reads is verified together with the scopes that the endpoint asks for. */
 fun <C, P, E> Authentication(
     security: Security<C, Security.RequiredScoped>,
-    unauthenticated: Raise<E>.() -> E,
+    unauthenticated: (Raise<E>.() -> E)? = null,
     verify: suspend Raise<E>.(credential: C, scopes: Set<String>) -> P,
 ): Authentication<C, P, E> = Verifying(security, unauthenticated, verify)
 
@@ -427,24 +428,28 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     val verifying = authentication as Verifying<C, P, E>
     val verify = verifying.verify
     val unauthenticated = verifying.unauthenticated
-    val route = endpoint.route(this) { message ->
-        val credential = try {
-            security.read(message)
-        } catch (e: Rejected) {
-            // A part of the security that cannot be read is a request that cannot be read: the errors of the endpoint say which error that is.
-            throw Unreadable(e.problems)
-        }
-        // Only a security whose credential must be there reads none, and its authentication has the answer: the compiler sees to that.
-        if (credential === NoCredential) raise(checkNotNull(unauthenticated) { "$security read no credential, and its authentication has no answer for that." }())
-        @Suppress("UNCHECKED_CAST")
-        handler(verify(credential as C, scopes), message)
-    }
-    val challenge = security.challenge ?: return route
+    val challenge = security.challenge
+    val notLetIn = Response(Status.Unauthorized, headers = if (challenge == null) [] else ["WWW-Authenticate" to challenge])
     return Route(this) { request ->
-        route.handle(request)?.let { response ->
-            val said = response.headers.any { it.first.equals("WWW-Authenticate", ignoreCase = true) }
-            if (response.status != Status.Unauthorized || said) response else response.copy(headers = response.headers + ("WWW-Authenticate" to challenge))
+        val message = endpoint.match(request) ?: return@Route null
+        val response = endpoint.answer(request.accept) {
+            val credential = try {
+                security.read(message)
+            } catch (e: Rejected) {
+                // A part of the security that cannot be read is a request that cannot be read: the errors of the endpoint say which error that is.
+                throw Unreadable(e.problems)
+            }
+            // Only a security whose credential must be there reads none. Its authentication says which error answers that, or the plain 401 does.
+            if (credential === NoCredential) {
+                if (unauthenticated == null) return@Route notLetIn
+                raise(unauthenticated())
+            }
+            @Suppress("UNCHECKED_CAST")
+            handler(verify(credential as C, scopes), message)
         }
+        // A 401 names the scheme, whoever raised it.
+        val named = challenge == null || response.status != Status.Unauthorized || response.headers.any { it.first.equals("WWW-Authenticate", ignoreCase = true) }
+        if (named) response else response.copy(headers = response.headers + ("WWW-Authenticate" to challenge))
     }
 }
 

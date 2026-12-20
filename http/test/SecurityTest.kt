@@ -101,6 +101,43 @@ class SecurityTest {
     }
 
     @Test
+    fun `a request without a credential is answered with the plain 401 when the authentication says no other error`() = runTest {
+        val bearer = Security.bearer()
+        val named = Response(Status.Unauthorized, headers = listOf("WWW-Authenticate" to "Bearer"))
+        fun sent(vararg headers: Pair<String, String>) = Request(GET, listOf("me"), headers = headers.toList())
+
+        // The error type is what `verify` raises. The 401 for a request without a credential is not an error of the API: the route answers it.
+        val sessions = Authentication(bearer) { token -> if (token == "abc") "ada" else raise(Refusal.Forbidden) }
+        val me = routes(whoAmI.secured(bearer).server(sessions) { who -> who })
+        assertEquals(named, me(sent()))
+        assertEquals(Response(Status.Forbidden), me(sent("Authorization" to "Bearer xyz")))
+        assertEquals(jsonResponse(Status.Ok, "\"ada\""), me(sent("Authorization" to "Bearer abc")))
+
+        // So the errors of the endpoint need no case with that status, and an endpoint without errors is secured as well.
+        @OptIn(GeneratedApi::class)
+        val forbids = Endpoint(GET, "me", ok(json<String>()), only(case(Status.Forbidden), Refusal.Forbidden)).secured(bearer)
+        assertEquals(named, routes(forbids.server(sessions) { who -> who })(sent()))
+        val total = Endpoint(GET, "me", ok(json<String>())).secured(bearer)
+        // An authentication that refuses no credential raises nothing. Written where it is used, it has the error type of the endpoint.
+        val open = routes(total.server(Authentication(bearer) { token -> token }) { who -> who })
+        assertEquals(named, open(sent()))
+        assertEquals(jsonResponse(Status.Ok, "\"abc\""), open(sent("Authorization" to "Bearer abc")))
+
+        // A scheme without a name for `WWW-Authenticate` answers with the status alone.
+        val key = Security.apiKey(Header.string("X-Api-Key"))
+        val keys = Authentication(key) { sent -> if (sent == "k1") "ci" else raise(Refusal.Forbidden) }
+        assertEquals(Response(Status.Unauthorized), routes(whoAmI.secured(key).server(keys) { who -> who })(sent()))
+
+        // With parts the credential is asked for first. A request that has one and lacks a part is a request that cannot be read.
+        val xero = bearer.with(Header.string("Xero-Tenant-Id"))
+        val tenants = Authentication(xero) { [token, tenant] -> if (token == "abc") tenant else raise(Refusal.Forbidden) }
+        val tenant = routes(whoAmI.secured(xero).server(tenants) { who -> who })
+        assertEquals(named, tenant(sent("Xero-Tenant-Id" to "acme")))
+        assertEquals(Status.BadRequest, tenant(sent("Authorization" to "Bearer abc")).status)
+        assertEquals(jsonResponse(Status.Ok, "\"acme\""), tenant(sent("Authorization" to "Bearer abc", "Xero-Tenant-Id" to "acme")))
+    }
+
+    @Test
     fun `the principal is made before the input is read`() = runTest {
         val bearer = Security.bearer()
         val create = Endpoint(POST, "notes", created(json<String>()), refusal) { json<Int>() }.secured(bearer)
