@@ -39,7 +39,7 @@ external interface Env : JsAny {
 
 ## Question 1: how the bindings reach a handler
 
-### A. The app is a function of what it needs, made once (recommended)
+### A. The app is a function of what it needs, made once (chosen, 2026-12-20)
 
 As `example.app(issuer: HttpClient)` is today. The Worker hands the bindings to that function, once, and handlers
 close over typed values. A handler never sees `JsAny`, and the same `notes(…)` runs on Netty with another `Notes`.
@@ -86,6 +86,33 @@ time. `Connection` works this way because the peer is a fact of the exchange. Th
 deployment, and A gives them once.
 
 ## Question 2: work after the response
+
+Open. Simon on A below (2026-12-20): "I am unsure on the behavior between normal engine and worker. Not sure we
+want to pollute core modules with this". C keeps it out of `http`.
+
+### C. A function that the Worker gives the app, as it gives the bindings
+
+Nothing in `http`, and no rule for the engines. `worker(…)` hands the app a plain function type next to `env`. The
+Worker's function reads `ctx` from the exchange it runs in, through an element internal to `http-fetch`. On Netty,
+whoever builds the app passes what they want there, for example a launch in a scope they own. Ran in workerd.
+
+```kotlin
+typealias AfterResponse = suspend (block: suspend () -> Unit) -> Unit // the app's, or http-fetch's
+
+fun notes(hello: String, notes: Notes, afterResponse: AfterResponse): HttpHandler = routes(
+    writeNote.server { (id, text) ->
+        notes.put(id, text)
+        afterResponse { audit.log("note $id saved") }
+        "saved"
+    },
+)
+
+private val worker = worker<Env> { env, afterResponse -> notes(env.GREETING, Notes(env.NOTES), afterResponse) }
+
+// On Netty: the app's owner says what "after" means.
+val app = notes(hello, notes(db)) { block -> background.launch { block() } }
+```
+
 
 ### A. `afterResponse { }` on every engine (recommended)
 

@@ -45,7 +45,7 @@ data class Note(val id: String, val text: String)
 val writeNote = Endpoint(PUT, "notes", ok(text())) { json<Note>() }
 
 /** The app is a function of what it needs, as `example.app(issuer)` is: here a greeting and a store. */
-fun notes(hello: String, notes: Notes): HttpHandler = routes(
+fun notes(hello: String, notes: Notes, afterResponse: AfterResponse): HttpHandler = routes(
     readNote.server { id -> notes.get(id) ?: raise(Unit) },
     writeNote.server { (id, text) ->
         notes.put(id, text)
@@ -56,7 +56,7 @@ fun notes(hello: String, notes: Notes): HttpHandler = routes(
     greeting.server { hello },
 )
 
-private val serveNotes = worker<Env> { env -> notes(env.GREETING, Notes(env.NOTES)) }
+private val serveNotes = worker<Env> { env, afterResponse -> notes(env.GREETING, Notes(env.NOTES), afterResponse) }
 
 @JsExport
 fun serveWorker(request: JsAny, env: Env, ctx: ExecutionContext): Promise<JsAny?> = serveNotes(request, env, ctx)

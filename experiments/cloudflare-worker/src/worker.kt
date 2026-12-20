@@ -29,11 +29,13 @@ class Later internal constructor(
 }
 
 /**
- * Work that goes on after the response is sent. In a Worker it is given to `ctx.waitUntil`.
- * On a server that listens, it would be launched in the scope of the server, and stopping waits for it (S2).
+ * Work that goes on after the response is sent: a plain function type, so `http` has nothing for it.
+ * The Worker gives one that reads `ctx` of the request it runs in; a server that listens gives `scope::launch`.
  */
-suspend fun afterResponse(block: suspend () -> Unit) {
-    val later = currentCoroutineContext()[Later] ?: error("No engine runs this handler: nothing can run after its response.")
+typealias AfterResponse = suspend (block: suspend () -> Unit) -> Unit
+
+private val waitUntil: AfterResponse = { block ->
+    val later = currentCoroutineContext()[Later] ?: error("Not in the exchange of a Worker: nothing can run after its response.")
     later.launch(block)
 }
 
@@ -41,11 +43,11 @@ suspend fun afterResponse(block: suspend () -> Unit) {
  * A Worker: [app] is made once from the bindings, when the first request brings them, and answers every request.
  * `export default { fetch: serve }`, where `serve` is this function.
  */
-fun <Env : JsAny> worker(app: (Env) -> HttpHandler): (JsAny, Env, ExecutionContext) -> Promise<JsAny?> {
+fun <Env : JsAny> worker(app: (Env, AfterResponse) -> HttpHandler): (JsAny, Env, ExecutionContext) -> Promise<JsAny?> {
     val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     var handler: HttpHandler? = null
     return { request, env, ctx ->
-        val made = handler ?: app(env).also { handler = it }
+        val made = handler ?: app(env, waitUntil).also { handler = it }
         // A scope without a job for each request: `fetchHandler` gives each exchange a root supervisor, which is
         // collected with it. In the library the element would go into the exchange, as `Connection` does.
         fetchHandler(CoroutineScope(Dispatchers.Default + Later(ctx, background)), made)(request)
