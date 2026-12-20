@@ -94,7 +94,7 @@ class SecuredTest {
         assertEquals(Either.Left(Refusal.Unauthorized), call(token("profile", key = SigningKey.generate(Algorithm.ES256, kid = "2026-12"))))
         assertEquals(1, requests)
         // No token at all: the answer names the scheme.
-        assertEquals(Response(Status.Unauthorized, headers = listOf("WWW-Authenticate" to "Bearer")), api(Request(GET, listOf("me"))))
+        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"]), api(Request(GET, listOf("me"))))
 
         // The issuer signs with a new key. The API finds it by itself, a minute after it last asked.
         val before = signing

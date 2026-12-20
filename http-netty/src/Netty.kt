@@ -1,9 +1,11 @@
 package http.netty
 
 import http.Content
+import http.Headers
 import io.netty.buffer.ByteBuf
 import io.netty.buffer.ByteBufUtil
 import io.netty.buffer.Unpooled
+import io.netty.handler.codec.http.HttpHeaders
 import io.netty.util.concurrent.EventExecutor
 import io.netty.util.concurrent.Future
 import io.netty.util.concurrent.GenericFutureListener
@@ -35,6 +37,17 @@ internal suspend fun Future<*>.done() {
 
 internal inline fun EventExecutor.onLoop(crossinline block: () -> Unit) {
     if (inEventLoop()) block() else execute { block() }
+}
+
+/**
+ * The fields as they came, in order. `iteratorCharSequence` hands out Netty's own entries, where `entries()` and `iterator()`
+ * make a `Map.Entry` for each field, and a `List` around them. A name that Netty knows is a shared `AsciiString`,
+ * which keeps its `String` once it has made it.
+ */
+internal fun HttpHeaders.copied(): Headers {
+    val headers = Headers.Builder(size())
+    for (field in iteratorCharSequence()) headers.add(field.key.toString(), field.value.toString())
+    return headers.build()
 }
 
 /** The bytes are not copied: a [ByteString] does not change, and Netty only reads what it sends. */

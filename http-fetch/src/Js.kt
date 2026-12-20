@@ -3,7 +3,7 @@
 package http.fetch
 
 import http.ConnectionFailed
-import http.Values
+import http.Headers
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.js.Promise
 import kotlinx.coroutines.await
@@ -47,9 +47,11 @@ internal fun addPair(pairs: JsAny, name: String, value: String): Unit = js("void
 private fun flatPairs(headers: JsAny): JsArray<JsString> = js("Array.from(headers).flat()")
 
 /** The entries of a `Headers`: a name that came twice is here once, with its values after each other and a comma between them. */
-internal fun pairsOf(headers: JsAny): Values {
+internal fun fieldsOf(headers: JsAny): Headers {
     val flat = flatPairs(headers)
-    return List(flat.length / 2) { flat[it * 2].toString() to flat[it * 2 + 1].toString() }
+    val fields = Headers.Builder(flat.length / 2)
+    for (i in 0 until flat.length / 2) fields.add(flat[i * 2].toString(), flat[i * 2 + 1].toString())
+    return fields.build()
 }
 
 internal fun headersOf(message: JsAny): JsAny = js("message.headers")

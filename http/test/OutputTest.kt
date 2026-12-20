@@ -32,13 +32,13 @@ class OutputTest {
     @Test
     fun `the errors say which of them answers a request that cannot be read`() = runTest {
         val problems = case(Status.UnprocessableContent, json<List<String>>())
-        val request = Request(GET, listOf("users"), query = listOf("page" to "x"))
+        val request = Request(GET, listOf("users"), query = ["page" to "x"])
         suspend fun answer(errors: Output<List<String>>): Response =
             routes(Endpoint(GET, "users", ok(json<String>()), errors) { Query.int("page") }.server { "page $it" })(request)
 
         assertEquals(jsonResponse(Status.UnprocessableContent, """["query 'page': \"x\" is not an integer"]"""), answer(problems.malformed { it.map(Problem::message) }))
         // Without it the answer is a 400 with the problems as text.
-        assertEquals(Response(Status.BadRequest, listOf("Content-Type" to "text/plain; charset=utf-8"), Content("""query 'page': "x" is not an integer""")), answer(problems))
+        assertEquals(Response(Status.BadRequest, ["Content-Type" to "text/plain; charset=utf-8"], Content("""query 'page': "x" is not an integer""")), answer(problems))
         // The errors are the same ones otherwise.
         val same = problems.malformed { emptyList() }
         assertEquals(problems.encode(listOf("a")), same.encode(listOf("a")))
@@ -64,10 +64,10 @@ class OutputTest {
         assertEquals(2, left)
         // A stream that is refused by its headers: the caller gets a failure, and no flow to collect.
         val lines = case(Status.Ok, json.lines<Int>())
-        assertFailsWith<Rejected> { lines.decode(Response(Status.Ok, listOf("Content-Type" to "text/html"), waiting())) }
+        assertFailsWith<Rejected> { lines.decode(Response(Status.Ok, ["Content-Type" to "text/html"], waiting())) }
         assertEquals(3, left)
         // A stream that is accepted is the caller's: nobody has touched it.
-        lines.decode(Response(Status.Ok, listOf("Content-Type" to "application/x-ndjson"), waiting()))
+        lines.decode(Response(Status.Ok, ["Content-Type" to "application/x-ndjson"], waiting()))
         assertEquals(3, left)
     }
 

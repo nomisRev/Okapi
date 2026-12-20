@@ -38,7 +38,7 @@ internal class Streamed<A>(
     }
 
     override fun write(value: Flow<A>, message: Outgoing) {
-        message.headers += CONTENT_TYPE to mediaType.text
+        message.headers.add(CONTENT_TYPE, mediaType.text)
         message.body = Content.Stream(null, encode(value))
     }
 }

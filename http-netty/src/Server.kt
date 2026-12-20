@@ -260,7 +260,7 @@ internal class ServerConnection(
         val name = head.method().name()
         if (!Method.valid(name)) return refuse(HttpResponseStatus.BAD_REQUEST)
         val method = Method(name)
-        val headers = head.headers().entries().map { it.key to it.value }
+        val headers = head.headers().copied()
         val hosts = head.headers().getAll(HttpHeaderNames.HOST)
         val origin = when {
             // TLS is not built yet, so a request came over http.
@@ -378,7 +378,7 @@ internal class ServerConnection(
         val head = exchange.head
         val status = HttpResponseStatus.valueOf(response.status.code)
         val headers = DefaultHttpHeaders()
-        for ((name, value) in response.headers) if (!framing(name)) headers.add(name, value)
+        response.headers.forEach { name, value -> if (!framing(name)) headers.add(name, value) }
         var keep = HttpUtil.isKeepAlive(head) && !stopping.get()
         // To HEAD, and with these statuses, a response has no body, whatever the handler answered.
         val bodiless = head.method() == HttpMethod.HEAD || response.status.bodiless

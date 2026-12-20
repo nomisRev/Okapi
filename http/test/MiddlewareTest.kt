@@ -66,7 +66,7 @@ private class RequestId(val value: String) : AbstractCoroutineContextElement(Req
 
 private fun requestIds(next: () -> String): Middleware = { handler ->
     { request ->
-        val id = request.headers.firstOrNull { it.first.equals("X-Request-Id", ignoreCase = true) }?.second ?: next()
+        val id = request.headers["X-Request-Id"] ?: next()
         val response = withContext(RequestId(id)) { handler(request) }
         response.copy(headers = response.headers + ("X-Request-Id" to id))
     }
@@ -137,7 +137,7 @@ class MiddlewareTest {
         val answer: Either<TooMany, String> = either { call("Ada") }
         assertEquals(Either.Right("Hello, Ada"), answer)
         assertEquals(listOf("v2", "hello", "Ada"), seen.single().path)
-        assertEquals("test/1", seen.single().headers.last().second)
+        assertEquals(["test/1"], seen.single().headers.all("User-Agent"))
     }
 
     @Test
@@ -224,7 +224,7 @@ class MiddlewareTest {
         val answers: List<Either<TooMany, String>> = listOf(either { with("Ada") }, either { without("Ada") })
         assertEquals(listOf(Either.Right("Hello, Ada, in r-1"), Either.Right("Hello, Ada, in no request that I know of")), answers)
         // And the id is on the response, which is what the wire is for.
-        assertEquals("r-1", routes(route).with(requestIds { "r-1" })(Request(GET, listOf("hello", "Ada"))).headers.last().second)
+        assertEquals("r-1", routes(route).with(requestIds { "r-1" })(Request(GET, listOf("hello", "Ada"))).headers["X-Request-Id"])
     }
 
     // 4. What the client has to know.
@@ -245,7 +245,7 @@ class MiddlewareTest {
         val either = json or Format(MediaType.Application.Cbor, Cbor)
         val busy = case(Status.TooManyRequests, either<TooMany>())
         fun mediaType(vararg accept: String): String =
-            busy.response(TooMany(30), accept = accept.toList()).headers.single().second
+            busy.response(TooMany(30), accept = accept.toList()).headers.single()
         assertEquals(listOf("application/json", "application/cbor"), listOf(mediaType(), mediaType("application/cbor")))
         assertEquals(jsonResponse(Status.TooManyRequests, """{"retryAfter":30}"""), busy.response(TooMany(30)))
     }

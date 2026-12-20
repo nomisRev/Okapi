@@ -17,9 +17,6 @@ import kotlinx.io.bytestring.encodeToByteString
 
 // Layer 0: HTTP is a function. Everything else in this library is built on the declarations of this file.
 
-/** Query parameters or headers, as they are on the wire: in order, and a name can come more than once. */
-typealias Values = List<Pair<String, String>>
-
 /**
  * The body of a message: none, bytes that are all here, or bytes that are still arriving.
  * An engine hands over [Bytes] when it has the whole body, so an ordinary message never meets a flow.
@@ -188,13 +185,13 @@ fun originOrNull(scheme: Scheme, authority: String): Origin? {
 data class Request(
     val method: Method,
     val path: List<String>,
-    val query: Values = [],
-    val headers: Values = [],
+    val query: QueryParameters = QueryParameters.Empty,
+    val headers: Headers = Headers.Empty,
     val body: Content = Content.Empty,
     val origin: Origin? = null,
 )
 
 /** A response. [status] is an `Int` at run time: see [Status]. */
-data class Response(val status: Status, val headers: Values = [], val body: Content = Content.Empty)
+data class Response(val status: Status, val headers: Headers = Headers.Empty, val body: Content = Content.Empty)
 
 typealias HttpHandler = suspend (Request) -> Response

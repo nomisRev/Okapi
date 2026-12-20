@@ -92,8 +92,9 @@ internal fun Endpoint<*, *, *>.match(request: Request): Incoming? =
 
 /** The request of a client: what the input wrote, and an `Accept` for the responses, unless the input has one. */
 internal fun Endpoint<*, *, *>.request(message: Outgoing): Request {
-    val accept = (this as Described).accept?.takeIf { message.headers.header("Accept") == null }
-    return Request(method, path.render(message.captures), message.query, if (accept == null) message.headers else message.headers + ("Accept" to accept), message.body)
+    val headers = message.headers.build()
+    val accept = (this as Described).accept?.takeIf { "Accept" !in headers }
+    return Request(method, path.render(message.captures), message.query.build(), if (accept == null) headers else headers + ("Accept" to accept), message.body)
 }
 
 internal inline fun <E, O> Endpoint<*, E, O>.encode(accept: List<String>, block: Raise<E>.() -> O): Response =

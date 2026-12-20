@@ -82,7 +82,7 @@ private const val AUTHORIZATION = "Authorization"
 
 // The one `Authorization` header, when it is of [scheme]. Two of them are not a credential: which would it be?
 private fun Incoming.authorization(scheme: String): String? {
-    val value = headers.filter { it.first.equals(AUTHORIZATION, ignoreCase = true) }.singleOrNull()?.second?.trim() ?: return null
+    val value = headers.all(AUTHORIZATION).singleOrNull()?.trim() ?: return null
     return if (!value.startsWith("$scheme ", ignoreCase = true)) null else value.substring(scheme.length + 1).trim().ifEmpty { null }
 }
 
@@ -94,7 +94,7 @@ private data object Bearer : Security<String, Security.Required>() {
     override fun read(message: Incoming): Any = message.authorization("Bearer") ?: NoCredential
 
     override fun write(credential: String, message: Outgoing) {
-        message.headers += AUTHORIZATION to "Bearer $credential"
+        message.headers.add(AUTHORIZATION, "Bearer $credential")
     }
 
     override fun toString(): String = "bearer"
@@ -125,7 +125,7 @@ private data class Basic(val realm: String) : Security<BasicCredentials, Securit
     }
 
     override fun write(credential: BasicCredentials, message: Outgoing) {
-        message.headers += AUTHORIZATION to "Basic " + base64.encode("${credential.user}:${credential.password}".encodeToByteArray())
+        message.headers.add(AUTHORIZATION, "Basic " + base64.encode("${credential.user}:${credential.password}".encodeToByteArray()))
     }
 
     override fun toString(): String = "basic"
@@ -142,7 +142,7 @@ private class ApiKey<C>(private val key: Parameter<C, InRequest>) : Security<C, 
     private val place: String = key.docs.single().label
 
     // The name of a header is the same name in any case.
-    private val same: String = if (key.docs.single().location == In.Header) place.lowercase() else place
+    private val same: String = if (key.docs.single().location == In.Header) Headers.key(place) else place
 
     override fun read(message: Incoming): Any? = try {
         key.read(message)
@@ -197,7 +197,7 @@ fun clientCredentials(tokenUrl: String): OAuthFlow = OAuthFlow("clientCredential
 
 // Where a part is, as two securities compare it. The name of a header is the same name in any case.
 private fun List<Doc>.places(): List<String> = map {
-    (if (it.location == In.Header) it.label.lowercase() else it.label) + ": ${it.type}" + if (it.required) "" else "?"
+    (if (it.location == In.Header) Headers.key(it.label) else it.label) + ": ${it.type}" + if (it.required) "" else "?"
 }
 
 private class With<A, B, C, K : Security.Kind>(
@@ -429,7 +429,7 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     val verify = verifying.verify
     val unauthenticated = verifying.unauthenticated
     val challenge = security.challenge
-    val notLetIn = Response(Status.Unauthorized, headers = if (challenge == null) [] else ["WWW-Authenticate" to challenge])
+    val notLetIn = Response(Status.Unauthorized, headers = if (challenge == null) Headers.Empty else ["WWW-Authenticate" to challenge])
     return Route(this) { request ->
         val message = endpoint.match(request) ?: return@Route null
         val response = endpoint.answer(request.accept) {
@@ -448,7 +448,7 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
             handler(verify(credential as C, scopes), message)
         }
         // A 401 names the scheme, whoever raised it.
-        val named = challenge == null || response.status != Status.Unauthorized || response.headers.any { it.first.equals("WWW-Authenticate", ignoreCase = true) }
+        val named = challenge == null || response.status != Status.Unauthorized || "WWW-Authenticate" in response.headers
         if (named) response else response.copy(headers = response.headers + ("WWW-Authenticate" to challenge))
     }
 }

@@ -74,7 +74,7 @@ private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): 
     require(request.method.name.uppercase() !in FORBIDDEN) { "`fetch` cannot send a request of the method ${request.method}: the Fetch standard forbids CONNECT, TRACE and TRACK." }
     val controller = newAbortController()
     val headers = newPairs()
-    for ((name, value) in request.headers) if (!framing(name)) addPair(headers, name, value)
+    request.headers.forEach { name, value -> if (!framing(name)) addPair(headers, name, value) }
     val answered = coroutineScope {
         var sending: Job? = null
         val body = when (val content = request.body) {
@@ -102,12 +102,11 @@ private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): 
         abort(controller)
         throw ConnectionFailed("The request to $origin was redirected, and the browser does not show where: a redirect is followed by the code that sent the request, and here the browser does not let it.")
     }
-    val arrived = pairsOf(headersOf(answered))
+    val arrived = fieldsOf(headersOf(answered))
     // A body with a coding arrives decoded: see `fetchClient`.
-    val decoded = arrived.any { it.first.equals("Content-Encoding", ignoreCase = true) }
-    val responseHeaders = if (!decoded) arrived else arrived.filter { !it.first.equals("Content-Encoding", ignoreCase = true) && !it.first.equals("Content-Length", ignoreCase = true) }
+    val responseHeaders = if ("Content-Encoding" !in arrived) arrived else arrived.without("Content-Encoding").without("Content-Length")
     val stream = bodyOf(answered)
-    val length = responseHeaders.firstOrNull { it.first.equals("Content-Length", ignoreCase = true) }?.second?.toLongOrNull()
+    val length = responseHeaders["Content-Length"]?.toLongOrNull()
     val body = when {
         stream == null -> Content.Empty
         length != null && length <= WHOLE_AT_MOST -> whole(answered) { abort(controller) }
@@ -191,8 +190,8 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
     try {
         val name = methodOf(incoming)
         val stream = bodyOf(incoming)
-        val headers = pairsOf(headersOf(incoming))
-        val length = headers.firstOrNull { it.first.equals("Content-Length", ignoreCase = true) }?.second?.toLongOrNull()
+        val headers = fieldsOf(headersOf(incoming))
+        val length = headers["Content-Length"]?.toLongOrNull()
         // Any token is a method: one that no route declares goes to the routes like any other.
         val request = if (!Method.valid(name)) null else Method(name).let {
             val body = when {
@@ -217,7 +216,7 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
         }
         val status = response.status
         val out = newPairs()
-        for ((name, value) in response.headers) if (!framing(name)) addPair(out, name, value)
+        response.headers.forEach { name, value -> if (!framing(name)) addPair(out, name, value) }
         // To HEAD, and with these statuses, a response has no body, whatever the handler answered. `fetch` takes none for a 205 either.
         val bodiless = request.method == Method.HEAD || status.bodiless || status == Status.ResetContent
         val body = response.body

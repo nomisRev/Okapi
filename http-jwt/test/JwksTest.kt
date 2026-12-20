@@ -130,12 +130,12 @@ class JwksTest {
         // An issuer made with this library.
         val issuer = routes(Endpoint(GET, ".well-known/jwks.json", ok(json<JsonObject>())).server { jwkSet(key) })
         assertEquals(Either.Right(joe), Jwt.verifier<Joe>(Jwks(HttpClient(through(issuer)), clock = clock), clock = clock).read(token))
-        assertEquals(listOf(Request(GET, listOf(".well-known", "jwks.json"), headers = listOf("Accept" to "application/json, application/jwk-set+json"))), seen)
+        assertEquals(listOf(Request(GET, listOf(".well-known", "jwks.json"), headers = ["Accept" to "application/json, application/jwk-set+json"])), seen)
 
         // Another path, and the media type that the specification registers for the document.
         val registered: HttpHandler = { request ->
             if (request.path != listOf("oauth2", "v3", "certs")) Response(Status.NotFound)
-            else Response(Status.Ok, listOf("Content-Type" to "application/jwk-set+json"), Content(jwkSet(key).toString()))
+            else Response(Status.Ok, ["Content-Type" to "application/jwk-set+json"], Content(jwkSet(key).toString()))
         }
         assertEquals(Either.Right(joe), Jwt.verifier<Joe>(Jwks(HttpClient(registered), "oauth2/v3/certs", clock = clock), clock = clock).read(token))
 
@@ -144,10 +144,10 @@ class JwksTest {
         val answers = listOf(
             Response(Status.InternalServerError) to "The response has the undeclared status 500",
             Response(Status.NotFound) to "The response has the undeclared status 404",
-            Response(Status.Ok, listOf("Content-Type" to "text/html"), Content("<html>")) to "body: is text/html, and application/json or application/jwk-set+json is expected",
-            Response(Status.Ok, listOf("Content-Type" to "application/json"), Content(large)) to "body: is larger than 262144 bytes, the most that is read of it.",
+            Response(Status.Ok, ["Content-Type" to "text/html"], Content("<html>")) to "body: is text/html, and application/json or application/jwk-set+json is expected",
+            Response(Status.Ok, ["Content-Type" to "application/json"], Content(large)) to "body: is larger than 262144 bytes, the most that is read of it.",
             // The rest of this one is the text of the JSON parser.
-            Response(Status.Ok, listOf("Content-Type" to "application/json"), Content("[]")) to "body: ",
+            Response(Status.Ok, ["Content-Type" to "application/json"], Content("[]")) to "body: ",
         )
         for ((answer, said) in answers) {
             val problem = Jwt.verifier<Joe>(Jwks(HttpClient { answer }, clock = clock), clock = clock).read(token).leftOrNull()

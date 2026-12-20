@@ -28,7 +28,7 @@ class PathTest {
         assertEquals(mapOf("id" to "7"), user.match(listOf("users", "7")))
 
         val get = Endpoint(GET, "api" / user / "name", ok(json<String>()))
-        assertEquals(Request(GET, listOf("api", "users", "7", "name"), headers = listOf(acceptsJson)), get.encode(7))
+        assertEquals(Request(GET, listOf("api", "users", "7", "name"), headers = [acceptsJson]), get.encode(7))
     }
 
     @Test
@@ -37,9 +37,9 @@ class PathTest {
         val one = Endpoint(GET, user, ok(json<String>()))
         val two = Endpoint(GET, repository, ok(json<String>()))
         val three = Endpoint(GET, repository / "issues" / Path.int("number"), ok(json<String>()))
-        assertEquals(Request(GET, listOf("users", "7"), headers = listOf(acceptsJson)), one.encode(7))
-        assertEquals(Request(GET, listOf("repos", "ada", "engine"), headers = listOf(acceptsJson)), two.encode("ada" to "engine"))
-        assertEquals(Request(GET, listOf("repos", "ada", "engine", "issues", "3"), headers = listOf(acceptsJson)), three.encode(Triple("ada", "engine", 3)))
+        assertEquals(Request(GET, listOf("users", "7"), headers = [acceptsJson]), one.encode(7))
+        assertEquals(Request(GET, listOf("repos", "ada", "engine"), headers = [acceptsJson]), two.encode("ada" to "engine"))
+        assertEquals(Request(GET, listOf("repos", "ada", "engine", "issues", "3"), headers = [acceptsJson]), three.encode(Triple("ada", "engine", 3)))
 
         val server = routes(
             two.server { (owner, name) -> "$owner/$name" },

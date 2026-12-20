@@ -39,23 +39,23 @@ class SecurityTest {
             val call = secured.client(HttpClient(echo(security))) { credential }
             return secured.encode(Unit, credential) to either { call() }
         }
-        assertEquals(Request(GET, listOf("me"), headers = listOf("Authorization" to "Bearer abc", acceptsJson)) to Either.Right("abc"), sent(Security.bearer(), "abc"))
+        assertEquals(Request(GET, listOf("me"), headers = ["Authorization" to "Bearer abc", acceptsJson]) to Either.Right("abc"), sent(Security.bearer(), "abc"))
         assertEquals(
-            Request(GET, listOf("me"), headers = listOf("Authorization" to "Bearer abc", acceptsJson)) to Either.Right("abc"),
+            Request(GET, listOf("me"), headers = ["Authorization" to "Bearer abc", acceptsJson]) to Either.Right("abc"),
             sent(Security.oauth2(clientCredentials("https://id.example.com/token")), "abc"),
         )
         // The example of RFC 7617. The text of the credentials does not show the password.
         assertEquals(
-            Request(GET, listOf("me"), headers = listOf("Authorization" to aladdin, acceptsJson)) to Either.Right("BasicCredentials(user=Aladdin, password=***)"),
+            Request(GET, listOf("me"), headers = ["Authorization" to aladdin, acceptsJson]) to Either.Right("BasicCredentials(user=Aladdin, password=***)"),
             sent(Security.basic(), BasicCredentials("Aladdin", "open sesame")),
         )
-        assertEquals(Request(GET, listOf("me"), headers = listOf("X-Api-Key" to "k1", acceptsJson)) to Either.Right("k1"), sent(Security.apiKey(Header.string("X-Api-Key")), "k1"))
-        assertEquals(Request(GET, listOf("me"), query = listOf("key" to "7"), headers = listOf(acceptsJson)) to Either.Right("7"), sent(Security.apiKey(Query.int("key")), 7))
+        assertEquals(Request(GET, listOf("me"), headers = ["X-Api-Key" to "k1", acceptsJson]) to Either.Right("k1"), sent(Security.apiKey(Header.string("X-Api-Key")), "k1"))
+        assertEquals(Request(GET, listOf("me"), query = ["key" to "7"], headers = [acceptsJson]) to Either.Right("7"), sent(Security.apiKey(Query.int("key")), 7))
 
         // A password can have a colon in it, and a user name cannot: it ends at the first one.
         val basic = Security.basic()
         val message = Outgoing().also { basic.write(BasicCredentials("ada", "a:b"), it) }
-        assertEquals(BasicCredentials("ada", "a:b"), basic.read(Incoming(emptyMap(), emptyList(), message.headers, Content.Empty)))
+        assertEquals(BasicCredentials("ada", "a:b"), basic.read(Incoming(emptyMap(), [], message.headers.build(), Content.Empty)))
         assertFailsWith<IllegalArgumentException> { BasicCredentials("a:b", "c") }
     }
 
@@ -68,32 +68,32 @@ class SecurityTest {
             token
         }
         val bearer = routes(whoAmI.secured(security).server(counted) { who -> who })
-        val notLetIn = Response(Status.Unauthorized, headers = listOf("WWW-Authenticate" to "Bearer"))
-        val without = listOf(
-            emptyList(),
-            listOf("Authorization" to aladdin),
-            listOf("Authorization" to "Bearer"),
-            listOf("Authorization" to "Bearer   "),
-            listOf("Authorization" to "Bearer a", "authorization" to "Bearer b"),
+        val notLetIn = Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"])
+        val without: List<Headers> = listOf(
+            [],
+            ["Authorization" to aladdin],
+            ["Authorization" to "Bearer"],
+            ["Authorization" to "Bearer   "],
+            ["Authorization" to "Bearer a", "authorization" to "Bearer b"],
         )
         for (headers in without) assertEquals(notLetIn, bearer(Request(GET, listOf("me"), headers = headers)), headers.toString())
         assertEquals(0, verified)
         // The name of the header and the name of the scheme are the same names in any case.
-        assertEquals(jsonResponse(Status.Ok, "\"abc\""), bearer(Request(GET, listOf("me"), headers = listOf("authorization" to "bearer abc"))))
+        assertEquals(jsonResponse(Status.Ok, "\"abc\""), bearer(Request(GET, listOf("me"), headers = ["authorization" to "bearer abc"])))
         assertEquals(1, verified)
 
         // A 401 names the scheme, when the scheme has a name for it.
         val basic = echo(Security.basic("staff"))
         for (value in listOf("Basic !!!", "Basic bm9jb2xvbg==", "Bearer abc")) {
             assertEquals(
-                Response(Status.Unauthorized, headers = listOf("WWW-Authenticate" to "Basic realm=\"staff\", charset=\"UTF-8\"")),
-                basic(Request(GET, listOf("me"), headers = listOf("Authorization" to value))),
+                Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Basic realm=\"staff\", charset=\"UTF-8\""]),
+                basic(Request(GET, listOf("me"), headers = ["Authorization" to value])),
                 value,
             )
         }
         val key = echo(Security.apiKey(Query.int("key")))
         assertEquals(Response(Status.Unauthorized), key(Request(GET, listOf("me"))))
-        assertEquals(Response(Status.Unauthorized), key(Request(GET, listOf("me"), query = listOf("key" to "x"))))
+        assertEquals(Response(Status.Unauthorized), key(Request(GET, listOf("me"), query = ["key" to "x"])))
 
         // Which error answers such a request is for the API to say. Only a 401 names the scheme.
         val hidden = Authentication(security, unauthenticated = { Refusal.Forbidden }) { token -> token }
@@ -103,8 +103,8 @@ class SecurityTest {
     @Test
     fun `a request without a credential is answered with the plain 401 when the authentication says no other error`() = runTest {
         val bearer = Security.bearer()
-        val named = Response(Status.Unauthorized, headers = listOf("WWW-Authenticate" to "Bearer"))
-        fun sent(vararg headers: Pair<String, String>) = Request(GET, listOf("me"), headers = headers.toList())
+        val named = Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"])
+        fun sent(vararg headers: Pair<String, String>) = Request(GET, listOf("me"), headers = Headers.of(*headers))
 
         // The error type is what `verify` raises. The 401 for a request without a credential is not an error of the API: the route answers it.
         val sessions = Authentication(bearer) { token -> if (token == "abc") "ada" else raise(Refusal.Forbidden) }
@@ -143,9 +143,9 @@ class SecurityTest {
         val create = Endpoint(POST, "notes", created(json<String>()), refusal) { json<Int>() }.secured(bearer)
         val sessions = Authentication(bearer, unauthenticated = { Refusal.Unauthorized }) { token -> if (token == "abc") "ada" else raise(Refusal.Unauthorized) }
         val server = routes(create.server(sessions) { who, number -> "$who $number" })
-        val letIn = listOf("Authorization" to "Bearer abc")
+        val letIn: Headers = ["Authorization" to "Bearer abc"]
         // A caller that is not let in learns nothing about the body.
-        assertEquals(Response(Status.Unauthorized, headers = listOf("WWW-Authenticate" to "Bearer")), server(Request(POST, listOf("notes"), body = Content("x"))))
+        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"]), server(Request(POST, listOf("notes"), body = Content("x"))))
         assertEquals(Status.BadRequest, server(Request(POST, listOf("notes"), headers = letIn, body = Content("x"))).status)
         assertEquals(jsonResponse(Status.Created, "\"ada 7\""), server(Request(POST, listOf("notes"), headers = letIn, body = Content("7"))))
     }
@@ -165,13 +165,13 @@ class SecurityTest {
 
         val server = routes(read.server(tokens) { has -> has.size }, clear.server(tokens) { has -> has.size }, ping.server(tokens) { has -> has.size })
         suspend fun answer(method: Method, path: String, token: String): Response =
-            server(Request(method, listOf(path), headers = listOf("Authorization" to "Bearer $token")))
+            server(Request(method, listOf(path), headers = ["Authorization" to "Bearer $token"]))
         assertEquals(jsonResponse(Status.Ok, "1"), answer(GET, "notes", "reader"))
         assertEquals(jsonResponse(Status.Ok, "2"), answer(DELETE, "notes", "writer"))
         assertEquals(jsonResponse(Status.Ok, "1"), answer(GET, "ping", "reader"))
         // A token without the scopes is known, so the answer is not a 401 and asks for no other credential.
         assertEquals(Response(Status.Forbidden), answer(DELETE, "notes", "reader"))
-        assertEquals(Response(Status.Unauthorized, headers = listOf("WWW-Authenticate" to "Bearer")), answer(GET, "notes", "nobody"))
+        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"]), answer(GET, "notes", "nobody"))
     }
 
     @Test
@@ -268,9 +268,9 @@ class SecurityTest {
         return Organisation(tenant, user)
     }
 
-    private fun request(vararg path: String, headers: List<Pair<String, String>> = emptyList()): Request = Request(GET, path.toList(), headers = headers)
+    private fun request(vararg path: String, headers: Headers = []): Request = Request(GET, path.toList(), headers = headers)
 
-    private val ada = listOf("Authorization" to "Bearer t-ada")
+    private val ada: Headers = ["Authorization" to "Bearer t-ada"]
 
     @Test
     fun `a scheme and a header are one security that a client gives once and a server verifies once`() = runTest {
@@ -295,7 +295,7 @@ class SecurityTest {
         val answers: List<Either<Refusal, Any>> = listOf(either { list() }, either { one("7") }, either { other("7") })
         assertEquals(listOf(Either.Right(listOf("acme/1")), Either.Right("acme/7"), Either.Left(Refusal.Forbidden)), answers)
         assertEquals(
-            Request(GET, listOf("invoices", "7"), headers = listOf("Authorization" to "Bearer t-ada", "Xero-Tenant-Id" to "acme", acceptsJson)),
+            Request(GET, listOf("invoices", "7"), headers = ["Authorization" to "Bearer t-ada", "Xero-Tenant-Id" to "acme", acceptsJson]),
             invoice.encode("7", "t-ada" to "acme"),
         )
     }
@@ -308,16 +308,16 @@ class SecurityTest {
         val server = routes(invoice.server(organisations) { organisation, id -> "${organisation.tenant}/$id" })
 
         // Nothing at all: the 401 of the API with the challenge of the scheme, and no word about the header.
-        assertEquals(Response(Status.Unauthorized, headers = listOf("WWW-Authenticate" to "Bearer")), server(request("invoices", "7")))
+        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"]), server(request("invoices", "7")))
         // Let in, and the header is missing: a request that cannot be read.
         val incomplete = server(request("invoices", "7", headers = ada))
         assertEquals(Status.BadRequest to true, incomplete.status to ("Xero-Tenant-Id" in incomplete.body.decodeToString()))
         // What the authentication refuses: a token that is there and is wrong, and a tenant that is not the caller's.
-        assertEquals(Status.Unauthorized, server(request("invoices", "7", headers = listOf("Authorization" to "Bearer t-eve", "Xero-Tenant-Id" to "acme"))).status)
+        assertEquals(Status.Unauthorized, server(request("invoices", "7", headers = ["Authorization" to "Bearer t-eve", "Xero-Tenant-Id" to "acme"])).status)
         assertEquals(Status.Forbidden, server(request("invoices", "7", headers = ada + ("Xero-Tenant-Id" to "globex"))).status)
         assertEquals(Status.Ok, server(request("invoices", "7", headers = ada + ("Xero-Tenant-Id" to "acme"))).status)
         // It is read whole and then verified, so a wrong token with a missing header is a 400 and not a 401.
-        assertEquals(Status.BadRequest, server(request("invoices", "7", headers = listOf("Authorization" to "Bearer t-eve"))).status)
+        assertEquals(Status.BadRequest, server(request("invoices", "7", headers = ["Authorization" to "Bearer t-eve"])).status)
         // Another path is another path, with or without a credential.
         assertEquals(Status.NotFound, server(request("nothing")).status)
     }
@@ -365,7 +365,7 @@ class SecurityTest {
         val answer: Either<Refusal, String> = either { call() }
         assertEquals(Either.Right("t12345678"), answer)
         assertEquals(
-            listOf("Authorization" to "Bearer t") + (1..8).map { "N$it" to "$it" } + acceptsJson,
+            Headers.of("Authorization" to "Bearer t", *(1..8).map { "N$it" to "$it" }.toTypedArray(), acceptsJson),
             digits.encode(Unit, Tuple9("t", 1, 2, 3, 4, 5, 6, 7, 8)).headers,
         )
 
@@ -402,7 +402,7 @@ class SecurityTest {
         val answers: List<Either<Refusal, String>> = listOf(either { voided("7") }, either { silent("7") }, either { stranger("7") })
         assertEquals(listOf(Either.Right("acme/7 voided: duplicate"), Either.Left(Refusal.Forbidden), Either.Left(Refusal.Forbidden)), answers)
         // Nobody is let in without a credential, whatever else the request has.
-        assertEquals(Status.Unauthorized, server(request("voids", "7", headers = listOf("X-Reason" to "duplicate"))).status)
+        assertEquals(Status.Unauthorized, server(request("voids", "7", headers = ["X-Reason" to "duplicate"])).status)
     }
 
     private data class XeroCall(val token: String, val tenant: String) {
@@ -436,10 +436,10 @@ class SecurityTest {
             tenant
         }
         val server = routes(status.server(services) { tenant -> tenant })
-        assertEquals(jsonResponse(Status.Ok, "\"acme\""), server(request("status", headers = listOf("X-Api-Key" to "k-1", "Xero-Tenant-Id" to "acme"))))
+        assertEquals(jsonResponse(Status.Ok, "\"acme\""), server(request("status", headers = ["X-Api-Key" to "k-1", "Xero-Tenant-Id" to "acme"])))
         // A key has no name in `WWW-Authenticate`, so its 401 has no challenge.
-        assertEquals(Response(Status.Unauthorized), server(request("status", headers = listOf("Xero-Tenant-Id" to "acme"))))
-        assertEquals(Response(Status.Unauthorized), server(request("status", headers = listOf("X-Api-Key" to "k-2", "Xero-Tenant-Id" to "acme"))))
+        assertEquals(Response(Status.Unauthorized), server(request("status", headers = ["Xero-Tenant-Id" to "acme"])))
+        assertEquals(Response(Status.Unauthorized), server(request("status", headers = ["X-Api-Key" to "k-2", "Xero-Tenant-Id" to "acme"])))
     }
 
     // ---- A credential that may be missing: `oauth.optional()`.
@@ -467,15 +467,15 @@ class SecurityTest {
         val asEve = home.client(http) { "t-eve" }
         val answers: List<Either<Refusal, String>> = listOf(either { mine() }, either { asAda() }, either { asNobody() }, either { asEve() })
         assertEquals(listOf(Either.Right("Ada"), Either.Right("Ada"), Either.Right("stranger"), Either.Left(Refusal.Unauthorized)), answers)
-        assertEquals(Request(GET, listOf("home"), headers = listOf(acceptsJson)), home.encode(Unit, null))
+        assertEquals(Request(GET, listOf("home"), headers = [acceptsJson]), home.encode(Unit, null))
 
         // Nobody: the first answers the 401 of the API with the challenge, and the second answers.
-        assertEquals(Response(Status.Unauthorized, headers = listOf("WWW-Authenticate" to "Bearer")), server(request("me")))
+        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"]), server(request("me")))
         assertEquals(jsonResponse(Status.Ok, "\"stranger\""), server(request("home")))
         // A token that is there and wrong is refused by the authentication in both, and that 401 names the scheme too.
-        val eve = listOf("Authorization" to "Bearer t-eve")
+        val eve: Headers = ["Authorization" to "Bearer t-eve"]
         for (path in listOf("me", "home")) {
-            assertEquals(Response(Status.Unauthorized, headers = listOf("WWW-Authenticate" to "Bearer")), server(request(path, headers = eve)), path)
+            assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"]), server(request(path, headers = eve)), path)
         }
     }
 
@@ -497,16 +497,17 @@ class SecurityTest {
             desk.server(members) { organisation: Organisation? -> organisation?.tenant ?: "nobody" },
         )
         suspend fun answer(path: String, vararg headers: Pair<String, String>): Pair<Status, String> =
-            server(request(path, headers = headers.toList())).let { it.status to it.body.decodeToString() }
+            server(request(path, headers = Headers.of(*headers))).let { it.status to it.body.decodeToString() }
 
         val acme = "Xero-Tenant-Id" to "acme"
+        val asAda = "Authorization" to "Bearer t-ada"
         assertEquals(Status.Ok to "\"acme for anybody\"", answer("shop", acme))
-        assertEquals(Status.Ok to "\"acme for Ada\"", answer("shop", acme, ada.single()))
+        assertEquals(Status.Ok to "\"acme for Ada\"", answer("shop", acme, asAda))
         assertEquals(Status.BadRequest, answer("shop").first)
         assertEquals(Status.Ok to "\"nobody\"", answer("desk"))
         assertEquals(Status.Ok to "\"nobody\"", answer("desk", acme))
-        assertEquals(Status.Ok to "\"acme\"", answer("desk", acme, ada.single()))
-        assertEquals(Status.BadRequest, answer("desk", ada.single()).first)
+        assertEquals(Status.Ok to "\"acme\"", answer("desk", acme, asAda))
+        assertEquals(Status.BadRequest, answer("desk", asAda).first)
         // The two are two securities, also when they read the same of a request.
         assertEquals(listOf("optional oauth2 with header Xero-Tenant-Id", "optional (oauth2 with header Xero-Tenant-Id)"), listOf(catalogue.toString(), member.toString()))
     }

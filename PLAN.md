@@ -16,7 +16,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **`Status`, `Scheme` and `Port` are types**, and collection literals are on. See [Domain types without allocation](#domain-types-without-allocation).
 - [x] **`Method` is an open set** ([issue 1](issues/1-method-is-open.md), small).
 - [x] **`MediaType` instead of strings** ([issue 2](issues/2-media-type.md), medium).
-- [ ] **A `Headers` type** ([issue 3](issues/3-headers.md), large). It changes `Security.kt` and `Part.kt`.
+- [x] **A `Headers` type** ([issue 3](issues/3-headers.md), large). It changes `Security.kt` and `Part.kt`.
 - [ ] **`405 Method Not Allowed` with `Allow`.** `routes(…)` answers 404 when a path has routes but none for the method. It follows from issue 1.
 - [ ] **TLS**, on the Netty server and the Netty client. Without it the JVM has no client of ours for an `https` address, so `http-jwt` cannot fetch a real key set there.
 - [ ] **Timeouts and limits in the engines**: a slow client, an idle connection, a handler that takes too long. None is built ([`docs/engines.md`](docs/engines.md), 8.1).
@@ -85,7 +85,7 @@ The order is chosen so that each step stands alone and the largest one comes las
 Open questions, each answered in its issue before work starts:
 
 - **#1, settled:** the constants go in a companion block (`CompanionBlocks`), so `import http.Method.*` and a bare `GET` keep working.
-- **#3, open:** the names of the headers and query types, which collide with `object Query` and `object Header` (`http/src/Part.kt:293`, `:295`).
+- **#3, settled:** `Headers` and `QueryParameters`, next to the part constructors `Header` and `Query`, as http4k has them. The flat list stays: `experiments/headers` measured it against `List<Pair>`, http4s's fields and a case-insensitive map.
 - **#4, settled:** `documented(…)`, OpenAPI 3.2 (so `QUERY` has its own field), and the schemes become public subclasses of `Security`.
 - **#3, settled:** there is no `HeaderName` type. Custom equality is ignored on native (see below), so names stay `String` and are compared without case inside `Headers`.
 

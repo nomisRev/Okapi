@@ -223,7 +223,7 @@ class NettyServerTest {
             resourceScope {
                 val port = server.address.port
                 val http = nettyClient("http://127.0.0.1:$port")
-                assertEquals("GET /users/a%20b?q=1%2B1  host=127.0.0.1:$port", http(Request(GET, listOf("users", "a b"), listOf("q" to "1+1"))).body.decodeToString())
+                assertEquals("GET /users/a%20b?q=1%2B1  host=127.0.0.1:$port", http(Request(GET, listOf("users", "a b"), ["q" to "1+1"])).body.decodeToString())
                 assertEquals("POST /chunks hello host=127.0.0.1:$port", http(Request(POST, listOf("chunks"), body = Content("hello"))).body.decodeToString())
                 val streamed = Content(flow { repeat(3) { emit("part $it,".encodeToByteString()) } })
                 val response = http(Request(POST, listOf("chunks"), body = streamed))

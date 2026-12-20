@@ -191,7 +191,7 @@ private class ClientConnection(
         val channel = ctx.channel()
         try {
             val headers = DefaultHttpHeaders()
-            for ((name, value) in request.headers) if (!framing(name)) headers.add(name, value)
+            request.headers.forEach { name, value -> if (!framing(name)) headers.add(name, value) }
             headers.set(HttpHeaderNames.HOST, authority)
             val method = HttpMethod.valueOf(request.method.name)
             val target = request.target()
@@ -294,7 +294,7 @@ private class ClientConnection(
     }
 
     private fun response(head: HttpResponse, body: Content): Response =
-        Response(Status(head.status().code()), head.headers().entries().map { it.key to it.value }, body)
+        Response(Status(head.status().code()), head.headers().copied(), body)
 
     override fun channelReadComplete(ctx: ChannelHandlerContext) {
         val exchange = current

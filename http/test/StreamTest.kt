@@ -41,15 +41,15 @@ class StreamTest {
         val lines = json.lines<Token>()
         val wire = lines.sent(tokens.asFlow()).body.toByteString()
         assertEquals("{\"text\":\"héllo\",\"index\":0}\n{\"text\":\"wörld ✓\",\"index\":1}\n{\"text\":\"\",\"index\":2}\n{\"text\":\"a\\nb\",\"index\":3}\n", Content(wire).toString())
-        for (chunks in cuts(wire)) assertEquals(tokens, lines.read(Incoming(emptyMap(), emptyList(), emptyList(), Content(chunks))).toList())
+        for (chunks in cuts(wire)) assertEquals(tokens, lines.read(Incoming(emptyMap(), [], [], Content(chunks))).toList())
         // Lines that end with \r\n, an empty line, and a last line without an end.
         val crlf = "{\"text\":\"a\",\"index\":0}\r\n\r\n{\"text\":\"b\",\"index\":1}".encodeToByteString()
-        for (chunks in cuts(crlf)) assertEquals(listOf(Token("a", 0), Token("b", 1)), lines.read(Incoming(emptyMap(), emptyList(), emptyList(), Content(chunks))).toList())
+        for (chunks in cuts(crlf)) assertEquals(listOf(Token("a", 0), Token("b", 1)), lines.read(Incoming(emptyMap(), [], [], Content(chunks))).toList())
 
         val events = json.events<Token>()
         val sent = events.sent(tokens.asFlow()).body.toByteString()
         assertEquals("data: {\"text\":\"héllo\",\"index\":0}\n\n", Content(sent).toString().substringBefore("data: {\"text\":\"wörld"))
-        for (chunks in cuts(sent)) assertEquals(tokens, events.read(Incoming(emptyMap(), emptyList(), emptyList(), Content(chunks))).toList())
+        for (chunks in cuts(sent)) assertEquals(tokens, events.read(Incoming(emptyMap(), [], [], Content(chunks))).toList())
     }
 
     @Test
@@ -75,19 +75,19 @@ class StreamTest {
         val server = routes(complete.server { prompt -> prompt.split(' ').withIndex().map { (index, word) -> Token(word, index) }.asFlow() })
 
         val answer = server(complete.encode("a stream of tokens"))
-        assertEquals(listOf("Content-Type" to "application/x-ndjson"), answer.headers)
+        assertEquals(Headers.of("Content-Type" to "application/x-ndjson"), answer.headers)
         assertIs<Content.Stream>(answer.body)
         assertEquals("{\"text\":\"a\",\"index\":0}\n", answer.body.chunks().take(1).toList().single().let { Content(it).toString() })
 
         // The client of a stream takes the block that reads it.
         val call = complete.client(HttpClient(server))
         assertEquals(listOf(Token("a", 0), Token("stream", 1), Token("of", 2), Token("tokens", 3)), call("a stream of tokens") { it.toList() })
-        assertEquals(listOf("Content-Type" to "application/json", "Accept" to "application/x-ndjson"), complete.encode("x").headers)
+        assertEquals(Headers.of("Content-Type" to "application/json", "Accept" to "application/x-ndjson"), complete.encode("x").headers)
 
         // Server-sent events, as a browser reads them.
         val watch = Endpoint(GET, "watch", ok(json.events<Token>()))
         val watched = routes(watch.server { tokens.asFlow() })
-        assertEquals(listOf("Content-Type" to "text/event-stream"), watched(watch.encode(Unit)).headers)
+        assertEquals(Headers.of("Content-Type" to "text/event-stream"), watched(watch.encode(Unit)).headers)
         val watching = watch.client(HttpClient(watched))
         assertEquals(tokens, watching { it.toList() })
         assertEquals("GET /watch\n  -> 200 body: text/event-stream", watch.describe())
@@ -101,7 +101,7 @@ class StreamTest {
         val megabyte = ByteString(ByteArray(1 shl 20))
         // It is not read whole, so it has no limit.
         assertEquals("cat.png: ${3 shl 20} bytes", upload.client(HttpClient(files))("cat.png" to flowOf(megabyte, megabyte, megabyte)))
-        assertEquals(Status.UnsupportedMediaType, files(Request(PUT, listOf("files", "cat.png"), headers = listOf("Content-Type" to "text/plain"), body = Content("x"))).status)
+        assertEquals(Status.UnsupportedMediaType, files(Request(PUT, listOf("files", "cat.png"), headers = ["Content-Type" to "text/plain"], body = Content("x"))).status)
 
         // Elements: the handler takes two, and no more of the request is read than they need.
         val first = Endpoint(POST, "first", ok(json<List<Int>>())) { json.lines<Int>() }
@@ -137,7 +137,7 @@ class StreamTest {
 
         // In a response the client has the elements before it, and then the stream fails.
         val numbers = Endpoint(GET, "numbers", ok(json.lines<Int>()))
-        val call = numbers.client(HttpClient { Response(Status.Ok, listOf("Content-Type" to "application/x-ndjson"), Content("1\n2\nthree\n")) })
+        val call = numbers.client(HttpClient { Response(Status.Ok, ["Content-Type" to "application/x-ndjson"], Content("1\n2\nthree\n")) })
         val seen = ArrayList<Int>()
         assertFailsWith<Rejected> { call { numbers -> numbers.collect { seen += it } } }
         assertEquals(listOf(1, 2), seen)

@@ -57,7 +57,7 @@ class MediaTypeTest {
         assertEquals("x", text.read(message("x", "text/plain")))
         // ISO-8859-1 is read as IANA registers it, and windows-1252 has `€` and curly quotes where ISO-8859-1 has control characters.
         fun bytes(contentType: String, vararg bytes: Int) =
-            Incoming(emptyMap(), emptyList(), listOf("Content-Type" to contentType), Content(ByteString(*ByteArray(bytes.size) { bytes[it].toByte() })))
+            Incoming(emptyMap(), [], ["Content-Type" to contentType], Content(ByteString(*ByteArray(bytes.size) { bytes[it].toByte() })))
         assertEquals("café", text.read(bytes("text/plain; charset=ISO-8859-1", 0x63, 0x61, 0x66, 0xE9)))
         assertEquals("€ “x”", text.read(bytes("text/plain; charset=windows-1252", 0x80, 0x20, 0x93, 0x78, 0x94)))
         assertEquals("\u0080 \u0093x\u0094", text.read(bytes("text/plain; charset=iso-8859-1", 0x80, 0x20, 0x93, 0x78, 0x94)))

@@ -46,7 +46,7 @@ annotation class PartsConstructor
 
 internal fun List<Doc>.requireDistinct(what: String) {
     // The name of a header is the same name in any case.
-    val twice = groupBy { it.location to if (it.location == In.Header) it.name.lowercase() else it.name }.filterValues { it.size > 1 }
+    val twice = groupBy { it.location to if (it.location == In.Header) Headers.key(it.name) else it.name }.filterValues { it.size > 1 }
         .values.map { it.first().location to it.first().name }
     check(twice.isEmpty()) {
         twice.joinToString("; ", postfix = ".") { [location, name] ->
@@ -54,7 +54,7 @@ internal fun List<Doc>.requireDistinct(what: String) {
         }
     }
     // A body says its media type itself.
-    check(none { it.location == In.Body } || none { it.location == In.Header && it.name.equals(CONTENT_TYPE, ignoreCase = true) }) {
+    check(none { it.location == In.Body } || none { it.location == In.Header && Headers.sameName(it.name, CONTENT_TYPE) }) {
         "$what reads the header '$CONTENT_TYPE', and that is the media type of its body: the body reads and writes it."
     }
 }

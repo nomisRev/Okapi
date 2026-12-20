@@ -3,6 +3,7 @@ package http.engine
 import http.Connection
 import http.ConnectionFailed
 import http.Content
+import http.Headers
 import http.HttpClient
 import http.HttpHandler
 import http.Method
@@ -20,7 +21,6 @@ import http.Request
 import http.Response
 import http.Scheme
 import http.Status
-import http.Values
 import http.chunks
 import http.connection
 import http.decodeToString
@@ -67,8 +67,8 @@ internal fun live(block: suspend CoroutineScope.() -> Unit): TestResult = runTes
 }
 
 /** The values of a header, whether they came as one header each or as one header with a comma between them. */
-internal fun Values.listed(name: String): List<String> =
-    filter { it.first.equals(name, ignoreCase = true) }.flatMap { it.second.split(',') }.map { it.trim() }
+internal fun Headers.listed(name: String): List<String> =
+    all(name).flatMap { it.split(',') }.map { it.trim() }
 
 internal fun bytes(size: Int, seed: Int = 0): ByteString = ByteString(ByteArray(size) { (it * 31 + seed).toByte() })
 
@@ -88,8 +88,8 @@ abstract class EngineContract {
         val sent = Request(
             PUT,
             listOf("users", "a b", "é✓", "x/y", "100%", ""),
-            listOf("tag" to "a", "tag" to "b&c=d", "q" to "1+1 = 2", "empty" to ""),
-            listOf("X-Trace" to "t1", "Content-Type" to "text/plain"),
+            ["tag" to "a", "tag" to "b&c=d", "q" to "1+1 = 2", "empty" to ""],
+            ["X-Trace" to "t1", "Content-Type" to "text/plain"],
             Content("héllo"),
         )
         val seen = CompletableDeferred<Pair<Request, String>>()
@@ -109,7 +109,7 @@ abstract class EngineContract {
     @Test
     fun `a response arrives as it was sent`() = live {
         val every = ByteString(ByteArray(1024) { it.toByte() })
-        served({ Response(Status.Created, listOf("Location" to "/users/1", "X-Trace" to "t2"), Content(every)) }) { http ->
+        served({ Response(Status.Created, ["Location" to "/users/1", "X-Trace" to "t2"], Content(every)) }) { http ->
             val response = http(Request(POST, listOf("users"), body = Content("{}")))
             assertEquals(Status.Created, response.status)
             assertEquals(listOf("/users/1"), response.headers.listed("location"))
@@ -122,7 +122,7 @@ abstract class EngineContract {
     fun `every method arrives and a response to HEAD has no body`() = live {
         // `CONNECT` and `TRACE` are left out: `fetch` refuses to send them. `PURGE` is in no registry.
         val methods = [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, QUERY, Method("PURGE")]
-        served({ request -> Response(Status.Ok, listOf("X-Method" to request.method.name), Content("a body")) }) { http ->
+        served({ request -> Response(Status.Ok, ["X-Method" to request.method.name], Content("a body")) }) { http ->
             for (method in methods) {
                 val response = http(Request(method, listOf("any")))
                 assertEquals(listOf(method.name), response.headers.listed("x-method"))
@@ -401,9 +401,9 @@ abstract class EngineContract {
         val seen = CompletableDeferred<String>()
         served({ request ->
             seen.complete(request.body.decodeToString())
-            Response(Status.Ok, listOf("Content-Length" to "3", "Connection" to "close", "X-Kept" to "yes"), Content("a response"))
+            Response(Status.Ok, ["Content-Length" to "3", "Connection" to "close", "X-Kept" to "yes"], Content("a response"))
         }) { http ->
-            val response = http(Request(POST, listOf("x"), headers = listOf("Content-Length" to "1", "Host" to "elsewhere.example", "X-Kept" to "yes"), body = Content("a request")))
+            val response = http(Request(POST, listOf("x"), headers = ["Content-Length" to "1", "Host" to "elsewhere.example", "X-Kept" to "yes"], body = Content("a request")))
             assertEquals("a response", response.body.decodeToString())
             assertEquals(listOf("yes"), response.headers.listed("x-kept"))
         }
@@ -415,9 +415,9 @@ abstract class EngineContract {
         val seen = CompletableDeferred<List<String>>()
         served({ request ->
             seen.complete(request.headers.listed("x-tag"))
-            Response(Status.Ok, listOf("X-Tag" to "c", "X-Tag" to "d"))
+            Response(Status.Ok, ["X-Tag" to "c", "X-Tag" to "d"])
         }) { http ->
-            assertEquals(listOf("c", "d"), http(Request(GET, listOf("x"), headers = listOf("X-Tag" to "a", "X-Tag" to "b"))).headers.listed("x-tag"))
+            assertEquals(listOf("c", "d"), http(Request(GET, listOf("x"), headers = ["X-Tag" to "a", "X-Tag" to "b"])).headers.listed("x-tag"))
         }
         assertEquals(listOf("a", "b"), seen.await())
     }

@@ -27,7 +27,7 @@ class FormatTest {
     fun `a body says its media type and is read in the one that the message says`() {
         val body = either<Point>()
         val written = body.sent(Point(1, 2))
-        assertEquals(listOf("Content-Type" to "application/json"), written.headers)
+        assertEquals(["Content-Type" to "application/json"], written.headers.build())
         assertEquals(Content("""{"x":1,"y":2}"""), written.body)
         assertEquals(Point(1, 2), body.read(written.arrives()))
         assertEquals(Point(1, 2), body.read(cbor<Point>().sent(Point(1, 2)).arrives()))
@@ -45,7 +45,7 @@ class FormatTest {
     @Test
     fun `a response is written in the format that the request asks for`() = runTest {
         val body = either<Point>()
-        fun written(vararg accept: String): String = body.sent(Point(1), accept.toList()).headers.single().second
+        fun written(vararg accept: String): String = body.sent(Point(1), accept.toList()).arrives().headers.single()
         assertEquals("application/json", written())
         assertEquals("application/cbor", written("application/cbor"))
         assertEquals("application/cbor", written("application/json;q=0.5, application/cbor"))
@@ -61,16 +61,16 @@ class FormatTest {
         val server = routes(move.server { it.copy(y = it.y + 1) })
         // A client writes the first format, and says that it reads both.
         assertEquals(
-            Request(POST, listOf("points"), headers = listOf(asJson, "Accept" to "application/json, application/cbor"), body = Content("""{"x":1}""")),
+            Request(POST, listOf("points"), headers = [asJson, "Accept" to "application/json, application/cbor"], body = Content("""{"x":1}""")),
             move.encode(Point(1)),
         )
         // Another client speaks CBOR to the same server.
         val inCbor = cbor<Point>().sent(Point(1, 2))
-        val answer = server(Request(POST, listOf("points"), headers = inCbor.headers + ("Accept" to "application/cbor"), body = inCbor.body))
-        assertEquals(listOf("Content-Type" to "application/cbor"), answer.headers)
+        val answer = server(Request(POST, listOf("points"), headers = inCbor.headers.build() + ("Accept" to "application/cbor"), body = inCbor.body))
+        assertEquals(["Content-Type" to "application/cbor"], answer.headers)
         assertEquals(Point(1, 3), move.output.decode(answer))
         // And the client of this library reads the answer of a server that prefers CBOR.
-        val call = move.client(HttpClient { request -> server(request.copy(headers = request.headers.filter { it.first != "Accept" } + ("Accept" to "application/cbor"))) })
+        val call = move.client(HttpClient { request -> server(request.copy(headers = request.headers.without("Accept") + ("Accept" to "application/cbor"))) })
         assertEquals(Point(1, 3), call(Point(1, 2)))
     }
 
@@ -93,7 +93,7 @@ class FormatTest {
     @Test
     fun `text and bytes are bodies as they are`() {
         val written = text().sent("héllo ✓")
-        assertEquals(listOf("Content-Type" to "text/plain; charset=utf-8"), written.headers)
+        assertEquals(["Content-Type" to "text/plain; charset=utf-8"], written.headers.build())
         assertEquals("héllo ✓", text().read(written.arrives()))
         assertEquals("a,b", text(MediaType.Text.Csv).read(message("a,b", "text/csv")))
         assertEquals(Status.UnsupportedMediaType, assertFailsWith<Rejected> { text(MediaType.Text.Csv).read(message("a,b", "text/plain")) }.problems.single().status)
@@ -140,7 +140,7 @@ class FormatTest {
         val problems = case(Status.UnprocessableContent, json<List<Int>>()).malformed { problems -> problems.map { it.status.code } }
         val strict = routes(Endpoint(POST, "echo", ok(text()), problems) { text().limit(8) }.server { it })
         assertEquals(jsonResponse(Status.UnprocessableContent, "[413]"), strict(Request(POST, listOf("echo"), body = Content("123456789"))))
-        assertEquals(jsonResponse(Status.UnprocessableContent, "[415]"), strict(Request(POST, listOf("echo"), headers = listOf(asJson), body = Content("1"))))
+        assertEquals(jsonResponse(Status.UnprocessableContent, "[415]"), strict(Request(POST, listOf("echo"), headers = [asJson], body = Content("1"))))
     }
 
     @Test

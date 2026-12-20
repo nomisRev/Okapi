@@ -68,4 +68,4 @@ fun Iterable<Route>.around(middleware: (Operation) -> Middleware): List<Route> =
 fun <O> Output<O>.response(value: O, accept: List<String> = emptyList()): Response = encode(value, accept)
 
 /** What a request says that it reads: the values of its `Accept` headers. */
-val Request.accept: List<String> get() = headers.mapNotNull { [name, value] -> value.takeIf { name.equals("Accept", ignoreCase = true) } }
+val Request.accept: List<String> get() = headers.all("Accept")

@@ -55,7 +55,7 @@ class Case<A> internal constructor(val status: Status, internal val part: Part<A
     override fun encode(value: A, accept: List<String>): Response {
         val out = Outgoing(accept)
         part.write(value, out)
-        return Response(status, out.headers, out.body)
+        return Response(status, out.headers.build(), out.body)
     }
 
     override fun decoder(status: Status): (suspend (Response) -> A)? = if (status != this.status) null else { response ->
@@ -67,7 +67,7 @@ class Case<A> internal constructor(val status: Status, internal val part: Part<A
         // A case without a body does not read one that came all the same.
         if (bodiless) body.discard()
         try {
-            part.read(Incoming(emptyMap(), [], response.headers, body))
+            part.read(Incoming(emptyMap(), QueryParameters.Empty, response.headers, body))
         } catch (e: Throwable) {
             // A response that is refused by its headers hands its stream to nobody, so it is given back here, cancelled or not.
             withContext(NonCancellable) { body.discard() }

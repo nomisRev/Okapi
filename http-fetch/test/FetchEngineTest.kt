@@ -19,6 +19,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.js.Promise
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
@@ -123,8 +124,8 @@ class FetchEngineTest : EngineContract() {
         // What `fetch` hands over for a response with a coding: the bytes after the coding is undone, and the headers of before.
         val gzipped: JsAny = decoded("hello, hello, hello", "gzip", 39)
         val response = fetchClient("https://service.example", fetch = gzipped)(Request(GET, listOf("x")))
-        assertEquals(listOf("text/plain"), response.headers.filter { it.first.equals("content-type", ignoreCase = true) }.map { it.second })
-        assertEquals(emptyList(), response.headers.filter { it.first.equals("content-encoding", ignoreCase = true) || it.first.equals("content-length", ignoreCase = true) })
+        assertEquals(listOf("text/plain"), response.headers.all("content-type"))
+        assertFalse("content-encoding" in response.headers || "content-length" in response.headers)
         assertEquals("hello, hello, hello", response.body.decodeToString())
     }
 

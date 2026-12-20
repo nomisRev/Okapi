@@ -28,7 +28,7 @@ class LibraryTest {
     fun `a request is laid out as declared`() {
         assertEquals(
             // A body says its media type, and a client says which ones it reads in the responses.
-            Request(PUT, listOf("users", "7", "name"), headers = listOf("If-Match" to "v1", asJson, acceptsJson), body = Content("\"Ada\"")),
+            Request(PUT, listOf("users", "7", "name"), headers = ["If-Match" to "v1", asJson, acceptsJson], body = Content("\"Ada\"")),
             rename.encode(Triple(7, "v1", "Ada")),
         )
     }

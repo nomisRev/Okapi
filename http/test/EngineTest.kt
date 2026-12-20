@@ -16,7 +16,7 @@ class EngineTest {
         assertEquals("/users/a%20b/%C3%A9/x%2Fy/100%25", Request(GET, listOf("users", "a b", "é", "x/y", "100%")).target())
         assertEquals(
             "/users?name=Ada%20L&name=b%26c%3Dd&empty=&a%2Bb=%2B",
-            Request(GET, listOf("users"), listOf("name" to "Ada L", "name" to "b&c=d", "empty" to "", "a+b" to "+")).target(),
+            Request(GET, listOf("users"), ["name" to "Ada L", "name" to "b&c=d", "empty" to "", "a+b" to "+"]).target(),
         )
         // A segment that is empty is a segment: the path ends with `/`.
         assertEquals("/users/", Request(GET, listOf("users", "")).target())
@@ -27,7 +27,7 @@ class EngineTest {
         val requests = listOf(
             Request(GET, emptyList()),
             Request(GET, listOf("users", "a b", "é✓", "x/y", "100%", "", "a+b", "😀")),
-            Request(GET, listOf("users"), listOf("name" to "Ada L", "name" to "b&c=d", "empty" to "", "a+b" to "+ ?#", "é" to "✓😀")),
+            Request(GET, listOf("users"), ["name" to "Ada L", "name" to "b&c=d", "empty" to "", "a+b" to "+ ?#", "é" to "✓😀"]),
         )
         for (request in requests) assertEquals(request, requestOrNull(GET, request.target()))
     }
@@ -36,7 +36,7 @@ class EngineTest {
     fun `a target that someone else wrote is read as a URL is`() {
         // An escape in either case, a character that could have been escaped, `+` for a space in a query and not in a path, a name without a value.
         assertEquals(
-            Request(GET, listOf("a+b", "é", "x/y"), listOf("q" to "a b", "flag" to "", "é" to "=")),
+            Request(GET, listOf("a+b", "é", "x/y"), ["q" to "a b", "flag" to "", "é" to "="]),
             requestOrNull(GET, "/a+b/%c3%A9/x%2fy?q=a+b&flag&&é=%3D"),
         )
     }

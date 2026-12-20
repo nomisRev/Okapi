@@ -60,7 +60,7 @@ private val FRAMING: List<String> = ["Content-Length", "Transfer-Encoding", "Con
  * An engine writes them from the body and from its origin, and does not send what a message says for them.
  * `fetch` refuses them in a request for the same reason.
  */
-fun framing(name: String): Boolean = FRAMING.any { it.equals(name, ignoreCase = true) }
+fun framing(name: String): Boolean = FRAMING.any { Headers.sameName(it, name) }
 
 private const val HEX = "0123456789ABCDEF"
 
@@ -129,8 +129,10 @@ private fun unescaped(text: String, plusIsSpace: Boolean): String? {
 fun Request.target(): String = buildString {
     if (path.isEmpty()) append('/')
     for (segment in path) append('/').escaped(segment)
-    query.forEachIndexed { index, [name, value] ->
-        append(if (index == 0) '?' else '&').escaped(name).append('=').escaped(value)
+    var first = true
+    query.forEach { name, value ->
+        append(if (first) '?' else '&').escaped(name).append('=').escaped(value)
+        first = false
     }
 }
 
@@ -140,16 +142,18 @@ fun Request.target(): String = buildString {
  * `null` when it cannot be read: it does not begin with `/`, an escape is not one, or the bytes are not UTF-8.
  * A segment is unescaped after the path is cut, so an escaped `/` stays inside its segment. In a query `+` is a space.
  */
-fun requestOrNull(method: Method, target: String, headers: Values = [], body: Content = Content.Empty, origin: Origin? = null): Request? {
+fun requestOrNull(method: Method, target: String, headers: Headers = Headers.Empty, body: Content = Content.Empty, origin: Origin? = null): Request? {
     if (!target.startsWith('/')) return null
     val mark = target.indexOf('?')
     val rawPath = if (mark < 0) target else target.substring(0, mark)
     val path: List<String> = if (rawPath == "/") [] else rawPath.substring(1).split('/').map { unescaped(it, plusIsSpace = false) ?: return null }
-    val query: Values = if (mark < 0) [] else target.substring(mark + 1).split('&').filter { it.isNotEmpty() }.map { pair ->
+    val query = QueryParameters.Builder()
+    if (mark >= 0) for (pair in target.substring(mark + 1).split('&')) {
+        if (pair.isEmpty()) continue
         val equals = pair.indexOf('=')
         val name = unescaped(if (equals < 0) pair else pair.substring(0, equals), plusIsSpace = true) ?: return null
         val value = if (equals < 0) "" else unescaped(pair.substring(equals + 1), plusIsSpace = true) ?: return null
-        name to value
+        query.add(name, value)
     }
-    return Request(method, path, query, headers, body, origin)
+    return Request(method, path, query.build(), headers, body, origin)
 }

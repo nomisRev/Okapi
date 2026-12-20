@@ -15,8 +15,6 @@ import kotlinx.serialization.serializer
 
 internal const val CONTENT_TYPE = "Content-Type"
 
-internal fun Values.header(name: String): String? = firstOrNull { it.first.equals(name, ignoreCase = true) }?.second
-
 /**
  * One way to write an [A]: a media type, and the bytes of a value in it.
  * It reads what [reads] accepts, and [decode] is told the media type that the message says, when it says one.
@@ -66,8 +64,8 @@ internal fun preferred(accept: List<String>, offered: List<MediaType>): Int {
  * Which of [expected] reads a message with these [headers]: the first that accepts its `Content-Type`.
  * A message that says none is taken as the first. One that says another is refused with [Status.UnsupportedMediaType].
  */
-internal fun accepting(headers: Values, expected: List<MediaType>): Int {
-    val text = headers.header(CONTENT_TYPE) ?: return 0
+internal fun accepting(headers: Headers, expected: List<MediaType>): Int {
+    val text = headers[CONTENT_TYPE] ?: return 0
     return accepting(text, MediaType.parseOrNull(text), expected)
 }
 
@@ -102,7 +100,7 @@ class Body<A> internal constructor(private val wires: List<Wire<A>>, private val
             // A server and a client read such a body to its end before they ask a part for it.
             is Content.Stream -> error("A body that is read whole needs all of its bytes: Content.toByteString() reads a stream to its end.")
         }
-        val text = message.headers.header(CONTENT_TYPE)
+        val text = message.headers[CONTENT_TYPE]
         val said = text?.let(MediaType::parseOrNull)
         val wire = if (text == null) wires.first() else wires[accepting(text, said, reads)]
         return try {
@@ -114,7 +112,7 @@ class Body<A> internal constructor(private val wires: List<Wire<A>>, private val
 
     override fun write(value: A, message: Outgoing) {
         val wire = wires[preferred(message.accept, mediaTypes)]
-        message.headers += CONTENT_TYPE to wire.mediaType.text
+        message.headers.add(CONTENT_TYPE, wire.mediaType.text)
         message.body = Content.Bytes(wire.encode(value))
     }
 

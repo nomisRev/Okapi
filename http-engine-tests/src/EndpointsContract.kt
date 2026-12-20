@@ -7,6 +7,7 @@ import http.Content
 import http.Endpoint
 import http.GeneratedApi
 import http.Header
+import http.Headers
 import http.HttpClient
 import http.HttpHandler
 import http.Method.GET
@@ -172,7 +173,7 @@ abstract class EndpointsContract {
         served(routes(import.server { it.size })) { http ->
             val call = import.client(http)
             val large = "[" + (1..2000).joinToString(",") { """{"id":$it,"name":"user $it"}""" } + "]"
-            val json = listOf("Content-Type" to "application/json")
+            val json: Headers = ["Content-Type" to "application/json"]
             // With its length said, the body is refused before a byte of it is read.
             assertEquals(Status.ContentTooLarge, http(Request(POST, listOf("users", "import"), headers = json, body = Content(large))).status)
             assertEquals(2, call(listOf(User(1, "a"), User(2, "b"))))
@@ -187,7 +188,7 @@ abstract class EndpointsContract {
     @Test
     fun `a request that cannot be read is told why`() = live {
         served(routes(search.server { emptyList() }, rename.server { raise(Missing(0)) })) { http ->
-            val unreadable = http(Request(GET, listOf("users"), query = listOf("page" to "two")))
+            val unreadable = http(Request(GET, listOf("users"), query = ["page" to "two"]))
             assertEquals(Status.BadRequest, unreadable.status)
             val why = unreadable.body.decodeToString()
             assertTrue("query 'name'" in why && "query 'page'" in why, why)

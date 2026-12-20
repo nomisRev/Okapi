@@ -84,6 +84,14 @@ On native the result of a comparison depends on whether the value happens to be 
 
 Normalising names when they are made (lowercasing them) would give a working `HeaderName` without the feature. But it changes the name that HTTP/1.1 sends: a lowercase name is valid there, but it is not what the handler wrote. This was rejected because of that.
 
+## Settled (2026-12-20)
+
+- **Names**: `Headers` and `QueryParameters`. `Query` and `Header` stay the part constructors, as `object Query` and `object Header` are in http4k next to its `Headers`. A value class `Query` with the part constructors in its companion was turned down: http4s and http4k both keep the two apart.
+- **Storage**: the flat list, after a benchmark against `List<Pair>` (http4k), `List<Field(HeaderName, String)>` (http4s) and a map from a case-insensitive name (Ktor, Go). See `experiments/headers/README.md`. Per exchange `flat` allocates 248 B, `pairs` 624 B, `fields` 880 B and `map` 1992 B. Only the map looks up faster.
+- **`get`** is the first value, as in http4k and Go. `Authorization` must come once: a request with two is not let in. http4s takes the first that parses, and http4k the first.
+- **Netty bulk copy**: `iteratorCharSequence()` hands out Netty's own entries. `entries()` made a `StringEntry` for each field and a list around them. No `Pair` is left in the bytecode of `http-netty`.
+- **Checking names and values** is issue 5.
+
 ## Investigate before starting
 - **Netty bulk copy.** Netty's `HttpHeaders` iterator yields `Map.Entry` objects. Check whether `DefaultHttpHeaders` can be copied without making them; if not, `iteratorCharSequence()` may help.
 

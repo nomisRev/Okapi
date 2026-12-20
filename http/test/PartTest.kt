@@ -21,7 +21,7 @@ class PartTest {
 
     private enum class Sort { Name, Age }
 
-    private fun Outgoing.wire(): List<Any?> = listOf(captures, query, headers, body)
+    private fun Outgoing.wire(): List<Any?> = listOf(captures, query.build(), headers.build(), body)
 
     private fun Part<*, *>.documented(): List<List<Any>> = docs.map { listOf(it.location, it.name, it.type, it.required) }
 
@@ -52,7 +52,7 @@ class PartTest {
         assertEquals(Outgoing().wire(), Query.int("page").optional().sent(null).wire())
         assertEquals(Outgoing().wire(), Query.int("page").default(1).sent(1).wire())
         assertEquals(Outgoing().wire(), json<String>().optional().sent(null).wire())
-        assertEquals(listOf("page" to "2"), Query.int("page").default(1).sent(2).query)
+        assertEquals(["page" to "2"], Query.int("page").default(1).sent(2).query.build())
     }
 
     @Test
@@ -103,7 +103,7 @@ class PartTest {
     @Test
     fun `a parameter that comes more than once is a list`() {
         val tags = Query.string("tag").list()
-        assertEquals(listOf("tag" to "a", "tag" to "b"), tags.sent(listOf("a", "b")).query)
+        assertEquals(["tag" to "a", "tag" to "b"], tags.sent(listOf("a", "b")).query.build())
         assertEquals(true, tags.readsBack(listOf("a", "b")))
         assertEquals(listOf(listOf<Any>(In.Query, "tag", "list of string", false)), tags.documented())
 
@@ -116,7 +116,7 @@ class PartTest {
         assertEquals(setOf(1, 2), ids.set().read(ids.list().sent(listOf(1, 2, 1)).arrives()))
 
         // Every value that does not parse is a problem.
-        val wrong = tags.sent(listOf("1", "x", "y")).arrives().let { Incoming(it.captures, it.query.map { (_, value) -> "id" to value }, it.headers, it.body) }
+        val wrong = tags.sent(listOf("1", "x", "y")).arrives().let { Incoming(it.captures, QueryParameters.Builder().apply { it.query.forEach { _, value -> add("id", value) } }.build(), it.headers, it.body) }
         assertEquals("""query 'id': "x" is not an integer; query 'id': "y" is not an integer""", assertFailsWith<Rejected> { ids.list().read(wrong) }.message)
 
         // A parameter that is not a list has one value.
@@ -127,16 +127,16 @@ class PartTest {
 
     @Test
     fun `the name of a header is the same name in any case`() {
-        val message = Incoming(emptyMap(), emptyList(), listOf("if-match" to "v1", "ACCEPT" to "a", "accept" to "b"), Content.Empty)
+        val message = Incoming(emptyMap(), [], ["if-match" to "v1", "ACCEPT" to "a", "accept" to "b"], Content.Empty)
         assertEquals("v1", Header.string("If-Match").read(message))
         assertEquals(listOf("a", "b"), Header.string("Accept").list().read(message))
         // A query parameter is another one in another case.
-        assertEquals(null, Query.string("Page").optional().read(Incoming(emptyMap(), listOf("page" to "1"), emptyList(), Content.Empty)))
+        assertEquals(null, Query.string("Page").optional().read(Incoming(emptyMap(), ["page" to "1"], [], Content.Empty)))
     }
 
     @Test
     fun `a header that is a list is read from its lines and from the commas in a line`() {
-        fun arrives(vararg lines: String) = Incoming(emptyMap(), emptyList(), lines.map { "Accept" to it }, Content.Empty)
+        fun arrives(vararg lines: String) = Incoming(emptyMap(), [], Headers.of(*lines.map { "Accept" to it }.toTypedArray()), Content.Empty)
         val accept = Header.string("Accept").list()
         // Two lines, and the one line that `fetch` and a proxy make of them.
         assertEquals(listOf("a", "b"), accept.read(arrives("a", "b")))
@@ -146,7 +146,7 @@ class PartTest {
         assertEquals(listOf("\"a,b\"", "W/\"c\\\",d\"", "e"), accept.read(arrives("\"a,b\", W/\"c\\\",d\",e")))
         // A header that is one value is the whole line, and a query is never cut.
         assertEquals("a, b", Header.string("Accept").read(arrives("a, b")))
-        assertEquals(listOf("a,b"), Query.string("tag").list().read(Incoming(emptyMap(), listOf("tag" to "a,b"), emptyList(), Content.Empty)))
+        assertEquals(listOf("a,b"), Query.string("tag").list().read(Incoming(emptyMap(), ["tag" to "a,b"], [], Content.Empty)))
     }
 
     @Test

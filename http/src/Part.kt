@@ -100,14 +100,14 @@ class Rejected(val problems: List<Problem>) : Exception(problems.joinToString(";
 /** A message as a part reads it. */
 class Incoming internal constructor(
     val captures: Map<String, String>,
-    val query: Values,
-    val headers: Values,
+    val query: QueryParameters,
+    val headers: Headers,
     val body: Content,
     // What a stream throws for an element that cannot be read. By then `read` has returned:
     // a server answers it as a request that cannot be read, and a client gets a [Rejected].
     internal val refused: (List<Problem>) -> Exception,
 ) {
-    constructor(captures: Map<String, String>, query: Values, headers: Values, body: Content) : this(captures, query, headers, body, ::Rejected)
+    constructor(captures: Map<String, String>, query: QueryParameters, headers: Headers, body: Content) : this(captures, query, headers, body, ::Rejected)
 
     internal fun with(body: Content): Incoming = Incoming(captures, query, headers, body, refused)
 }
@@ -118,8 +118,8 @@ class Incoming internal constructor(
  */
 class Outgoing(val accept: List<String> = emptyList()) {
     val captures: MutableMap<String, String> = LinkedHashMap()
-    val query: MutableList<Pair<String, String>> = ArrayList()
-    val headers: MutableList<Pair<String, String>> = ArrayList()
+    val query: QueryParameters.Builder = QueryParameters.Builder()
+    val headers: Headers.Builder = Headers.Builder()
     var body: Content = Content.Empty
 }
 
@@ -212,17 +212,15 @@ class Parameter<A, out W : InRequest> internal constructor(
 ) : Part<A, W> {
     override val docs: List<Doc> get() = listOf(Doc(location, name, scalar.type, true))
 
-    // The name of a header is the same name in any case.
     private fun values(message: Incoming): List<String> =
-        if (location == In.Query) message.query.mapNotNull { [name, value] -> value.takeIf { name == this.name } }
-        else message.headers.mapNotNull { [name, value] -> value.takeIf { name.equals(this.name, ignoreCase = true) } }
+        if (location == In.Query) message.query.all(name) else message.headers.all(name)
 
     // A header that comes more than once can arrive as one, with its values after each other and a comma between them:
     // a proxy may do that, and `fetch` always does. So the values of a list are cut there. A query is never joined.
     private fun listed(message: Incoming): List<String> = if (location == In.Query) values(message) else values(message).flatMap(::members)
 
     private fun add(value: A, message: Outgoing) {
-        (if (location == In.Query) message.query else message.headers) += name to scalar.render(value)
+        if (location == In.Query) message.query.add(name, scalar.render(value)) else message.headers.add(name, scalar.render(value))
     }
 
     override fun read(message: Incoming): A {
