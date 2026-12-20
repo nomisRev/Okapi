@@ -1,0 +1,13 @@
+product:
+  type: macos/app
+  platforms: [macosArm64]
+
+dependencies:
+  - ../verify
+  # The two providers that cryptography-provider-optimal brings on Apple targets.
+  - dev.whyoleg.cryptography:cryptography-provider-apple:0.6.0
+  - dev.whyoleg.cryptography:cryptography-provider-cryptokit:0.6.0
+
+settings:
+  kotlin:
+    version: 2.5.0

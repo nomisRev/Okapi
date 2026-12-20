@@ -1,0 +1,4 @@
+modules:
+  - on-jvm
+  - on-macos
+  - verify

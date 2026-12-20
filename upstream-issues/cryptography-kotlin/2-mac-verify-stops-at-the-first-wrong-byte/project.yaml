@@ -1,0 +1,4 @@
+modules:
+  - measure
+  - on-jvm
+  - on-macos
