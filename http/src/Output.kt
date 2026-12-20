@@ -43,6 +43,11 @@ sealed class Output<O> {
 class Case<A> internal constructor(val status: Status, internal val part: Part<A, Anywhere>) : Output<A>() {
     init {
         part.docs.requireDistinct("The response $status")
+        // An engine drops the body of such a response, and a client then reads the real one as `body: missing`.
+        // 205 is here too: a server must not send content with it (RFC 9110, 15.3.6).
+        require((!status.bodiless && status != Status.ResetContent) || part.docs.none { it.location == In.Body }) {
+            "The response $status has no body (RFC 9110, 6.4.1), so it cannot carry one: case($status) and headers, or another status."
+        }
     }
 
     override val cases: List<CaseDoc> get() = [CaseDoc(status, part.docs)]

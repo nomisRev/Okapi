@@ -79,4 +79,14 @@ class OutputTest {
         // The errors of an endpoint that cannot fail have no case, and read no response.
         assertEquals(null, Never.decoder(Status.Ok))
     }
+
+    @Test
+    fun `a status without a body cannot be declared with one`() {
+        for (status in listOf(Status.NoContent, Status.NotModified, Status.ResetContent, Status.Continue)) {
+            assertFailsWith<IllegalArgumentException>(status.toString()) { case(status, json<String>()) }
+            assertFailsWith<IllegalArgumentException>(status.toString()) { case(status, text()) }
+        }
+        // Headers are no body.
+        assertEquals(Response(Status.NotModified, headers = ["ETag" to "v1"]), case(Status.NotModified, Header.string("ETag")).encode("v1"))
+    }
 }
