@@ -52,9 +52,70 @@ Two ways to weigh it:
 
 1. **Keep it.** Document that a typed capture in a wrapped route is parsed twice.
 2. **Split every route.** One parse everywhere; +88 B a request on the JVM.
-3. **Split only a route inside `around { }`.** `Route` keeps its one lambda for the plain case. `around` builds a
-   route from an internal `match` and `answer` of the route it wraps. The 88 B, if it is still there, is paid only
-   by a wrapped route, which already pays 88 B for the middleware (`wplain` − `plain`). Not built; it needs the
-   same measurement on the three platforms.
+3. **Split only a route inside `around { }`.** Not possible as written: a middleware hands `next` a request and
+   nothing else, so the match of the check cannot reach the route through a second lambda. It needs a carrier: see
+   option 4.
+4. **Keep the match on the request.** Built as a prototype and measured; not in main. Below.
 
-Undecided. Option 3 looks like it has neither cost, if the measurement agrees.
+Undecided. Option 4 removes the cost, but Simon is not yet confident in it.
+
+## Option 4: the prototype (2026-12-20)
+
+`15-around-parses-twice.diff`, against e41527f (it conflicts with a later `init` in `Message.kt`). About 25 lines:
+
+```kotlin
+// Request: not a part of equals, and a copy has none
+internal var matched: Captured? = null
+
+// Path: the names array is the path's own, so it says which path the captures are of
+internal fun match(request: Request): Map<String, String>? =
+    request.matched?.takeIf { it.names === names } ?: match(request.path)
+
+// Route.around, for a path with a typed capture (one of plain strings keeps the check without captures)
+val captures = path.match(request) ?: return@Route null
+request.matched = captures as Captured
+try { wrapped(request) } finally { request.matched = null }
+```
+
+`Endpoint.match` reads `path.match(request)`, so a plain and a secured route find the captures there.
+
+Measured, today against the prototype, two runs each; JDK 25, Kotlin/Native release, Wasm release in Node 22:
+
+| | today | prototype |
+|---|---|---|
+| `wuuids`, JVM | 168–171 ns, 824 B | 136–140 ns, 768 B |
+| `wuuids`, native | 700 ns | 549–553 ns |
+| `wuuids`, Wasm | 1,509–1,546 ns | 1,023–1,031 ns |
+| `all`, `uuids`, `plain` (no middleware) | | the same on the three platforms, bytes too on the JVM |
+| `around` (whole table) | | native 4% slower on `qualtrics`, the same on `github`: noise |
+| one `Request`, JVM | 40 B | 40 B: the field fits the padding |
+
+On native and Wasm a `Request` may grow by one reference: neither says what it allocates.
+
+### An independent review (another model, given the diff and the code, not these conclusions)
+
+It found no realistic wrong answer. What makes it safe is not the clear in `finally`, but two facts: each path has its
+own `names`, and `Request.path` is a `val`. So `matched` is null, or that path's match of that request.
+
+- **Wrong answers, contrived.** A middleware that mutates the list a request was built from (`segs[1] = "8"`) before
+  `next`: the handler reads the old capture. On Kotlin/Native, one `Request` on two threads at once with no hand-off
+  could see a `Captured` half built; the JVM is safe, its fields are final.
+- **A difference that shows.** A `transform` with an effect runs once, not twice, and not again when a middleware
+  retries `next`.
+- **The saving lost, the answer right.** A middleware that hands on `request.copy(headers = …)`, the usual shape for
+  one that adds a header; nested `around` with a retry, since the inner `finally` clears it; `next` after the
+  wrapped call returned; a scalar of your own, which parses with an exception and is parsed twice anyway.
+- **No problem found.** `HEAD` after `GET` (a copy), secured routes (the same `Path`), `prefixed` paths (their own
+  `names`), paths of plain strings, transforms that read null, equality, the cast to `Captured`.
+
+What it would change: drop the `finally`, which correctness does not need, and let `copy` keep `matched` when the
+path is the same list. That keeps the saving for a middleware that adds a header and for nested retries. Then the
+benchmark must give the scenarios inside `around` a new request each time, or a reused one never parses again. Tests
+it asks for: nested `around`, a retry, a `copy(path = …)`, `next` called concurrently.
+
+Simpler ways it weighed: a private copy of the request that carries the match as a `val` (`Request` stays immutable;
+about 40 B more for each wrapped request with a typed capture), and a coroutine-context element (worse: it allocates,
+and adds a lookup to every route).
+
+Why it is not in main: a hidden mutable field on a public class, whose safety rests on no one mutating the list a
+request was built from.
