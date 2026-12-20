@@ -49,3 +49,4 @@ The code shows each of these, and this note keeps who decided and why. All are f
   - OpenAPI first, then AsyncAPI and Redoc.
   - WebSockets, static files and runtimes of our own: yes.
   - A benchmark of io_uring through Panama: "for later".
+- **A JWT must expire (2026-12-20).** A token without `exp` is refused (`JwtProblem.NoExpiry`) unless the verifier says `requireExpiry = false`. Asked whether to require it: "I think B." He asked whether `exp` is required by the spec (it is not, RFC 7519 4.1; RFC 9068 and OIDC require it) and how auth0 compares: the table is in `issues/8-jwt-hardening.md`.

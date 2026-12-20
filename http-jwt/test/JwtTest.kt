@@ -156,18 +156,18 @@ class JwtTest {
         assertEquals(Either.Left(JwtProblem.NotYetValid(now.instant + 5.minutes)), verifier("a", now).read(token))
         // One audience is a string, and the claims are any class.
         val one = Jwt.sign(OneAudience("me", "a"), signer)
-        assertEquals(Either.Right(OneAudience("me", "a")), Jwt.verifier<OneAudience>(signer.verifyingKey, audience = "a").read(one))
-        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a"))), Jwt.verifier<OneAudience>(signer.verifyingKey, audience = "b").read(one))
+        assertEquals(Either.Right(OneAudience("me", "a")), Jwt.verifier<OneAudience>(signer.verifyingKey, audience = "a", requireExpiry = false).read(one))
+        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a"))), Jwt.verifier<OneAudience>(signer.verifyingKey, audience = "b", requireExpiry = false).read(one))
         assertEquals(Either.Left(JwtProblem.WrongAudience(emptyList())), Jwt.verifier<Joe>(rs256, audience = "a", clock = then).read(Rfc7515.A2_TOKEN))
-        assertEquals(Either.Left(JwtProblem.WrongIssuer(null)), Jwt.verifier<JsonObject>(signer.verifyingKey, issuer = "me").read(Jwt.sign(mapOf("sub" to "ada"), signer)))
+        assertEquals(Either.Left(JwtProblem.WrongIssuer(null)), Jwt.verifier<JsonObject>(signer.verifyingKey, issuer = "me", requireExpiry = false).read(Jwt.sign(mapOf("sub" to "ada"), signer)))
         // A token for an audience is refused by a verifier that names none: it is meant for another service.
         assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a", "b"))), Jwt.verifier<Claims>(signer.verifyingKey, "me", clock = Now(now.instant + 5.minutes)).read(token))
-        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a"))), Jwt.verifier<OneAudience>(signer.verifyingKey).read(one))
+        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a"))), Jwt.verifier<OneAudience>(signer.verifyingKey, requireExpiry = false).read(one))
         // A token without one is taken by it.
         assertEquals(Either.Right(joe), Jwt.verifier<Joe>(rs256, clock = then).read(Rfc7515.A2_TOKEN))
 
         // The signature is right, and the claims are not of the expected class: a claim without a default is one that a token must have.
-        assertEquals(true, Jwt.verifier<Claims>(signer.verifyingKey, audience = "a").read(one).leftOrNull() is JwtProblem.WrongClaims)
+        assertEquals(true, Jwt.verifier<Claims>(signer.verifyingKey, audience = "a", requireExpiry = false).read(one).leftOrNull() is JwtProblem.WrongClaims)
         // A time can have a fraction, and a time that is not a number is not left unchecked.
         val fraction = Jwt.sign(JsonObject.serializer(), parser.parseToJsonElement("""{"exp":1300819380.5}""").jsonObject, signer)
         assertEquals(Either.Left(JwtProblem.Expired(Instant.fromEpochMilliseconds(1300819380500))), Jwt.verifier<JsonObject>(signer.verifyingKey).read(fraction))
@@ -179,10 +179,23 @@ class JwtTest {
     }
 
     @Test
+    fun `a token that does not expire is refused unless the verifier takes one`() = runTest {
+        val signer = SigningKey.generate(Algorithm.EdDSA)
+        val forever = Jwt.sign(mapOf("sub" to "ada"), signer)
+        assertEquals(Either.Left(JwtProblem.NoExpiry), Jwt.verifier<Map<String, String>>(signer.verifyingKey).read(forever))
+        assertEquals(Either.Right(mapOf("sub" to "ada")), Jwt.verifier<Map<String, String>>(signer.verifyingKey, requireExpiry = false).read(forever))
+        // An `exp` of null is no `exp`.
+        val nothing = Jwt.sign(mapOf("sub" to "ada", "exp" to null), signer)
+        assertEquals(Either.Left(JwtProblem.NoExpiry), Jwt.verifier<Map<String, String?>>(signer.verifyingKey).read(nothing))
+        // The signature comes first: a token that is not signed by the key is not told that it does not expire.
+        assertEquals(Either.Left(JwtProblem.BadSignature), Jwt.verifier<Map<String, String>>(SigningKey.generate(Algorithm.EdDSA).verifyingKey).read(forever))
+    }
+
+    @Test
     fun `a token for one purpose is not taken for another`() = runTest {
         val signer = SigningKey.generate(Algorithm.EdDSA)
         val claims = mapOf("sub" to "ada")
-        val access = Jwt.verifier<Map<String, String>>(signer.verifyingKey, type = "at+jwt")
+        val access = Jwt.verifier<Map<String, String>>(signer.verifyingKey, type = "at+jwt", requireExpiry = false)
         assertEquals(Either.Right(claims), access.read(Jwt.sign(claims, signer, type = "at+jwt")))
         assertEquals(Either.Right(claims), access.read(Jwt.sign(claims, signer, type = "application/AT+JWT")))
         // What `sign` says without a type is a token of no purpose in particular.

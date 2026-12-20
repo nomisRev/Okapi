@@ -86,5 +86,22 @@ to a cache of tokens keyed by their text. Low priority. A probe on each platform
    `JwtTest` keeps that. An ECDSA `s` of n or more hardly fits in its bytes: for P-256, s + n overflows 32 bytes for
    nearly every s. ECDSA's other signature, (r, n - s), is valid by its mathematics on every platform; only a rule of
    low S would refuse it, and JWS has none.
+4. **Done, decided by Simon: "I think B."** A token without `exp` is refused with `JwtProblem.NoExpiry`, unless the
+   verifier says `requireExpiry = false`. RFC 7519, 4.1, makes every registered claim optional; RFC 9068, 2.2 (JWT
+   access tokens) and OpenID Connect Core, 2 (ID tokens) require `exp`. auth0's java-jwt checks `exp` only when it is
+   there.
 
-Left: 4, a decision.
+### Compared with auth0 (java-jwt and jwks-rsa-java, read 2026-12-20)
+
+| | auth0 | here |
+|---|---|---|
+| Leeway | 0 by default; one for all, and one each for `exp`, `nbf`, `iat` | 30 seconds, one for `exp` and `nbf` |
+| `exp` missing | accepted | refused, unless `requireExpiry = false` |
+| `iat` in the future | refused by default (`ignoreIssuedAt()` turns it off) | not checked |
+| `aud` without an audience | accepted, not looked at | refused (RFC 7519, 4.1.3) |
+| Audiences | `withAudience` (all of them), `withAnyOfAudience` (one) | one audience |
+| Issuers | several | one |
+| Other claims | `withClaim`, `withClaimPresence`, a predicate | the class of the claims: a claim without a default must be there |
+| Keys, cached | 10 hours, 5 keys; a known key never leaves `UrlJwkProvider`'s list | read again after `refresh` (1 hour); a key taken out of the document is no longer believed |
+| An unknown `kid` | read again, 10 at once and 1 more each minute (a bucket) | read again, at most every `retry` (1 minute) |
+| A slow issuer | waits, synchronously | old keys keep verifying; `timeout` (10 seconds) |
