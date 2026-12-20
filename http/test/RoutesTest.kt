@@ -37,10 +37,47 @@ class RoutesTest {
     }
 
     @Test
-    fun `routes of one shape answer in the order they were given`() = runTest {
-        // `/users/{name}` and `/users/{id}` differ only in the type of a capture: neither is more specific.
-        assertEquals("byName", routes(byName, byId).answer(GET, "users", "7"))
+    fun `a capture of a type answers before a plain string whatever the order of the routes`() = runTest {
+        // A plain string takes every segment: given first, it would leave `byId` nothing to answer.
+        assertEquals("byId", routes(byName, byId).answer(GET, "users", "7"))
         assertEquals("byId", routes(byId, byName).answer(GET, "users", "7"))
+        assertEquals("byName", routes(byName, byId).answer(GET, "users", "ada"))
+        // From the left, the first segment where one is a plain string decides: `/{a: Int}/{b}` before `/{a}/{b: Int}`.
+        val intFirst = named("intFirst", GET, "pairs" / Path.int("a") / Path.string("b"))
+        val intLast = named("intLast", GET, "pairs" / Path.string("a") / Path.int("b"))
+        assertEquals("intFirst", routes(intLast, intFirst).answer(GET, "pairs", "1", "2"))
+        assertEquals("intLast", routes(intLast, intFirst).answer(GET, "pairs", "x", "2"))
+    }
+
+    @Test
+    fun `captures of two types that take the same segment are refused`() {
+        val byNumber = named("byNumber", GET, "users" / Path.long("number"))
+        val error = assertFailsWith<IllegalStateException> { routes(byId, byNumber) }
+        assertEquals(
+            "GET /users/{id} and GET /users/{number} can answer the same request, and neither is more specific: " +
+                "a segment can be both an integer, {id}, and a long, {number}.",
+            error.message,
+        )
+        // A capture that is not a plain string at a later segment does not order them: both take `/users/7/7`.
+        assertFailsWith<IllegalStateException> {
+            routes(named("a", GET, "users" / Path.int("id") / Path.int("x")), named("b", GET, "users" / Path.long("n") / Path.int("y")))
+        }
+        // A later segment that only one of two types takes keeps them apart: `/users/7/true` and `/users/7/7`.
+        routes(named("a", GET, "users" / Path.int("id") / Path.boolean("x")), named("b", GET, "users" / Path.long("n") / Path.int("y")))
+    }
+
+    @Test
+    fun `captures of types that take no segment in common answer in the order given`() = runTest {
+        val byUuid = named("byUuid", GET, "users" / Path.uuid("uuid"))
+        val server = routes(byUuid, byId)
+        assertEquals("byId", server.answer(GET, "users", "7"))
+        assertEquals("byUuid", server.answer(GET, "users", "123e4567-e89b-12d3-a456-426614174000"))
+        // Of a scalar of your own nothing is known: it is tried in the order given.
+        val even = Scalar("even", { it.toInt().also { n -> require(n % 2 == 0) } }, { it.toString() })
+        val byEven = named("byEven", GET, "users" / Path("even", even))
+        assertEquals("byEven", routes(byEven, byId).answer(GET, "users", "8"))
+        assertEquals("byId", routes(byEven, byId).answer(GET, "users", "7"))
+        assertEquals("byId", routes(byId, byEven).answer(GET, "users", "8"))
     }
 
     @Test

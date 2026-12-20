@@ -142,9 +142,10 @@ suspend operator fun <E, O> (suspend Raise<E>.() -> O).invoke(): O = this(raise)
 fun routes(routes: List<Route>): HttpHandler = routes(*routes.toTypedArray())
 
 /**
- * The route whose path matches answers. When several match, a word wins over a capture at the first segment where they differ,
- * `/users/me` over `/users/{name}`, as OpenAPI says; routes that differ only in the types of their captures answer in the order given,
- * and a capture that does not parse is another path. Two routes for the same requests are refused.
+ * The most specific route whose path matches answers. Segment by segment from the left, a word wins over a capture,
+ * `/users/me` over `/users/{name}`, and a capture of a type wins over a plain string, `/users/{id: Int}` over `/users/{name}`.
+ * A capture that does not parse is another path. Refused when the routes are made: two routes for the same requests,
+ * and two that can answer the same request with neither more specific, `/users/{id: Int}` and `/users/{n: Long}`.
  */
 fun routes(vararg routes: Route): HttpHandler {
     val twice = routes.groupBy { it.operation.method to it.operation.path.shape() }.filterValues { it.size > 1 }.values

@@ -6,15 +6,16 @@ package http
  * Which of those it answers is still the route's to say: a capture that does not parse is another path.
  *
  * One tree per method, one level per segment: a word goes to the node of that word, and any segment to the node of the captures.
- * The candidates of a request are tried word before capture, segment by segment from the left: `/users/me` before `/users/{name}`,
- * and `/a/{b}` before `/{a}/b`, as OpenAPI says. Routes of one shape, `/users/{id}` and `/users/{name}`, end at the same node
- * and are tried in the order they were given.
+ * The most specific route answers. Segment by segment from the left, a word comes before a capture: `/users/me` before
+ * `/users/{name}`, and `/a/{b}` before `/{a}/b`. The routes that end at one node have their captures at the same segments,
+ * and among them a capture of a type comes before a plain string, which takes every segment: `/users/{id: Int}` before
+ * `/users/{name: String}`. Two routes that neither of these orders, and that can answer the same request, are refused: see [order].
  */
 internal class Router(private val routes: Array<out Route>) {
     private class Node {
         val words = HashMap<String, Node>()
         var captures: Node? = null
-        /** The indexes of the routes whose path ends here, in order. */
+        /** The indexes of the routes whose path ends here, the most specific first. */
         var ending = IntArray(0)
     }
 
@@ -22,14 +23,55 @@ internal class Router(private val routes: Array<out Route>) {
     private val trees = HashMap<String, Node>()
 
     init {
+        val shared = LinkedHashSet<Node>()
         for ((index, route) in routes.withIndex()) {
             var node = trees.getOrPut(route.operation.method.name) { Node() }
             for (segment in route.operation.path.segments) {
                 node = if (segment is String) node.words.getOrPut(segment) { Node() } else node.captures ?: Node().also { node.captures = it }
             }
             node.ending += index
+            if (node.ending.size > 1) shared += node
         }
+        for (node in shared) node.ending = order(node.ending)
     }
+
+    /**
+     * The routes of one node, the most specific first: they have their captures at the same segments, of other types.
+     * From the left, the first segment where one capture is a plain string and the other is not puts the other first.
+     * Routes that this does not order keep the order they were given, unless they can answer the same request: then
+     * neither is more specific, and they are refused. `/users/{id: Int}` and `/users/{n: Long}` both take `/users/7`.
+     *
+     * Of the scalars of the standard library, the numbers and `Char` take the same segment, `7`, and the others take none
+     * that another takes. Of a scalar of your own nothing is known, and it is taken to share no segment with another type.
+     */
+    private fun order(ending: IntArray): IntArray {
+        val captures = ending.associateWith { index -> routes[index].operation.path.captures }
+        val scalars = ending.associateWith { index -> captures.getValue(index).map { it.scalar } }
+        for (i in ending.indices) for (j in i + 1 until ending.size) {
+            val a = scalars.getValue(ending[i])
+            val b = scalars.getValue(ending[j])
+            check(specific(a, b) != 0 || !a.indices.all { overlap(a[it], b[it]) }) {
+                val clash = a.indices.first { a[it] !== b[it] }
+                val (one, other) = captures.getValue(ending[i])[clash] to captures.getValue(ending[j])[clash]
+                "${routes[ending[i]].operation} and ${routes[ending[j]].operation} can answer the same request, and neither is more specific: " +
+                    "a segment can be both ${article(one.scalar.type)}, {${one.name}}, and ${article(other.scalar.type)}, {${other.name}}."
+            }
+        }
+        // `sortedWith` is stable: routes that are as specific keep the order they were given.
+        return ending.sortedWith { x, y -> specific(scalars.getValue(x), scalars.getValue(y)) }.toIntArray()
+    }
+
+    /** Negative when [a] is the more specific, positive when [b] is, and 0 when no capture of a plain string tells them apart. */
+    private fun specific(a: List<Scalar<*>>, b: List<Scalar<*>>): Int {
+        for (i in a.indices) if (general(a[i]) != general(b[i])) return if (general(a[i])) 1 else -1
+        return 0
+    }
+
+    private fun general(scalar: Scalar<*>): Boolean = scalar === Scalar.string
+
+    private fun overlap(a: Scalar<*>, b: Scalar<*>): Boolean = a === b || general(a) || general(b) || (a in NUMBERS && b in NUMBERS)
+
+    private fun article(type: String): String = if (type.first() in "aeiou") "an $type" else "a $type"
 
     /**
      * The index of the route of [request] when it has one candidate, which is the case for most paths: no capture next to a word.
@@ -86,6 +128,12 @@ internal class Router(private val routes: Array<out Route>) {
     }
 
     companion object {
+        /** The scalars of the standard library that take the same segment: `7` is each of them. */
+        private val NUMBERS: Set<Scalar<*>> = setOf(
+            Scalar.byte, Scalar.short, Scalar.int, Scalar.long, Scalar.ubyte, Scalar.ushort, Scalar.uint, Scalar.ulong,
+            Scalar.float, Scalar.double, Scalar.char,
+        )
+
         const val NONE = -1
         const val SEVERAL = -2
     }
