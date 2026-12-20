@@ -34,6 +34,8 @@ The code shows each of these, and this note keeps who decided and why. All are f
   - "We should always try to minimise these cost on the hot path."
   - CR and LF in a header are stripped as http4k does, not refused: "I guess we'll do the same follow http4k behavior" (issue 5).
   - He trusts http4k and http4s "for strong engineering and correctness": compare them from their sources.
+  - Engines add what their decoder read without the strip, through `Headers.Builder.addUnsafe`: kept for the hot path, after `addDecoded` got "it's a horrible name. Maybe `addStripped` and `addUnsafe` or something?". The stripping one stays plain `add` (my choice, from his two).
+  - He asked whether the strip was a regex, and for tests on every platform "to verify no differences in regex behavior". It is a loop and `indexOf`, and the tests run on JVM, Wasm and macOS.
 - **Engines.** Boundary questions are decided from more than one engine. `docs/engines.md` specifies the lifecycle and structured concurrency, as he asked. "Complete Request, and clearly document connection and Workers style runtime limitations".
 - **Middleware.** "Looks good to me", said after he read the code. `response(value, accept)` takes only the `Accept` header: "lets reduce scope to just accept".
 - **The roadmap.**
