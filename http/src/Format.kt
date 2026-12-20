@@ -32,10 +32,11 @@ internal class Wire<A>(
  */
 internal fun preferred(accept: List<String>, offered: List<MediaType>): Int {
     if (offered.size < 2 || accept.isEmpty()) return 0
-    val ranges = accept.flatMap { it.split(',') }.mapNotNull { range ->
+    // A comma inside a quoted parameter does not end a range. A range whose `q` is not a weight is ignored: `q=Infinity` would win over every other.
+    val ranges = accept.flatMap(::members).mapNotNull { range ->
         val pieces = range.split(';').map { it.trim() }
         val type = pieces[0].lowercase().takeIf { '/' in it } ?: return@mapNotNull null
-        val q = pieces.drop(1).firstNotNullOfOrNull { piece -> piece.takeIf { it.startsWith("q=", ignoreCase = true) }?.substring(2)?.trim()?.toDoubleOrNull() }
+        val q = pieces.drop(1).firstOrNull { it.startsWith("q=", ignoreCase = true) }?.let { weight(it.substring(2)) ?: return@mapNotNull null }
         type to (q ?: 1.0)
     }
 
@@ -58,6 +59,15 @@ internal fun preferred(accept: List<String>, offered: List<MediaType>): Int {
         }
     }
     return best
+}
+
+/** A `qvalue` (RFC 9110, 12.4.2): from `0` to `1`, with three decimals at most. `null` for anything else, `NaN` and `1.5` included. */
+private fun weight(text: String): Double? {
+    if (text.isEmpty() || text[0] !in "01") return null
+    if (text.length > 1 && (text[1] != '.' || text.length > 5)) return null
+    for (index in 2 until text.length) if (text[index] !in (if (text[0] == '1') '0'..'0' else '0'..'9')) return null
+    // `1.` and `0.` are weights too.
+    return if (text.length <= 2) (text[0] - '0').toDouble() else text.toDouble()
 }
 
 /**
@@ -87,7 +97,7 @@ class Body<A> internal constructor(private val wires: List<Wire<A>>, private val
         this(listOf(Wire(mediaType, encode, { _, bytes -> decode(bytes) })), null)
 
     /** The media types that it is written in, the preferred one first. */
-    val mediaTypes: List<MediaType> = wires.map { it.mediaType }
+    val mediaTypes: List<MediaType> = wires.map { it.mediaType.declared() }
 
     private val reads: List<MediaType> = wires.map { it.reads }
 
@@ -143,7 +153,8 @@ fun <A : Any> Body<A>.optional(): Part<A?, Anywhere> =
 @PublishedApi
 internal class Codec(val mediaType: MediaType, val format: SerialFormat) {
     fun <A> wire(serializer: KSerializer<A>): Wire<A> = when (format) {
-        is StringFormat -> Wire(mediaType, { format.encodeToString(serializer, it).encodeToByteString() }, { _, bytes -> format.decodeFromString(serializer, bytes.decodeToString()) })
+        // Text is read in the charset that the message says, as [text] reads it: `charset=utf-16` is a 415, and not UTF-8 that fails as a 400.
+        is StringFormat -> Wire(mediaType, { format.encodeToString(serializer, it).encodeToByteString() }, { said, bytes -> format.decodeFromString(serializer, bytes.decodeText(said?.parameter("charset"))) })
         is BinaryFormat -> Wire(mediaType, { ByteString(format.encodeToByteArray(serializer, it)) }, { _, bytes -> format.decodeFromByteArray(serializer, bytes.toByteArray()) })
         else -> error("A format writes text or bytes.")
     }
@@ -191,7 +202,7 @@ val json: TextFormat = Format(MediaType.Application.Json, Json)
  */
 fun text(mediaType: MediaType = MediaType.Text.Plain): Body<String> {
     val charset = mediaType.parameter("charset")
-    require(charset == null || charset == "utf-8") { "text() writes UTF-8, and $mediaType says $charset." }
+    require(charset == null || utf8(charset)) { "text() writes UTF-8, and $mediaType says $charset." }
     val written = if (charset == null && mediaType.type == "text") MediaType("$mediaType; charset=utf-8") else mediaType
     val wire = Wire(written, { it.encodeToByteString() }, { said, bytes -> bytes.decodeText(said?.parameter("charset")) }, mediaType.without("charset"))
     return Body(listOf(wire), null)

@@ -25,6 +25,10 @@ internal class Streamed<A>(
     private val encode: (Flow<A>) -> Flow<ByteString>,
     private val decode: (Flow<ByteString>) -> Flow<A>,
 ) : Part<Flow<A>, Anywhere> {
+    init {
+        mediaType.declared()
+    }
+
     override val docs: List<Doc> get() = listOf(Doc(In.Body, "body", mediaType.text, true, listOf(mediaType), streamed = true))
 
     /** No body is the stream without an element. */

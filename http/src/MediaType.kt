@@ -222,6 +222,15 @@ value class MediaType private constructor(val text: String) {
     }
 }
 
+/**
+ * This media type, when a body can be in it. A type or a subtype that is `*` makes a range of an `Accept`:
+ * no body says that it is in one, so a body declared in it would refuse every upload with a 415.
+ */
+internal fun MediaType.declared(): MediaType {
+    require(type != "*" && subtype != "*") { "A body is in one media type, and $this is a range of them: name it, as `image/png`." }
+    return this
+}
+
 /** The normal form of [text], or `null` when it is not a media type. It is [text] itself when that is already normal. */
 private fun normalise(text: String): String? {
     // Most media types are `type/subtype` in lowercase, and that is their normal form.

@@ -56,6 +56,13 @@ class FormatTest {
         // Two `Accept` headers are one list. A request that asks for neither format gets the first.
         assertEquals("application/cbor", written("text/html", "application/cbor"))
         assertEquals("application/json", written("text/html"))
+        // A weight is from 0 to 1 with three decimals at most. A range with another is ignored, and does not win over every other.
+        for (q in listOf("Infinity", "NaN", "1.5", "2", "-1", "0.1234", "1.001", "1e0", "")) {
+            assertEquals("application/json", written("application/cbor;q=$q, application/json;q=0.5"), q)
+        }
+        assertEquals("application/cbor", written("application/cbor;q=1., application/json;q=0.999"))
+        // A comma inside a quoted parameter does not end a range.
+        assertEquals("application/json", written("text/html;a=\"x, application/cbor\", application/json"))
 
         val move = Endpoint(POST, "points", ok(either<Point>())) { either<Point>() }
         val server = routes(move.server { it.copy(y = it.y + 1) })
@@ -97,6 +104,20 @@ class FormatTest {
         assertEquals("héllo ✓", text().read(written.arrives()))
         assertEquals("a,b", text(MediaType.Text.Csv).read(message("a,b", "text/csv")))
         assertEquals(Status.UnsupportedMediaType, assertFailsWith<Rejected> { text(MediaType.Text.Csv).read(message("a,b", "text/plain")) }.problems.single().status)
+        // Every label of UTF-8 is UTF-8, as it is when a message says it.
+        assertEquals(["Content-Type" to "text/plain; charset=utf8"], text(MediaType("text/plain; charset=utf8")).sent("a").headers.build())
+        assertFailsWith<IllegalArgumentException> { text(MediaType("text/plain; charset=iso-8859-1")) }
+
+        // A format of text reads the charset that the message says, as text does: one that it does not know is a 415, not a 400.
+        assertEquals(Point(1), json<Point>().read(message("""{"x":1}""", "application/json; charset=us-ascii")))
+        assertEquals(Status.UnsupportedMediaType, assertFailsWith<Rejected> { json<Point>().read(message("""{"x":1}""", "application/json; charset=utf-16")) }.problems.single().status)
+
+        // A body is in one media type, and not in a range of them.
+        for (range in listOf("image/*", "*/*")) {
+            assertFailsWith<IllegalArgumentException>(range) { bytes(MediaType(range)) }
+            assertFailsWith<IllegalArgumentException>(range) { stream(MediaType(range)) }
+            assertFailsWith<IllegalArgumentException>(range) { Format(MediaType(range), Json)<Point>() }
+        }
 
         val png = ByteString(0x89.toByte(), 0x50, 0x4E, 0x47)
         assertEquals(png, bytes(MediaType.Image.Png).read(bytes(MediaType.Image.Png).sent(png).arrives()))
