@@ -260,4 +260,20 @@ class GeneratorTest {
         assertEquals(emptySet(), result.written.keys)
         assertTrue(result.compiled.isNotEmpty() && result.compiled.all { it.startsWith("Source.kt:") && "unresolved reference" in it }, result.compiled.toString())
     }
+
+    // ───────────── found on the way ─────────────
+
+    @Test
+    fun `a class of the user named like the holder of nested classes is refused`() = refused(
+        """
+        class SavedParts
+
+        @Cases
+        sealed interface Saved {
+            data class Created(val id: Int) : Saved
+        }
+
+        """,
+        "9: @Parts names the classes nested in Saved with a generated object 'SavedParts', and the package has a class of that name. Rename that class.",
+    )
 }

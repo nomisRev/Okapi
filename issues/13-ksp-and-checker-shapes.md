@@ -56,7 +56,9 @@ and items 6–8 in `example/test/MisuseTest.kt`.
    in messages is its qualified name without the package.
 5. Reproduced: a property of a type that does not resolve crashed KSP with a `NullPointerException` in
    `render`, which hid the unresolved type. A class that does not `validate()` is deferred to the next round;
-   one that never resolves gets nothing written, and the compiler reports the type at the user's code.
+   one that never resolves gets nothing written, the compiler reports the type at the user's code, and `finish()`
+   warns at the class: `@Parts wrote nothing for probe.Broken: the type of 'a' does not resolve.` (for `@Cases`,
+   `'Wrong.a'`, the subclass and its property).
 6. The uses of a capture are counted on the path through the block that uses it most: a branch of an `if` or a
    `when` is its subject, the conditions up to its own, and its result.
 7. The name of a capture is read through a `const val` of the same module.
@@ -67,13 +69,20 @@ Choices to review:
 
 - **2:** imports and aliases (`Record`, `Case0`) in place of the parameter names being changed: the names are what
   a caller writes, so they stay. An alternative is aliases that cannot look like a property, e.g. `__record`.
-- **5:** a class that never resolves is skipped silently by the generator, as KSP processors usually do; the
-  compiler's own error is the message. The alternative is an error from the generator in the last round.
+- **5:** a class that never resolves gets a warning, not an error, in the last round. The compiler already fails
+  on the type and names it with its line; an error from KSP would stop the build before the compiler runs and hide
+  that message.
 - **8:** no limit, instead of a larger limit or a message that a path is too long to check.
 - **The test of the generator** runs KSP 2.3.14 in the test of `http-ksp`, the version the build uses. A snippet
   is compiled with `CompanionBlocks` only, as in `MisuseTest`.
 - **7:** only a `const val` of the module being compiled is followed; one of another module has no initializer to
   read, and its block is then only counted, as for a path of another module.
 
-Not in this issue, seen on the way: the object `SavedParts` that names the classes nested in `Saved` would collide
-with a class of the user named `SavedParts` in the same package.
+Seen on the way, and fixed: the object `SavedParts` that names the classes nested in `Saved` collided with a class
+of the user named `SavedParts` in the same package (a redeclaration in both files). The generator now refuses it at
+the nested class: `@Parts names the classes nested in Saved with a generated object 'SavedParts', and the package
+has a class of that name. Rename that class.` No user code, doc or example writes the object's name: users write
+`Parts.Saved.Created(…)`. Choice to review: the error, rather than a name that cannot clash. That needs a type the
+generator does not declare in the user's package, e.g. `class Nested<T>` in `http` behind `Parts`, with
+`val Parts.Companion.Saved: Parts.Nested<Saved>` and `fun Parts.Nested<Saved>.Created(…)`: no generated object at
+all. A rarer name (`PartsOfSaved`) only makes the clash less likely.

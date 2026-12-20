@@ -27,6 +27,7 @@ import com.google.devtools.ksp.validate
  */
 class PartsProcessor(private val generator: CodeGenerator, private val logger: KSPLogger) : SymbolProcessor {
     private val written = HashSet<String>()
+    private lateinit var resolver: Resolver
 
     /** What was deferred in the last round, with the warning for it if it is still deferred when KSP finishes. */
     private var waiting: List<Pair<KSClassDeclaration, String>> = emptyList()
@@ -36,6 +37,7 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
      * If they never resolve, nothing is written for it, and [finish] says so at the class.
      */
     override fun process(resolver: Resolver): List<KSAnnotated> {
+        this.resolver = resolver
         val deferred = ArrayList<Pair<KSClassDeclaration, String>>()
         for (type in resolver.getSymbolsWithAnnotation("http.Parts").filterIsInstance<KSClassDeclaration>()) {
             if (!type.validate()) deferred += type to "@Parts wrote nothing for ${type.qualifiedName?.asString()}: ${unresolved(type)} does not resolve."
@@ -94,13 +96,14 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
         }
         val name = type.qualifiedName!!.asString()
         if (!written.add(name)) return
+        val receiver = receiver(type, at = type) ?: return
         val names = parameters.map { quoted(it.name!!.asString()) }
         val types = parameters.map { it.type.resolve().render() }
         val signature = names.zip(types).joinToString { (name, type) -> "$name: http.Part<$type, W>" }
         val build = types.withIndex().joinToString { (index, type) -> "it[$index] as $type" }
         write(type, "PartsOf", listOf("http.record", "$name as Record"), "UNCHECKED_CAST") {
             "@http.PartsConstructor\n" +
-                "${visibility}fun <W : http.InRequest> ${receiver(type)}.${type.simpleName.asString()}($signature): http.Part<$name, W> =\n" +
+                "${visibility}fun <W : http.InRequest> ${receiver}.${type.simpleName.asString()}($signature): http.Part<$name, W> =\n" +
                 "    record(\"${nested(type)}\", listOf(${parameters.joinToString { "\"${it.name!!.asString()}\"" }}), " +
                 "listOf(${names.joinToString()}), { arrayOf(${names.joinToString { "it.$it" }}) }) { Record($build) }\n"
         }
@@ -168,16 +171,26 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
     private fun flat(type: KSClassDeclaration): String = nested(type).replace("_", "__").replace('.', '_')
 
     /** `Parts` for a top-level class, and what is behind `Parts.Saved` for a class nested in `Saved`: the class is named as you would write it. */
-    private fun receiver(type: KSClassDeclaration): String =
-        (type.parentDeclaration as? KSClassDeclaration)?.let(::holder) ?: "http.Parts.Companion"
+    private fun receiver(type: KSClassDeclaration, at: KSClassDeclaration): String? {
+        val outer = type.parentDeclaration as? KSClassDeclaration ?: return "http.Parts.Companion"
+        return holder(outer, at)
+    }
 
-    /** Makes `Parts.Saved` once, and gives the object behind it. */
-    private fun holder(outer: KSClassDeclaration): String {
+    /**
+     * Makes `Parts.Saved` once, and gives the object behind it, or `null` after an error at [at] when the package
+     * already has a class of the object's name: the two would be a redeclaration in generated code.
+     */
+    private fun holder(outer: KSClassDeclaration, at: KSClassDeclaration): String? {
         val packageName = outer.packageName.asString()
         val name = flat(outer) + "Parts"
         val qualified = if (packageName.isEmpty()) name else "$packageName.$name"
-        if (written.add(qualified)) {
-            val parent = receiver(outer)
+        if (qualified !in written) {
+            if (resolver.getClassDeclarationByName(resolver.getKSNameFromString(qualified)) != null) {
+                logger.error("@Parts names the classes nested in ${nested(outer)} with a generated object '$name', and the package has a class of that name. Rename that class.", at)
+                return null
+            }
+            val parent = receiver(outer, at) ?: return null
+            written += qualified
             val visibility = visibility(outer).orEmpty()
             generator.createNewFile(Dependencies(false, outer.containingFile!!), packageName, name).bufferedWriter().use {
                 it.write("// Generated from ${outer.qualifiedName!!.asString()}. Do not edit.\n")
