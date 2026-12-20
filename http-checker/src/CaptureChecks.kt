@@ -11,12 +11,14 @@ import org.jetbrains.kotlin.fir.analysis.checkers.expression.ExpressionCheckers
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirFunctionCallChecker
 import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
 import org.jetbrains.kotlin.fir.declarations.hasAnnotation
+import org.jetbrains.kotlin.fir.declarations.utils.isConst
 import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
+import org.jetbrains.kotlin.fir.expressions.FirWhenExpression
 import org.jetbrains.kotlin.fir.expressions.arguments
 import org.jetbrains.kotlin.fir.expressions.resolvedArgumentMapping
 import org.jetbrains.kotlin.fir.expressions.unwrapArgument
@@ -63,7 +65,7 @@ private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
         val parameters = lambda.anonymousFunction.valueParameters
         if (parameters.isEmpty()) return
         // Known when the path is written in the call, or is a `val` of this module. Otherwise only the uses are counted.
-        val captures = argument("path")?.let { captureNames(it, 0) }?.takeIf { it.size == parameters.size }
+        val captures = argument("path")?.let { captureNames(it, emptySet()) }?.takeIf { it.size == parameters.size }
 
         val block = Block(parameters.map { it.symbol })
         lambda.anonymousFunction.body?.accept(block)
@@ -106,17 +108,35 @@ private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
     }
 }
 
-/** Every use of a parameter of the block, and every call in it. */
+/**
+ * The uses of each parameter of the block on the path through it that uses it most, and every call in it.
+ * Only one branch of an `if` or a `when` runs, so a capture used once in each branch is used once:
+ * the path through a branch is its subject, the conditions up to its own, and its result.
+ */
 private class Block(parameters: List<FirCallableSymbol<*>>) : FirVisitorVoid() {
-    val uses: Map<FirCallableSymbol<*>, MutableList<FirQualifiedAccessExpression>> = parameters.associateWith { ArrayList() }
-    val calls = ArrayList<FirFunctionCall>()
+    var uses: Map<FirCallableSymbol<*>, List<FirQualifiedAccessExpression>> = parameters.associateWith { emptyList() }
+        private set
+    val calls = LinkedHashSet<FirFunctionCall>()
 
     override fun visitElement(element: FirElement) {
+        if (element is FirWhenExpression) return branches(element)
         if (element is FirQualifiedAccessExpression) {
-            element.calleeReference.toResolvedCallableSymbol()?.let { uses[it]?.add(element) }
+            element.calleeReference.toResolvedCallableSymbol()?.let { symbol -> uses[symbol]?.let { uses += symbol to it + element } }
             if (element is FirFunctionCall) calls += element
         }
         element.acceptChildren(this)
+    }
+
+    private fun branches(expression: FirWhenExpression) {
+        expression.subjectVariable?.accept(this)
+        val before = uses
+        val paths = expression.branches.indices.map { index ->
+            uses = before
+            for (branch in expression.branches.subList(0, index + 1)) branch.condition.accept(this)
+            expression.branches[index].result.accept(this)
+            uses
+        }
+        uses = before.mapValues { (symbol, used) -> paths.maxByOrNull { it.getValue(symbol).size }?.getValue(symbol) ?: used }
     }
 }
 
@@ -133,9 +153,9 @@ private fun FirExpression.capture(): FirCallableSymbol<*>? {
 /**
  * The names of the captures of a path, in its order: `"repos" / Path.string("owner") / Path.string("name")` has
  * `[owner, name]`. `null` when a part of the path is not written where it can be read, as for a path of another module.
+ * A path is read to its end, however long; [seen] are the properties it was read through, so that a cycle of them ends.
  */
-private fun captureNames(path: FirExpression, depth: Int): List<String>? {
-    if (depth > 16) return null
+private fun captureNames(path: FirExpression, seen: Set<FirPropertySymbol>): List<String>? {
     val expression = path.unwrapArgument()
     if (expression.resolvedType.classId == StandardClassIds.String) return emptyList()
     return when (expression) {
@@ -144,26 +164,32 @@ private fun captureNames(path: FirExpression, depth: Int): List<String>? {
             val receiver = expression.explicitReceiver
             when {
                 callee.name == DIV && callee.callableId?.packageName == HTTP -> {
-                    val before = captureNames(receiver ?: return null, depth + 1) ?: return null
-                    val after = captureNames(expression.arguments.singleOrNull() ?: return null, depth + 1) ?: return null
+                    val before = captureNames(receiver ?: return null, seen) ?: return null
+                    val after = captureNames(expression.arguments.singleOrNull() ?: return null, seen) ?: return null
                     before + after
                 }
                 expression.resolvedType.classId != CAPTURE -> null
-                callee.name == TRANSFORM -> captureNames(receiver ?: return null, depth + 1)
-                // `Path.string("owner")`, `Capture("owner", scalar)`: the name is the argument called `name`.
+                callee.name == TRANSFORM -> captureNames(receiver ?: return null, seen)
+                // `Path.string("owner")`, `Capture("owner", scalar)`, `Path.string(OWNER)`: the name is the argument called `name`.
                 else -> {
                     val name = expression.resolvedArgumentMapping?.entries?.firstOrNull { it.value.name.asString() == "name" }?.key
-                    (name?.unwrapArgument() as? FirLiteralExpression)
-                        ?.takeIf { it.kind == ConstantValueKind.String }
-                        ?.let { listOf(it.value as String) }
+                    name?.let(::text)?.let(::listOf)
                 }
             }
         }
         is FirPropertyAccessExpression -> {
             val property = expression.calleeReference.toResolvedCallableSymbol() as? FirPropertySymbol ?: return null
-            if (property.isVar) return null
-            property.resolvedInitializer?.let { captureNames(it, depth + 1) }
+            if (property.isVar || property in seen) return null
+            property.resolvedInitializer?.let { captureNames(it, seen + property) }
         }
         else -> null
     }
+}
+
+/** A string written in place, or the one of a `const val`: `"owner"`, `OWNER`. */
+private fun text(expression: FirExpression): String? = when (val written = expression.unwrapArgument()) {
+    is FirLiteralExpression -> (written.value as? String)?.takeIf { written.kind == ConstantValueKind.String }
+    is FirPropertyAccessExpression -> (written.calleeReference.toResolvedCallableSymbol() as? FirPropertySymbol)
+        ?.takeIf { it.isConst }?.resolvedInitializer?.let(::text)
+    else -> null
 }

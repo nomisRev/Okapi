@@ -306,6 +306,52 @@ class MisuseTest {
         wrong("a block that uses a capture twice", "the capture 'id' is used more than once. A capture fills one place of the input.") {
             """val x = Endpoint(GET, "users" / Path.int("id"), ok(json<User>())) { id -> Parts.Pair(id, id) }"""
         }
+        right("a capture used once in each branch") {
+            """
+            val c = true
+            val x = Endpoint(GET, "users" / Path.int("id"), ok(json<User>())) { id -> if (c) Parts.Pair(id, json<NewUser>()) else Parts.Pair(id, json<NewUser>()) }
+            val y = Endpoint(GET, "users" / Path.int("id"), ok(json<User>())) { id ->
+                when { c -> Parts.Pair(id, json<NewUser>()); else -> Parts.Pair(id, json<NewUser>()) }
+            }
+            """
+        }
+        wrong("a capture used twice in one branch", "the capture 'id' is used more than once. A capture fills one place of the input.") {
+            """
+            val c = true
+            val x = Endpoint(GET, "users" / Path.int("id"), ok(json<User>())) { id -> if (c) Parts.Pair(id, id) else Parts.Pair(id, json<NewUser>()) }
+            """
+        }
+        wrong("a capture used before a branch and in it", "the capture 'id' is used more than once. A capture fills one place of the input.") {
+            """
+            val c = true
+            val x = Endpoint(GET, "users" / Path.int("id"), ok(json<User>())) { id -> Parts.Pair(id, if (c) id else Query.int("id")) }
+            """
+        }
+        wrong(
+            "captures named by constants",
+            "this parameter is named 'name', but it takes the capture 'owner'. A block takes the captures in the order of the path.",
+            "this parameter is named 'owner', but it takes the capture 'name'. A block takes the captures in the order of the path.",
+        ) {
+            """
+            const val OWNER = "owner"
+            const val NAME = "name"
+            val x = Endpoint(GET, "repos" / Path.string(OWNER) / Path.string(NAME), ok(json<List<String>>())) { name, owner ->
+                Parts.Branches(owner = owner, name = name, prefix = Query.string("prefix").default(""))
+            }
+            """
+        }
+        wrong(
+            "a long path is read to its end",
+            "this parameter is named 'name', but it takes the capture 'owner'. A block takes the captures in the order of the path.",
+        ) {
+            """
+            val x = Endpoint(
+                GET, "repos" / Path.string("owner") / "a" / "b" / "c" / "d" / "e" / "f" / "g" / "h" / "i" / "j" / "k" / "l" / "m" / "n" /
+                    "o" / "p" / "q" / Path.string("name"),
+                ok(json<List<String>>()),
+            ) { name, owner -> Parts.Pair(name, owner) }
+            """
+        }
         wrong(
             "a block whose parameters have each other's name",
             "this parameter is named 'name', but it takes the capture 'owner'. A block takes the captures in the order of the path.",
