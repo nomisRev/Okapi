@@ -59,3 +59,79 @@ S2 (cancellation after `grace`, and exchanges that start during it), S5, S7 (a d
 1), S11 (a handler that cancels itself, and a stream of the wrong length), B1 (the 64 KiB boundary), B2 (a stream
 collected twice), B3 and C4 (item 2), B5 (204, 304, 1xx), B6 (the 1 MiB boundary), C2, C3, S13 on Node and Deno (item
 3).
+
+## Done (2026-12-20)
+
+Each fix has a test that failed first: in `http-engine-tests` where the rule holds for every engine, in
+`NettyServerTest` or `ClientClosedTest` where it needs a socket or a late dispatcher, and in `http-fetch-live` for what
+only Node and Deno do. `http-fetch-live` lists every contract test, and passed on Node 22 and Deno 2.9.
+
+**Fixed**
+
+1. Netty reads up to 64 KiB of a body that the handler has not asked for, so it sees a client leave (S9). The new test
+   failed on Deno too, whose server reads the connection only for a reader: the fetch servers read ahead the same way.
+2. `Leaving.send` counts the bytes of a stream and fails with `IllegalStateException` (S11, B3, C4). A request whose
+   stream fails before its response is handed over fails the call with its own exception, even when the server
+   answered first.
+3. `nodeServer` answers 400 to a target that does not start with `/`. Deno had the gap for the absolute form; it is
+   refused where the host of its URL is not the `Host` that was sent. Deno gives `OPTIONS *` a URL that no server can
+   tell from one for the path `/*`: it reaches the handler as `["*"]` (docs/engines.md, 8.1).
+4. Both clients refuse a body on `GET` or `HEAD` with `IllegalArgumentException` (RFC 9110, 9.3.1 and 9.3.2). An
+   empty body is no body. Issue 6 is corrected.
+5. A stop gives grace to exchanges that begin during it. Netty waits until every exchange has ended and every
+   connection has closed, and takes no request after the one a connection is in. Node also closed every connection
+   before it had written the last response: a response written while stopping now says `close`, and the server waits
+   for its connections.
+6. `fetchClient(fetch = binding)` calls the `fetch` method of an object on that object.
+
+**Found on the way, and fixed**
+
+- The Netty client freed a connection only when the coroutine that sent the request resumed, so a caller that had its
+  response could open a second connection. That was the flake of `requests after each other go over one connection`
+  under load. The last write now frees it, on the event loop.
+- `fetch` made a new reader for each collection of a body, so a second one failed with a `TypeError` instead of B2's
+  `IllegalStateException`.
+
+**Where the engines differed: decided**
+
+- 205: no content and `Content-Length: 0` on both (RFC 9110, 15.3.6). Netty's encoder already did this; the fetch
+  servers said the length of the body they dropped.
+- 1xx: a handler that answers one has failed: 500, and an `IllegalStateException` to the exception handler
+  (RFC 9110, 15.2).
+- HTTP/1.0: a kept connection is told `Connection: keep-alive` (RFC 9112, 9.3 and C.2.2). Node closes such a
+  connection, which the RFC allows; Deno says `keep-alive`.
+- B6: the fetch servers fail a collection of the request body after the response was sent.
+
+**Rules that had no test**: S2 (after grace), S5, S7, S8, S11 (a handler's own timeout), B1, B2, B5 (204, 304), B6
+(under 1 MiB) and S13 on Node and Deno now have one. Left, with the reason:
+
+- B6 past 1 MiB: after the server closes the connection, the Netty client may already have pooled it, and the next
+  request fails with `ConnectionFailed`. That is the retry on a connection the server had just closed, which is not
+  built (docs/engines.md, 11). A test waits for it.
+- C2: that nothing of a call runs after it returns is not visible from outside an engine; `FullDuplexTest` and the C6
+  tests cover what is.
+- C3 has the `SocketContract` tests; a browser's `fetch` is half duplex, so there is no more to test there.
+
+**A flake seen once**: `FullDuplexTest`, `a request is stopped when its response is all here`, timed out waiting for
+the stream of the request to stop, in one full run under load. It passed nine times after, alone and beside the Netty
+suite, and in the next full run. Not reproduced: if it comes back, a late dispatcher as in `ClientClosedTest` is where
+to start.
+
+**Left open**
+
+7. Continuations of different requests on one queue in workerd: it needs Cloudflare itself, and no Worker has been
+   deployed.
+
+**Choices to review**
+
+- Item 4: every client refuses a body on `GET` and `HEAD`. The alternative is that Netty sends it and only `fetch`
+  refuses; RFC 9110 says a client should not send one.
+- Item 3: the absolute form is answered 400, as S13 says. RFC 9112, 3.2.2 says that a server must accept it and take
+  its host over `Host`. Listed under "Departures" in `docs/standards.md`; accepting it changes `requestOrNull` and
+  every engine.
+- 1xx: answered 500 by the engines. The alternative is to refuse a 1xx when a `Response` is made, which would also
+  refuse it in memory.
+- Item 1: the read-ahead is 64 KiB, the size of a body that is read whole. A client that has sent more than that and
+  leaves is seen when the handler reads or answers.
+- Item 5: a stopping Netty server takes no pipelined request after the one in progress, even when that response was
+  written before the stop (RFC 9112, 9.3.2 has the client ask again). The alternative is to answer it within grace.
