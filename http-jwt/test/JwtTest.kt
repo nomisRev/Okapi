@@ -258,6 +258,27 @@ class JwtTest {
     }
 
     @Test
+    fun `a signature of Ed25519 whose S is not below the order of the group is refused`() = runTest {
+        // S + L verifies for an implementation that does not check that S < L (RFC 8032, 5.1.7): the token would have
+        // two signatures. Every platform refuses it. ECDSA has two as well, (r, s) and (r, n - s), by its mathematics.
+        val order = "edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010".chunked(2).map { it.toInt(16) }
+        repeat(5) {
+            val key = SigningKey.generate(Algorithm.EdDSA)
+            val token = Jwt.sign(joe, key)
+            val signature = base64.decode(token.substringAfterLast('.'))
+            var carry = 0
+            for (i in 0 until 32) {
+                val sum = (signature[32 + i].toInt() and 0xFF) + order[i] + carry
+                signature[32 + i] = sum.toByte()
+                carry = sum shr 8
+            }
+            // S is below L, which is below 2^253, so S + L fits in 32 bytes.
+            assertEquals(0, carry)
+            assertEquals(Either.Left(JwtProblem.BadSignature), Jwt.verifier<Joe>(key.verifyingKey).read("${token.substringBeforeLast('.')}.${base64.encode(signature)}"))
+        }
+    }
+
+    @Test
     fun `a key that signs is read from its JWK`() = runTest {
         // The private keys of the examples of the specification sign what their public keys verify.
         val rsa = SigningKey.jwk(Rfc7515.A2_PRIVATE)

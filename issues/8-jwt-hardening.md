@@ -72,3 +72,19 @@ to a cache of tokens keyed by their text. Low priority. A probe on each platform
 ## Order
 
 1 and 2 first: each is a change in one function. Then 3. 4 and 5 wait for a decision.
+
+## Built (2026-12-20)
+
+1. **Done.** A caller whose `kid` the old keys have only tries the lock: the first one reads the document again, and
+   the others verify with the old keys at once. The request is bounded by `timeout` (10 seconds; `Duration.INFINITE`
+   waits). The refresh runs in the caller that found the keys old, so `Jwks` needs no scope.
+2. **Done, option (b).** A verifier without an audience refuses a token with an `aud`, with `WrongAudience`.
+3. **Done.** A key that the platform refuses is remembered as one that verifies nothing, and `Key.jwk` refuses an RSA
+   key of more than 16384 bits. Found on the way: on Wasm, WebCrypto throws a `JsException`, which is no `Exception`,
+   so the old catches missed it there; they now catch every `Throwable` but cancellation and `Error`.
+5. **Probed, nothing to change.** Ed25519 with S + L is refused on the JVM, in Chrome and on macOS (20 of 20 each), and
+   `JwtTest` keeps that. An ECDSA `s` of n or more hardly fits in its bytes: for P-256, s + n overflows 32 bytes for
+   nearly every s. ECDSA's other signature, (r, n - s), is valid by its mathematics on every platform; only a rule of
+   low S would refuse it, and JWS has none.
+
+Left: 4, a decision.
