@@ -9,7 +9,10 @@ import kotlinx.coroutines.flow.Flow
 // An endpoint is read in three ways: as a server, as a client, and as documentation (`describe`).
 // The law that ties the first two: the client of the server of a function is that function.
 
-/** An endpoint, or a secured one, with its handler. */
+/**
+ * An endpoint, or a secured one, with its handler. [handle] answers `null` for a request of another method, or of a path of
+ * another length or with other words where [operation]'s path has words: [Router] does not ask it about those.
+ */
 class Route internal constructor(val operation: Operation, internal val handle: suspend (Request) -> Response?)
 
 /** Only a request that cannot be read is answered as malformed. A handler that fails is not. */
@@ -142,8 +145,17 @@ fun routes(routes: List<Route>): HttpHandler = routes(*routes.toTypedArray())
 fun routes(vararg routes: Route): HttpHandler {
     val twice = routes.groupBy { it.operation.method to it.operation.path.shape() }.filterValues { it.size > 1 }.values
     check(twice.isEmpty()) { "These routes answer the same requests: " + twice.joinToString("; ") { same -> same.joinToString(" and ") { it.operation.toString() } } + "." }
-    return { request -> routes.firstNotNullOfOrNull { it.handle(request) } ?: Response(Status.NotFound) }
+    val router = Router(routes)
+    // The handlers are called here, and not in the router, so that a request allocates no continuation of its own for the search.
+    return handler@{ request ->
+        val found = router.search(request)
+        if (found >= 0) return@handler router[found].handle(request) ?: NOT_FOUND
+        if (found == Router.SEVERAL) for (route in router.several(request)) route.handle(request)?.let { return@handler it }
+        NOT_FOUND
+    }
 }
+
+private val NOT_FOUND = Response(Status.NotFound)
 
 // TODO: this should not be exposed from library, should it!?
 /** The law, for one input and one result: the server sees [input], and the client gets [result] back. */

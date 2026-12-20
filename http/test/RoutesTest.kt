@@ -30,6 +30,11 @@ class RoutesTest {
         assertEquals("me", routes(me, byName).answer(GET, "users", "me"))
         assertEquals("byName", routes(byName, me).answer(GET, "users", "me"))
         assertEquals("byName", routes(byName, byId).answer(GET, "users", "7"))
+        // Also when the two differ at another segment: `/{a}/b` and `/a/{b}` both match `/a/b`.
+        val captureFirst = named("captureFirst", GET, Path.string("x") / "b")
+        val wordFirst = named("wordFirst", GET, "a" / Path.string("y"))
+        assertEquals("captureFirst", routes(captureFirst, wordFirst).answer(GET, "a", "b"))
+        assertEquals("wordFirst", routes(wordFirst, captureFirst).answer(GET, "a", "b"))
     }
 
     @Test
