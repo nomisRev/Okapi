@@ -1,6 +1,6 @@
 # Experiment: what `routes(…)` costs to find the route of a request
 
-`routes(…)` asked every route in turn, in the order given, until one answered. It now searches a tree (`http/src/Router.kt`), and asks only the candidates, still in the order given. `http/test/RoutesTest.kt` pins the rules that both follow.
+`routes(…)` asked every route in turn, in the order given, until one answered. It now searches a tree (`http/src/Router.kt`), and asks only the candidates: a word before a capture, then in the order given. `http/test/RoutesTest.kt` pins the rules that both follow.
 
 ## The route tables (`resources/`)
 

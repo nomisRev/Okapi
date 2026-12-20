@@ -25,16 +25,31 @@ class RoutesTest {
     private val byId = named("byId", GET, "users" / Path.int("id"))
 
     @Test
-    fun `the first route that matches answers and not the most specific one`() = runTest {
-        // OpenAPI says that a path without a template is matched first. Here the order of the routes decides.
+    fun `a word answers before a capture whatever the order of the routes`() = runTest {
+        // As OpenAPI says: a path without a template is matched before one with a template.
         assertEquals("me", routes(me, byName).answer(GET, "users", "me"))
-        assertEquals("byName", routes(byName, me).answer(GET, "users", "me"))
-        assertEquals("byName", routes(byName, byId).answer(GET, "users", "7"))
-        // Also when the two differ at another segment: `/{a}/b` and `/a/{b}` both match `/a/b`.
+        assertEquals("me", routes(byName, me).answer(GET, "users", "me"))
+        // At the first segment where they differ: `/a/{y}` and `/{x}/b` both match `/a/b`, and `a` is a word in the first.
         val captureFirst = named("captureFirst", GET, Path.string("x") / "b")
         val wordFirst = named("wordFirst", GET, "a" / Path.string("y"))
-        assertEquals("captureFirst", routes(captureFirst, wordFirst).answer(GET, "a", "b"))
+        assertEquals("wordFirst", routes(captureFirst, wordFirst).answer(GET, "a", "b"))
         assertEquals("wordFirst", routes(wordFirst, captureFirst).answer(GET, "a", "b"))
+    }
+
+    @Test
+    fun `routes of one shape answer in the order they were given`() = runTest {
+        // `/users/{name}` and `/users/{id}` differ only in the type of a capture: neither is more specific.
+        assertEquals("byName", routes(byName, byId).answer(GET, "users", "7"))
+        assertEquals("byId", routes(byId, byName).answer(GET, "users", "7"))
+    }
+
+    @Test
+    fun `a word whose later capture does not parse passes the request to a capture`() = runTest {
+        val mine = named("mine", GET, "users/me" / Path.int("n"))
+        val pair = named("pair", GET, "users" / Path.string("name") / Path.string("x"))
+        val server = routes(pair, mine)
+        assertEquals("mine", server.answer(GET, "users", "me", "7"))
+        assertEquals("pair", server.answer(GET, "users", "me", "seven"))
     }
 
     @Test

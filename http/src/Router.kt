@@ -6,8 +6,9 @@ package http
  * Which of those it answers is still the route's to say: a capture that does not parse is another path.
  *
  * One tree per method, one level per segment: a word goes to the node of that word, and any segment to the node of the captures.
- * The routes that end at a node keep their order, and the candidates of a request are tried in the order the routes were given,
- * so the first route that matches answers, as when every route was asked in turn.
+ * The candidates of a request are tried word before capture, segment by segment from the left: `/users/me` before `/users/{name}`,
+ * and `/a/{b}` before `/{a}/b`, as OpenAPI says. Routes of one shape, `/users/{id}` and `/users/{name}`, end at the same node
+ * and are tried in the order they were given.
  */
 internal class Router(private val routes: Array<out Route>) {
     private class Node {
@@ -41,11 +42,10 @@ internal class Router(private val routes: Array<out Route>) {
 
     operator fun get(index: Int): Route = routes[index]
 
-    /** Every candidate of [request], in the order they were given. Asked only when [search] found [SEVERAL]. */
+    /** Every candidate of [request], words first. Asked only when [search] found [SEVERAL]. */
     fun several(request: Request): List<Route> {
         val found = IntList()
         collect(trees.getValue(request.method.name), request.path, 0, found)
-        found.sort()
         return List(found.size) { routes[found[it]] }
     }
 
@@ -83,8 +83,6 @@ internal class Router(private val routes: Array<out Route>) {
         }
 
         operator fun get(index: Int): Int = items[index]
-
-        fun sort() = items.sort(0, size)
     }
 
     companion object {
