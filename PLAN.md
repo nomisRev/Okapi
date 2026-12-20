@@ -18,8 +18,14 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **`MediaType` instead of strings** ([issue 2](issues/2-media-type.md), medium).
 - [x] **A `Headers` type** ([issue 3](issues/3-headers.md), large). It changes `Security.kt` and `Part.kt`.
 - [x] **CR, LF and NUL are stripped from a header when it is made** ([issue 5](issues/5-header-validation.md), small), as http4k does.
+- [ ] **The scopes of an endpoint are dropped by an authentication that does not take them** ([issue 7](issues/7-oauth-scopes-dropped.md), small). A token without the scope is let in.
+- [ ] **`http-jwt`: a key set that hangs, an audience that is not checked, a key that throws** ([issue 8](issues/8-jwt-hardening.md), small).
+- [ ] **A value is read in one spelling only** ([issue 12](issues/12-reading-values-strictly.md), medium): numbers, media types, events, paths and credentials.
+- [ ] **Where the engines break their contract** ([issue 11](issues/11-engine-contract-gaps.md), medium), with a test in `http-engine-tests` for each.
+- [ ] **Shapes that `http-ksp` and `http-checker` get wrong** ([issue 13](issues/13-ksp-and-checker-shapes.md), small).
+- [ ] **Documentation that no longer says what the code does** ([issue 14](issues/14-docs-drift.md), small).
 - [ ] **Awkward inputs in the contract of the engines** ([issue 6](issues/6-engine-laws.md), small): a table of what an engine escapes, splits, trims or decodes. Requests are built; responses and chunks are next.
-- [ ] **`405 Method Not Allowed` with `Allow`.** `routes(…)` answers 404 when a path has routes but none for the method. It follows from issue 1.
+- [ ] **`HEAD` for every `GET`, and `405 Method Not Allowed` with `Allow`** ([issue 10](issues/10-head-and-405.md), small). `routes(…)` answers 404 to both today.
 - [ ] **TLS**, on the Netty server and the Netty client. Without it the JVM has no client of ours for an `https` address, so `http-jwt` cannot fetch a real key set there.
 - [ ] **Timeouts and limits in the engines**: a slow client, an idle connection, a handler that takes too long. None is built ([`docs/engines.md`](docs/engines.md), 8.1).
 - [ ] **An engine for native.** `http` and `http-jwt` build for macOS, and no engine runs there. The candidate for a server is Kronos (Linux, io_uring), on which the `fast-http-experiment` spike serves a `GET`. It needs a Linux target in `http`.
@@ -34,6 +40,7 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 ## Features
 
 - [ ] **OpenAPI from the endpoints** ([issue 4](issues/4-openapi.md), large). It documents a 401 for every operation whose security needs a credential: the route answers one even when the errors have no such case.
+- [ ] **Cloudflare Workers: `env` and `ctx` reach the app** ([issue 9](issues/9-workers-env-and-ctx.md), medium). `experiments/cloudflare-worker` runs `http` in workerd today, without them.
 - [ ] **Form bodies** (`application/x-www-form-urlencoded`). 115 APIs (4.5%) have an operation that takes only a form, and the token request of OAuth 2 is one.
 - [ ] **`http-oauth`**: the flows of OAuth 2, on form bodies. 1,005 APIs (40%) declare OAuth 2. Of the 1,287 flows that they declare, 894 are implicit, 343 authorization code, 41 client credentials and 9 password. The implicit flow is deprecated (RFC 9700), so authorization code with PKCE and client credentials come first.
 - [ ] **Multipart bodies.** 115 APIs (4.5%) have an operation that takes only an upload.

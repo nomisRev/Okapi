@@ -1,0 +1,74 @@
+# 8. `http-jwt`: a key set that hangs, an audience that is not checked, a key that throws
+
+The review of 2026-12-20 found these in `http-jwt`. Each was reproduced with a probe test on the JVM. The rest of the
+module held: `none` and unknown algorithms are refused, an algorithm is pinned to its key, `crit` is refused,
+base64url is strict, HMAC is compared in constant time, and an unknown `kid` refetches at most once per `retry`.
+
+## 1. A refresh of the key set that hangs blocks every request
+
+`Jwks.find` (`http-jwt/src/Jwks.kt`) asks for the document again when the keys are older than `refresh` (one hour).
+Every caller then waits on the mutex while one of them fetches, even for a `kid` that the known keys have. Nothing
+bounds the fetch: no engine has a client timeout yet (PLAN, "Timeouts and limits").
+
+```kotlin
+val keys = Jwks(clock = clock) { awaitCancellation() } // after one good read
+clock += 2.hours
+verifier.verify(token) // never returns, for a token signed by a key that is known
+```
+
+An issuer that is slow, or a network in between that is, stops every authenticated request of the server.
+
+**Fix.** Keys that are stale but known keep verifying while one refresh runs in the background (stale while
+revalidate). A caller waits only when no keys were ever read, or when its `kid` is unknown. The fetch is bounded with
+`withTimeout`, taken as a parameter of `Jwks` (`timeout: Duration = 10.seconds`). The background refresh needs a scope.
+Either `Jwks` takes one, or the refresh runs in the caller that found the keys stale, and the others don't wait for it.
+The second needs no scope: the first caller pays, and the rest go on with the old keys.
+
+## 2. A token with an `aud` is accepted by a verifier that names no audience
+
+`JwtVerifier.verified` checks `aud` only when `audience != null` (`http-jwt/src/Jwt.kt`). RFC 7519, 4.1.3: "If the
+principal processing the claim does not identify itself with a value in the "aud" claim when this claim is present,
+then the JWT MUST be rejected." RFC 8725, 3.9, says the same for tokens of one issuer that are meant for different
+services.
+
+```kotlin
+val verifier = Jwt.verifier<Claims>(keys, issuer = "https://id.example.com") // no audience
+verifier.verify(tokenFor(aud = "billing")) // accepted
+```
+
+**Options.**
+- (a) `audience` is required. A verifier that accepts every audience says so: `audience = Audience.Any`.
+- (b) `audience == null` refuses a token that has an `aud`.
+
+Option (b) changes no call site and is what the RFC says. Option (a) makes the choice visible where the verifier is made.
+
+## 3. A key that the platform refuses throws out of `verify`
+
+`Verifying.accepts` (`http-jwt/src/Keys.kt`) decodes the key lazily with `check.get()`, outside its `try`. A JWK that
+parses but that the platform refuses throws from there, through `verify`, and the server answers 500. `Memo` does not
+remember the failure, so the key is decoded again for every such token.
+
+Probe, on the JVM:
+- an RSA key of more than 16384 bits: `InvalidKeySpecException: RSA keys must be no longer than 16384 bits`;
+- more than 3072 bits with an exponent of more than 64 bits: `RSA exponents can be no longer than 64 bits if modulus is greater than 3072 bits`.
+
+A token with `alg: RS256` and that key's `kid` (or no `kid`) is a 500 for anyone who sends one.
+
+**Fix.** `check.get()` goes inside the `try`. A key that cannot be decoded is remembered as one that verifies nothing.
+Also, `Key.jwk` refuses an RSA modulus over 16384 bits, so that `Key.jwks` leaves that key out of the set at once.
+
+## 4. A token without `exp` never expires
+
+A missing `exp` is accepted unless the claims class requires one. That is documented. RFC 8725 recommends
+that a token has a lifetime. Should the verifier require `exp`, with an opt-out (`requireExpiry: Boolean = true`)?
+This is a decision, not a defect.
+
+## 5. Signatures whose strictness is the platform's
+
+Nothing checks that ECDSA's `r` and `s` are in `1 until n`, or that Ed25519's `S < L`. The JDK refused an all-zero
+ES256 signature, and WebCrypto, CryptoKit and OpenSSL were not probed. A signature that can be changed matters only
+to a cache of tokens keyed by their text. Low priority. A probe on each platform comes before anything else.
+
+## Order
+
+1 and 2 first: each is a change in one function. Then 3. 4 and 5 wait for a decision.
