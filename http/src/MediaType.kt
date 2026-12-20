@@ -45,6 +45,17 @@ value class MediaType private constructor(val text: String) {
         return !conflict
     }
 
+    /** This media type without the parameter [name]: `text/plain` of `text/plain; charset=utf-8`. */
+    internal fun without(name: String): MediaType {
+        var result = this
+        forEachParameter { nameStart, nameEnd, _, valueEnd ->
+            if (nameEnd - nameStart == name.length && text.regionMatches(nameStart, name, 0, name.length, ignoreCase = true)) {
+                result = MediaType(text.removeRange(nameStart - 2, valueEnd))
+            }
+        }
+        return result
+    }
+
     /** The text, as it is written in a `Content-Type`. */
     override fun toString(): String = text
 

@@ -1,5 +1,6 @@
 package http
 
+import kotlinx.io.bytestring.ByteString
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -54,8 +55,17 @@ class MediaTypeTest {
 
         val text = text()
         assertEquals("x", text.read(message("x", "text/plain")))
-        val latin1 = assertFailsWith<Rejected> { text.read(message("é", "text/plain; charset=iso-8859-1")) }.problems.single()
-        assertEquals("body: is text/plain; charset=iso-8859-1, and text/plain; charset=utf-8 is expected" to Status.UnsupportedMediaType, latin1.message to latin1.status)
+        // ISO-8859-1 is read as a browser reads it: as windows-1252, which has `€` and curly quotes in 0x80–0x9F.
+        fun bytes(contentType: String, vararg bytes: Int) =
+            Incoming(emptyMap(), emptyList(), listOf("Content-Type" to contentType), Content(ByteString(*ByteArray(bytes.size) { bytes[it].toByte() })))
+        assertEquals("café", text.read(bytes("text/plain; charset=ISO-8859-1", 0x63, 0x61, 0x66, 0xE9)))
+        assertEquals("€ “x”", text.read(bytes("text/plain; charset=windows-1252", 0x80, 0x20, 0x93, 0x78, 0x94)))
+        assertEquals("ascii", text.read(bytes("text/plain; charset=us-ascii", 0x61, 0x73, 0x63, 0x69, 0x69)))
+        assertEquals("café", text(MediaType.Text.Csv).read(bytes("text/csv; charset=latin1", 0x63, 0x61, 0x66, 0xE9)))
+        // Another charset is refused, and not read as UTF-8; another media type still is too.
+        val koi8 = assertFailsWith<Rejected> { text.read(bytes("text/plain; charset=koi8-r", 0xC1)) }.problems.single()
+        assertEquals("body: is in the charset koi8-r, and utf-8 or iso-8859-1 is expected" to Status.UnsupportedMediaType, koi8.message to koi8.status)
+        assertEquals(Status.UnsupportedMediaType, assertFailsWith<Rejected> { text.read(message("x", "text/csv")) }.problems.single().status)
         // A `text/…` type says the charset that text() writes, and another type keeps what it says.
         assertEquals(listOf(MediaType("text/csv; charset=utf-8")), text(MediaType.Text.Csv).mediaTypes)
         assertEquals(listOf(MediaType.Application.Yaml), text(MediaType.Application.Yaml).mediaTypes)
