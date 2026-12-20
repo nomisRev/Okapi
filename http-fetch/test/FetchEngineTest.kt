@@ -46,6 +46,17 @@ private fun withoutNetwork(handler: (JsAny) -> Promise<JsAny?>): JsAny = js(
     })""",
 )
 
+/**
+ * What a service binding of Cloudflare is: an object with a `fetch` method, which throws "Illegal invocation" when it is
+ * called without the binding as its `this`.
+ */
+private fun binding(fetch: JsAny): JsAny = js(
+    """(() => {
+        const binding = { fetch(url, init) { if (this !== binding) throw new TypeError('Illegal invocation'); return fetch(url, init); } };
+        return binding;
+    })()""",
+)
+
 /** A `fetch` that answers as one does after it undid a coding: [text] as the body, and the headers that the server sent with the coded bytes. */
 private fun decoded(text: String, coding: String, sent: Int): JsAny = js(
     """(async (url, init) => {
@@ -127,6 +138,17 @@ class FetchEngineTest : EngineContract() {
         assertEquals(listOf("text/plain"), response.headers.all("content-type"))
         assertFalse("content-encoding" in response.headers || "content-length" in response.headers)
         assertEquals("hello, hello, hello", response.body.decodeToString())
+    }
+
+    @Test
+    fun `a service binding is a fetch for a client`() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val http = fetchClient("https://service.example", fetch = binding(withoutNetwork(fetchHandler(scope) { Response(Status.NoContent) })))
+            assertEquals(Status.NoContent, http(Request(GET, listOf("x"))).status)
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test

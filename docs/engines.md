@@ -442,8 +442,9 @@ socket, no listener and no process that the handler owns. For a handler this mea
 6. **Its coroutine scope is its own to end.** `fetchHandler(scope, handler)` starts each exchange in `scope`, under
    a supervisor. Nothing ends that scope: a Worker has no shutdown to hook into. Work that must outlive a response
    has to be given to the platform (`ctx.waitUntil`), which this library does not do yet.
-7. **Calls to other services go through `fetch`.** `fetchClient(fetch = binding)` takes a function to call in the
-   place of the global `fetch`, which is what a service binding is.
+7. **Calls to other services go through `fetch`.** `fetchClient(fetch = binding)` takes what to call in the place of
+   the global `fetch`: a function, or an object with a `fetch` method, which is what a service binding is. Its method
+   is called on it, as a binding requires.
 
 ## 9. Writing an engine
 
@@ -509,6 +510,7 @@ Node and Deno through `http-fetch-live`.
 | R4 | ET `a handler that no engine runs has no connection` |
 | R5 | SC `a handler can ask who is calling`; FE `a function that a platform calls knows where the request was sent and not who is calling` |
 | R6 | FE `a function that a platform calls knows where the request was sent and not who is calling` |
+| 8.3, a service binding | FE `a service binding is a fetch for a client` |
 | 8.2, decoded responses | FE `a response that the runtime decoded does not say the length and the coding of what was sent` |
 
 ## 11. Open points

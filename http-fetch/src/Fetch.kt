@@ -58,7 +58,8 @@ import kotlinx.io.bytestring.ByteString
  *   A worker and a server show the redirect as it is.
  * - A segment of a path that is `.` or `..` is taken out of the URL before the request is sent.
  *
- * @param fetch a function to call in the place of `fetch`: the `fetch` of a binding to another service, or of a test.
+ * @param fetch what to call in the place of `fetch`: a function, as a test gives, or an object with a `fetch` method,
+ *   as a service binding of Cloudflare is.
  */
 fun fetchClient(origin: String? = null, fetch: JsAny? = null): HttpClient {
     val default = (origin ?: pageOrigin())?.let { Origin(it) }

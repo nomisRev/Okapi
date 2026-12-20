@@ -85,9 +85,17 @@ internal fun signalOf(controller: JsAny): JsAny = js("controller.signal")
 
 internal fun abort(controller: JsAny): Unit = js("void controller.abort()")
 
-/** `fetch`, or the function that is given in its place. A redirect is a response like another, where the runtime lets it be one. */
+/**
+ * `fetch`, or what is given in its place: a function, or an object with a `fetch` method, which is what a service binding
+ * of Cloudflare is. The method is called on its object, as a binding requires. A redirect is a response like another,
+ * where the runtime lets it be one.
+ */
 internal fun fetch(fetch: JsAny?, url: String, method: String, headers: JsAny, body: JsAny?, signal: JsAny): Promise<JsAny?> = js(
-    "(fetch ?? globalThis.fetch)(url, body == null ? { method, headers, signal, redirect: 'manual' } : { method, headers, signal, redirect: 'manual', body, duplex: 'half' })",
+    """(() => {
+        const init = body == null ? { method, headers, signal, redirect: 'manual' } : { method, headers, signal, redirect: 'manual', body, duplex: 'half' };
+        if (fetch == null) return globalThis.fetch(url, init);
+        return typeof fetch === 'function' ? fetch(url, init) : fetch.fetch(url, init);
+    })()""",
 )
 
 /**
