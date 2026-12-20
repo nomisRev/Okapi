@@ -42,6 +42,8 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | A weight `q` is 0 to 1 with three decimals at most; a range with another is ignored | RFC 9110, 12.4.2 | `weight` in `http/src/Format.kt` |
 | `text/javascript` is the name of JavaScript | RFC 9239 | `MediaType.Text.JavaScript` |
 | A number in a path or a query is a JSON number | RFC 8259, 6 | `Scalar.double` in `http/src/Part.kt` |
+| A UUID is written in lowercase, read in either case, and has its dashes | RFC 9562, 4 | `Scalar.uuid` in `http/src/Part.kt` |
+| A body of 1xx, 204, 205 or 304 is refused by the checker when it is written | RFC 9110, 6.4.1 | `http-checker/src/BodilessChecks.kt` |
 
 ## Authentication
 
@@ -71,6 +73,17 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | An access token says `typ: at+jwt` and has `exp` | RFC 9068, 2.1 and 2.2 | `http-jwt/src/Jwt.kt` |
 | The algorithms, and the least sizes of HMAC secrets and RSA keys | RFC 7518, 3.2 and 3.3; RFC 8037 | `http-jwt/src/Keys.kt` |
 | A key of a JWKS that is of no use is left out | RFC 7517, 5 | `http-jwt/src/Keys.kt` |
+
+## Limitations
+
+What a standard allows and the library does not do. Each is pinned by a test, so a change to it is a decision.
+
+| Behaviour | Standard | Test |
+|---|---|---|
+| A body cannot be declared in a range, such as `image/*`: OpenAPI allows one for a request body ("accept any image"), and 33 APIs of the corpus have one (`*/*` 711 operations, `application/*+json` 344). A body in a range would need the value to carry its media type, to write one. | OpenAPI 3.2, Media Type Object; RFC 9110, 8.3 | `FormatTest`, `text and bytes are bodies as they are` |
+| A double has more than one spelling (`1`, `1.0`, `1e0`): a single one would need a formatter of our own, as the JVM writes `1.0` and Wasm `1`. | RFC 8259, 6 | `PartTest`, `a number is read in the one spelling that it is written in` |
+| An instant has more than one spelling: an offset, a fraction of a second, `t` and `z` in lowercase. | RFC 3339, 5.6 | `PartTest`, `an instant is read as ISO 8601 with an offset and a fraction of a second` |
+| A UUID is read in either case. | RFC 9562, 4 | `PartTest`, `a uuid is read in either case and with its dashes` |
 
 ## Departures
 

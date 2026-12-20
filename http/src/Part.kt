@@ -68,8 +68,11 @@ class Scalar<A> internal constructor(
         val float: Scalar<Float> = of("float", "a float") { if (number(it)) it.toFloat().takeIf(Float::isFinite) else null }
         val double: Scalar<Double> = of("double", "a double") { if (number(it)) it.toDouble().takeIf(Double::isFinite) else null }
 
-        /** `123e4567-e89b-12d3-a456-426614174000` */
-        val uuid: Scalar<Uuid> = of("uuid", "a UUID") { Uuid.parseOrNull(it) }
+        /**
+         * `123e4567-e89b-12d3-a456-426614174000`, in either case: a UUID is written in lowercase and read in any (RFC 9562, 4).
+         * The 32 digits without dashes are not its text, and are refused.
+         */
+        val uuid: Scalar<Uuid> = of("uuid", "a UUID") { Uuid.parseHexDashOrNull(it) }
 
         /** ISO 8601: `2026-12-19T10:15:30Z` */
         val instant: Scalar<Instant> = of("instant", "an instant") { Instant.parseOrNull(it) }

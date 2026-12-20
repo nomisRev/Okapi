@@ -112,7 +112,13 @@ class FormatTest {
         assertEquals(Point(1), json<Point>().read(message("""{"x":1}""", "application/json; charset=us-ascii")))
         assertEquals(Status.UnsupportedMediaType, assertFailsWith<Rejected> { json<Point>().read(message("""{"x":1}""", "application/json; charset=utf-16")) }.problems.single().status)
 
-        // A body is in one media type, and not in a range of them.
+        // A body is in one media type, and not in a range of them (RFC 9110, 8.3): a range is for `Accept` alone (12.5.1).
+        // OpenAPI allows a range for a request body, and 33 APIs of the corpus have one: such a body cannot be declared. See docs/standards.md.
+        val image = bytes(MediaType.Image.Png)
+        for (range in listOf("image/*", "*/*")) {
+            val said = assertFailsWith<Rejected>(range) { image.read(message("x", range)) }.problems.single()
+            assertEquals(Status.UnsupportedMediaType, said.status, range)
+        }
         for (range in listOf("image/*", "*/*")) {
             assertFailsWith<IllegalArgumentException>(range) { bytes(MediaType(range)) }
             assertFailsWith<IllegalArgumentException>(range) { stream(MediaType(range)) }

@@ -122,6 +122,24 @@ class PartTest {
     }
 
     @Test
+    fun `a uuid is read in either case and with its dashes`() {
+        val uuid = Uuid.parse("123e4567-e89b-12d3-a456-426614174000")
+        assertEquals(uuid, Scalar.uuid.parse("123E4567-E89B-12D3-A456-426614174000"))
+        assertEquals(false, Scalar.uuid.accepts("123e4567e89b12d3a456426614174000"))
+        assertEquals("123e4567-e89b-12d3-a456-426614174000", Scalar.uuid.render(uuid))
+    }
+
+    @Test
+    fun `an instant is read as ISO 8601 with an offset and a fraction of a second`() {
+        // Many texts are one instant (RFC 3339, 5.6): a rule in front of the server that keys on the text can tell them apart.
+        val instant = Instant.parse("2026-12-19T10:15:30Z")
+        for (text in listOf("2026-12-19T10:15:30Z", "2026-12-19T11:15:30+01:00", "2026-12-19T10:15:30.000Z", "2026-12-19t10:15:30z")) {
+            assertEquals(instant, Scalar.instant.parse(text), text)
+        }
+        assertEquals("2026-12-19T10:15:30Z", Scalar.instant.render(instant))
+    }
+
+    @Test
     fun `a parameter that comes more than once is a list`() {
         val tags = Query.string("tag").list()
         assertEquals(["tag" to "a", "tag" to "b"], tags.sent(listOf("a", "b")).query.build())
