@@ -129,14 +129,18 @@ class JwtVerifier<C> internal constructor(
         time("exp")?.let { ensure(now < it + leeway) { JwtProblem.Expired(it) } }
         time("nbf")?.let { ensure(now >= it - leeway) { JwtProblem.NotYetValid(it) } }
         if (issuer != null) ensure(payload.string("iss") == issuer) { JwtProblem.WrongIssuer(payload.string("iss")) }
-        if (audience != null) {
-            // One audience is a string, and more than one are an array (RFC 7519, 4.1.3).
-            val audiences = when (val aud = payload["aud"]) {
+        // A token for an audience is refused by a verifier that is not in it, and by one that names no audience:
+        // "If the principal processing the claim does not identify itself with a value in the "aud" claim when this claim
+        // is present, then the JWT MUST be rejected" (RFC 7519, 4.1.3).
+        val aud = payload["aud"]
+        if (audience != null || (aud != null && aud !is JsonNull)) {
+            // One audience is a string, and more than one are an array.
+            val audiences = when (aud) {
                 is JsonArray -> aud.mapNotNull { (it as? JsonPrimitive)?.takeIf { one -> one.isString }?.content }
                 is JsonPrimitive -> listOfNotNull(aud.takeIf { it.isString }?.content)
                 else -> emptyList()
             }
-            ensure(audience in audiences) { JwtProblem.WrongAudience(audiences) }
+            ensure(audience != null && audience in audiences) { JwtProblem.WrongAudience(audiences) }
         }
         return try {
             parser.decodeFromJsonElement(claims, payload)
@@ -151,7 +155,8 @@ object Jwt {
      * A verifier of the tokens of one issuer: `Jwt.verifier<Claims>(keys, issuer = "https://id.example.com", audience = "api")`.
      *
      * A token that has `exp` or `nbf` is checked against the [clock], and a clock that is off by [leeway] is not a reason to refuse.
-     * [issuer] and [audience] are checked when they are given. [type] is the `typ` that a token must say,
+     * [issuer] is checked when it is given. A token with an `aud` is refused unless [audience] is in it, and so by a verifier
+     * without an [audience]: a token of an issuer for one service is not taken by another (RFC 7519, 4.1.3, and RFC 8725, 3.9). [type] is the `typ` that a token must say,
      * such as `at+jwt` for an access token (RFC 9068): a token for one purpose is then not taken for another.
      */
     inline fun <reified C> verifier(

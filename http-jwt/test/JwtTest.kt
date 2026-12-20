@@ -160,9 +160,14 @@ class JwtTest {
         assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a"))), Jwt.verifier<OneAudience>(signer.verifyingKey, audience = "b").read(one))
         assertEquals(Either.Left(JwtProblem.WrongAudience(emptyList())), Jwt.verifier<Joe>(rs256, audience = "a", clock = then).read(Rfc7515.A2_TOKEN))
         assertEquals(Either.Left(JwtProblem.WrongIssuer(null)), Jwt.verifier<JsonObject>(signer.verifyingKey, issuer = "me").read(Jwt.sign(mapOf("sub" to "ada"), signer)))
+        // A token for an audience is refused by a verifier that names none: it is meant for another service.
+        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a", "b"))), Jwt.verifier<Claims>(signer.verifyingKey, "me", clock = Now(now.instant + 5.minutes)).read(token))
+        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a"))), Jwt.verifier<OneAudience>(signer.verifyingKey).read(one))
+        // A token without one is taken by it.
+        assertEquals(Either.Right(joe), Jwt.verifier<Joe>(rs256, clock = then).read(Rfc7515.A2_TOKEN))
 
         // The signature is right, and the claims are not of the expected class: a claim without a default is one that a token must have.
-        assertEquals(true, Jwt.verifier<Claims>(signer.verifyingKey).read(one).leftOrNull() is JwtProblem.WrongClaims)
+        assertEquals(true, Jwt.verifier<Claims>(signer.verifyingKey, audience = "a").read(one).leftOrNull() is JwtProblem.WrongClaims)
         // A time can have a fraction, and a time that is not a number is not left unchecked.
         val fraction = Jwt.sign(JsonObject.serializer(), parser.parseToJsonElement("""{"exp":1300819380.5}""").jsonObject, signer)
         assertEquals(Either.Left(JwtProblem.Expired(Instant.fromEpochMilliseconds(1300819380500))), Jwt.verifier<JsonObject>(signer.verifyingKey).read(fraction))
