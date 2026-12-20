@@ -289,7 +289,7 @@ private class ClientConnection(
                         }
                     }
                     check(length == null || written == length) { "The stream of the request ended after $written of the $length bytes it said." }
-                    channel.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT).wrote()
+                    channel.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT).whenSent(exchange).wrote()
                 }
                 else -> {
                     val bytes = (body as? Content.Bytes)?.bytes
@@ -298,7 +298,7 @@ private class ClientConnection(
                         headers.set(HttpHeaderNames.CONTENT_LENGTH, bytes?.size ?: 0)
                     }
                     val content = bytes?.asByteBuf() ?: Unpooled.EMPTY_BUFFER
-                    channel.writeAndFlush(DefaultFullHttpRequest(HttpVersion.HTTP_1_1, method, target, content, headers, EmptyHttpHeaders.INSTANCE)).wrote()
+                    channel.writeAndFlush(DefaultFullHttpRequest(HttpVersion.HTTP_1_1, method, target, content, headers, EmptyHttpHeaders.INSTANCE)).whenSent(exchange).wrote()
                 }
             }
         } catch (e: WriteFailed) {
@@ -307,6 +307,17 @@ private class ClientConnection(
             ctx.executor().onLoop { exchange.reusable = false }
         }
         ctx.executor().onLoop {
+            exchange.sent = true
+            release(exchange)
+        }
+    }
+
+    /**
+     * The request is all sent when its last write is, on the event loop: not when the coroutine that sent it resumes.
+     * A caller that has its response may ask again before that coroutine runs, and finds the connection free.
+     */
+    private fun ChannelFuture.whenSent(exchange: Exchange): ChannelFuture = addListener { written ->
+        if (written.isSuccess) {
             exchange.sent = true
             release(exchange)
         }

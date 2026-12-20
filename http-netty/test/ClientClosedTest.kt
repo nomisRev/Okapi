@@ -8,7 +8,11 @@ import http.Response
 import http.Status
 import http.engine.TestCertificates
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import http.Port
+import http.connection
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -30,5 +34,17 @@ class ClientClosedTest {
             val http = nettyClient("https://127.0.0.1:${server.port}", trust = emptyList())
             repeat(5) { assertFailsWith<ConnectionFailed>("attempt $it") { http(Request(GET, listOf("x"))) } }
         }
+    }
+
+    @Test
+    fun `a connection is used again when the caller resumes before its sending does`() = runBlocking(Late) {
+        // The response is all here before the coroutine that sent the request has resumed: the connection is free all the same.
+        val ports = CopyOnWriteArrayList<Port?>()
+        resourceScope {
+            val server = nettyServer({ ports += connection()?.port; Response(Status.Ok) }, host = "127.0.0.1")
+            val http = nettyClient("http://127.0.0.1:${server.port}")
+            repeat(5) { http(Request(GET, listOf("x"))) }
+        }
+        assertEquals(1, ports.toSet().size, "$ports")
     }
 }
