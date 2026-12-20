@@ -1,5 +1,9 @@
 # 9. `env` and `ctx` of a Cloudflare Worker
 
+**Status (2026-12-20): findings, thoughts and open questions only.** Simon: "I don't think we want to do anything
+except write down our findings / thoughts/ open questions". Nothing is built, and `experiments/cloudflare-worker` stays
+a probe.
+
 ## Problem
 
 A Worker is a function that Cloudflare calls with three values:
@@ -181,3 +185,62 @@ So `SuspendApp` as it is cannot be the edge of a Worker: its heartbeat is a time
 shutdown and no exit, so a finalizer of the isolate never runs. Cloudflare's documentation also says that an I/O
 object (a stream, a socket, a `fetch` in flight) belongs to the request that made it, and another request cannot use
 it. Not probed here.
+
+### Two lifetimes where a server has one
+
+| | A server (JVM, Node, Deno) | A Worker |
+|---|---|---|
+| The app | the process. `SIGTERM` cancels it, and resources are released after `grace`. | the isolate. Made once, with no I/O and no timer while the module loads, and never released. |
+| One request | an exchange of the engine | an exchange, and what `ctx.waitUntil` keeps alive after its response |
+| Work after the response | a launch in the app's scope, which shutdown waits for | `ctx.waitUntil` |
+
+### A thought, not a design: `ServerApp` and `WorkerApp`
+
+Our own copy of `SuspendApp` for a server. Its timeout would be the engine's `grace`, not a second one, and it would
+not call `process.exit`, so it can be tested. Next to it, a `WorkerApp` for the two lifetimes above. Work after the
+response, and resources for one request, would be members of the scope that each edge gives its block, as `exitApp`
+is a member of `SuspendAppScope`. Then nothing goes into `http` or into the contract of the engines. That answers the
+doubt on option A of question 2. The names are mine.
+
+```kotlin
+fun main() = ServerApp {
+    val db = install({ Database.connect(url) }) { db, _ -> db.close() }
+    nettyServer(app(db), Port(8080))  // a resource already: SIGTERM, then grace, then release
+    awaitCancellation()
+}
+
+@JsExport
+val worker = WorkerApp<Env> { env ->  // once for the isolate, while the module loads: no I/O
+    val notes = Notes(env.NOTES)
+    val sql = perRequest { install(connect(env.HYPERDRIVE)) { c, _ -> c.close() } }
+    routes(
+        writeNote.server { (id, text) ->
+            notes.put(id, text)
+            afterResponse { sql().insert(Audit(id)) }
+            "saved"
+        },
+    )
+}
+```
+
+An app that runs on both would still take these as parameters, `app(db, afterResponse)`, and each edge would pass its own.
+
+## Open questions
+
+1. **Work after the response** (question 2): A, B, C, or a member of a `WorkerApp`'s scope. Simon's doubt about A: the
+   behaviour differs between a server and a Worker, and it would be in the core modules.
+2. **Depend on `SuspendApp`, or copy it?** A copy because of the reasons above. A dependency keeps one edge for Arrow
+   users. Is `SuspendApp`'s `process.on` there on Deno? Not checked.
+3. **Where an edge would live:** a new module (`http-app`), or `WorkerApp` in `http-fetch` and no `ServerApp` yet.
+4. **When the isolate's block runs.**
+   - At load, with `import { env } from 'cloudflare:workers'` in `worker.mjs`: I/O there is refused, and a missing binding fails at deploy.
+   - At the first request: I/O is allowed, but what it opens belongs to that request (if Cloudflare's documentation holds) and fails for every later one.
+5. **Resources for one request** (`perRequest`): needed now, or only when a binding that holds a connection comes up (Hyperdrive, `connect()`)?
+6. **An I/O object used by a request that did not make it.** The documentation says it fails. Probe it before a design relies on it.
+7. **The dispatcher on Wasm** (issue 11, item 7): all requests share one queue. 24 concurrent requests in workerd
+   showed no error. Check it on Cloudflare itself before a design relies on it.
+8. **The entry `worker.mjs`:** documented, made by a template, or made by the toolchain.
+9. **Types for bindings** (KV, D1, R2, queues): the user's external interfaces, or an `http-cloudflare` module.
+10. **Deploying for real:** nothing was deployed. Before anyone relies on these results, deploy once to an account.
+    The limits, the version of V8 and the rule on I/O across requests are then those of Cloudflare and not of the
+    local workerd.

@@ -40,7 +40,6 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 ## Features
 
 - [ ] **OpenAPI from the endpoints** ([issue 4](issues/4-openapi.md), large). It documents a 401 for every operation whose security needs a credential: the route answers one even when the errors have no such case.
-- [ ] **Cloudflare Workers: `env` and `ctx` reach the app** ([issue 9](issues/9-workers-env-and-ctx.md), medium). `experiments/cloudflare-worker` runs `http` in workerd today, without them.
 - [ ] **Form bodies** (`application/x-www-form-urlencoded`). 115 APIs (4.5%) have an operation that takes only a form, and the token request of OAuth 2 is one.
 - [ ] **`http-oauth`**: the flows of OAuth 2, on form bodies. 1,005 APIs (40%) declare OAuth 2. Of the 1,287 flows that they declare, 894 are implicit, 343 authorization code, 41 client credentials and 9 password. The implicit flow is deprecated (RFC 9700), so authorization code with PKCE and client credentials come first.
 - [ ] **Multipart bodies.** 115 APIs (4.5%) have an operation that takes only an upload.
@@ -59,6 +58,7 @@ Decided for later. None of these starts without a new decision.
 
 - One compiler plugin in place of KSP plus the checker.
 - A benchmark of io_uring through Panama against Netty.
+- **Cloudflare Workers: `env`, `ctx` and the edge of the app** ([issue 9](issues/9-workers-env-and-ctx.md)). Findings and open questions only. `experiments/cloudflare-worker` runs `http` in workerd today, without `env` and `ctx`.
 - The drafts in `upstream-issues/`: they wait for a review, and nothing is filed before it.
 
 ## Domain types without allocation
