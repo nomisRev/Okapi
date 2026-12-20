@@ -105,6 +105,7 @@ fun main() {
         "a client that was given no origin refuses a request that does not say where it goes" to ::refusesWithoutAnOrigin,
         "the client of the server of a function is that function" to endpoints::`the client of the server of a function is that function`,
         "a query and a header that is a list arrive as they were given" to endpoints::`a query and a header that is a list arrive as they were given`,
+        "a HEAD is answered by the route of a GET without a body and a DELETE by 405" to endpoints::`a HEAD is answered by the route of a GET without a body and a DELETE by 405`,
         "a stream of values arrives while it is produced" to endpoints::`a stream of values arrives while it is produced`,
         "a stream of bytes is an upload" to endpoints::`a stream of bytes is an upload`,
         "a secured endpoint lets in who its authentication lets in" to endpoints::`a secured endpoint lets in who its authentication lets in`,

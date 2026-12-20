@@ -20,7 +20,8 @@ internal class Router(private val routes: Array<out Route>) {
     }
 
     // By the name of the method, which is what a `Method` is at run time: a `Method` as the key would be boxed for every request.
-    private val trees = HashMap<String, Node>()
+    // In the order of the first route of each method, which is the order of `Allow`.
+    private val trees = LinkedHashMap<String, Node>()
 
     init {
         val shared = LinkedHashSet<Node>()
@@ -108,6 +109,24 @@ internal class Router(private val routes: Array<out Route>) {
         }
     }
 
+    /**
+     * The methods that have a route for [path], for the `Allow` of a 405 (RFC 9110, 15.5.6), in the order of the first
+     * route of each method. A capture that does not parse is another path here too. `HEAD` follows `GET` when it has no
+     * route of its own: `routes(…)` answers it with the route of `GET`. Asked only of a request that no route answered.
+     */
+    fun allowed(path: List<String>): List<Method> {
+        val allowed = ArrayList<Method>()
+        val found = IntList()
+        for ((name, tree) in trees) {
+            found.clear()
+            collect(tree, path, 0, found)
+            if ((0 until found.size).any { routes[found[it]].operation.path.match(path) != null }) allowed += Method(name)
+        }
+        val get = allowed.indexOf(Method.GET)
+        if (get >= 0 && Method.HEAD !in allowed) allowed.add(get + 1, Method.HEAD)
+        return allowed
+    }
+
     private fun collect(node: Node, path: List<String>, depth: Int, found: IntList) {
         if (depth == path.size) return node.ending.forEach(found::add)
         node.words[path[depth]]?.let { collect(it, path, depth + 1, found) }
@@ -125,6 +144,10 @@ internal class Router(private val routes: Array<out Route>) {
         }
 
         operator fun get(index: Int): Int = items[index]
+
+        fun clear() {
+            size = 0
+        }
     }
 
     companion object {

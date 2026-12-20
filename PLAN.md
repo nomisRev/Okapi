@@ -25,7 +25,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [ ] **Shapes that `http-ksp` and `http-checker` get wrong** ([issue 13](issues/13-ksp-and-checker-shapes.md), small).
 - [ ] **Documentation that no longer says what the code does** ([issue 14](issues/14-docs-drift.md), small).
 - [x] **Awkward inputs in the contract of the engines** ([issue 6](issues/6-engine-laws.md), small): tables of requests, responses, cuts of a body and bad characters in headers, which every engine runs.
-- [ ] **`HEAD` for every `GET`, and `405 Method Not Allowed` with `Allow`** ([issue 10](issues/10-head-and-405.md), small). `routes(…)` answers 404 to both today.
+- [x] **`HEAD` for every `GET`, and `405 Method Not Allowed` with `Allow`** ([issue 10](issues/10-head-and-405.md), small).
 - [ ] **TLS**, on the Netty server and the Netty client. Without it the JVM has no client of ours for an `https` address, so `http-jwt` cannot fetch a real key set there.
 - [ ] **Timeouts and limits in the engines**: a slow client, an idle connection, a handler that takes too long. None is built ([`docs/engines.md`](docs/engines.md), 8.1).
 - [ ] **An engine for native.** `http` and `http-jwt` build for macOS, and no engine runs there. The candidate for a server is Kronos (Linux, io_uring), on which the `fast-http-experiment` spike serves a `GET`. It needs a Linux target in `http`.

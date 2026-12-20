@@ -1,8 +1,10 @@
 package http
 
+import http.Method.DELETE
 import http.Method.GET
 import http.Method.HEAD
 import http.Method.POST
+import http.Method.PUT
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -110,12 +112,53 @@ class RoutesTest {
     @Test
     fun `the method is matched exactly`() = runTest {
         val server = routes(byId)
-        // 405 with `Allow` is planned. Today a path with routes for other methods is a 404.
-        assertEquals("404", server.answer(POST, "users", "7"))
-        // A GET does not answer a HEAD.
-        assertEquals("404", server.answer(HEAD, "users", "7"))
-        assertEquals("404", server.answer(Method("get"), "users", "7"))
+        // A path with routes for other methods is a 405, and a method in lower case is another method.
+        assertEquals("405", server.answer(POST, "users", "7"))
+        assertEquals("405", server.answer(Method("get"), "users", "7"))
         assertEquals("posted", routes(byId, named("posted", POST, "users" / Path.int("id"))).answer(POST, "users", "7"))
+    }
+
+    @Test
+    fun `a HEAD is answered by the route of a GET`() = runTest {
+        // RFC 9110, 9.1: every server answers HEAD where it answers GET. The engine sends no body (docs/engines.md, B5).
+        val server = routes(byId)
+        val get = server(Request(GET, ["users", "7"]))
+        val head = server(Request(HEAD, ["users", "7"]))
+        assertEquals(get.status, head.status)
+        assertEquals(get.headers, head.headers)
+        assertEquals("byId", server.answer(HEAD, "users", "7"))
+        // A capture that does not parse is another path for a HEAD too.
+        assertEquals("404", server.answer(HEAD, "users", "ada"))
+    }
+
+    @Test
+    fun `a route of HEAD answers before the route of a GET`() = runTest {
+        val server = routes(byId, named("head", HEAD, "users" / Path.int("id")))
+        assertEquals("head", server.answer(HEAD, "users", "7"))
+        assertEquals("byId", server.answer(GET, "users", "7"))
+    }
+
+    @Test
+    fun `a path with routes for other methods is answered with 405 and the methods it has`() = runTest {
+        val deleted = named("deleted", DELETE, "users" / Path.int("id"))
+        val created = named("created", POST, "users")
+        val server = routes(created, byId, deleted)
+        val response = server(Request(PUT, ["users", "7"]))
+        assertEquals(Status.MethodNotAllowed, response.status)
+        // In the order of the first route of each method, and `HEAD` after `GET`, which answers it. `POST` has no route for this path.
+        assertEquals(listOf("GET, HEAD, DELETE"), response.headers.all("Allow"))
+        // Each path has its own methods.
+        assertEquals(listOf("POST"), server(Request(PUT, ["users"])).headers.all("Allow"))
+    }
+
+    @Test
+    fun `a path that no route has is answered with 404 and no Allow`() = runTest {
+        val server = routes(byId, named("deleted", DELETE, "users" / Path.int("id")))
+        // A capture that does not parse is another path: no method has `/users/ada`.
+        val response = server(Request(PUT, ["users", "ada"]))
+        assertEquals(Status.NotFound, response.status)
+        assertEquals(emptyList(), response.headers.all("Allow"))
+        assertEquals("404", server.answer(PUT, "posts", "7"))
     }
 
     @Test

@@ -10,7 +10,9 @@ import http.Header
 import http.Headers
 import http.HttpClient
 import http.HttpHandler
+import http.Method.DELETE
 import http.Method.GET
+import http.Method.HEAD
 import http.Method.POST
 import http.Method.PUT
 import http.Method.QUERY
@@ -22,6 +24,7 @@ import http.Query
 import http.Request
 import http.Security
 import http.Status
+import http.toByteString
 import http.Triple
 import http.case
 import http.client
@@ -109,6 +112,21 @@ abstract class EndpointsContract {
             val call = search.client(http)
             assertEquals(listOf(User(1, "ad a & b=c"), User(2, "x+y")), call(Triple("ad a & b=c", 1, listOf("x", "y"))))
             assertEquals(listOf(User(3, "é"), User(0, "")), call(Triple("é", 3, emptyList())))
+        }
+    }
+
+    @Test
+    fun `a HEAD is answered by the route of a GET without a body and a DELETE by 405`() = live {
+        val server = routes(search.server { (name, _, _) -> listOf(User(1, name)) })
+        served(server) { http ->
+            val get = http(Request(GET, ["users"], ["name" to "ada"]))
+            val head = http(Request(HEAD, ["users"], ["name" to "ada"]))
+            assertEquals(Status.Ok, head.status)
+            assertEquals(get.headers["Content-Type"], head.headers["Content-Type"])
+            assertEquals(0, head.body.toByteString().size)
+            val delete = http(Request(DELETE, ["users"]))
+            assertEquals(Status.MethodNotAllowed, delete.status)
+            assertEquals(listOf("GET", "HEAD"), delete.headers.all("Allow").flatMap { it.split(",") }.map { it.trim() })
         }
     }
 

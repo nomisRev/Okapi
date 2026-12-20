@@ -146,18 +146,31 @@ fun routes(routes: List<Route>): HttpHandler = routes(*routes.toTypedArray())
  * `/users/me` over `/users/{name}`, and a capture of a type wins over a plain string, `/users/{id: Int}` over `/users/{name}`.
  * A capture that does not parse is another path. Refused when the routes are made: two routes for the same requests,
  * and two that can answer the same request with neither more specific, `/users/{id: Int}` and `/users/{n: Long}`.
+ *
+ * A `HEAD` that no route answers is answered by the route of `GET`, as RFC 9110, 9.1 requires of a server, and the
+ * engine sends no body. A path that has routes, but none of the request's method, is answered with 405 and an `Allow`
+ * that lists the methods it has. Any other request is answered with 404.
  */
 fun routes(vararg routes: Route): HttpHandler {
     val twice = routes.groupBy { it.operation.method to it.operation.path.shape() }.filterValues { it.size > 1 }.values
     check(twice.isEmpty()) { "These routes answer the same requests: " + twice.joinToString("; ") { same -> same.joinToString(" and ") { it.operation.toString() } } + "." }
     val router = Router(routes)
     // The handlers are called here, and not in the router, so that a request allocates no continuation of its own for the search.
-    return handler@{ request ->
-        val found = router.search(request)
-        if (found >= 0) return@handler router[found].handle(request) ?: NOT_FOUND
-        if (found == Router.SEVERAL) for (route in router.several(request)) route.handle(request)?.let { return@handler it }
-        NOT_FOUND
+    return { request ->
+        router.answer(request)
+            ?: (if (request.method == Method.HEAD) router.answer(request.copy(method = Method.GET)) else null)
+            ?: router.allowed(request.path).let { allowed ->
+                if (allowed.isEmpty()) NOT_FOUND else Response(Status.MethodNotAllowed, ["Allow" to allowed.joinToString(", ") { it.name }])
+            }
     }
+}
+
+/** The answer of the route of [request], or `null` when none has one. Inline, so that it is no continuation of its own. */
+private suspend inline fun Router.answer(request: Request): Response? {
+    val found = search(request)
+    if (found >= 0) return this[found].handle(request)
+    if (found == Router.SEVERAL) for (route in several(request)) route.handle(request)?.let { return it }
+    return null
 }
 
 private val NOT_FOUND = Response(Status.NotFound)

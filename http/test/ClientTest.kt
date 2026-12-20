@@ -59,6 +59,18 @@ private class Network(private val server: HttpHandler) {
 }
 
 class ClientTest {
+    @Test
+    fun `a client in memory sends no body to a HEAD nor with 204 or 304 as an engine does`() = runTest {
+        val body = Content("a body")
+        val http = HttpClient { request -> Response(if (request.path == ["none"]) Status.NoContent else Status.Ok, ["X-Kept" to "yes"], body) }
+        val head = http(Request(Method.HEAD, ["x"]))
+        assertEquals(Status.Ok, head.status)
+        assertEquals("yes", head.headers["X-Kept"])
+        assertEquals(Content.Empty, head.body)
+        assertEquals(Content.Empty, http(Request(GET, ["none"])).body)
+        assertEquals("a body", http(Request(GET, ["x"])).body.decodeToString())
+    }
+
     @Serializable
     data class TooMany(val retryAfter: Int)
 

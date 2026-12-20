@@ -133,13 +133,19 @@ private class Recorded(val handler: HttpHandler)
 class HttpClient private constructor(private val wire: Recorded) {
   /**
    * [handler] answers the requests. When the body of an answer is a stream, the stream holds what [handler] opened for it
-   * until its collection ends: that is all that an engine has to do.
+   * until its collection ends: that is all that an engine has to do. As an engine, it sends no body to a `HEAD`, nor with
+   * a status 1xx, 204 or 304 (docs/engines.md, B5).
    */
   constructor(handler: HttpHandler) : this(
     // The handler says what it opened to the call that it is a part of.
     Recorded { request ->
       val exchange = currentCoroutineContext()[Exchange] ?: error(OUTSIDE)
       val response = handler(request)
+      val code = response.status.code
+      if (request.method == Method.HEAD || code in 100..199 || code == 204 || code == 304) {
+        response.body.discard()
+        return@Recorded if (response.body === Content.Empty) response else response.copy(body = Content.Empty)
+      }
       when (val body = response.body) {
         is Content.Stream -> response.copy(body = exchange.own(body))
         else -> response
