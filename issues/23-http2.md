@@ -45,13 +45,15 @@ Not covered by that trial: how much is buffered when a handler or a client is sl
 3. The headers that Netty's codec adds do not reach the handler.
 4. Stopping: `GOAWAY`, and then the streams that are left within `grace`.
 5. `idleTimeout` closes a connection that has no stream, and ends a stream whose client stopped. One timer for each connection looks at its streams.
-6. 100 streams at once, and a window of 1 MiB for a connection. Against a client that opens and cancels streams quickly Netty has limits of its own.
+6. A window of 1 MiB for a connection. 100 streams at once is Netty's own default. Against a client that opens and cancels streams quickly Netty has limits of its own.
 
 ### What came up
 
 - **A reset that is sent too soon can cost the connection.** Netty answers each `DATA` frame that arrives for a stream that was reset with an error of that
   stream, where RFC 9113, 5.1 says to ignore it, and ends a connection at more than 200 of those in 30 seconds. A test with 300 uploads that were
-  answered at once lost its connection. So the rest is dropped first. An upload over 1 MiB that nobody reads still costs a few of the 200.
+  answered at once lost its connection. So the rest is dropped first.
+  That was not enough over 1 MiB: 400 uploads of 3 MB that nobody read took 8 connections, and one call failed. So past 1 MiB the server allows the client no
+  more, and resets the stream when the client has sent all it was allowed to: then nothing is on its way.
 - **Two faults that HTTP/1.1 had too**, and hid better: a request body could be read after the response was sent when all of it had arrived (B6), and
   stopping could fail with `NoSuchElementException` as the last connection closed.
 - The JDK's client gives a response when its request is all sent, so full duplex is tested with frames.
@@ -70,7 +72,8 @@ Simon on 2026-12-21, all three as suggested:
 3. **`pipeline = { … }` is called for each pipeline that has `http` in it**: that of a connection of HTTP/1.1, and that of each stream of HTTP/2. The settings of
    HTTP/2 are a block over Netty's `Http2FrameCodecBuilder`.
 
-The names `http2` and `h2c`, the 100 streams and the 1 MiB are not his.
+Later that day: the names `http2` and `h2c` are fine; the number of streams is left to Netty; and a dispatcher for every request is not what we want,
+because it costs throughput: a handler moves the call that blocks. The 1 MiB is not his.
 
 ## The client, after the server
 

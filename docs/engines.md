@@ -116,8 +116,9 @@ In HTTP/2 an exchange is a stream, and the streams of a connection run concurren
 3. `Connection`, when the engine knows the peer (section 8),
 4. the `context` that the server was given.
 
-On Netty a handler that blocks holds up every connection of its event loop. Give a dispatcher in `context` for
-handlers that block: `nettyServer(handler, context = Dispatchers.IO)`. Without a dispatcher of its own a handler
+On Netty a handler that blocks holds up every connection of its event loop, and in HTTP/2 the other requests of its client. Put the
+call that blocks in `withContext(Dispatchers.IO) { … }`: only that request pays for a dispatch. `nettyServer(handler, context = Dispatchers.IO)` does it for
+every handler, at the cost of a dispatch for every request, so it is not the default and not the advice. Without a dispatcher of its own a handler
 starts at once on the thread that read its request, with no dispatch in between.
 
 **S8. A context that a middleware sets covers the call of the handler, and not the stream of the response.**
@@ -516,8 +517,8 @@ nettyServer(
 `idleTimeout` on `nettyServer` meets them: Netty has no limit, a slow handler and a quiet response are not cut, and `Duration.INFINITE` turns it
 off. `headersTimeout` does not meet the second for certain, because any value can cut a client that is only slow. So it is off.
 
-- On `nettyServer`, `http2` begins with two limits that Netty does not have and that meet the three conditions: 100 streams at once, the least that
-  RFC 9113, 6.5.2 recommends, and a window of 1 MiB for a connection, which is Kestrel's. `pipeline` is called for each
+- On `nettyServer`, `http2` begins with Netty's settings, 100 streams at once among them, and with one of our own that meets the three
+  conditions: a window of 1 MiB for a connection, which is Kestrel's. With Netty's 64 KiB one upload that nobody reads holds up all the others. `pipeline` is called for each
   connection of HTTP/1.1 and each stream of HTTP/2, so `addBefore("http", …)` works in both.
 - A few settings are the engine's, and are set after yours: on Netty `AUTO_READ`, which is the backpressure of B4, and the
   handler of the bootstrap; on Node and Deno the port, the host and the certificate.

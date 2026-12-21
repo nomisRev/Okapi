@@ -9,6 +9,7 @@ import http.Request
 import http.Response
 import http.Status
 import http.chunks
+import http.connection
 import http.decodeToString
 import http.engine.TestCertificates
 import http.toByteString
@@ -170,7 +171,9 @@ class Http2Test {
         var window = 65_535
         var sent = 0
         while (true) {
-            if (window >= 16_384) { client.send(DATA, 0, 1, ByteArray(16_384)); window -= 16_384; sent += 16_384; continue }
+            val size = minOf(window, 16_384)
+            if (size > 0) { client.send(DATA, 0, 1, ByteArray(size)); window -= size; sent += size; continue }
+            // The client has sent all that it may, and only then the reset comes.
             val frame = client.next(1, WINDOW, RESET)
             if (frame.type == WINDOW) { window += frame.number; continue }
             // RFC 9113, 8.1: NO_ERROR, after the whole response.
@@ -185,9 +188,12 @@ class Http2Test {
     @Test
     fun `the client of the JDK gets the answer to an upload that nobody read`() = live {
         resourceScope {
-            val server = nettyServer(ok, host = "127.0.0.1", tls = TestCertificates.localhost)
+            val ports = ConcurrentLinkedQueue<Any>()
+            val server = nettyServer({ connection()?.port?.let { if (it !in ports) ports += it }; ok(it) }, host = "127.0.0.1", tls = TestCertificates.localhost)
             val http = jdkClient(server.port.number)
-            repeat(60) { assertEquals("early", http(Request(POST, ["early"], body = Content(ByteString(ByteArray(3_000_000))))).body.decodeToString(), "$it") }
+            // At about the 54th Netty ended the connection, when streams were reset with parts of them on their way.
+            repeat(100) { assertEquals("early", http(Request(POST, ["early"], body = Content(ByteString(ByteArray(3_000_000))))).body.decodeToString(), "$it") }
+            assertEquals(1, ports.size)
         }
     }
 

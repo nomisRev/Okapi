@@ -14,6 +14,8 @@ import io.netty.handler.codec.http2.Http2FrameCodec
 import io.netty.handler.codec.http2.Http2FrameCodecBuilder
 import io.netty.handler.codec.http2.Http2MultiplexHandler
 import io.netty.handler.codec.http2.Http2Settings
+import io.netty.handler.codec.http2.Http2StreamChannel
+import io.netty.handler.codec.http2.Http2StreamChannelOption
 import io.netty.handler.codec.http2.Http2StreamFrameToHttpObjectCodec
 import io.netty.handler.ssl.ApplicationProtocolConfig
 import io.netty.handler.ssl.ApplicationProtocolConfig.Protocol
@@ -29,9 +31,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.TimeSource
-
-/** RFC 9113, 6.5.2, recommends no less than 100. Netty says none, which is no limit. */
-private const val STREAMS_AT_ONCE = 100L
 
 /**
  * What a client can send on a connection before anyone reads it, over all its streams. The default of HTTP/2 is that of one stream, 64 KiB, so one
@@ -163,7 +162,7 @@ internal fun ChannelPipeline.http2(
     configure: Http2FrameCodecBuilder.() -> Unit,
     stream: ChannelPipeline.() -> ServerConnection,
 ) {
-    val settings = Http2Settings.defaultSettings().maxConcurrentStreams(STREAMS_AT_ONCE).maxHeaderListSize(maxHeaderSize.toLong())
+    val settings = Http2Settings.defaultSettings().maxHeaderListSize(maxHeaderSize.toLong())
     val codec = Http2FrameCodecBuilder.forServer().initialSettings(settings).apply(configure).build()
     val connection = Http2ServerConnection(idleTimeout)
     addLast("http2", codec)
@@ -185,6 +184,18 @@ private fun Http2FrameCodec.widen() {
     val all = connection().connectionStream()
     val more = CONNECTION_WINDOW - flow.windowSize(all)
     if (more > 0) flow.incrementWindowSize(all, more)
+}
+
+/**
+ * Lets the client of this stream send what it was allowed to, and no more. It says whether the client has sent all of that, so that nothing of the
+ * stream is on its way. Its connection can be what holds the client, when other streams have filled that.
+ */
+internal fun Channel.usedUp(): Boolean {
+    config().setOption(Http2StreamChannelOption.AUTO_STREAM_FLOW_CONTROL, false)
+    val connection = parent().pipeline().get(Http2FrameCodec::class.java)?.connection() ?: return true
+    val flow = connection.local().flowController()
+    val stream = connection.stream((this as Http2StreamChannel).stream().id()) ?: return true
+    return flow.windowSize(stream) <= 0 || flow.windowSize(connection.connectionStream()) <= 0
 }
 
 /** The frames of an HTTP/1.1 request: what a stream has before `http`. */

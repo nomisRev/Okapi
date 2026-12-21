@@ -38,8 +38,8 @@ On the Netty server. What Netty does by itself has no row. The tests are in `htt
 |---|---|---|
 | Over TLS the version is agreed on with ALPN, `h2` before `http/1.1` | RFC 9113, 3.2; RFC 7301 | `BOTH_VERSIONS` in `http-netty/src/Http2.kt` |
 | Without TLS a connection is HTTP/2 when it begins with the preface; `Upgrade: h2c` is ignored | RFC 9113, 3.1, 3.3 and 3.4 | `KnownByPreface` in `http-netty/src/Http2.kt` |
-| 100 streams at once | RFC 9113, 6.5.2 | `http-netty/src/Http2.kt` |
 | After a whole response the rest of a request is not wanted: `RST_STREAM` with `NO_ERROR` | RFC 9113, 8.1 | `end` in `http-netty/src/Server.kt` |
+| It is sent when nothing of the request is on its way, because Netty does not ignore what comes after it | RFC 9113, 5.1 | `usedUp` in `http-netty/src/Http2.kt` |
 | A malformed request ends its stream with `PROTOCOL_ERROR`, and not its connection | RFC 9113, 8.1.1 | `exceptionCaught` in `http-netty/src/Server.kt` |
 | A server that stops sends `GOAWAY` with the last stream that it answers | RFC 9113, 6.8 | `closeWhenIdle` in `http-netty/src/Http2.kt` |
 | A stream that comes as the server stops is refused with `REFUSED_STREAM`, so the client can send it again | RFC 9113, 8.7 | `start` in `http-netty/src/Server.kt` |

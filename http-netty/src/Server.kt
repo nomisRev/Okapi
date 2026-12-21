@@ -100,8 +100,9 @@ private const val PIECE = 16 * 1024
  * Serves [handler] over HTTP/1.1 and HTTP/2, until the scope ends.
  *
  * An exchange is one coroutine: it calls [handler], and then it collects the stream of the response.
- * It runs on the thread of its connection, so a handler that blocks holds up the other connections of that thread:
- * give a dispatcher in [context] for handlers that block. A [kotlinx.coroutines.CoroutineExceptionHandler] in [context]
+ * It runs on the thread of its connection, so a handler that blocks holds up the other connections of that thread.
+ * Put the call that blocks in `withContext(Dispatchers.IO) { … }`, and that request pays for it alone. A dispatcher in [context] does it for
+ * every handler, and costs every request a dispatch. A [kotlinx.coroutines.CoroutineExceptionHandler] in [context]
  * is told what a handler failed with: the client is told 500.
  *
  * A client that goes away cancels its exchange. Where the scope ends, the server takes no new connection,
@@ -115,13 +116,11 @@ private const val PIECE = 16 * 1024
  * [h2c] is given. A handler sees no difference. Under it there are some:
  *
  * - The requests of one connection are answered at the same time, and not one after another: 100 at most, each a stream. They
- *   run on the one thread of their connection, so a handler that blocks holds up the other requests of its client too.
+ *   run on the one thread of their connection, so a call that blocks outside `withContext` holds up the other requests of its client too.
  * - A handler or a client that ends early ends its stream, and the connection goes on with the others.
  * - A stream has a window of 64 KiB and the connection one of 1 MiB: that is what clients can send before a handler reads it. About 16 uploads that
  *   their handlers do not read fill the second, and then no other upload of that connection goes on.
- * - What is left of a request after its response is dropped, up to 1 MiB, and then the client is told to stop. A client that has many
- *   such uploads can lose its connection: Netty ends one with more than 200 faults of streams in 30 seconds, and what is still on its way then counts.
- *   `http2 = { encoderEnforceMaxRstFramesPerWindow(…) }` sets another number.
+ * - What is left of a request after its response is dropped, up to about 1 MiB, and then the client is told to stop. The connection goes on.
  *
  * ### A client that takes long
  *
@@ -547,7 +546,13 @@ internal class ServerConnection(
             exchange.answered -> {
                 exchange.dropped += chunk.bytes.size
                 exchange.received = chunk.last
-                if (exchange.dropped > DROPPED_AT_MOST) end() else if (chunk.last) next()
+                when {
+                    chunk.last && stream -> over = true
+                    // A stream is reset when nothing of it is on its way. Netty answers each part that comes after the reset with an error, where RFC 9113, 5.1,
+                    // says to ignore it, and ends the connection of all the streams at more than 200 of those in 30 seconds.
+                    exchange.dropped > DROPPED_AT_MOST -> if (!stream || ctx.channel().usedUp()) end()
+                    chunk.last -> next()
+                }
             }
             body == null -> {
                 if (chunk.bytes.size > 0) exchange.early += chunk.bytes
@@ -797,8 +802,7 @@ internal class ServerConnection(
 
     private fun end() {
         over = true
-        // The client has its whole response, and is told that the rest of its request is not wanted. Not sooner than this: Netty answers each part
-        // that is on its way then with an error of the stream, and ends the connection at the 200th in 30 seconds.
+        // The client has its whole response, and is told that the rest of its request is not wanted (RFC 9113, 8.1).
         if (stream && current?.answered == true) reset(Http2Error.NO_ERROR) else ctx.close()
     }
 
