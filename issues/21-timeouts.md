@@ -1,7 +1,8 @@
 # 21. Timeouts in the engines
 
 **Built on 2026-12-21.** Simon asked why the types of Netty were not exposed: "following engine default sounds safe but fully engine
-configuration should be possible". So option 1 below, but **off by default**, as Netty is, and with it:
+configuration should be possible". So option 1 below, first with both off, as Netty is. After the comparison below Simon chose
+**`idleTimeout` on by default, 75 s**, and the name `headersTimeout`, which stays off. With it:
 
 - `nettyServer` and `nettyClient` take `bootstrap`, `ssl`, `decoder` and `pipeline`, blocks over Netty's own types.
 - `nodeServer` takes `options` and `configure`, `denoServer` takes `options`: plain JavaScript objects.
@@ -68,7 +69,7 @@ hyper, axum and ASP.NET Core, and the main branch of the others (Vert.x 4.x, Jet
 | nginx | 75 s | between requests | 60 s |
 | Caddy | 5 min | between requests | 60 s |
 | Go `net/http` | off | between requests | off |
-| Reactor Netty, Spring WebFlux | off | between requests | no setting |
+| Reactor Netty | off | between requests | no setting |
 | Vert.x | off | no data received or sent | no setting |
 | http4k, Netty | no setting | | no setting |
 | hyper | no setting | | 30 s, but only with a timer, and `axum::serve` sets none |
@@ -90,7 +91,23 @@ hyper, axum and ASP.NET Core, and the main branch of the others (Vert.x 4.x, Jet
 - **TLS that is configured without a certificate: made impossible, or refused.** Reactor Netty has it only inside `secure`. Ktor refuses HTTP/3
   without a TLS connector, and Armeria a port of HTTPS without TLS, both at the start. So does `ssl` without `tls` here.
 
-What this says against the choices above, **for Simon to decide**: `idleTimeout` could be on by default, and `headTimeout` could be named `headersTimeout`.
+### Spring Boot
+
+Read at 4.2.1, with the versions it brings. **It sets no timeout of its own**: each property is `null` until it is given, and then the default of
+the server holds. So it depends on the starter:
+
+| Server in Spring Boot | Idle, by default | Property |
+|---|---|---|
+| Tomcat 11.0.30, the one of Spring MVC | 60 s, and 60 s for each read of a head | `server.tomcat.keep-alive-timeout`, else `server.tomcat.connection-timeout` |
+| Jetty 12.1.16 | 30 s | `server.jetty.connection-idle-timeout` |
+| Reactor Netty, the one of WebFlux | **none**: "an infinite timeout is used" | `server.netty.idle-timeout` |
+
+`server.netty.connection-timeout` is not one for a slow client: it sets `CONNECT_TIMEOUT_MILLIS`. Spring Boot 4 has no module for Undertow.
+So most applications of Spring Boot have a limit, and those on Netty do not.
+
+### What came of it
+
+`idleTimeout` is 75 s by default, and `headTimeout` became `headersTimeout`. That one stays off: there is no consensus for it.
 
 ## The parts that need nothing from an engine
 
@@ -106,10 +123,10 @@ next byte, and not the client.
 1. **Two durations, on by default.**
 
    ```kotlin
-   nettyServer(routes(…), port = 8080, headTimeout = 30.seconds, idleTimeout = 75.seconds)
+   nettyServer(routes(…), port = 8080, headersTimeout = 30.seconds, idleTimeout = 75.seconds)
    ```
 
-   `headTimeout`: the head of a request is all here this long after its first byte, or after the connection opened. Otherwise
+   `headersTimeout`: the head of a request is all here this long after its first byte, or after the connection opened. Otherwise
    `408` (RFC 9110, 15.5.9) and the connection is closed.
    `idleTimeout`: how long the server waits for a client that does nothing: between two requests, for the next bytes of a
    body that the handler reads, and for a client to take the bytes of a response. `Duration.INFINITE` turns either off.

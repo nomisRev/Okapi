@@ -128,14 +128,14 @@ class NettyConfigurationTest {
     fun `a configuration that cannot be is refused before the server listens`() = live {
         resourceScope {
             assertFailsWith<IllegalArgumentException> { nettyServer(ok, ssl = { }) }
-            assertFailsWith<IllegalArgumentException> { nettyServer(ok, headTimeout = Duration.ZERO) }
+            assertFailsWith<IllegalArgumentException> { nettyServer(ok, headersTimeout = Duration.ZERO) }
             assertFailsWith<IllegalArgumentException> { nettyServer(ok, idleTimeout = Duration.ZERO) }
         }
     }
 
     /** What a client gets that writes [parts], [gap] apart, and then nothing, and how long after its first byte the server closed. `null` when it did not in 2 s. */
     private suspend fun talk(handler: HttpHandler, head: Duration, idle: Duration, vararg parts: String, gap: Duration = 60.milliseconds): Pair<String, Duration>? = resourceScope {
-        val server = nettyServer(handler, host = "127.0.0.1", headTimeout = head, idleTimeout = idle)
+        val server = nettyServer(handler, host = "127.0.0.1", headersTimeout = head, idleTimeout = idle)
         withContext(Dispatchers.IO) {
             Socket("127.0.0.1", server.port.number).use { socket ->
                 socket.soTimeout = 2_000
@@ -166,6 +166,16 @@ class NettyConfigurationTest {
     }
 
     private val get = "GET /x HTTP/1.1\r\nHost: x\r\n\r\n"
+
+    @Test
+    fun `a client that does nothing has 75 seconds when nothing else is said`() = live {
+        resourceScope {
+            val limits = ArrayList<Duration>()
+            val server = nettyServer(ok, host = "127.0.0.1", pipeline = { limits += (get("http") as ServerConnection).idleTimeout })
+            assertEquals(Status.Ok, nettyClient("http://127.0.0.1:${server.port}")(Request(GET, listOf("x"))).status)
+            assertEquals([75.seconds], limits)
+        }
+    }
 
     @Test
     fun `without a limit a client may take as long as it likes`() = live {

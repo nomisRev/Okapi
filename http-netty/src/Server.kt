@@ -99,13 +99,14 @@ private const val DROPPED_AT_MOST = 1L shl 20
  *
  * ### A client that takes long
  *
- * By default a client may take for ever, as in Netty itself. A server that the internet reaches needs [headTimeout] and
- * [idleTimeout], or a proxy in front that has such limits.
+ * A client that does nothing is closed after 75 seconds, as most servers do and Netty itself does not. How long a head may take has no limit
+ * by default: a client that sends one a few bytes at a time holds its connection. A server that the internet reaches needs
+ * [headersTimeout] too, or a proxy in front that has such a limit.
  *
  * | The client | Ended by | It is told |
  * |---|---|---|
- * | sends nothing after it connected | [headTimeout] or [idleTimeout] | nothing; 408 over TLS, once the handshake is done |
- * | sends a head, and never its end | [headTimeout], however it goes on; [idleTimeout], when it stops | 408 |
+ * | sends nothing after it connected | [headersTimeout] or [idleTimeout] | nothing; 408 over TLS, once the handshake is done |
+ * | sends a head, and never its end | [headersTimeout], however it goes on; [idleTimeout], when it stops | 408 |
  * | sends no other request after a response | [idleTimeout] | nothing |
  * | stops in a body that the handler was not called for yet: its length is said, and is 64 KiB at most | [idleTimeout] | 408 |
  * | stops in a body that the handler reads | [idleTimeout] | nothing: the connection ends, and the handler is cancelled |
@@ -125,11 +126,12 @@ private const val DROPPED_AT_MOST = 1L shl 20
  * leave the handlers of the engine as they are.
  *
  * @param port `null` for any port that is free: [Server.port] says which.
- * @param headTimeout how long the head of a request may take in all, from its first byte, or from the start of the connection for the
+ * @param headersTimeout how long the head of a request may take in all, from its first byte, or from the start of the connection for the
  *   first one: a TLS handshake is a part of that. The time between two requests is not, and neither is the body.
  * @param idleTimeout how long the server waits for a client that does nothing, while it is the client's turn: between two requests, for more
  *   of a body that the handler reads, and to take more of a response. It is not a limit on a whole request or response. Behind a proxy or a load
- *   balancer it is longer than theirs, or the server can close a connection as they send a request on it.
+ *   balancer it is longer than theirs, or the server can close a connection as they send a request on it: 75 seconds is longer than the 60 that
+ *   many have. `Duration.INFINITE` for no limit.
  * @param bootstrap options of the sockets, or an event loop group or a channel of your own. A channel of another transport needs the
  *   group of that transport. A group that is given is not shut down with the server: that is for who made it.
  *   `AUTO_READ` and the `childHandler` are the engine's: they are set after this, over yours.
@@ -149,14 +151,14 @@ suspend fun ResourceScope.nettyServer(
     context: CoroutineContext = EmptyCoroutineContext,
     grace: Duration = 5.seconds,
     tls: Certificate? = null,
-    headTimeout: Duration = Duration.INFINITE,
-    idleTimeout: Duration = Duration.INFINITE,
+    headersTimeout: Duration = Duration.INFINITE,
+    idleTimeout: Duration = 75.seconds,
     bootstrap: ServerBootstrap.() -> Unit = {},
     ssl: (SslContextBuilder.() -> Unit)? = null,
     decoder: HttpDecoderConfig.() -> Unit = {},
     pipeline: ChannelPipeline.() -> Unit = {},
 ): Server {
-    require(headTimeout.isPositive()) { "headTimeout is $headTimeout. It is more than zero, and Duration.INFINITE for none." }
+    require(headersTimeout.isPositive()) { "headersTimeout is $headersTimeout. It is more than zero, and Duration.INFINITE for none." }
     require(idleTimeout.isPositive()) { "idleTimeout is $idleTimeout. It is more than zero, and Duration.INFINITE for none." }
     require(ssl == null || tls != null) { "ssl configures the TLS of a server that has a certificate: give tls = Certificate(…) too." }
     // A chain or a key that Netty cannot read fails here, before anything listens.
@@ -167,7 +169,7 @@ suspend fun ResourceScope.nettyServer(
             if (secure != null) addLast("tls", secure.newHandler(channel().alloc()))
             addLast("codec", HttpServerCodec(parser))
             addLast("continue", HttpServerExpectContinueHandler())
-            addLast("http", ServerConnection(handler, exchanges, context, stopping, if (secure != null) Scheme.Https else Scheme.Http, headTimeout, idleTimeout))
+            addLast("http", ServerConnection(handler, exchanges, context, stopping, if (secure != null) Scheme.Https else Scheme.Http, headersTimeout, idleTimeout))
             pipeline()
         }
     }) { server, _ -> server.stop(grace) }
@@ -256,8 +258,8 @@ internal class ServerConnection(
     private val stopping: AtomicBoolean,
     /** What the connection speaks, for the origin of its requests. */
     private val scheme: Scheme = Scheme.Http,
-    private val headTimeout: Duration = Duration.INFINITE,
-    private val idleTimeout: Duration = Duration.INFINITE,
+    private val headersTimeout: Duration = Duration.INFINITE,
+    internal val idleTimeout: Duration = Duration.INFINITE,
 ) : ChannelInboundHandlerAdapter() {
     private lateinit var ctx: ChannelHandlerContext
     private lateinit var scope: CoroutineScope
@@ -341,8 +343,8 @@ internal class ServerConnection(
     }
 
     private fun awaitHead() {
-        if (headTimeout.isInfinite() || headTimer != null) return
-        headTimer = after(headTimeout) { if (!over && current == null) late() }
+        if (headersTimeout.isInfinite() || headTimer != null) return
+        headTimer = after(headersTimeout) { if (!over && current == null) late() }
     }
 
     /** The client did not send its request in time. One that sent a part of it is told so (RFC 9110, 15.5.9). */

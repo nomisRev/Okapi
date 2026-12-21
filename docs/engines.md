@@ -420,7 +420,7 @@ its documentation.
 | A header sent twice | two pairs | one pair, joined with a comma | one pair, joined | one pair, joined |
 | Client gone cancels the exchange | yes | yes | yes | when the platform says so |
 | Stop with `grace` | yes | yes | yes | no: the platform ends the function |
-| A client that takes long | no limit, unless `headTimeout` and `idleTimeout` are given (section 8.4) | Node's: `408` after 60 s for a head and after **5 minutes for a whole request, an upload that goes on included**; 5 s between two requests; none for a response that is not read | no limit, and Deno has no option for one: use a proxy | the platform's |
+| A client that takes long | closed after 75 s in which it does nothing (`idleTimeout`); no limit for a head that goes on, unless `headersTimeout` is given (section 8.4) | Node's: `408` after 60 s for a head and after **5 minutes for a whole request, an upload that goes on included**; 5 s between two requests; none for a response that is not read | no limit, and Deno has no option for one: use a proxy | the platform's |
 | Configured with | `bootstrap`, `ssl`, `decoder`, `pipeline`: Netty's types | `options` and `configure`: those of `http.createServer`, and the server | `options`: those of `Deno.serve` | the platform's |
 | Client certificates | `ssl = { trustManager(ca).clientAuth(…) }` | `options` with `ca` and `requestCert`, not tested here | no | the platform's |
 | TLS | `tls = Certificate(…)`, PEM; the origin says `https` | `tls = Certificate(…)`, a server of `node:https`, HTTP/1.1 | `tls = Certificate(…)`; HTTP/2 with a client that offers it, and its origin is read from `:authority` | the platform's |
@@ -471,7 +471,7 @@ socket, no listener and no process that the handler owns. For a handler this mea
 
 ### 8.4 Configuration, and limits on time
 
-**An engine is configured with the types of its platform, and has the defaults of its platform.** This library adds a
+**An engine is configured with the types of its platform, and has the defaults of its platform**, but for `idleTimeout` below. This library adds a
 parameter of its own only for what the platform cannot do correctly. So a setting that a new Netty or Node brings is there
 without a change here, and the names are the ones that their documentation has.
 
@@ -479,8 +479,8 @@ without a change here, and the names are the ones that their documentation has.
 nettyServer(
     routes(…),
     port = Port(8080),
-    headTimeout = 30.seconds,
-    idleTimeout = 75.seconds,
+    headersTimeout = 30.seconds,
+    idleTimeout = 2.minutes,
     bootstrap = { option(ChannelOption.SO_BACKLOG, 1024) },
     decoder = { setMaxHeaderSize(32 * 1024) },
     pipeline = { addBefore("http", "mine", Mine()) },
@@ -492,13 +492,15 @@ nettyServer(
 - The rules of this document hold for as long as the configuration leaves the engine's own handlers alone.
 - Netty's types are a part of the API of `http-netty`: a new major version of Netty is one of `http-netty` too.
 
-**Netty has no limit on time by default, and nor has `nettyServer`.** A server that the internet reaches needs them, or a proxy
-in front. Netty's `ReadTimeoutHandler` and `IdleStateHandler` know bytes and not exchanges, so they also cut a client that is silent
+**Netty has no limit on time by default. `nettyServer` has one: a client that does nothing is closed after 75 seconds**, because most
+servers have such a limit, and this one cuts neither a slow handler nor a quiet response. `idleTimeout = Duration.INFINITE` turns it off. 75
+is longer than the 60 after which many load balancers drop an idle connection. `headersTimeout` is off until it is given: a server that the
+internet reaches needs it, or a proxy in front. Netty's `ReadTimeoutHandler` and `IdleStateHandler` know bytes and not exchanges, so they also cut a client that is silent
 because it waits for the handler. That is why these two are parameters:
 
 | | Counts | Does not count | Then |
 |---|---|---|---|
-| `headTimeout` | from the first byte of a head, or the start of a connection, to the end of the head | the time between two requests; a body | `408`, or nothing to a client that sent nothing, and the connection is closed. Over TLS the handshake is something: a client that says nothing after it gets a `408` |
+| `headersTimeout` | from the first byte of a head, or the start of a connection, to the end of the head | the time between two requests; a body | `408`, or nothing to a client that sent nothing, and the connection is closed. Over TLS the handshake is something: a client that says nothing after it gets a `408` |
 | `idleTimeout` | the time in which a client does nothing while the server waits for it: between requests, for a body that the handler reads, to take a response | a slow handler; a quiet response; a slow client that goes on | the connection is closed, after `408` when a request was begun and the handler not called |
 
 `idleTimeout` looks four times in its length, so a client that stops reading a response is closed up to a quarter later than it says.
