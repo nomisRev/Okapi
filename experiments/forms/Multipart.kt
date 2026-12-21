@@ -1,0 +1,153 @@
+package http
+
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.*
+import kotlinx.io.bytestring.*
+import kotlin.uuid.Uuid
+
+data class Upload(val filename: String?, val mediaType: MediaType?, val bytes: ByteString)
+
+class FileField internal constructor(private val name: String) : Part<Upload, InMultipart> {
+    override val docs = listOf(Doc(In.Field, name, "file", true))
+
+    override fun read(message: Incoming): Upload {
+        val files = message.files[name].orEmpty()
+        return files.singleOrNull() ?: throw Rejected(listOf(Problem(In.Field, name, files.isEmpty(), "expected one file")))
+    }
+
+    override fun write(value: Upload, message: Outgoing) {
+        message.files = message.files + (name to listOf(value))
+    }
+
+    fun list(): Part<List<Upload>, InMultipart> = PartOf(
+        listOf(Doc(In.Field, name, "files", false)),
+        { it.files[name].orEmpty() },
+        { files, out -> out.files = out.files + (name to files) },
+    )
+}
+
+// A file on the wire can come before the first text field.
+data class Section(val name: String, val filename: String?, val mediaType: MediaType?, val bytes: Flow<ByteString>)
+
+fun multipartStream(): Part<Flow<Section>, InRequest> = PartOf(
+    listOf(Doc(In.Body, "body", "multipart/form-data", true, listOf(MediaType.Multipart.FormData), streamed = true)),
+    { input ->
+        accepting(input.headers, listOf(MediaType.Multipart.FormData))
+        val boundary = boundary(input.headers[CONTENT_TYPE]?.let { MediaType(it) })
+        sections(input, boundary)
+    },
+    { parts, out ->
+        val boundary = begin(out)
+        out.body = Content(flow {
+            parts.collect { part ->
+                emit(header(boundary, part.name, part.filename, part.mediaType))
+                emitAll(part.bytes)
+                emit(crlf)
+            }
+            emit(close(boundary))
+        })
+    },
+)
+
+// RFC 7578, 4.1–4.4. This probe uses only the browser's quoted name and filename syntax.
+private fun begin(out: Outgoing): String {
+    val boundary = "form-" + Uuid.random()
+    out.headers.add(CONTENT_TYPE, "multipart/form-data; boundary=$boundary")
+    return boundary
+}
+
+private fun boundary(type: MediaType?): String = type?.parameter("boundary")?.takeIf { it.length in 1..70 }
+    ?: throw Rejected(listOf(Problem(In.Body, "body", false, "expected a boundary")))
+
+private val crlf = "\r\n".encodeToByteString()
+private fun close(boundary: String) = "--$boundary--\r\n".encodeToByteString()
+
+private fun header(boundary: String, name: String, filename: String?, type: MediaType?): ByteString = buildString {
+    // WHATWG HTML, 4.10.22.8
+    fun escape(s: String) = s.replace("\r", "%0D").replace("\n", "%0A").replace("\"", "%22")
+    append("--$boundary\r\nContent-Disposition: form-data; name=\"${escape(name)}\"")
+    if (filename != null) append("; filename=\"${escape(filename)}\"")
+    if (type != null) append("\r\nContent-Type: $type")
+    append("\r\n\r\n")
+}.encodeToByteString()
+
+internal fun writeSections(fields: Outgoing, out: Outgoing) {
+    val boundary = begin(out)
+    val builder = ByteStringBuilder()
+    fun put(name: String, file: Upload) {
+        builder.append(header(boundary, name, file.filename, file.mediaType))
+        builder.append(file.bytes)
+        builder.append(crlf)
+    }
+    fields.query.build().forEach { name, value -> put(name, Upload(null, null, value.encodeToByteString())) }
+    for ((name, files) in fields.files) for (file in files) put(name, file)
+    builder.append(close(boundary))
+    out.body = Content(builder.toByteString())
+}
+
+internal fun readSections(bytes: ByteString, type: MediaType?, docs: List<Doc>): Incoming {
+    val decoder = Decoder(boundary(type))
+    val text = QueryParameters.Builder()
+    val files = mutableMapOf<String, MutableList<Upload>>()
+    val names = docs.filter { it.type == "file" || it.type == "files" }.map { it.name }
+    var data = ByteStringBuilder()
+    lateinit var head: Start
+    try {
+        for (frame in decoder.feed(bytes)) when (frame) {
+            is Start -> head = frame
+            is Data -> data.append(frame.bytes)
+            End -> {
+                val value = data.toByteString()
+                if (head.name in names) {
+                    files.getOrPut(head.name) { mutableListOf() }.add(Upload(head.filename, head.type, value))
+                } else if (head.filename == null) text.add(head.name, value.decodeText(head.type?.parameter("charset")))
+                data = ByteStringBuilder()
+            }
+        }
+        decoder.finish()
+    } catch (e: IllegalArgumentException) {
+        throw Rejected(listOf(Problem(In.Body, "body", false, e.message ?: "bad multipart")))
+    }
+    return Incoming(emptyMap(), text.build(), Headers.Empty, Content.Empty).also { it.files = files }
+}
+
+private fun sections(input: Incoming, boundary: String): Flow<Section> = flow {
+    coroutineScope {
+        val parser = Decoder(boundary)
+        val frames = flow {
+            input.body.chunks().collect { chunk -> for (frame in parser.feed(chunk)) emit(frame) }
+            parser.finish()
+        }.catch { e ->
+            if (e !is IllegalArgumentException) throw e
+            throw input.refused(listOf(Problem(In.Body, "body", false, e.message ?: "bad multipart")))
+        }.buffer(0).produceIn(this)
+        try {
+            for (head in frames) {
+                check(head is Start)
+                var live = true
+                var started = false
+                var ended = false
+                val bytes = flow {
+                    check(live && !started) { "Read the section once inside collect" }
+                    started = true
+                    while (true) {
+                        val frame = frames.receive()
+                        if (frame === End) {
+                            ended = true
+                            break
+                        }
+                        emit((frame as Data).bytes)
+                    }
+                }
+                try {
+                    emit(Section(head.name, head.filename, head.type, bytes))
+                } finally {
+                    live = false
+                }
+                if (!ended) while (frames.receive() !== End) { /* skip unread bytes */ }
+            }
+        } finally {
+            frames.cancel()
+        }
+    }
+}

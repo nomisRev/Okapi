@@ -1,0 +1,151 @@
+--- a/http/src/Part.kt
++++ b/http/src/Part.kt
+@@ -96,3 +96,3 @@
+
+-enum class In { Path, Query, Header, Body }
++enum class In { Path, Query, Header, Body, Field }
+
+@@ -110,2 +110,3 @@
+     val streamed: Boolean = false,
++    val fields: List<Doc> = emptyList(),
+ )
+@@ -133,2 +134,4 @@
+ ) {
++    internal var files: Map<String, List<Upload>> = emptyMap()
++
+     constructor(captures: Map<String, String>, query: QueryParameters, headers: Headers, body: Content) : this(captures, query, headers, body, ::Rejected)
+@@ -146,2 +149,3 @@
+     val headers: Headers.Builder = Headers.Builder()
++    internal var files: Map<String, List<Upload>> = emptyMap()
+     var body: Content = Content.Empty
+@@ -150,3 +154,6 @@
+ /** Where a part can travel. A part for [Anywhere] can be used where a part for a request is asked. */
+-sealed interface InRequest
++sealed interface Place
++sealed interface InRequest : Place
++sealed interface InMultipart : Place
++sealed interface InForm : InMultipart
+
+@@ -162,3 +169,3 @@
+  */
+-interface Part<A, out W : InRequest> {
++interface Part<A, out W : Place> {
+     val docs: List<Doc>
+@@ -171,3 +178,3 @@
+
+-internal class PartOf<A, W : InRequest>(
++internal class PartOf<A, W : Place>(
+     override val docs: List<Doc>,
+@@ -237,3 +244,3 @@
+ /** A query parameter or a header: one named string. It can be [optional], have a [default], or come more than once as a [list]. */
+-class Parameter<A, out W : InRequest> internal constructor(
++class Parameter<A, out W : Place> internal constructor(
+     private val location: In,
+@@ -245,3 +252,3 @@
+     private fun values(message: Incoming): List<String> =
+-        if (location == In.Query) message.query.all(name) else message.headers.all(name)
++        if (location != In.Header) message.query.all(name) else message.headers.all(name)
+
+@@ -249,6 +256,6 @@
+     // a proxy may do that, and `fetch` always does. So the values of a list are cut there. A query is never joined.
+-    private fun listed(message: Incoming): List<String> = if (location == In.Query) values(message) else values(message).flatMap(::members)
++    private fun listed(message: Incoming): List<String> = if (location != In.Header) values(message) else values(message).flatMap(::members)
+
+     private fun add(value: A, message: Outgoing) {
+-        if (location == In.Query) message.query.add(name, scalar.render(value)) else message.headers.add(name, scalar.render(value))
++        if (location != In.Header) message.query.add(name, scalar.render(value)) else message.headers.add(name, scalar.render(value))
+     }
+@@ -295,3 +302,3 @@
+ /** A place whose values have a name: the query, the headers. It has a function for each scalar of the standard library. */
+-sealed class Parameters<out W : InRequest>(private val location: In) {
++sealed class Parameters<out W : Place>(private val location: In) {
+     /** With a scalar of your own: `Query("since", myDate)`. */
+@@ -328,3 +335,3 @@
+ /** Absent is `null`, and `null` is not sent. */
+-fun <A : Any, W : InRequest> Parameter<A, W>.optional(): Part<A?, W> =
++fun <A : Any, W : Place> Parameter<A, W>.optional(): Part<A?, W> =
+     PartOf(docs.notRequired(), { orElse({ null }) { read(it) } }, { value, out -> if (value != null) write(value, out) })
+@@ -332,3 +339,3 @@
+ /** Absent is [value], and [value] is not sent. */
+-fun <A, W : InRequest> Parameter<A, W>.default(value: A): Part<A, W> =
++fun <A, W : Place> Parameter<A, W>.default(value: A): Part<A, W> =
+     PartOf(docs.notRequired(), { orElse({ value }) { read(it) } }, { it, out -> if (it != value) write(it, out) })
+@@ -341,3 +348,3 @@
+ )
+-fun <A, W : InRequest> Part<A, W>.optional(): Part<A?, W> = throw UnsupportedOperationException()
++fun <A, W : Place> Part<A, W>.optional(): Part<A?, W> = throw UnsupportedOperationException()
+
+@@ -347,3 +354,3 @@
+ )
+-fun <A, W : InRequest> Part<A, W>.default(value: A): Part<A, W> = throw UnsupportedOperationException()
++fun <A, W : Place> Part<A, W>.default(value: A): Part<A, W> = throw UnsupportedOperationException()
+
+@@ -357,3 +364,3 @@
+  */
+-fun <A, B, W : InRequest> Part<A, W>.transform(to: (A) -> B, from: (B) -> A): Part<B, W> = PartOf(
++fun <A, B, W : Place> Part<A, W>.transform(to: (A) -> B, from: (B) -> A): Part<B, W> = PartOf(
+     docs,
+@@ -375,3 +382,3 @@
+ @Deprecated("A part reads and writes, so $BOTH_DIRECTIONS", level = DeprecationLevel.ERROR)
+-fun <A, B, W : InRequest> Part<A, W>.map(to: (A) -> B): Part<B, W> = throw UnsupportedOperationException()
++fun <A, B, W : Place> Part<A, W>.map(to: (A) -> B): Part<B, W> = throw UnsupportedOperationException()
+
+--- a/http/src/Record.kt
++++ b/http/src/Record.kt
+@@ -61,3 +61,3 @@
+
+-private class Record<T, W : InRequest>(val parts: List<Part<*, W>>, val take: (T) -> Array<Any?>, val build: (Array<Any?>) -> T) :
++private class Record<T, W : Place>(val parts: List<Part<*, W>>, val take: (T) -> Array<Any?>, val build: (Array<Any?>) -> T) :
+     Part<T, W> {
+@@ -96,3 +96,3 @@
+ @GeneratedApi
+-fun <T, W : InRequest> record(
++fun <T, W : Place> record(
+     type: String,
+@@ -116,3 +116,3 @@
+ @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
+-fun <A, B, W : InRequest> Parts.Companion.Pair(first: Part<A, W>, second: Part<B, W>): Part<Pair<A, B>, W> =
++fun <A, B, W : Place> Parts.Companion.Pair(first: Part<A, W>, second: Part<B, W>): Part<Pair<A, B>, W> =
+     Record(listOf(first, second), { arrayOf(it.first, it.second) }) { kotlin.Pair(it[0] as A, it[1] as B) }
+@@ -120,3 +120,3 @@
+ @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
+-fun <A, B, C, W : InRequest> Parts.Companion.Triple(first: Part<A, W>, second: Part<B, W>, third: Part<C, W>): Part<Triple<A, B, C>, W> =
++fun <A, B, C, W : Place> Parts.Companion.Triple(first: Part<A, W>, second: Part<B, W>, third: Part<C, W>): Part<Triple<A, B, C>, W> =
+     Record(listOf(first, second, third), { arrayOf(it.first, it.second, it.third) }) {
+@@ -128,3 +128,3 @@
+ @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
+-fun <A, B, C, D, W : InRequest> Parts.Companion.Tuple4(
++fun <A, B, C, D, W : Place> Parts.Companion.Tuple4(
+     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>,
+@@ -136,3 +136,3 @@
+ @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
+-fun <A, B, C, D, E, W : InRequest> Parts.Companion.Tuple5(
++fun <A, B, C, D, E, W : Place> Parts.Companion.Tuple5(
+     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>,
+@@ -144,3 +144,3 @@
+ @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
+-fun <A, B, C, D, E, F, W : InRequest> Parts.Companion.Tuple6(
++fun <A, B, C, D, E, F, W : Place> Parts.Companion.Tuple6(
+     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>, sixth: Part<F, W>,
+@@ -152,3 +152,3 @@
+ @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
+-fun <A, B, C, D, E, F, G, W : InRequest> Parts.Companion.Tuple7(
++fun <A, B, C, D, E, F, G, W : Place> Parts.Companion.Tuple7(
+     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>, sixth: Part<F, W>, seventh: Part<G, W>,
+@@ -160,3 +160,3 @@
+ @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
+-fun <A, B, C, D, E, F, G, H, W : InRequest> Parts.Companion.Tuple8(
++fun <A, B, C, D, E, F, G, H, W : Place> Parts.Companion.Tuple8(
+     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>, sixth: Part<F, W>, seventh: Part<G, W>, eighth: Part<H, W>,
+@@ -168,3 +168,3 @@
+ @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
+-fun <A, B, C, D, E, F, G, H, I, W : InRequest> Parts.Companion.Tuple9(
++fun <A, B, C, D, E, F, G, H, I, W : Place> Parts.Companion.Tuple9(
+     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>, sixth: Part<F, W>, seventh: Part<G, W>, eighth: Part<H, W>, ninth: Part<I, W>,
+--- a/http-ksp/src/PartsProcessor.kt
++++ b/http-ksp/src/PartsProcessor.kt
+@@ -105,3 +105,3 @@
+             "@http.PartsConstructor\n" +
+-                "${visibility}fun <W : http.InRequest> ${receiver}.${type.simpleName.asString()}($signature): http.Part<$name, W> =\n" +
++                "${visibility}fun <W : http.Place> ${receiver}.${type.simpleName.asString()}($signature): http.Part<$name, W> =\n" +
+                 "    record(\"${nested(type)}\", listOf(${parameters.joinToString { "\"${it.name!!.asString()}\"" }}), " +

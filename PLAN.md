@@ -45,11 +45,11 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 
 ## Features
 
+- [ ] **URL-encoded form bodies** ([issue 24](issues/24-form.md)). 115 APIs (4.5%) have an operation that takes only a form. OAuth 2 token requests also use `application/x-www-form-urlencoded`.
+- [ ] **Multipart forms and file uploads** ([issue 25](issues/25-multipart.md)). 115 APIs (4.5%) have an operation that takes only an upload.
 - [ ] **OpenAPI from the endpoints** ([issue 4](issues/4-openapi.md), large). It documents a 401 for every operation whose security needs a credential: the route answers one even when the errors have no such case.
 - [ ] **Server-rendered HTML with Compose** ([issue 20](issues/20-compose-html.md)). A shared HTML body and an optional JVM renderer. Start with a page, a typed 404 and links between pages. Forms and Wasm hydration can follow independently.
-- [ ] **Form bodies** (`application/x-www-form-urlencoded`). 115 APIs (4.5%) have an operation that takes only a form, and the token request of OAuth 2 is one.
 - [ ] **`http-oauth`**: the flows of OAuth 2, on form bodies. 1,005 APIs (40%) declare OAuth 2. Of the 1,287 flows that they declare, 894 are implicit, 343 authorization code, 41 client credentials and 9 password. The implicit flow is deprecated (RFC 9700), so authorization code with PKCE and client credentials come first.
-- [ ] **Multipart bodies.** 115 APIs (4.5%) have an operation that takes only an upload.
 - [ ] **CORS as a middleware.** The `fetch` client in a browser needs it on a server of another origin.
 - [ ] **Compression as a middleware** (`Content-Encoding`).
 - [ ] **XML as a format.** 33 APIs (1.3%) have an operation that takes only XML, and 6,721 operations (8.2% of those with a response body) can answer in it.
@@ -94,6 +94,8 @@ The rules this plan follows:
 
 | Issue | Size | Main decision |
 |---|---|---|
+| [URL-encoded forms](issues/24-form.md) | medium | How typed fields form one body and share the existing record constructors |
+| [Multipart forms](issues/25-multipart.md) | large | When a handler gets a complete record and when it reads files in wire order |
 | [OpenAPI from the endpoints](issues/4-openapi.md) | large | a schema model in core, written by a new `http-openapi` module; OpenAPI 3.2 JSON, so `QUERY` has its own field; metadata with `documented(…)` on the endpoint, and the schemes become public subclasses of `Security`; no Redoc or Swagger UI yet |
 
 ## Kotlin 2.5.0 language features

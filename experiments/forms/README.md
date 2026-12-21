@@ -1,0 +1,43 @@
+# Form API review
+
+See [URL-encoded forms](../../issues/24-form.md) and [multipart uploads](../../issues/25-multipart.md).
+Start with [the endpoints and their clients](Main.kt). No module in the main build uses this code.
+
+Run from the root with Python 3, Node 22, `patch` and the project's Kotlin toolchain.
+
+```sh
+python3 experiments/forms/run.py
+```
+
+[The runner](run.py) creates a temporary Kotlin project with copies of `http` and `http-ksp`.
+It applies [the location type changes](parts.diff) only there, copies [the form codec](Form.kt)
+and [multipart code](Multipart.kt) into that copy, and runs an in-memory JVM application with KSP.
+It then compiles [four invalid declarations](Misuse.kt) and checks that every line fails.
+The temporary project is removed when the runner exits.
+
+## What was tried on 2026-12-21
+
+- The patched library compiled on JVM, Wasm and macOS. The runnable checks below use the JVM and Node.
+- The same generated record constructors accepted form fields and a file list. The compiler refused
+  a file in a URL-encoded body, a query inside a form, a bare field as request input and a header
+  mixed with a file inside multipart.
+- The encoded form matched Node's `URLSearchParams` byte for byte. The handler saw the right title
+  when a query had another title. Empty and repeated tags, default and optional fields, malformed
+  escapes, duplicate scalars, two errors together and a wrong content type were checked.
+- [Node's FormData](fixtures.mjs) sent a binary file, a text field and an empty file under the same
+  file key. Kotlin read it as a bounded record and a sequence. Node decoded the Kotlin output of
+  both paths. Tests included a quoted boundary, missing and truncated delimiters, and a 1,024-byte
+  aggregate limit. That number is just a fixture.
+- A stream cut after every byte worked. Skipping a file allowed the next field to be read. Trying
+  to collect a retained file failed. A producer sent 4,096 bytes and waited for the handler to
+  consume some before sending the last five. The handler saw all 4,101 bytes without deadlock.
+
+## Limits of this experiment
+
+The [decoder](Decoder.kt) is for local fixtures. It accepts a subset of disposition syntax, copies
+buffers, and has no separate limits for streamed headers, sections or total length. It does not
+cover every MIME delimiter suffix, charset convention, escaping ambiguity or boundary collision.
+The bounded writer groups text before files. The temporary field adapter uses a private query builder,
+file maps and display strings for file kinds. The streaming guard covers sequential collection only.
+Do not use the probe for untrusted traffic. No live engine, browser, resource-use benchmark or FIR
+diagnostic suite ran against this prototype. The design issues list what remains before shipping.
