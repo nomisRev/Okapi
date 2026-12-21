@@ -15,6 +15,7 @@ export default {
     const path = new URL(request.url).pathname;
     // `/notes` and `/greeting` are the prototype of issue 9, with `env` and `ctx`. The rest are the probes of main.kt.
     if (path.startsWith('/notes') || path === '/greeting') return instance.exports.serveWorker(request, env, ctx);
+    if (path.startsWith('/probe-')) return instance.exports.serveProbe(request);
     return instance.exports.serve(request);
   },
 };

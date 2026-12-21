@@ -30,6 +30,18 @@ object brings the polyfills for those, so it works unchanged.
 | A client that leaves during a stream | the handler's flow is cancelled: `CancellationException: The client is gone` |
 | `HEAD` on a `GET` route | **404**: `routes` has no `HEAD` for a `GET`. Not specific to Workers. |
 
+## What breaks when requests share coroutines (2026-12-21, wrangler 4.176.1)
+
+`src/probes.kt`, under `/probe-…`. Issue 9 has the tables and what follows from them.
+
+| | Result |
+|---|---|
+| Two requests take one `Mutex` (`/probe-locked/500` twice at once) | The one that waits is cancelled as hung, and the lock stays held for every later request. |
+| Two requests of 3000 `yield()` at once, with others that call `fetchClient` | Those others and one of the two are cancelled as hung, and the isolate stays stuck. |
+| `GlobalScope.launch` of 40 `yield()` with no `waitUntil` (`/probe-floating/40`) | It never finishes, and the isolate stays stuck. |
+
+The local workerd enforces the rules about requests, and not the limits: 600 ms of CPU and a `waitUntil` of 45 s both ran.
+
 ## What is missing for a real Worker
 
 1. **`env` and `ctx` do not reach a handler.** `fetchHandler` gives the handler the `Request` only. Bindings (KV,

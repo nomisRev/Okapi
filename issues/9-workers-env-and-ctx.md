@@ -228,6 +228,47 @@ val worker = WorkerApp<Env> { env ->  // once for the isolate, while the module 
 
 An app that runs on both would still take these as parameters, `app(db, afterResponse)`, and each edge would pass its own.
 
+## What the local runtime enforces (2026-12-21)
+
+`wrangler dev` runs workerd, and it needs no account. Probed with wrangler 4.176.1 and `compatibility_date = "2026-12-01"`,
+first in plain JavaScript and then with `experiments/cloudflare-worker/src/probes.kt`.
+
+The rules about requests are enforced locally, with the errors that Cloudflare documents:
+
+| Probe (JavaScript) | Result |
+|---|---|
+| A stream of one request, read by another | "Cannot perform I/O on behalf of a different request." |
+| A `fetch` in flight of a request that has ended, awaited by another | "This promise was created by a request that has since ended, so it can never settle." |
+| A request that waits for a promise that only another request settles | cancelled at once: "…detected that your Worker's code had hung and would never generate a response" |
+| A timer or a `fetch` left running with no `waitUntil` | never runs once the response is sent. A timer of 0 ms does not run either. |
+| The same work given to `ctx.waitUntil` | runs |
+
+The limits are not: a request burned 600 ms of CPU, and a `waitUntil` ran for 45 s. So the limits, eviction, several
+isolates and the upload itself need an account. The rules above do not.
+
+### Coroutines of several requests
+
+workerd has `process.nextTick`, so `Dispatchers.Default` is the `NodeDispatcher` of kotlinx-coroutines 1.11.0. All requests
+share its one queue. It runs the queue in the turn that enqueued, and after 16 steps it goes on in a `setTimeout(0)`
+(`MessageQueue.yieldEvery`). The probes below fit this explanation, which was not observed directly: that timer belongs
+to the request that was running, it is dropped when that request ends, and the queue then never runs again.
+
+| Probe (Kotlin, `fetchHandler(GlobalScope, …)`) | Result |
+|---|---|
+| Two requests take one `Mutex` | The one that waits is cancelled as hung. The lock then stays held: every later request that takes it is cancelled. Why it stays held was not examined. |
+| One request of 3000 `yield()`, with 6 that call `fetchClient` and 6 that `delay` | all answered |
+| Two requests of 3000 `yield()`, with the same 12 | The 6 that call `fetchClient` and one of the two are cancelled as hung. Afterwards every request that suspends through the dispatcher is cancelled, until the isolate is replaced. Twice out of two runs. |
+| `GlobalScope.launch { repeat(40) { yield() } }` with no `waitUntil` | It never finishes, and afterwards every request that suspends through the dispatcher is cancelled. |
+
+A handler that does not suspend, and one that only waits in `delay`, still answered in a stuck isolate: neither goes through the queue.
+The runs of 2026-12-20 passed because no request took more than 16 steps in one turn.
+
+What follows for any design of a Worker edge:
+
+- **A request needs a dispatcher of its own**, whose queue never waits for a timer of another request. `Dispatchers.Default` cannot carry the requests of a Worker.
+- **No request may wait for another.** A `Mutex`, a `Deferred` or a `Channel` that requests share makes one of them hang in the eyes of the runtime. `Jwks` of `http-jwt` takes a `Mutex` while the keys are read for the first time (`http-jwt/src/Jwks.kt`), so two first requests at once would meet this. Not run.
+- **Work that outlives the response has to be given to `ctx.waitUntil`**, or it is dropped, and with more than 16 steps it takes the queue with it.
+
 ## Open questions
 
 1. **Work after the response** (question 2): A, B, C, or a member of a `WorkerApp`'s scope. Simon's doubt about A: the
@@ -239,11 +280,13 @@ An app that runs on both would still take these as parameters, `app(db, afterRes
    - At load, with `import { env } from 'cloudflare:workers'` in `worker.mjs`: I/O there is refused, and a missing binding fails at deploy.
    - At the first request: I/O is allowed, but what it opens belongs to that request (if Cloudflare's documentation holds) and fails for every later one.
 5. **Resources for one request** (`perRequest`): needed now, or only when a binding that holds a connection comes up (Hyperdrive, `connect()`)?
-6. **An I/O object used by a request that did not make it.** The documentation says it fails. Probe it before a design relies on it.
-7. **The dispatcher on Wasm** (issue 11, item 7): all requests share one queue. 24 concurrent requests in workerd
-   showed no error. Check it on Cloudflare itself before a design relies on it.
+6. **An I/O object used by a request that did not make it.** Answered on 2026-12-21: it fails in local workerd as the
+   documentation says. See "What the local runtime enforces".
+7. **The dispatcher on Wasm** (issue 11, item 7): all requests share one queue. Answered on 2026-12-21: it fails in local
+   workerd once a request takes more than 16 steps in a turn, and it can leave the isolate stuck. Open: the dispatcher
+   that a Worker edge gives each request.
 8. **The entry `worker.mjs`:** documented, made by a template, or made by the toolchain.
 9. **Types for bindings** (KV, D1, R2, queues): the user's external interfaces, or an `http-cloudflare` module.
 10. **Deploying for real:** nothing was deployed. Before anyone relies on these results, deploy once to an account.
-    The limits, the version of V8 and the rule on I/O across requests are then those of Cloudflare and not of the
-    local workerd.
+    The limits and the version of V8 are then those of Cloudflare and not of the local workerd. The rules about
+    requests are enforced by the local workerd too (2026-12-21), so they need no deploy to be probed.
