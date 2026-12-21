@@ -1,0 +1,26 @@
+# `example/module.yaml`, with what the sketch adds: the Netty engine, SuspendApp and OpenTelemetry.
+product: jvm/app
+
+dependencies:
+  - ../http
+  - ../http-jwt
+  - ../http-netty
+  - io.arrow-kt:suspendapp:2.3.0
+  - io.opentelemetry:opentelemetry-api:1.69.1
+  - io.opentelemetry:opentelemetry-sdk:1.69.1
+  - io.opentelemetry:opentelemetry-extension-kotlin:1.69.1
+  - ../http-checker: compile-only
+
+settings:
+  kotlin:
+    version: 2.5.0
+    serialization: enabled
+    freeCompilerArgs:
+      - "-XXLanguage:+CollectionLiterals"
+      - "-XXLanguage:+CompanionBlocks"
+      - "-Xplugin=build/artifacts/CompiledJvmArtifact/http-checkerjvm/kotlin-output,build/artifacts/CompiledJvmArtifact/http-checkerjvm/resources-output"
+    ksp:
+      processors:
+        - ../http-ksp
+  jvm:
+    mainClass: example.AppKt
