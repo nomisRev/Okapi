@@ -512,6 +512,82 @@ class MisuseTest {
             """
         }
 
+        // ───────────── the call, with the client in the context ─────────────
+
+        right("an endpoint called as it is, where a client and a Raise are in the context") {
+            """
+            context(_: HttpClient, _: Raise<ApiError>)
+            suspend fun rename(id: Int, name: String): User = UserApi.rename(id to NewUser(name))
+
+            // An endpoint without errors needs no Raise, and a stream is read in a block.
+            context(_: HttpClient)
+            suspend fun everyone(): List<User> = UserApi.export { users -> users.toList() }
+
+            // `either` finds the error type, and a caller with errors of its own says what becomes of the one of the endpoint.
+            suspend fun name(http: HttpClient) = context(http) { either { UserApi.get(1).name } }
+            suspend fun mine(http: HttpClient): arrow.core.Either<String, User> =
+                context(http) { either { withError({ e: ApiError -> e.toString() }) { UserApi.get(1) } } }
+
+            // A secured endpoint is called as the others: its credential is the one that the client was given.
+            suspend fun remove(http: HttpClient, token: suspend () -> String) =
+                context(http.with(bearer, token)) { either { UserApi.delete(1) } }
+            """
+        }
+        wrong("an endpoint called without a client in the context", "no context argument for 'http: HttpClient' found") {
+            """context(_: Raise<ApiError>) suspend fun x(): User = UserApi.get(1)"""
+        }
+        wrong("a failing endpoint called without a Raise in the context", "no context argument for 'raise: Raise<E>' found") {
+            """context(_: HttpClient) suspend fun x(): User = UserApi.get(1)"""
+        }
+        wrong("a failing endpoint called where another error is raised", "no context argument for 'raise: Raise<E>' found") {
+            """context(_: HttpClient, _: Raise<String>) suspend fun x(): User = UserApi.get(1)"""
+        }
+        // One client is in a context: a program that calls two APIs says which one it means, `context(github) { … }`.
+        wrong("an endpoint called with two clients in the context", "multiple potential context arguments for 'http: HttpClient' in scope") {
+            """context(github: HttpClient, issuer: HttpClient) suspend fun x(): String = health()"""
+        }
+        // Said by the checker: for the compiler this is a call like any other, that returns a `Flow`.
+        wrong(
+            "a stream called without the block that reads it",
+            "this response has a stream, and a stream is read in a block, before the call is over: `endpoint(input) { response -> … }`.",
+        ) {
+            """context(_: HttpClient) suspend fun x(): List<User> = UserApi.export().toList()"""
+        }
+        wrong("a response with a stream inside called without a block", "this response has a stream, and a stream is read in a block") {
+            """
+            val download = Endpoint(GET, "files" / Path.string("name"), ok(Parts.Pair(Header.string("X-Name"), stream()))) { name -> name }
+
+            context(_: HttpClient)
+            suspend fun x(): String = download("cat.png").first
+            """
+        }
+        // The type of such a response is a pair, so the compiler takes the client that is a function. The checker says which one it is.
+        wrong(
+            "the client of a response with a stream inside, made as a function",
+            "a part of this response is a stream, and a stream is read in a block. Its client is `streaming(http)`, and not `client(http)`.",
+        ) {
+            """
+            val download = Endpoint(GET, "files" / Path.string("name"), ok(Parts.Pair(Header.string("X-Name"), stream()))) { name -> name }
+            val x = download.client(HttpClient(routes()))
+            """
+        }
+        right("a response with a stream inside, read in a block, and a stream that is sent") {
+            """
+            val download = Endpoint(GET, "files" / Path.string("name"), ok(Parts.Pair(Header.string("X-Name"), stream()))) { name -> name }
+
+            context(_: HttpClient)
+            suspend fun x(): String = download("cat.png") { (name, bytes) -> name + bytes.count() }
+
+            suspend fun y(http: HttpClient): String = download.streaming(http)("cat.png") { (name, _) -> name }
+
+            // A stream in the input is sent by the caller, and nothing waits for a block.
+            val avatar = UserApi.avatar.client(HttpClient(routes()))
+
+            context(_: HttpClient, _: Raise<ApiError>)
+            suspend fun z(): Long = UserApi.avatar(1 to flowOf(kotlinx.io.bytestring.ByteString(1, 2, 3)))
+            """
+        }
+
         // ───────────── security ─────────────
 
         right("a scheme, the endpoints that it secures, its authentication, and a client") {

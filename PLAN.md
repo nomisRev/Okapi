@@ -34,12 +34,13 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **A client that goes on sending after a whole answer**, as RFC 9112, 9.5 asks ([issue 17](issues/17-netty-client-stops-sending.md), at the end). On Netty; its bound is `lingeringTimeout`.
 - [ ] **HTTP/2, and then HTTP/3**, on the engines that we run ourselves: Netty first (`netty-codec-http2`; HTTP/3 with `netty-codec-http3` over QUIC), and the Node server (`node:http2`). Deno and `fetch` speak what their runtime speaks. HTTP/2 needs TLS with ALPN, which issue 16 left at `http/1.1`. In HTTP/2 an exchange is a stream of a connection ([`docs/engines.md`](docs/engines.md), S6). [Issue 23](issues/23-http2.md): the Netty server speaks it; next its client, then the Node server.
 - [ ] **An engine for native.** `http` and `http-jwt` build for macOS, and no engine runs there. The candidate for a server is Kronos (Linux, io_uring), on which the `fast-http-experiment` spike serves a `GET`. It needs a Linux target in `http`.
-- [ ] **A credential that a client is given once.** Today every `endpoint.client(http) { credential }` takes it.
+- [x] **An endpoint called as it is, with the client in the context**: `context(http) { UserApi.get(7) }`, and in a function `context(_: HttpClient, _: Raise<ApiError>)`. The sketch that it came from is [`experiments/app-edge`](experiments/app-edge/README.md).
+- [x] **A credential that a client is given once**: `client.with(bearer) { token() }`, which a call with the client in the context sends. A client that was given none fails when the call is made, and `endpoint.client(http) { credential }` still takes its own. Open: an error that says it before the call, and the value of a `given` endpoint, which has no such call yet.
 - [ ] **`given` and `secured` on one endpoint.** Today a part next to a credential is written into the security: `oauth.with(version)`.
 - [ ] **A capture in a path prefix as a part of a security** (`/subscriptions/{id}/…`).
 - [ ] **`roundTrips` without `Either`.** It is the last `Either` in `http/src` (`Readings.kt`).
 - [x] **A route inside `around { }` parses its captures twice** ([issue 15](issues/15-around-parses-twice.md)). Closed as a documented cost: not parsing twice would cost every request 88 B on the JVM.
-- [ ] **Run-time checks that the FIR checker can make.** Three are known: a body or a capture of a path given to `with` or `given`, a stream that is carried out of its block, and `client(http)` on an endpoint with a stream inside a larger value.
+- [ ] **Run-time checks that the FIR checker can make.** Two are known: a body or a capture of a path given to `with` or `given`, and a stream that is carried out of its block. It makes a third: `client(http)`, and a call without a block, of an endpoint with a stream in its response, where the type shows the stream.
 
 What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) under "Not built": a limit on the pool of the Netty client, `Forwarded` as a middleware, and the lifecycle hooks of a Workers-style platform.
 

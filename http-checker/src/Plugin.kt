@@ -39,7 +39,8 @@ private class Checkers : FirExtensionRegistrar() {
     override fun ExtensionRegistrarContext.configurePlugin() {
         +::CaptureChecks
         +::BodilessChecks
-        registerDiagnosticContainers(CaptureErrors, ResponseErrors)
+        +::StreamChecks
+        registerDiagnosticContainers(CaptureErrors, ResponseErrors, StreamErrors)
     }
 }
 
