@@ -487,6 +487,16 @@ nettyServer(
 )
 ```
 
+**A default of our own needs all three of these**, or the default of the platform stays:
+
+1. The platform leaves the choice open, or its default does harm. Netty is a toolkit to build a server with, so it leaves many choices to
+   `http-netty`. Node and Deno are finished servers: their defaults stay, and this document says what they are.
+2. It does not break a correct application.
+3. One parameter turns it off.
+
+`idleTimeout` on `nettyServer` meets them: Netty has no limit, a slow handler and a quiet response are not cut, and `Duration.INFINITE` turns it
+off. `headersTimeout` does not meet the second for certain, because any value can cut a client that is only slow. So it is off.
+
 - A few settings are the engine's, and are set after yours: on Netty `AUTO_READ`, which is the backpressure of B4, and the
   handler of the bootstrap; on Node and Deno the port, the host and the certificate.
 - The rules of this document hold for as long as the configuration leaves the engine's own handlers alone.
