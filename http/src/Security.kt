@@ -154,15 +154,13 @@ private data class Basic(val realm: String) : Security<BasicCredentials, Securit
     override val challenge: String get() = "Basic realm=\"${realm.replace("\\", "\\\\").replace("\"", "\\\"")}\", charset=\"UTF-8\""
 
     override fun read(message: Incoming): Any {
-        // Bytes that are not UTF-8 are no credentials: replaced by U+FFFD, two passwords would read as one.
         val encoded = message.authorization("Basic")
         if (encoded !is String) return encoded
+        // Bytes that are not UTF-8 are read as U+FFFD, and the application verifies what it gets (issue 19).
         val text = try {
-            base64.decode(encoded).decodeToString(throwOnInvalidSequence = true)
+            base64.decode(encoded).decodeToString()
         } catch (_: IllegalArgumentException) {
             return unreadable("is not basic credentials in base64")
-        } catch (_: CharacterCodingException) {
-            return unreadable("is not basic credentials in UTF-8")
         }
         val colon = text.indexOf(':')
         return if (colon < 0) unreadable("is not basic credentials: no ':'") else BasicCredentials(text.substring(0, colon), text.substring(colon + 1))

@@ -102,12 +102,14 @@ class SecurityTest {
             Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Basic realm=\"staff\", charset=\"UTF-8\""]),
             basic(Request(GET, listOf("me"), headers = ["Authorization" to "Bearer abc"])),
         )
-        // `dTr/` is `u:` and the byte 0xFF, which is not UTF-8: a password that would read as U+FFFD, like 0xFE.
         // Basic has no error code (RFC 7617), so its 400 says nothing in `WWW-Authenticate`.
-        for (value in listOf("Basic !!!", "Basic bm9jb2xvbg==", "Basic dTr/", "Basic dTr+")) {
+        for (value in listOf("Basic !!!", "Basic bm9jb2xvbg==")) {
             val answer = basic(Request(GET, listOf("me"), headers = ["Authorization" to value]))
             assertEquals(Status.BadRequest to null, answer.status to answer.headers["WWW-Authenticate"], value)
         }
+        // `dTr/` is `u:` and the byte 0xFF, which is not UTF-8: it is read as U+FFFD, and verified as any password.
+        val latin = Incoming(emptyMap(), [], ["Authorization" to "Basic dTr/"], Content.Empty)
+        assertEquals(BasicCredentials("u", "\uFFFD"), Security.basic().read(latin))
         // A client does not send a token that a server cannot read.
         assertFailsWith<IllegalArgumentException> { whoAmI.secured(security).encode(Unit, "a b") }
 
@@ -142,7 +144,7 @@ class SecurityTest {
 
         val basic = anyone(Security.basic().optional())
         assertEquals(Status.Ok, basic.status())
-        for (value in listOf("Basic !!!", "Basic bm9jb2xvbg==", "Basic dTr/")) assertEquals(Status.BadRequest, basic.status("Authorization" to value), value)
+        for (value in listOf("Basic !!!", "Basic bm9jb2xvbg==")) assertEquals(Status.BadRequest, basic.status("Authorization" to value), value)
 
         val key = anyone(Security.apiKey(Query.int("key")).optional())
         assertEquals(Status.Ok, key.status())
