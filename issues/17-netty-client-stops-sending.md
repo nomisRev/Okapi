@@ -72,11 +72,28 @@ collection of the response fails with it. Simon agreed. `SocketContract` tests b
 On Deno this needed the server to take a request body that breaks off for a client that is gone (S9): Deno fails the
 body before it aborts the signal, and the handler's read was reported as its failure.
 
-**Open, for the timeouts:** a server that answers whole before it has the request, and does not close. The client
-stops sending when the response is all here, and closes the connection. RFC 9112, 9.5 stops only when the server
-closes, so a server that answers `202` at once and goes on reading an upload loses the rest of it. Keeping sending
-until the request is done needs a bound: Netty and Node drop the rest of a body and close, but a server that stops
-reading and does not close would hold the call for ever. When the engines have timeouts, the call waits for the
-request, bounded by the timeout of sending. Closing the connection after a request that was cut stays either way: an
-HTTP/1.1 connection cannot carry the next request while one is half sent.
+## The end (2026-12-21): a whole answer before the request is sent
 
+A server that answers `202` at once and goes on reading an upload lost the rest of it: the client stopped when the response was
+all here, and closed. Read in the sources of other clients, or measured (`fetch`):
+
+| Client | The rest of the request |
+|---|---|
+| curl | goes on after a status below 300; stops at 300 and above, unless `CURLOPT_KEEP_SENDING_ON_ERROR` |
+| .NET `SocketsHttpHandler` | waited for before the response is handed over, whatever the status |
+| OkHttp | all sent before the response is read, unless the body says it is duplex |
+| hyper | goes on: the connection is free, or closed, when both sides are done |
+| Deno's `fetch` | goes on behind the response, after 202 and 413 (measured) |
+| Node's `fetch` (undici) | cut at once: "Response completed before request" (measured, 202 and 413) |
+| Go `net/http` | given 50 ms, then cut |
+
+No consensus. Built on Netty: the line of curl, a 2xx, and the wait of .NET, so nothing goes on after the call (C2). The
+bound is **`lingerTimeout`**: how long the request may stand still, 30 s by default. The name is that of nginx (`lingering_timeout`), which bounds
+the other side of this. It counts a stream that has nothing to send too, because one that waits for the call to return would never end.
+
+Choices to review: the name, the 30 s, and 2xx only.
+
+`fetchClient` stops at once, as before. On Node nothing can be done: its `fetch` closes the connection, and does not tell the stream of the request,
+so a wait would be for nothing. Deno would go on if the engine let it, and a way to tell the two apart is not worth it yet.
+
+A connection whose request was cut is closed: an HTTP/1.1 connection cannot carry the next request while one is half sent.

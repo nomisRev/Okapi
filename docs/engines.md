@@ -199,7 +199,7 @@ closes them when its scope ends. `fetchClient` owns nothing, because the runtime
 is made without a scope.
 
 **C2. A call is structured: everything it starts ends before it returns.** Sending the request is a coroutine that
-the response holds: it ends when the response is all here, when the collection of its stream ends, or when the call is
+the response holds: it ends at the latest when the call has its whole response (C3), when the collection of its stream ends, or when the call is
 cancelled. A streamed response is read inside the call, and it is over when the call is (C6), so the sending is too:
 it has finished, or has been cancelled, when the call returns. Nothing runs in the background on behalf of a call
 that returned, and nothing is held for it. The sending is not a child of the call, because a child would be waited
@@ -214,14 +214,27 @@ for: a block that stops reading would wait for a server that waits for it to rea
    pool is per origin and has no limit yet. With `fetch` the runtime chooses.
 3. **The request is sent**, held by the response (C2). A streamed request body is collected here, in the caller's
    context, chunk by chunk as the connection takes them (rule B4).
-4. **The head of the response arrives**, and the request goes on (C3). It stops when the response is all here, or
-   at once when the server says `Connection: close`. A connection whose request was stopped is not used again.
+4. **The head of the response arrives**, and the request goes on (C3). After a 2xx it is sent to its end. After another status
+   it stops when the response is all here, and at once when the server says `Connection: close`. A connection whose request was stopped is not used again.
 5. **The engine hands the body over whole or as a stream** (rule B1).
 6. **The client reads it to its end, or gives it to the block** (section 4.4), and the call returns.
 
 **C3. Full duplex.** A response is handed over when its head arrives, and the request goes on while it is read, so
 that a server can answer with the stream of the request (RFC 9112, 9.5: a client stops sending when the server does
-not want the rest and closes the connection). The rest of the request is not sent once the response is all here.
+not want the rest and closes the connection).
+
+When the response is all here and the request is not, the Netty client goes by the status, as curl does:
+
+- **2xx**: the server took the request and can still be reading it, as one that answers `202` to an upload at once. The rest is sent, and the
+  call returns, or the stream of the response ends, when it is. It ends earlier when the server closes, and when nothing more
+  was sent for `lingerTimeout`, 30 s by default: a server that does not read and does not close would hold the call for ever. `Duration.ZERO`
+  gives the rest up at once.
+- **Any other status, or `Connection: close`**: the rest is not sent.
+
+The response is handed over either way, and a connection whose request was cut is closed. An answer that is whole at once is handed over only
+then too, so a block of `exchange` that itself feeds the stream of its request waits for `lingerTimeout`. `fetchClient` gives the rest up at
+once whatever the status: `fetch` on Node closes the connection itself, and does not say so. Deno's would go on.
+
 A stream of the request that fails after the head fails the collection of the response, with its own exception.
 Node's `fetch` sends nothing of a request, its head included, before its body has a first chunk; a browser's
 `fetch` is half duplex, and sends a stream only over HTTP/2.
@@ -430,6 +443,7 @@ its documentation.
 | | Netty | `fetchClient` on Node and Deno | `fetchClient` in a browser |
 |---|---|---|---|
 | Connections | a pool per origin, owned by the client | the runtime's | the browser's |
+| The rest of a request that was answered with a whole 2xx | sent, until it stands still for `lingerTimeout` (C3) | not sent | not looked at |
 | HTTP version, TLS | HTTP/1.1; TLS 1.2 and 1.3, the JVM's CAs and those of `trust`, the host name checked | the runtime's | the browser's |
 | A request without an origin | goes to the engine's, or is refused | goes to the engine's, or is refused | goes to the engine's, else to the origin of the page |
 | Response with `Content-Encoding` | bytes as they were sent, headers untouched | decoded by the runtime; the engine removes `Content-Encoding` and `Content-Length` | the same |

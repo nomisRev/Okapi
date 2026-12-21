@@ -22,7 +22,7 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | A request of HTTP/1.1 says its `Host` once | RFC 9112, 3.2 | `http-netty/src/Server.kt` |
 | A target in the absolute form (`GET http://host/x`) is read, and is the URL of the request: its scheme and its host are taken over those of the connection and of `Host` | RFC 9112, 3.2.2 and 3.3 | `requestOrNull` in `http/src/Engine.kt`; `http-fetch/src/Servers.kt` |
 | No `Content-Length` on a 1xx or a 204 | RFC 9110, 8.6 | `http-netty/src/Server.kt` |
-| A client stops sending when the server answered and closed | RFC 9112, 9.5 | `http-netty/src/Client.kt` |
+| A client goes on sending after a 2xx, and stops when the server answered and closed | RFC 9112, 9.5 | `answered` in `http-netty/src/Client.kt` |
 | A client of TLS checks the host name | RFC 9110, 4.3.4 | `http-netty/src/Client.kt` |
 | A request that does not come in time: 408, and the connection is closed | RFC 9110, 15.5.9 | `late` in `http-netty/src/Server.kt`; Node does it by itself |
 | A handler that answers 1xx has failed: 500 | RFC 9110, 15.2 | `answer` in `http-netty/src/Server.kt` and `http-fetch/src/Fetch.kt` |
