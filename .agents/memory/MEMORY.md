@@ -2,8 +2,8 @@
 - [coroutree with Amper](coroutree-with-amper.md) — attach the agent jar through --jvm-args; headless trace analysis
 - [Value classes & 2.5 features](value-classes-and-2-5-features.md) — @JvmInline domain types; FullValueClasses measured and left off, CollectionLiterals on
 - [typed-http goal](typed-http-goal.md) — one typed endpoint for server and client, KMP; Tapir/http4s/http4k as yardsticks; roadmap in PLAN.md
-- [typed-http decisions](typed-http-decisions.md) — what Simon decided (endpoint shape, security, client blocks, engines, roadmap), with his words
-- [Rejected typed-http designs](rejected-typed-http-designs.md) — never offer again: getters per field, Parts.Pair, nested with, Resolver, Ktor adapters, timers
+- [typed-http decisions](typed-http-decisions.md) — what Simon decided (endpoint shape, security, client blocks, engines, apps, roadmap), with his words
+- [Rejected typed-http designs](rejected-typed-http-designs.md) — never offer again: getters per field, Parts.Pair, nested with, Resolver, Ktor adapters, timers, a scope built into an app
 - [Unconfirmed choices](typed-http-unconfirmed-choices.md) — names and shapes that are mine, not his; say so when they come up
 - [How to ask Simon](typed-http-how-to-ask.md) — standalone questions with code, small real code when stuck, run-time checks said plainly
 - [Working agreements](typed-http-working-agreements.md) — he edits concurrently; commit small tested work, never push; upstream findings stay local
