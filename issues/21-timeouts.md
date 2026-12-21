@@ -47,6 +47,51 @@ Read in their sources (local checkouts), but Node's.
 
 An empty cell was not looked up. None of them limits by default how long a handler takes, as far as was read.
 
+## Is there a consensus?
+
+A second, wider look on 2026-12-21, for the choices that were made here. Read in the sources: local checkouts of Ktor, http4k, http4s,
+hyper, axum and ASP.NET Core, and the main branch of the others (Vert.x 4.x, Jetty 12.0, Micronaut 4.8, Spring Boot 3.5.0).
+
+| Server | Idle, by default | What its idle limit counts | Head, by default |
+|---|---|---|---|
+| Ktor, Netty | 45 s | no bytes, and no call that runs | no setting; `requestReadTimeoutSeconds` is for bytes, and off |
+| Tomcat | 60 s; 20 s in its `server.xml` | between requests | the same time, but for each read |
+| Jetty 12 | 30 s | no byte in either direction | no setting |
+| Undertow | 60 s | between requests | off (`REQUEST_PARSE_TIMEOUT`) |
+| Micronaut, Netty | 5 min | no reads or writes | no setting |
+| Helidon | 5 min | no traffic | no setting |
+| Armeria, Netty | 15 s | between requests | no setting; 10 s for a whole exchange |
+| Pekko HTTP | 60 s | no byte in either direction | no setting; 20 s for the handler |
+| http4s, Ember | 60 s | each read and each write | 5 s |
+| Kestrel | 130 s | between requests | 30 s |
+| Node | 5 s; 65 s in the alpha of 27 | between requests | 60 s |
+| nginx | 75 s | between requests | 60 s |
+| Caddy | 5 min | between requests | 60 s |
+| Go `net/http` | off | between requests | off |
+| Reactor Netty, Spring WebFlux | off | between requests | no setting |
+| Vert.x | off | no data received or sent | no setting |
+| http4k, Netty | no setting | | no setting |
+| hyper | no setting | | 30 s, but only with a timer, and `axum::serve` sets none |
+| Deno | no setting | | no setting |
+
+- **A limit on an idle connection, on by default: yes, 13 of 19.** The 6 without one are mostly libraries to build a server
+  with. Of those on Netty, Ktor, Micronaut and Armeria have one, and Reactor Netty, Vert.x and http4k do not. **No consensus on how long**: 5 s to 5 min, most from 30 to 75 s.
+- **A limit on the head, on by default: no.** Where there is a setting it is mostly on: 5 to 60 s. Go says in its documentation what
+  this library does too: it starts anew for each request, at its first bytes.
+- **Its name: `header`, not `head`.** `headersTimeout` (Node), `RequestHeadersTimeout` (Kestrel), `ReadHeaderTimeout` (Go, Caddy),
+  `requestHeaderReceiveTimeout` (Ember), `client_header_timeout` (nginx), `header_read_timeout` (hyper).
+- **`idleTimeout` is the usual name, with two meanings**: between requests only, or no byte at all. The one here is a third: the client does
+  nothing while it is its turn. It covers the first, and does not cut a slow handler or a quiet stream as the second can.
+- **408 for a late head: no.** Node and Kestrel send it. Go, hyper, nginx and Ember only close; nginx writes 408 in its log.
+- **A least rate of bytes: rare.** Kestrel has one by default; Jetty and Caddy have it as an option.
+- **Access to the types of Netty: yes.** Ktor (`configureBootstrap`, `httpServerCodec`, `channelPipelineConfig`), Armeria
+  (`childChannelPipelineCustomizer`, `tlsCustomizer`) and Reactor Netty (`childOption`, `secure`). No common names. Ktor has no such block for TLS.
+  Armeria warns that its customizer can cause a "complete breakdown", which is what the KDoc here is precise about.
+- **TLS that is configured without a certificate: made impossible, or refused.** Reactor Netty has it only inside `secure`. Ktor refuses HTTP/3
+  without a TLS connector, and Armeria a port of HTTPS without TLS, both at the start. So does `ssl` without `tls` here.
+
+What this says against the choices above, **for Simon to decide**: `idleTimeout` could be on by default, and `headTimeout` could be named `headersTimeout`.
+
 ## The parts that need nothing from an engine
 
 - **A handler that takes too long**: `withTimeout` in the handler or in a middleware. The engine answers 500 (S11).
