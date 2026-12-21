@@ -1,5 +1,9 @@
 package http.netty
 
+import kotlin.test.assertIs
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.CoroutineContext
 import arrow.fx.coroutines.resourceScope
 import com.sun.net.httpserver.HttpServer
 import http.ConnectionFailed
@@ -51,8 +55,8 @@ class NettyServerTest {
     private fun live(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) = runBlocking(Dispatchers.Default) { withTimeout(60.seconds) { block() } }
 
     /** Writes [bytes] to the server of [handler], and reads until the server closes the connection. */
-    private suspend fun exchange(handler: HttpHandler, bytes: String): String = resourceScope {
-        val server = nettyServer(handler, host = "127.0.0.1")
+    private suspend fun exchange(handler: HttpHandler, bytes: String, context: CoroutineContext = EmptyCoroutineContext): String = resourceScope {
+        val server = nettyServer(handler, host = "127.0.0.1", context = context)
         withContext(Dispatchers.IO) {
             Socket("127.0.0.1", server.port.number).use { socket ->
                 socket.getOutputStream().apply { write(bytes.toByteArray()); flush() }
@@ -145,7 +149,10 @@ class NettyServerTest {
         // the response is a 500, as Ktor and Spring answer on Netty, and not a connection that ends (issue 18).
         for (value in listOf(" a", "\ta", "a\u0001b", "a\u000Bb", "a\u007Fb", "a\r\nb", "a\u0000b", "a\n")) {
             val writing: HttpHandler = { Response(Status.Ok, ["X" to value], Content("ok")) }
-            val answer = exchange(writing, "GET /x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            // The failure goes to the scope as one of the handler, after the response: one that is not caught would fail a test that comes later.
+            val reported = CompletableDeferred<Throwable>()
+            val answer = exchange(writing, "GET /x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", CoroutineExceptionHandler { _, failure -> reported.complete(failure) })
+            assertIs<IllegalArgumentException>(reported.await(), value)
             assertTrue(answer.startsWith("HTTP/1.1 500 Internal Server Error"), "${value.map { it.code }}: $answer")
         }
     }

@@ -17,6 +17,7 @@ import io.netty.buffer.Unpooled
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInboundHandlerAdapter
 import io.netty.handler.codec.http2.DefaultHttp2Headers
+import io.netty.handler.codec.http2.Http2Headers
 import io.netty.handler.codec.http2.DefaultHttp2HeadersDecoder
 import io.netty.handler.codec.http2.DefaultHttp2HeadersEncoder
 import io.netty.handler.codec.http2.Http2CodecUtil
@@ -92,6 +93,10 @@ private class Frames(port: Int, settings: List<Pair<Int, Int>> = emptyList()) : 
     fun ask(stream: Int, method: String, path: String, vararg more: Pair<String, String>, ends: Boolean = method == "GET") {
         val headers = DefaultHttp2Headers(false).method(method).path(path).scheme("http").authority("127.0.0.1:1")
         for ((name, value) in more) headers.add(name, value)
+        head(stream, headers, ends)
+    }
+
+    fun head(stream: Int, headers: Http2Headers, ends: Boolean) {
         val block = Unpooled.buffer()
         encoder.encodeHeaders(stream, headers, block)
         send(HEADERS, if (ends) END_HEADERS or END_STREAM else END_HEADERS, stream, ByteArray(block.readableBytes()).also(block::readBytes))
@@ -268,6 +273,15 @@ class Http2Test {
         assertEquals(1, client.next(3, RESET).number)
         client.ask(5, "GET", "/after")
         assertEquals("200" to "after", client.answer(5))
+    }
+
+    @Test
+    fun `a request without a method ends its stream and the others go on`() = frames(ok) { client ->
+        // RFC 9113, 8.3.1: a request has a `:method`. Netty takes this head for trailers, as it ends the stream.
+        client.head(1, DefaultHttp2Headers(false).path("/").scheme("http").authority("127.0.0.1:1"), ends = true)
+        assertEquals(1, client.next(1, RESET).number)
+        client.ask(3, "GET", "/after")
+        assertEquals("200" to "after", client.answer(3))
     }
 
     @Test

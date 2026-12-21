@@ -339,6 +339,9 @@ internal class ServerConnection(
     /** The connection is ending: nothing more is read or answered. */
     private var over = false
 
+    /** A request has begun on this connection or stream. */
+    private var begun = false
+
     /** A part of a head has arrived, and [headTimer] says when the rest has to be here. */
     private var partial = false
     private var headTimer: ScheduledFuture<*>? = null
@@ -494,11 +497,17 @@ internal class ServerConnection(
     private fun process(event: Any) {
         when (event) {
             is HttpRequest -> begin(event)
-            is Chunk -> current?.let { take(it, event) }
+            is Chunk -> {
+                val now = current
+                // Netty takes a head that ends its stream and has no `:method` for trailers. Without a request before it, the request is malformed (RFC 9113,
+                // 8.3.1), and its stream ends with PROTOCOL_ERROR (8.1.1).
+                if (now != null) take(now, event) else if (stream && !begun) malformed()
+            }
         }
     }
 
     private fun begin(head: HttpRequest) {
+        begun = true
         partial = false
         headTimer?.cancel(false)
         headTimer = null
@@ -536,6 +545,11 @@ internal class ServerConnection(
         val response = DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, Unpooled.EMPTY_BUFFER)
         response.headers().set(HttpHeaderNames.CONTENT_LENGTH, 0).set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE)
         ctx.writeAndFlush(response).addListener { if (stream) reset(Http2Error.NO_ERROR) else ctx.close() }
+    }
+
+    private fun malformed() {
+        over = true
+        reset(Http2Error.PROTOCOL_ERROR)
     }
 
     /** Ends a stream of HTTP/2 and says why. After a whole response [Http2Error.NO_ERROR] asks for no more of the request (RFC 9113, 8.1). */

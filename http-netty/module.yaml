@@ -16,6 +16,8 @@ test-dependencies:
   - ../http-jwt
   # The JDK's client speaks HTTP/2, as code that is not Netty's: the streams of its bodies as flows.
   - org.jetbrains.kotlinx:kotlinx-coroutines-jdk9:1.11.0
+  # h2spec, the suite of HTTP/2 conformance, runs in Docker.
+  - org.testcontainers:testcontainers:2.0.5
 
 settings:
   kotlin:

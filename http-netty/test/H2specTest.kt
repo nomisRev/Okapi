@@ -1,0 +1,73 @@
+package http.netty
+
+import arrow.fx.coroutines.resourceScope
+import com.github.dockerjava.api.DockerClient
+import http.*
+import http.engine.TestCertificates
+import java.time.Duration
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.testcontainers.DockerClientFactory
+import org.testcontainers.Testcontainers
+import org.testcontainers.containers.GenericContainer
+import org.testcontainers.containers.startupcheck.StartupCheckStrategy
+import org.testcontainers.utility.DockerImageName
+
+/** h2spec, about 150 checks of RFC 9113 and RFC 7541, against the server. Without Docker it is not run. */
+class H2specTest {
+    @Test fun `h2spec over h2c`() = h2spec(tls = false)
+
+    @Test fun `h2spec over tls`() = h2spec(tls = true)
+
+    private fun h2spec(tls: Boolean) = runBlocking(Dispatchers.Default) {
+        if (!DockerClientFactory.instance().isDockerAvailable) return@runBlocking println("h2spec: no Docker, not run")
+        resourceScope {
+            val server = nettyServer({ request -> request.body.toByteString(); Response(Status.Ok, body = Content("hello")) },
+                host = "127.0.0.1", h2c = !tls, tls = if (tls) TestCertificates.localhost else null)
+            Testcontainers.exposeHostPorts(server.port.number)
+            val command = listOf("-h", "host.testcontainers.internal", "-p", "${server.port.number}", "-o", "3") + if (tls) listOf("-t", "-k") else listOf()
+            val output = withContext(Dispatchers.IO) {
+                H2spec().use {
+                    it.withCommand(*command.toTypedArray()).withStartupCheckStrategy(Exited).start()
+                    it.logs
+                }
+            }
+            val failed = failures(output)
+            assertEquals(if (tls) KNOWN - "3.5/2" else KNOWN, failed, output.substringAfter("Failures:", output))
+        }
+    }
+
+    /** `5.1/6` for each `× 6: …` under `5.1. Stream States`. */
+    private fun failures(output: String): Set<String> {
+        var section = ""
+        return output.lines().mapNotNullTo(sortedSetOf()) { line ->
+            Regex("""^\s+(\d+(\.\d+)*)\. """).find(line)?.let { section = it.groupValues[1] }
+            Regex("""^\s+× (\d+):""").find(line)?.let { "$section/${it.groupValues[1]}" }
+        }
+    }
+
+    private companion object {
+        /** What fails, and why. A change here is a change in what the server does. */
+        val KNOWN = sortedSetOf(
+            // A connection that does not start with the preface of HTTP/2 is one of HTTP/1.1, when h2c shares the port with it.
+            "3.5/2",
+            // Netty's, which it leaves out of its own run of h2spec: testsuite-http2/pom.xml of 4.2.22.Final.
+            "5.1/6", "5.1/12", "5.1.1/2", "8.1.2.3/3",
+            // Netty's: GOAWAY with FLOW_CONTROL_ERROR is expected, and Netty sends another code.
+            "6.9.1/2",
+        )
+    }
+}
+
+private class H2spec : GenericContainer<H2spec>(DockerImageName.parse("summerwind/h2spec:2.6.0"))
+
+/** Started when it has run to its end, whatever its status: h2spec ends with 1 when a check fails. */
+private object Exited : StartupCheckStrategy() {
+    init { withTimeout<Exited>(Duration.ofMinutes(3)) }
+
+    override fun checkStartupState(client: DockerClient, id: String): StartupStatus =
+        if (getCurrentState(client, id).running == true) StartupStatus.NOT_YET_KNOWN else StartupStatus.SUCCESSFUL
+}

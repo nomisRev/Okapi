@@ -32,7 +32,8 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 
 ## HTTP/2 (RFC 9113)
 
-On the Netty server. What Netty does by itself has no row. The tests are in `http-netty/test/Http2Test.kt`.
+On the Netty server. What Netty does by itself has no row. The tests are in `http-netty/test/Http2Test.kt`, and h2spec runs in
+`http-netty/test/H2specTest.kt`, which lists the checks that fail and why.
 
 | Behaviour | Standard | Where |
 |---|---|---|
@@ -41,6 +42,7 @@ On the Netty server. What Netty does by itself has no row. The tests are in `htt
 | After a whole response the rest of a request is not wanted: `RST_STREAM` with `NO_ERROR` | RFC 9113, 8.1 | `end` in `http-netty/src/Server.kt` |
 | It is sent when nothing of the request is on its way, because Netty does not ignore what comes after it | RFC 9113, 5.1 | `usedUp` in `http-netty/src/Http2.kt` |
 | A malformed request ends its stream with `PROTOCOL_ERROR`, and not its connection | RFC 9113, 8.1.1 | `exceptionCaught` in `http-netty/src/Server.kt` |
+| A request without `:method`, which Netty takes for trailers, ends its stream with `PROTOCOL_ERROR` | RFC 9113, 8.3.1 and 8.1.1 | `process` in `http-netty/src/Server.kt` |
 | A server that stops sends `GOAWAY` with the last stream that it answers | RFC 9113, 6.8 | `closeWhenIdle` in `http-netty/src/Http2.kt` |
 | A stream that comes as the server stops is refused with `REFUSED_STREAM`, so the client can send it again | RFC 9113, 8.7 | `start` in `http-netty/src/Server.kt` |
 
