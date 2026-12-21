@@ -771,6 +771,26 @@ abstract class EngineContract {
     }
 
     @Test
+    fun `a header value arrives without spaces at its ends and with its characters of Latin-1`() = live {
+        // `Headers` trims a value and refuses a character above U+00FF (RFC 9110, 5.5), so each engine writes what it holds:
+        // Netty refused a leading space and closed the connection, and wrote `日本` as `??`. A body goes with the response,
+        // because Node's `http` once wrote the headers as UTF-8 when its first chunk of body was a string.
+        val sent: Headers = ["X-Lead" to " a", "X-Both" to "  a b\t", "X-Trail" to "a ", "X-Latin" to "café ÿ\u00A0x", "X-High" to "\u0080\u009F"]
+        val expected = listOf("X-Lead" to "a", "X-Both" to "a b", "X-Trail" to "a", "X-Latin" to "café ÿ\u00A0x", "X-High" to "\u0080\u009F")
+        val seen = CompletableDeferred<Headers>()
+        served({ request ->
+            seen.complete(request.headers)
+            Response(Status.Ok, sent, Content("ok"))
+        }) { http ->
+            val response = http(Request(GET, ["x"], headers = sent))
+            assertEquals(Status.Ok, response.status)
+            for ((name, value) in expected) assertEquals(listOf(value), response.headers.all(name), "$name in the response")
+        }
+        val request = seen.await()
+        for ((name, value) in expected) assertEquals(listOf(value), request.all(name), "$name in the request")
+    }
+
+    @Test
     fun `a header that is sent twice arrives with both of its values`() = live {
         val seen = CompletableDeferred<List<String>>()
         served({ request ->

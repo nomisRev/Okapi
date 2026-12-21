@@ -18,6 +18,11 @@ import kotlin.jvm.JvmInline
  * A CR, an LF or a NUL is taken out of a name and a value when the field is added, as http4k does. On HTTP/1.1 a CR or an LF
  * would end the line of the field, and what follows would be read as another header or as the body (RFC 9110, 5.5):
  * `"/login?next=x\r\nSet-Cookie: …"` in a `Location` stays one field, `/login?next=xSet-Cookie: …`.
+ *
+ * A value is also trimmed of spaces and tabs at its ends, which are not part of it (RFC 9110, 5.5), as Go and the `Headers`
+ * of `fetch` do: `" a\t"` is `a`. A character above U+00FF in a value is refused with an [IllegalArgumentException]: a value is
+ * sent as bytes, one for each character from U+0000 to U+00FF (RFC 9110, 5.5, obs-text), and `日本` has no such bytes.
+ * `fetch` and Node refuse it as well. `docs/standards.md` compares other frameworks.
  */
 @JvmInline
 value class Headers private constructor(@PublishedApi internal val flat: List<String>) {
@@ -42,7 +47,7 @@ value class Headers private constructor(@PublishedApi internal val flat: List<St
     operator fun plus(other: Headers): Headers = if (other.isEmpty()) this else if (isEmpty()) other else Headers(flat + other.flat)
 
     /** These fields, then this one: `headers + ("WWW-Authenticate" to "Bearer")`. */
-    operator fun plus(field: Pair<String, String>): Headers = Headers(flat + stripped(field.first) + stripped(field.second))
+    operator fun plus(field: Pair<String, String>): Headers = Headers(flat + stripped(field.first) + fieldValue(field.second))
 
     /** These fields, without any of [name]. */
     fun without(name: String): Headers = if (name !in this) this else Headers(flat.without(name, ignoreCase = true))
@@ -62,7 +67,7 @@ value class Headers private constructor(@PublishedApi internal val flat: List<St
         fun add(name: String, value: String): Builder = apply {
             check(!built) { "This builder has built its headers already." }
             flat.add(stripped(name))
-            flat.add(stripped(value))
+            flat.add(fieldValue(value))
         }
 
         /**
@@ -93,7 +98,7 @@ value class Headers private constructor(@PublishedApi internal val flat: List<St
         val Empty: Headers = Headers([])
 
         /** For a literal: `headers = ["Accept" to "application/json"]`. */
-        operator fun of(vararg fields: Pair<String, String>): Headers = if (fields.isEmpty()) Empty else Headers(flatten(fields, ::stripped))
+        operator fun of(vararg fields: Pair<String, String>): Headers = if (fields.isEmpty()) Empty else Headers(flatten(fields, ::stripped, ::fieldValue))
 
         /** Whether two header names are the same name: they compare without case (RFC 9110, 5.1). */
         fun sameName(one: String, other: String): Boolean = one.equals(other, ignoreCase = true)
@@ -170,7 +175,7 @@ value class QueryParameters private constructor(@PublishedApi internal val flat:
 
         /** For a literal: `query = ["page" to "2"]`. */
         operator fun of(vararg parameters: Pair<String, String>): QueryParameters =
-            if (parameters.isEmpty()) Empty else QueryParameters(flatten(parameters) { it })
+            if (parameters.isEmpty()) Empty else QueryParameters(flatten(parameters, { it }, { it }))
     }
 }
 
@@ -208,11 +213,11 @@ private fun List<String>.without(name: String, ignoreCase: Boolean): List<String
     return kept
 }
 
-private inline fun flatten(fields: Array<out Pair<String, String>>, each: (String) -> String): List<String> {
+private inline fun flatten(fields: Array<out Pair<String, String>>, eachName: (String) -> String, eachValue: (String) -> String): List<String> {
     val flat = ArrayList<String>(2 * fields.size)
     for ((name, value) in fields) {
-        flat.add(each(name))
-        flat.add(each(value))
+        flat.add(eachName(name))
+        flat.add(eachValue(value))
     }
     return flat
 }
@@ -237,6 +242,33 @@ internal fun stripped(text: String): String {
     val kept = StringBuilder(text.length - 1).append(text, 0, i)
     for (j in i + 1 until text.length) if (!text[j].endsALine()) kept.append(text[j])
     return kept.toString()
+}
+
+/**
+ * [text] as the value of a field: [stripped], without the spaces and tabs at its ends (RFC 9110, 5.5), and refused when a
+ * character is above U+00FF. A value that needs none of it, which is nearly every value, is returned as it is, without a copy.
+ */
+internal fun fieldValue(text: String): String {
+    if (plain(text)) return trimmed(text)
+    for (c in text) require(c <= '\u00FF') { "A header value is sent as Latin-1, which has no U+${c.code.toString(16).uppercase()}." }
+    return trimmed(stripped(text))
+}
+
+// Whether every character is from U+000E to U+00FF: one unsigned comparison each. Below may be a CR, an LF or a NUL,
+// and above is refused. No `indexOf` can ask "above U+00FF", so this is a loop on every platform: on the JVM about 0.6 ns
+// a character (540 ns for a token of 907), where the three `indexOf` of [stripped] took 110 ns (issue 18).
+private fun plain(text: String): Boolean {
+    for (i in 0 until text.length) if ((text[i].code - 0x0E).toUInt() > 0xF1u) return false
+    return true
+}
+
+// Without the spaces and tabs at the ends: the text itself when there are none.
+private fun trimmed(text: String): String {
+    var start = 0
+    var end = text.length
+    while (start < end && (text[start] == ' ' || text[start] == '\t')) start++
+    while (end > start && (text[end - 1] == ' ' || text[end - 1] == '\t')) end--
+    return if (start == 0 && end == text.length) text else text.substring(start, end)
 }
 
 private fun List<String>.fields(between: String): String =

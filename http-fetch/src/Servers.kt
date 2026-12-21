@@ -91,8 +91,10 @@ private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?, String?)
                 // A response that is written while the server stops says so, and Node closes its connection after it (S2).
                 if (server.stopping) res.setHeader('Connection', 'close');
                 if (req.method === 'HEAD' || response.body === null) { res.end(); return; }
-                // The head goes out before the first chunk: a client of events waits for it.
-                res.flushHeaders();
+                // The head goes out before the first chunk: a client of events waits for it. Not with `flushHeaders()`:
+                // Node joins the head to the empty string that it sends and writes both as UTF-8, so `é` would go out as
+                // C3 A9. With bytes it writes the head as Latin-1, one byte for each character (RFC 9110, 5.5).
+                res.write(new Uint8Array(0));
                 const reader = response.body.getReader();
                 controller.signal.addEventListener('abort', () => reader.cancel().catch(() => {}));
                 // A chunk is asked for when the one before it is with the connection: a slow client is a slow stream.

@@ -255,6 +255,7 @@ fun main() {
         "a header that is sent twice arrives with both of its values" to engine::`a header that is sent twice arrives with both of its values`,
         "a CR or an LF in a header does not make another header" to engine::`a CR or an LF in a header does not make another header`,
         "a CR or an LF or a NUL anywhere in a header does not make another header" to engine::`a CR or an LF or a NUL anywhere in a header does not make another header`,
+        "a header value arrives without spaces at its ends and with its characters of Latin-1" to engine::`a header value arrives without spaces at its ends and with its characters of Latin-1`,
         "requests at the same time are each answered" to engine::`requests at the same time are each answered`,
         "a handler is told where its request was sent" to engine::`a handler is told where its request was sent`,
         "a handler can ask who is calling" to engine::`a handler can ask who is calling`,

@@ -126,3 +126,26 @@ of the probe.
 - A value that the engine read with `addUnsafe` is not scanned for either, as in issue 5.
 - `Content-Disposition` and other fields that carry non-ASCII text have their own encoding (RFC 8187, `filename*=`).
   It belongs with multipart bodies.
+
+## Decision (2026-12-21)
+
+Option 1 for both, as recommended: "Yes, go ahead. Properly document the difference with other frameworks."
+
+## Done (2026-12-21)
+
+- `fieldValue` in `http/src/Headers.kt` makes every value that `Headers.of`, `Builder.add` and `plus` take: CR, LF and
+  NUL stripped, spaces and tabs at the ends trimmed, and a character above U+00FF refused with an
+  `IllegalArgumentException` that names the character and not the value (it may be a credential). Names are only
+  stripped, as before.
+- **`nodeServer` wrote its head as UTF-8.** `flushHeaders()` sends the head joined to an empty string, which Node
+  writes as UTF-8, so `é` went out as `C3 A9`. It now writes an empty `Uint8Array`, which sends the head as Latin-1
+  and still before the first chunk. The new contract test found it: Netty, Deno and the browser passed.
+- Rule H3 in `docs/engines.md`, and the contract test `a header value arrives without spaces at its ends and with its
+  characters of Latin-1`, on Netty, in a browser, and on Node 22 and Deno 2.9 through `http-fetch-live`.
+- `docs/standards.md`, "Header values": the behaviour, the table of other frameworks, and what changes for code that
+  moves here.
+- **Cost** (`experiments/headers`, JDK 25, M4 Max): `respond`, four short fields, went from 6.4–6.8 ns to 7.4–7.5 ns
+  with no allocation. A long value costs more: a token of 907 characters took 110 ns to strip with three `indexOf`,
+  and takes 540 ns now. No `indexOf` can ask for a character above U+00FF, so it is a loop of about 0.6 ns a
+  character. Tried and left: a branchless loop (780 ns), the loop inside `fieldValue` (930 ns), and a copy to a
+  `CharArray` with an OR over it (338 ns, but 1.8 KB allocated for each value).

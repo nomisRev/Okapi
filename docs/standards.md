@@ -18,6 +18,8 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | 405 says the methods that the path has in `Allow` | RFC 9110, 15.5.6 | `http/src/Router.kt` |
 | A header name compares without case | RFC 9110, 5.1 | `http/src/Headers.kt` |
 | CR, LF and NUL are stripped from a header | RFC 9110, 5.5 | `http/src/Headers.kt` |
+| A header value is made without the spaces and tabs at its ends | RFC 9110, 5.5; Fetch, "normalize" | `fieldValue` in `http/src/Headers.kt` |
+| A header value is one byte for each character (Latin-1), written and read so; a character above U+00FF is refused when the value is made | RFC 9110, 5.5 (obs-text); WebIDL, ByteString | `fieldValue` in `http/src/Headers.kt`; `nodeServer` in `http-fetch/src/Servers.kt` |
 | A header that is a list is cut at commas outside quotes | RFC 9110, 5.6.1 | `members` in `http/src/Part.kt` |
 | A request of HTTP/1.1 says its `Host` once | RFC 9112, 3.2 | `http-netty/src/Server.kt` |
 | A target in the absolute form (`GET http://host/x`) is read, and is the URL of the request: its scheme and its host are taken over those of the connection and of `Host` | RFC 9112, 3.2.2 and 3.3 | `requestOrNull` in `http/src/Engine.kt`; `http-fetch/src/Servers.kt` |
@@ -29,6 +31,58 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | A 205 is sent without content, with `Content-Length: 0` | RFC 9110, 15.3.6 | `http-netty/src/Server.kt`, `http-fetch/src/Fetch.kt` |
 | A kept connection of HTTP/1.0 is told `keep-alive` | RFC 9112, 9.3 and C.2.2 | `keepAlive` in `http-netty/src/Server.kt` |
 | No request is taken after a response that says `close`; a stopping server says it | RFC 9112, 9.6 and 9.3.2 | `http-netty/src/Server.kt`, `http-fetch/src/Servers.kt` |
+
+### Header values
+
+A value that a handler or a client writes goes through `Headers`, which makes it what RFC 9110, 5.5 calls a field
+value, the same way for every engine:
+
+```kotlin
+Headers.of("X" to "  a b\t")["X"]   // "a b": the spaces and tabs at the ends are not part of the value
+Headers.of("X" to "café")           // sent as 63 61 66 E9: one byte for each character
+Headers.of("X" to "日本")            // IllegalArgumentException, so a handler that writes it is answered with 500
+```
+
+A value that an engine reads arrives without the spaces at its ends, and each byte from 0x80 up arrives as the
+character of Latin-1 with that number: `C3 A9`, which is `é` in UTF-8, arrives as `Ã©`. RFC 9110, 5.5 calls such bytes
+opaque data, and every engine reads them so. A field whose text is not Latin-1 needs an encoding of its own, as
+`filename*=` in RFC 8187.
+
+Other frameworks differ in three places. The comparison was read from their source in December 2026, and run for Go
+1.27, Node 22.22, Deno 2.9, h11 0.16 and Netty 4.2: `issues/18-header-value-ends-and-non-ascii.md` has the details and
+the lines.
+
+| | `"  a\t"` written | `é` written | `日本` written | Bytes 0x80–0xFF read |
+|---|---|---|---|---|
+| **typed-http** | `a` | `E9` | **refused when it is made** | Latin-1 |
+| Netty (and Ktor, Tapir and reactor-netty on it) | refused for the space at the start, sent with the tab at the end | `E9` | `??`, without an error | Latin-1 |
+| Ktor CIO | sent as is | `C3 A9` (UTF-8) | UTF-8 | UTF-8 |
+| http4s Ember | sent as is | `E9` | `??`, without an error | Latin-1 |
+| http4k, Spring | the engine's | the engine's | the engine's | the engine's |
+| Go `net/http` | `a` | `C3 A9` (UTF-8) | UTF-8 | bytes |
+| hyper and axum (`http` crate) | sent as is | refused | refused | bytes |
+| ASP.NET Core Kestrel | sent as is | refused | refused | `400` unless UTF-8 |
+| FastAPI (uvicorn and h11) | the connection is closed | `E9` | refused | Latin-1 |
+| Node `http` | sent as is | `E9`, or `C3 A9` when the head goes out with a string | refused | Latin-1 |
+| `fetch` (browsers, Deno, Node, Workers; Hono) | `a` | `E9` | refused | Latin-1 |
+
+What it means for code that moves here:
+
+- **From Ktor CIO or Go**, a value with text beyond Latin-1 was sent as UTF-8 and is now refused. Encode
+  it in the value, as RFC 8187 does or with percent-escapes, and decode it on the other side.
+- **From Netty or Ember**, such a value was sent as `?` for each character and is now refused, where the handler
+  wrote it.
+- **From any framework that sends spaces at the ends of a value**, the value arrives as it did before: every parser
+  above trims them when it reads (RFC 9112, 5.1). Only the bytes on the wire change.
+- **A value of Latin-1 alone, such as `café`**, is sent as before by every framework but Ktor CIO and Go, which send
+  UTF-8, and hyper and Kestrel, which refuse it. A reader that decodes UTF-8 sees `caf` and a byte that is not
+  UTF-8, so text beyond ASCII in a header is better encoded whatever the framework.
+
+Refusing, instead of sending `?` or UTF-8, is the answer of the Fetch standard, Node, hyper and Kestrel. It is the
+one answer that loses nothing without saying so, and that `fetch`, an engine of ours, can give at all. Silent loss has
+an advisory against it: Node truncated such characters to one byte until CVE-2018-12116, which let a CR and an LF be
+sent in a request. Values that an engine reads are not checked again (`Headers.Builder.addUnsafe`): its decoder gives
+one character for each byte.
 
 ## Paths and queries (RFC 3986)
 

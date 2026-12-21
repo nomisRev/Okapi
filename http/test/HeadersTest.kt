@@ -135,6 +135,47 @@ class HeadersTest {
     }
 
     @Test
+    fun `a value is trimmed of spaces and tabs at its ends`() {
+        // RFC 9110, 5.5: they are not part of the value. Inside it they stay.
+        assertEquals("a", fieldValue("  a\t"))
+        assertEquals("a \t b", fieldValue("\t a \t b \t"))
+        assertEquals("", fieldValue(" \t "))
+        assertEquals("a", fieldValue(" \r\na\u0000 "))
+        val long = "Bearer " + "x".repeat(40)
+        assertEquals(long, fieldValue(" $long\t"))
+        assertSame(long, fieldValue(long))
+    }
+
+    @Test
+    fun `every way in trims a value and not a name`() {
+        val expected: Headers = ["X-Name" to "value"]
+        assertEquals(expected, ["X-Name" to " value "])
+        assertEquals(expected, Headers.Builder().add("X-Name", "\tvalue").build())
+        assertEquals(expected, Headers.Empty + ("X-Name" to "value "))
+        assertEquals(" X ", Headers.Builder().add(" X ", "v").build().name(0))
+    }
+
+    @Test
+    fun `a value holds the characters of Latin-1`() {
+        val latin1 = "é ÿ \u0080 \u00A0 a\tb"
+        assertSame(latin1, fieldValue(latin1))
+        assertEquals("é", Headers.of("X" to "é")["X"])
+    }
+
+    @Test
+    fun `a value with a character above U+00FF is refused`() {
+        // It has no byte of its own on the wire: Netty sent `?` for it, and `fetch` refuses it with a `TypeError`.
+        for (value in listOf("日本", "😀", "\u0100", "a\u2028b", "x".repeat(40) + "€", "\r€")) {
+            assertFailsWith<IllegalArgumentException>(value) { fieldValue(value) }
+        }
+        assertFailsWith<IllegalArgumentException> { Headers.of("X" to "日本") }
+        assertFailsWith<IllegalArgumentException> { Headers.Builder().add("X", "😀") }
+        assertFailsWith<IllegalArgumentException> { Headers.Empty + ("X" to "€") }
+        // The value is not in the message: it may be a credential.
+        assertEquals("A header value is sent as Latin-1, which has no U+65E5.", assertFailsWith<IllegalArgumentException> { fieldValue("secret日") }.message)
+    }
+
+    @Test
     fun `an unsafe field is added as it is`() {
         // Only for what a decoder read: it cannot hold a CR, an LF or a NUL, so nothing is scanned.
         assertEquals("a\r\nb", Headers.Builder().addUnsafe("X", "a\r\nb").build()["X"])
