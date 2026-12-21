@@ -24,7 +24,6 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | No `Content-Length` on a 1xx or a 204 | RFC 9110, 8.6 | `http-netty/src/Server.kt` |
 | A client stops sending when the server answered and closed | RFC 9112, 9.5 | `http-netty/src/Client.kt` |
 | A client of TLS checks the host name | RFC 9110, 4.3.4 | `http-netty/src/Client.kt` |
-| A client sends no body with `GET` or `HEAD`: `IllegalArgumentException` | RFC 9110, 9.3.1 and 9.3.2 | `http-netty/src/Client.kt`, `http-fetch/src/Fetch.kt` |
 | A handler that answers 1xx has failed: 500 | RFC 9110, 15.2 | `answer` in `http-netty/src/Server.kt` and `http-fetch/src/Fetch.kt` |
 | A 205 is sent without content, with `Content-Length: 0` | RFC 9110, 15.3.6 | `http-netty/src/Server.kt`, `http-fetch/src/Fetch.kt` |
 | A kept connection of HTTP/1.0 is told `keep-alive` | RFC 9112, 9.3 and C.2.2 | `keepAlive` in `http-netty/src/Server.kt` |
@@ -95,5 +94,6 @@ What a standard allows and the library does not do. Each is pinned by a test, so
 
 | Behaviour | Standard | Why |
 |---|---|---|
+| The Netty client sends a body with `GET` or `HEAD` when the caller gives one | RFC 9110, 9.3.1 and 9.3.2: a client SHOULD NOT | There are APIs that ask for one, such as the search of Elasticsearch, and the clients of http4k, Ktor, Spring, Go and .NET can send it. `http-netty/src/Client.kt` |
 | `iso-8859-1` is ISO-8859-1, not windows-1252 | WHATWG Encoding reads it as windows-1252 | As http4s, Spring and Ktor read it. The two differ in 0x80–0x9F only. `http/src/Charset.kt` |
 | A token without `exp` is refused unless `requireExpiry = false` | RFC 7519 makes every claim optional | A token that never expires is rarely meant. `http-jwt/src/Jwt.kt` |

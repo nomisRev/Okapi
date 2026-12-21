@@ -236,7 +236,7 @@ sees a client that went away (S9). The connection is not used again.
 | The connection ends before the response began, or before it ended. | `ConnectionFailed`, from the call or from the collection of the stream, whichever is running. |
 | The response is not HTTP. | `ConnectionFailed` |
 | The request says nowhere to go, and neither does the engine. | `IllegalArgumentException` |
-| A request of `GET` or `HEAD` has a body (RFC 9110, 9.3.1 and 9.3.2: it has no defined meaning, and `fetch` cannot send one). | `IllegalArgumentException`, before anything is sent |
+| A request of `GET` or `HEAD` has a body, on `fetch` only: it cannot send one. | `IllegalArgumentException`, before anything is sent |
 | The path has a segment `.` or `..`, on `fetch` only: a URL removes them. | `IllegalArgumentException`, before anything is sent |
 | The stream of the request throws, or lies about its `length`. | That exception. The connection is closed. |
 
@@ -428,6 +428,7 @@ its documentation.
 | Headers the caller cannot set | `Host` and the framing (H1) | the same | also `Cookie`, `Origin`, `User-Agent`, `Referer` and the like |
 | `Set-Cookie` in a response | visible | visible | not visible |
 | Another origin | no restriction | no restriction | CORS: the browser asks the server first |
+| A body with `GET` or `HEAD` | sent | `IllegalArgumentException`: `fetch` cannot send one | the same |
 | Path segments `.` and `..` | sent as they are | `IllegalArgumentException`: a URL removes them | the same |
 
 ### 8.3 Workers-style runtimes in plain words
@@ -503,7 +504,7 @@ Node and Deno through `http-fetch-live`.
 | C1 | every test of the contract ends the scope of its client |
 | C2 | FD `a request is stopped when its response is all here`; the streamed response: see C6 |
 | C3 | SC `a request that is sent slowly is echoed whole`, `a request goes on as its response is read`, `a request whose stream fails before its response fails the call with its exception`, `a request whose stream fails after its response began fails the response with its exception`; FD `a request that is sent slowly over TLS is echoed whole` |
-| C4 | EC `a client that goes away cancels the handler`; SC `nobody who listens is a connection that failed`; EC `a stream that fails ends the response and the client is told`; EC `a stream of a request that is not as long as it says fails the call`, `a body on a GET or a HEAD is refused before it is sent` |
+| C4 | EC `a client that goes away cancels the handler`; SC `nobody who listens is a connection that failed`; EC `a stream that fails ends the response and the client is told`; EC `a stream of a request that is not as long as it says fails the call`, `an empty body on a GET or a HEAD is no body`; NS `a body on a GET or a HEAD is sent and arrives`; FE `what fetch cannot send is refused before it is sent` |
 | C5 | EC `a stream that its reader leaves is stopped`; SC `a connection is used again for a request after the one it was opened for`; NS `requests after each other go over one connection` |
 | C6 | EC `a response that is asked for whole is read to its end`, `a stream that its block does not read is given back when the block ends`, `a stream that is carried out of its block is over`, `a block that is cancelled gives its stream back`; CT `a block that does not read its stream gives it back when it ends`, `a collection that goes on after its block is ended with it`, `a response that a middleware forgets is given back when its call ends`, `a middleware that calls on from a coroutine of its own is told so` |
 | C7 | CT `a stream is given to a block and is read inside it`, `an error of the endpoint is raised before the block`, `a response with a stream inside is read in a block too`, `a secured endpoint with a stream takes a block as well`; `EndpointsContract` `a stream of values arrives while it is produced`; OT `the body of a response that is not read is left` |

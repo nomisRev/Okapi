@@ -4,9 +4,11 @@ package http.fetch
 
 import http.Connection
 import http.ConnectionFailed
+import http.Content
 import http.HttpClient
 import http.HttpHandler
 import http.Method.GET
+import http.Method.HEAD
 import http.Origin
 import http.Request
 import http.Response
@@ -29,9 +31,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.io.bytestring.encodeToByteString
 
 /**
  * A `fetch` that calls [handler] and that has no network: what a binding to another service is on Cloudflare Workers.
@@ -159,6 +163,10 @@ class FetchEngineTest : EngineContract() {
             val http = fetchClient("https://service.example", fetch = withoutNetwork(fetchHandler(scope) { called++; Response(Status.NoContent) }))
             // A URL removes them, and the request would go to `/secret`.
             for (segment in listOf(".", "..")) assertFailsWith<IllegalArgumentException>(segment) { http(Request(GET, listOf("files", segment, "secret"))) }
+            for (method in listOf(GET, HEAD)) {
+                assertFailsWith<IllegalArgumentException>("$method") { http(Request(method, listOf("x"), body = Content("a body"))) }
+                assertFailsWith<IllegalArgumentException>("$method") { http(Request(method, listOf("x"), body = Content(flowOf("a body".encodeToByteString())))) }
+            }
             assertEquals(0, called)
             // Three dots, and dots in a longer segment, are nothing special to a URL.
             assertEquals(Status.NoContent, http(Request(GET, listOf("...", "../a"))).status)

@@ -120,12 +120,6 @@ private class Client(private val default: Origin?, private val tls: SslContext) 
     suspend fun exchange(request: Request): Response {
         val origin = request.origin ?: default
         requireNotNull(origin) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or nettyClient(\"http://…\")." }
-        // RFC 9110, 9.3.1 and 9.3.2: a body of GET or HEAD has no defined meaning, and a client should not send one.
-        // `fetch` cannot send one, so every engine refuses it.
-        val body = request.body
-        require((request.method != Method.GET && request.method != Method.HEAD) || body == Content.Empty || (body is Content.Bytes && body.bytes.size == 0)) {
-            "A request of ${request.method} is sent without a body: RFC 9110 gives one no meaning (9.3.1 and 9.3.2), and `fetch` cannot send one."
-        }
         val connection = connection(origin)
         try {
             return connection.exchange(request)

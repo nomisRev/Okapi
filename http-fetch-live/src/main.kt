@@ -232,7 +232,7 @@ fun main() {
         "a client that goes away while its body is unread cancels the handler" to engine::`a client that goes away while its body is unread cancels the handler`,
         "a stream of a response that is not as long as it says ends the response" to engine::`a stream of a response that is not as long as it says ends the response`,
         "a stream of a request that is not as long as it says fails the call" to engine::`a stream of a request that is not as long as it says fails the call`,
-        "a body on a GET or a HEAD is refused before it is sent" to engine::`a body on a GET or a HEAD is refused before it is sent`,
+        "an empty body on a GET or a HEAD is no body" to engine::`an empty body on a GET or a HEAD is no body`,
         "a response of 205 has no content whatever the handler answered" to engine::`a response of 205 has no content whatever the handler answered`,
         "a handler that answers 1xx is answered with 500" to engine::`a handler that answers 1xx is answered with 500`,
         "a request body that is collected after its response was sent fails" to engine::`a request body that is collected after its response was sent fails`,

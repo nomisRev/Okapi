@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer
 import http.ConnectionFailed
 import http.Content
 import http.HttpHandler
+import http.Method
 import http.Method.GET
 import http.Method.POST
 import http.Origin
@@ -36,7 +37,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.io.bytestring.ByteString
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -120,6 +123,20 @@ class NettyServerTest {
         assertTrue(exchange(counting, "OPTIONS * HTTP/1.1\r\nHost: x\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
         assertTrue(exchange(counting, "this is not HTTP\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
         assertEquals(0, called)
+    }
+
+    @Test
+    fun `a body on a GET or a HEAD is sent and arrives`() = live {
+        // RFC 9110, 9.3.1: a client SHOULD NOT send one, and there are APIs that ask for it.
+        val lengths = Channel<Int>(Channel.UNLIMITED)
+        resourceScope {
+            val server = nettyServer({ request -> lengths.send(request.body.toByteString().size); Response(Status.NoContent) }, host = "127.0.0.1")
+            val http = nettyClient("http://127.0.0.1:${server.port}")
+            for (method in listOf(GET, Method.HEAD)) for (body in listOf(Content("a body"), Content(flowOf("a body".encodeToByteString())))) {
+                assertEquals(Status.NoContent, http(Request(method, listOf("x"), body = body)).status, "$method")
+                assertEquals(6, lengths.receive(), "$method")
+            }
+        }
     }
 
     @Test

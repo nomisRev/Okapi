@@ -76,7 +76,7 @@ only Node and Deno do. `http-fetch-live` lists every contract test, and passed o
 3. `nodeServer` answers 400 to a target that does not start with `/`. Deno had the gap for the absolute form; it is
    refused where the host of its URL is not the `Host` that was sent. Deno gives `OPTIONS *` a URL that no server can
    tell from one for the path `/*`: it reaches the handler as `["*"]` (docs/engines.md, 8.1).
-4. Both clients refuse a body on `GET` or `HEAD` with `IllegalArgumentException` (RFC 9110, 9.3.1 and 9.3.2). An
+4. (Undone on 2026-12-21, issue 19: the Netty client sends it.) Both clients refuse a body on `GET` or `HEAD` with `IllegalArgumentException` (RFC 9110, 9.3.1 and 9.3.2). An
    empty body is no body. Issue 6 is corrected.
 5. A stop gives grace to exchanges that begin during it. Netty waits until every exchange has ended and every
    connection has closed, and takes no request after the one a connection is in. Node also closed every connection

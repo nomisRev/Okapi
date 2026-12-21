@@ -409,18 +409,11 @@ abstract class EngineContract {
     }
 
     @Test
-    fun `a body on a GET or a HEAD is refused before it is sent`() = live {
-        var called = 0
-        served({ called++; Response(Status.NoContent) }) { http ->
-            for (method in [GET, HEAD]) {
-                // RFC 9110, 9.3.1 and 9.3.2: a body of these has no meaning, and `fetch` cannot send one.
-                assertFailsWith<IllegalArgumentException>("$method") { http(Request(method, ["x"], body = Content("a body"))) }
-                assertFailsWith<IllegalArgumentException>("$method") { http(Request(method, ["x"], body = Content(flowOf("a body".encodeToByteString())))) }
-                // An empty one is no body.
-                assertEquals(Status.NoContent, http(Request(method, ["x"], body = Content(""))).status)
-            }
+    fun `an empty body on a GET or a HEAD is no body`() = live {
+        // One that is not empty is the engine's: Netty sends it, and `fetch` cannot (docs/engines.md, 8.2).
+        served({ request -> Response(if (request.body.toByteString().size == 0) Status.NoContent else Status.BadRequest) }) { http ->
+            for (method in [GET, HEAD]) assertEquals(Status.NoContent, http(Request(method, ["x"], body = Content(""))).status, "$method")
         }
-        assertEquals(2, called)
     }
 
     @Test
