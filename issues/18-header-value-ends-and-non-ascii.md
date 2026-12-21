@@ -150,9 +150,24 @@ Kept from the work:
 - Rule H3 in `docs/engines.md` and the contract test `a header value of Latin-1 arrives as it was sent`, on Netty, in a
   browser, and on Node 22 and Deno 2.9.
 
-## Open
+## The Netty server and a value that Netty refuses (2026-12-21)
 
-- **The Netty server closes the connection when Netty refuses a header** that a handler wrote: a value that starts
-  with a space or a tab, or holds a control character but a tab, or DEL. The client gets `ConnectionFailed`, where a
-  handler that fails is answered with 500 (`docs/engines.md`, 3.6). The Netty client throws an
-  `IllegalArgumentException` for the same values, which is a failure of the call. Probed on 2026-12-21; not fixed.
+The Netty server closed the connection when Netty refused a header that a handler wrote: a value that starts with a
+space or a tab, or holds a control character but a tab, or DEL. Run against each, with a raw socket for the answer:
+
+| Value the handler sets | http4k on Netty | Ktor on Netty | Spring WebFlux (Reactor Netty) | Ours, before |
+|---|---|---|---|---|
+| `" a"` | no answer, the connection left open | 500 | 500 | the connection closed |
+| `"a\u0001b"` | no answer, the connection left open | 500 (Ktor's own check) | 500 | the connection closed |
+| `"a\u007Fb"` | no answer, the connection left open | 500 | 500 | the connection closed |
+| `"日本"` | 200, `??` | 200, `??` | 200, `??` | 200, `??` |
+
+Ktor and Spring do not check the value first: Netty throws while the headers of the response are made, before
+anything is sent, and the error handling of the framework answers 500. http4k only logs it on Netty's loop. The same
+handler on http4k with Jetty and on Ktor with CIO gets 200: Jetty and CIO send what Netty refuses.
+
+Done: the Netty server makes Netty's headers inside the `try` of the handler, so a value that Netty refuses fails as
+the handler does: 500, and the exception goes to the server's `context` (S11 in `docs/engines.md`). It is code of the
+Netty engine alone: `http` passes the value on, and the other engines' runtimes refuse their own way. Test: NS
+`a header value that Netty refuses is answered with 500`. The Netty client throws Netty's `IllegalArgumentException`
+for the same values, which fails the call, as on Ktor and Spring.

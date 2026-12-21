@@ -381,18 +381,22 @@ internal class ServerConnection(
     private suspend fun answer(exchange: Exchange, request: Request) {
         var failure: Throwable? = null
         try {
-            val response = try {
-                handler(request).also { response ->
+            val (response, headers) = try {
+                val response = handler(request).also { response ->
                     // RFC 9110, 15.2: a 1xx is an interim response, and never the final one. A handler cannot answer with one.
                     check(response.status.kind != Status.Kind.Informational) { "The handler answered ${response.status.code}, which is not a final response (RFC 9110, 15.2)." }
                 }
+                // Netty refuses a header value that it cannot send (a space or a tab at its start, a control character, DEL)
+                // with an `IllegalArgumentException`. Nothing is sent yet, so that fails as the handler did: 500, as Ktor
+                // and Spring answer on Netty (issue 18).
+                response to nettyHeaders(response)
             } catch (e: Throwable) {
                 // A cancellation that is not the exchange's own is a failure of the handler: a timeout it set, for one.
                 if (e is CancellationException) currentCoroutineContext().ensureActive()
                 failure = e
-                Response(Status.InternalServerError)
+                Response(Status.InternalServerError).let { it to nettyHeaders(it) }
             }
-            val keep = write(exchange, response)
+            val keep = write(exchange, response, headers)
             ctx.executor().onLoop { finished(exchange, keep) }
         } catch (e: Throwable) {
             // A response that was begun cannot be taken back. The connection ends, and that is how the client knows.
@@ -404,13 +408,18 @@ internal class ServerConnection(
         failure?.let { throw if (it is CancellationException) IllegalStateException("The handler was cancelled, and not by its exchange", it) else it }
     }
 
+    /** The headers of [response] but those of the framing, which [write] sets. Netty checks each value as it is added. */
+    private fun nettyHeaders(response: Response): DefaultHttpHeaders {
+        val headers = DefaultHttpHeaders()
+        response.headers.forEach { name, value -> if (!framing(name)) headers.add(name, value) }
+        return headers
+    }
+
     /** `true` when the connection can take another request after this response. */
-    private suspend fun write(exchange: Exchange, response: Response): Boolean {
+    private suspend fun write(exchange: Exchange, response: Response, headers: DefaultHttpHeaders): Boolean {
         val channel = ctx.channel()
         val head = exchange.head
         val status = HttpResponseStatus.valueOf(response.status.code)
-        val headers = DefaultHttpHeaders()
-        response.headers.forEach { name, value -> if (!framing(name)) headers.add(name, value) }
         var keep = HttpUtil.isKeepAlive(head) && !stopping.get()
         // To HEAD, and with these statuses, a response has no body, whatever the handler answered.
         // A 205 has none either: a server must not send content with it (RFC 9110, 15.3.6).

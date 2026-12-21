@@ -160,6 +160,7 @@ thread, on the JVM).
 | The handler throws before it returned a response. | `500` with no body. The connection goes on. | The exception. |
 | The handler throws a `CancellationException` while the exchange is not cancelled (a `withTimeout` of its own). | `500`. | An `IllegalStateException` with that cancellation as its cause. |
 | The handler answers with a 1xx, which is never a final response (RFC 9110, 15.2). | `500`. | An `IllegalStateException`. |
+| The handler answers with a header that its runtime refuses to send: on Netty, a value that starts with a space or a tab, or holds a control character or DEL. | `500`. | The runtime's exception: an `IllegalArgumentException` on Netty. |
 | The stream of the response throws after the head was sent. | A body that ends too soon: the connection is closed, and a client of this library fails with `ConnectionFailed`. The status was sent and cannot be taken back. | The exception. |
 | The stream of the response says a `length` and produces more or fewer bytes. | The same as a stream that throws. | An `IllegalStateException`. |
 | Writing to the connection fails. | Nothing: it is gone. | Nothing. The exchange is cancelled (S9). |
@@ -495,7 +496,7 @@ Node and Deno through `http-fetch-live`.
 | S8 | EC `a context that a handler sets covers its call and not the stream of its response` |
 | S9 | EC `a client that goes away cancels the handler`, `a client that goes away while its body is unread cancels the handler`, `a stream that its reader leaves is stopped` |
 | S10 | not testable: a property of coroutines |
-| S11 | EC `a handler that fails is answered with 500 and the server goes on`, `a stream that fails ends the response and the client is told`, `a stream of a response that is not as long as it says ends the response`, `a handler that times out by itself is answered with 500`, `a handler that answers 1xx is answered with 500` |
+| S11 | EC `a handler that fails is answered with 500 and the server goes on`, `a stream that fails ends the response and the client is told`, `a stream of a response that is not as long as it says ends the response`, `a handler that times out by itself is answered with 500`, `a handler that answers 1xx is answered with 500`; NS `a header value that Netty refuses is answered with 500` |
 | S12 | `EndpointsContract`: `a request that cannot be read is told why`, `a body over its limit is refused and the server goes on` |
 | S13 | NS `a request that cannot be read is refused before the handler`, `a request of HTTP 1_1 names its host once and the handler is told which`; ET `a target that cannot be read is no request`; NS `a target in the absolute form is read with its own host`; ET `a target in the absolute form is read with its own host`; `http-fetch-live` `a target in the absolute form is read with its own host and any other that is not a path is refused`, on Node and Deno |
 | C1 | every test of the contract ends the scope of its client |
