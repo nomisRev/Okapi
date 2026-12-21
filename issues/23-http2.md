@@ -1,4 +1,4 @@
-# 22. HTTP/2
+# 23. HTTP/2
 
 **Not started.** Simon on 2026-12-21: "super critical". The server of Netty comes first, then its client, then the Node server. HTTP/3 is later.
 
