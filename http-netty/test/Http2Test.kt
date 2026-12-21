@@ -49,6 +49,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.encodeToByteString
@@ -365,14 +366,107 @@ class Http2Test {
     @Test
     fun `a slow handler and a slow reader are not idle`() = frames({ request ->
         if (request.path == listOf("slow")) delay(1.seconds)
-        Response(Status.Ok, body = Content("0123456789".repeat(3)))
-    }, idleTimeout = 400.milliseconds, settings = [4 to 10]) { client ->
+        Response(Status.Ok, body = Content(ByteString(ByteArray(3 * 16 * 1024))))
+    }, idleTimeout = 400.milliseconds, settings = [4 to 16 * 1024]) { client ->
         client.ask(1, "GET", "/slow")
         assertEquals("200", client.headers(client.next(1, HEADERS))[":status"])
+        // The server sees the reader move once for each piece of 16 KiB that it takes: one that is slower than that is cut.
         repeat(3) {
-            assertEquals(10, client.next(1, DATA).payload.size)
+            var got = 0
+            while (got < 16 * 1024) got += client.next(1, DATA).payload.size
             delay(200.milliseconds)
-            if (it < 2) client.send(WINDOW, 0, 1, client.int(10))
+            if (it < 2) client.send(WINDOW, 0, 1, client.int(16 * 1024))
+        }
+    }
+
+    @Test
+    fun `refused uploads do not end their connection`() = frames(ok) { client ->
+        // 400 for each, while what they send is on its way. Netty answers each frame after a reset with one of its own, and ends the connection
+        // at more than 200 of those in 30 seconds.
+        for (id in 1..15 step 2) {
+            // No `:authority` and no `host`: RFC 9113, 8.3.1.
+            client.head(id, DefaultHttp2Headers(false).method("POST").path("/").scheme("http"), ends = false)
+            assertEquals("400", client.headers(client.next(id, HEADERS))[":status"])
+            repeat(30) { client.send(DATA, if (it == 29) END_STREAM else 0, id, ByteArray(2000)) }
+        }
+        client.ask(17, "GET", "/after")
+        assertEquals("200" to "after", client.answer(17))
+    }
+
+    @Test
+    fun `a response that its client takes nothing more of loses its stream`() =
+        frames({ Response(Status.Ok, body = Content(ByteString(ByteArray(100_000)))) }, idleTimeout = 500.milliseconds, settings = [4 to 10]) { client ->
+            client.ask(1, "GET", "/big")
+            val began = TimeSource.Monotonic.markNow()
+            // CANCEL: RFC 9113, 7.
+            assertEquals(8, client.next(1, RESET).number)
+            assertTrue(began.elapsedNow() < 2.seconds, "${began.elapsedNow()}")
+            client.ask(3, "GET", "/after")
+            assertEquals(HEADERS, client.next(3, HEADERS).type)
+        }
+
+    @Test
+    fun `a client that reads nothing of its connection loses it`() {
+        val endless: HttpHandler = { request ->
+            if (request.path == listOf("endless")) Response(Status.Ok, body = Content(flow { while (true) emit(ByteString(ByteArray(64 * 1024))) }))
+            else Response(Status.Ok, body = Content(flow { emit("abcd".encodeToByteString()) }))
+        }
+        frames(endless, idleTimeout = 1.seconds, settings = [4 to Int.MAX_VALUE]) { client ->
+            client.send(WINDOW, 0, 0, client.int(Int.MAX_VALUE - 65_535))
+            client.ask(1, "GET", "/endless")
+            // Nothing is read, so the socket fills, and the head of the next stream waits behind the first. Both are ended.
+            delay(300.milliseconds)
+            client.ask(3, "GET", "/streamed")
+            delay(2.seconds)
+            // Its response does not come whole however long the client waits: the connection was closed.
+            val frames = client.rest().filter { it.stream == 3 }
+            assertTrue(frames.none { it.ends }, frames.toString())
+        }
+    }
+
+    @Test
+    fun `a stream that its client resets is not reset again`() =
+        frames({ if (it.path == listOf("waits")) awaitCancellation() else ok(it) }) { client ->
+            client.ask(1, "POST", "/waits")
+            client.send(DATA, 0, 1, ByteArray(10))
+            delay(200.milliseconds)
+            client.send(RESET, 0, 1, client.int(8))
+            delay(200.milliseconds)
+            client.ask(3, "GET", "/after")
+            val seen = ArrayList<Frame>()
+            while (true) {
+                val frame = client.next()
+                seen += frame
+                if (frame.stream == 3 && frame.ends) break
+            }
+            // RFC 9113, 5.4.2: an endpoint MUST NOT send a RST_STREAM in response to a RST_STREAM frame.
+            assertTrue(seen.none { it.stream == 1 && it.type == RESET }, seen.toString())
+        }
+
+    @Test
+    fun `a connection that ends cancels a handler whose upload waits unread`() {
+        val cancelled = CompletableDeferred<Unit>()
+        frames({ try { awaitCancellation() } finally { cancelled.complete(Unit) } }) { client ->
+            client.next(0, SETTINGS)
+            client.ask(1, "POST", "/x")
+            // More than is read ahead, so that what is left waits in Netty.
+            repeat(24) { client.send(DATA, 0, 1, ByteArray(16_000)) }
+            delay(300.milliseconds)
+            client.close()
+            withTimeout(3.seconds) { cancelled.await() }
+        }
+    }
+
+    @Test
+    fun `a client of HTTP 1_1 on a port that has h2c is not told 408 between requests`() = live {
+        resourceScope {
+            val server = nettyServer(ok, host = "127.0.0.1", h2c = true, idleTimeout = 800.milliseconds, headersTimeout = 400.milliseconds)
+            Socket("127.0.0.1", server.port.number).use { socket ->
+                socket.soTimeout = 5_000
+                socket.getOutputStream().apply { write("GET /a HTTP/1.1\r\nHost: x\r\n\r\n".toByteArray()); flush() }
+                val said = withContext(Dispatchers.IO) { socket.getInputStream().readAllBytes().decodeToString() }
+                assertTrue(said.startsWith("HTTP/1.1 200") && "408" !in said, said)
+            }
         }
     }
 

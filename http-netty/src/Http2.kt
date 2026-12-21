@@ -124,17 +124,24 @@ internal class KnownByPreface(private val versions: Versions) : ByteToMessageDec
         ctx.fireChannelActive()
     }
 
+    private var version: (ChannelPipeline.() -> Unit)? = null
+
     override fun decode(ctx: ChannelHandlerContext, input: ByteBuf, out: MutableList<Any>) {
+        if (version != null) return
         val here = minOf(input.readableBytes(), preface.readableBytes())
         for (i in 0 until here) {
-            if (input.getByte(input.readerIndex() + i) != preface.getByte(i)) return chosen(ctx) { versions.http1(this, began.elapsedNow()) }
+            if (input.getByte(input.readerIndex() + i) != preface.getByte(i)) return run { version = { versions.http1(this, began.elapsedNow()) } }
         }
-        if (here == preface.readableBytes()) chosen(ctx, versions.http2)
+        if (here == preface.readableBytes()) version = versions.http2
     }
 
-    /** What was read so far goes to the handlers that are added here, as this one is removed. */
-    private fun chosen(ctx: ChannelHandlerContext, version: ChannelPipeline.() -> Unit) {
-        ctx.pipeline().version()
+    /**
+     * What was read so far goes to the handlers that are added here, as this one is removed, and with it the end of the read. That is once: removed in
+     * [decode], the end would come again after, and tell a connection of HTTP/1.1 that answered at once that a head has begun.
+     */
+    override fun channelReadComplete(ctx: ChannelHandlerContext) {
+        val chosen = version ?: return super.channelReadComplete(ctx)
+        ctx.pipeline().chosen()
         ctx.pipeline().remove(this)
     }
 
@@ -205,6 +212,11 @@ private class Http2ServerConnection(private val idleTimeout: Duration) : Channel
     private var quiet = System.nanoTime()
     private var timer: ScheduledFuture<*>? = null
 
+    /** What the connection had still to write, how much of its first buffer was written, and since when that has not moved. */
+    private var unwritten = 0L
+    private var progress = 0L
+    private var stuck = System.nanoTime()
+
     override fun handlerAdded(ctx: ChannelHandlerContext) {
         this.ctx = ctx
         if (idleTimeout.isFinite()) timer = ctx.after(idleTimeout / 4, ::idle)
@@ -223,6 +235,15 @@ private class Http2ServerConnection(private val idleTimeout: Duration) : Channel
 
     /** One timer for all the streams, and not one for each request. */
     private fun idle() {
+        // A client that takes nothing of its connection: a stream that it holds up can wait behind another, or behind its own reset.
+        val now = System.nanoTime()
+        val buffer = ctx.channel().unsafe().outboundBuffer()
+        val left = buffer?.totalPendingWriteBytes() ?: 0
+        val written = buffer?.currentProgress() ?: 0
+        if (left == 0L || left != unwritten || written != progress) stuck = now
+        unwritten = left
+        progress = written
+        if (!(idleTimeout - (now - stuck).nanoseconds).isPositive()) return run { ctx.close() }
         if (open.isEmpty()) {
             val rest = idleTimeout - (System.nanoTime() - quiet).nanoseconds
             // Netty says GOAWAY as it closes.
@@ -249,6 +270,12 @@ private class Http2ServerConnection(private val idleTimeout: Duration) : Channel
 
     override fun handlerRemoved(ctx: ChannelHandlerContext) {
         timer?.cancel(false)
+    }
+
+    /** Netty keeps a stream open while it has frames that were not read, so a handler that reads nothing would not know that its client is gone. */
+    override fun channelInactive(ctx: ChannelHandlerContext) {
+        for (stream in open.toList()) stream.lost()
+        ctx.fireChannelInactive()
     }
 
     /** Netty has answered a fault of the connection already, with GOAWAY. */

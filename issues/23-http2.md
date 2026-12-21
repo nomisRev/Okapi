@@ -57,6 +57,15 @@ Not covered by that trial: how much is buffered when a handler or a client is sl
 - **Two faults that HTTP/1.1 had too**, and hid better: a request body could be read after the response was sent when all of it had arrived (B6), and
   stopping could fail with `NoSuchElementException` as the last connection closed.
 - The JDK's client gives a response when its request is all sent, so full duplex is tested with frames.
+- **A review by another model found seven faults**, each shown by a test in `Http2Test` that failed before its fix:
+  1. A request refused with 400 was reset at once, so eight refused uploads ended their connection: the rest of it is now dropped as above.
+  2. `idleTimeout` closed a stream whose last frame waited for the client, and that close said nothing and kept it: now `RST_STREAM` with `CANCEL`.
+  3. HTTP/1.1 on a port with h2c was told 408 between two requests: the end of the read that chose the version came twice.
+  4. A client that read nothing of its connection kept a stream whose head waited behind another: the connection now watches what it has to write,
+     as one of HTTP/1.1 does, and is closed when that does not move for `idleTimeout`.
+  5. A client's `RST_STREAM` was answered with one (RFC 9113, 5.4.2).
+  6. A connection that ended did not cancel a handler whose upload waited unread past what is read ahead.
+  7. A reader that is slow but goes on loses its stream when it takes longer than `idleTimeout` for a piece of 16 KiB: said in the KDoc, and not changed.
 
 ### How much a client can send before it is read
 

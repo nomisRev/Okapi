@@ -144,7 +144,11 @@ private const val PIECE = 16 * 1024
  *
  * Never ended by either: a handler that is slow, a response that is quiet, as a stream of events is, and a client that is
  * slow but goes on. So a client that sends a body, or reads a response, a few bytes at a time holds its connection for as long as it likes:
- * a limit for that is one of a proxy. How long a handler may take is `withTimeout` in it.
+ * a limit for that is one of a proxy. How long a handler may take is `withTimeout` in it. In HTTP/2 the server sees a reader move only when it
+ * has taken a whole piece of the response, a chunk of its stream or 16 KiB: one that takes longer than [idleTimeout] for that loses its stream,
+ * which at 75 seconds is less than about 220 bytes a second.
+ *
+ * A client of HTTP/2 that takes nothing of its connection for [idleTimeout], while the server has something to send, loses the connection.
  *
  * Netty's own `ReadTimeoutHandler` and `IdleStateHandler`, put in [pipeline], do not do this. They see bytes and not requests, so they also
  * end a client that is silent because it waits for the handler.
@@ -175,8 +179,7 @@ private const val PIECE = 16 * 1024
  *   Of these HTTP/2 has the size of the headers, and [http2] has the others.
  * @param pipeline the handlers of a connection of HTTP/1.1, and of each request of HTTP/2, which has a pipeline of its own. It is called when the engine has
  *   added its own: `tls`, with [tls] and HTTP/1.1, then `codec`, `continue` and `http`. `http` takes every message, so a handler of yours comes before it, and one that is added last sees nothing:
- *   `{ addBefore("http", "mine", Mine()) }`. It has to pass on the reads and the messages one by one, as they come:
- *   with an `HttpObjectAggregator` a request that has a body is never answered.
+ *   `{ addBefore("http", "mine", Mine()) }`. It has to pass on the reads and the messages one by one, as they come.
  * @throws IllegalArgumentException when a timeout is not more than zero, [ssl] comes without [tls], or [h2c] comes with [tls] or without [http2].
  */
 context(resources: ResourceScope)
@@ -342,6 +345,10 @@ internal class ServerConnection(
     /** A request has begun on this connection or stream. */
     private var begun = false
 
+    /** The request of this stream was refused, and what it still sends is dropped: [dropped] bytes so far. */
+    private var refused = false
+    private var dropped = 0L
+
     /** A part of a head has arrived, and [headTimer] says when the rest has to be here. */
     private var partial = false
     private var headTimer: ScheduledFuture<*>? = null
@@ -501,7 +508,11 @@ internal class ServerConnection(
                 val now = current
                 // Netty takes a head that ends its stream and has no `:method` for trailers. Without a request before it, the request is malformed (RFC 9113,
                 // 8.3.1), and its stream ends with PROTOCOL_ERROR (8.1.1).
-                if (now != null) take(now, event) else if (stream && !begun) malformed()
+                when {
+                    now != null -> take(now, event)
+                    refused -> drop(event)
+                    stream && !begun -> malformed()
+                }
             }
         }
     }
@@ -541,10 +552,26 @@ internal class ServerConnection(
 
     /** A request that this engine cannot read is not a request for the handler. */
     private fun refuse(status: HttpResponseStatus) {
-        over = true
         val response = DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, Unpooled.EMPTY_BUFFER)
         response.headers().set(HttpHeaderNames.CONTENT_LENGTH, 0).set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE)
-        ctx.writeAndFlush(response).addListener { if (stream) reset(Http2Error.NO_ERROR) else ctx.close() }
+        if (!stream) {
+            over = true
+            ctx.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE)
+            return
+        }
+        // What the request still sends is dropped as that of one that was answered is: a reset now would have Netty answer each frame on its way
+        // with a reset of its own, and end the connection of all the streams at more than 200 (see `take`).
+        refused = true
+        current = null
+        ctx.writeAndFlush(response)
+    }
+
+    private fun drop(chunk: Chunk) {
+        dropped += chunk.bytes.size
+        when {
+            chunk.last -> over = true
+            dropped > DROPPED_AT_MOST -> if (ctx.channel().usedUp()) end()
+        }
     }
 
     private fun malformed() {
@@ -594,7 +621,7 @@ internal class ServerConnection(
     override fun channelReadComplete(ctx: ChannelHandlerContext) {
         moved()
         // Bytes came, no request is being read, and nothing came out of the codec: they are the beginning of a head.
-        if (!decoded && current == null && !over) {
+        if (!decoded && current == null && !over && !refused) {
             partial = true
             awaitHead()
         }
@@ -819,8 +846,18 @@ internal class ServerConnection(
 
     private fun end() {
         over = true
-        // The client has its whole response, and is told that the rest of its request is not wanted (RFC 9113, 8.1).
-        if (stream && current?.answered == true) reset(Http2Error.NO_ERROR) else ctx.close()
+        when {
+            !stream -> ctx.close()
+            // The client has its whole response, and is told that the rest of its request is not wanted (RFC 9113, 8.1).
+            current?.answered == true || refused -> reset(Http2Error.NO_ERROR)
+            // Closed, a stream whose last frame is written but not sent would say nothing, and keep what waits for the client (RFC 9113, 8.7).
+            else -> reset(Http2Error.CANCEL)
+        }
+    }
+
+    /** The connection of this stream is gone. */
+    fun lost() {
+        ctx.close()
     }
 
     override fun channelInactive(ctx: ChannelHandlerContext) {
@@ -844,7 +881,8 @@ internal class ServerConnection(
     /** The client gave up a stream of HTTP/2. Netty closes it when all that came before was read, and a handler that reads nothing would go on until then. */
     override fun userEventTriggered(ctx: ChannelHandlerContext, event: Any) {
         ctx.fireUserEventTriggered(event)
-        if (stream && event is Http2ResetFrame) ctx.close()
+        // Once Netty has closed the stream, which it does after this: a close now would answer the reset with one, and RFC 9113, 5.4.2, says not to.
+        if (stream && event is Http2ResetFrame) ctx.executor().execute { ctx.close() }
     }
 
     @Suppress("OVERRIDE_DEPRECATION")
