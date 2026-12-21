@@ -351,6 +351,20 @@ What follows for any design of a Worker edge:
 - **What requests share should not make one wait for another.** With the measures above a `Mutex` that requests share works locally, but a request that Cloudflare drops takes the lock with it. `Jwks` of `http-jwt` takes a `Mutex` while the keys are read for the first time (`http-jwt/src/Jwks.kt`). Not run with `Jwks` itself.
 - **Work that outlives the response has to be given to `ctx.waitUntil`**, or it is dropped.
 
+### How JavaScript on Workers reads the keys of an issuer (read on 2026-12-21)
+
+- `jose` 6.3.1 (`src/jwks/remote.ts`) keeps the keys in memory and lets callers share one fetch in flight, `pendingFetch`.
+  On Cloudflare Workers it does not. Its comment: "Do not assume a fetch created in another request reliably resolves",
+  with its issues 355 and 509. Then `if (pendingFetch && isCloudflareWorkers()) { pendingFetch = undefined }`. So each
+  request that needs the document fetches it, and what requests share is the keys that arrived.
+- Cloudflare's page on validating a token of Access makes the key set inside `fetch`, so for every request, where its
+  example for Node makes it once. "By default, Access rotates the signing key every 6 weeks", and the page says to
+  validate against the endpoint and not against a saved key.
+- Hono's `jwk` middleware fetches `jwks_uri` for every request that it verifies. Its source has no cache.
+
+None of them lets a request wait for another. `Jwks` of `http-jwt` does, in two places: `tryLock` while old keys are
+read again, and `withLock` while no document was read yet or a `kid` is unknown.
+
 ## Open questions
 
 1. **Work after the response** (question 2): A, B, C, or a member of a `WorkerApp`'s scope. Simon's doubt about A: the
