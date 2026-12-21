@@ -73,6 +73,6 @@ private val handleSameTurn = fetchHandler(CoroutineScope(SameTurn), app)
 fun serveSameTurn(request: JsAny): Promise<JsAny?> = handleSameTurn(request)
 
 @JsExport
-fun serveOfRequest(request: JsAny, keep: Boolean): Promise<JsAny?> = ofRequest(app, request, keep)
+fun serveOfRequest(request: JsAny, keep: Int): Promise<JsAny?> = ofRequest(app, request, keep)
 
 fun main() {}

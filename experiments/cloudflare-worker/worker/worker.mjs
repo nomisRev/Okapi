@@ -9,7 +9,8 @@ import { env as bindings } from 'cloudflare:workers';
 // For the probes of issue 9: what Kotlin's dispatcher asks the runtime for, and two ways to change it.
 //   timers = 'as-is' | 'same-turn': a `setTimeout(…, 0)`, which is how the dispatcher goes on after 16 steps, runs as a microtask.
 //   dispatcher = 'default' | 'same-turn' | 'of-request': the exchanges run on `Dispatchers.Default`, on `SameTurn` or on an
-//   `OfRequest` each (probes.kt). keep = '1': with `of-request`, a request has a timer of its own until it has answered.
+//   `OfRequest` each (probes.kt). keep = '0' | '1' | '2' | '3': with `of-request`, what keeps a request from being called
+//   hung: nothing, a timer, a beat with which requests unwind the dropped ones, or that beat alone (`ofRequest` in probes.kt).
 const probe = { timers: 'as-is', dispatcher: 'default', keep: '0', zeroSet: 0, zeroRan: 0, nextTick: 0, nextTickRan: 0, aborted: [] };
 const setTimeoutOfTheRuntime = globalThis.setTimeout;
 globalThis.setTimeout = (step, ms, ...rest) => {
@@ -57,7 +58,7 @@ export default {
     // `/notes` and `/greeting` are the prototype of issue 9, with `env` and `ctx`. The rest are the probes of main.kt and probes.kt.
     if (path.startsWith('/notes') || path === '/greeting') return instance.exports.serveWorker(request, env, ctx);
     const probes = path.startsWith('/probe-');
-    if (probe.dispatcher === 'of-request') return (probes ? instance.exports.serveProbeOfRequest : instance.exports.serveOfRequest)(request, probe.keep === '1');
+    if (probe.dispatcher === 'of-request') return (probes ? instance.exports.serveProbeOfRequest : instance.exports.serveOfRequest)(request, Number(probe.keep));
     if (probe.dispatcher === 'same-turn') return (probes ? instance.exports.serveProbeSameTurn : instance.exports.serveSameTurn)(request);
     return (probes ? instance.exports.serveProbe : instance.exports.serve)(request);
   },

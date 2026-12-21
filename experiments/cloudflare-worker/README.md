@@ -44,7 +44,7 @@ The local workerd enforces the rules about requests, and not the limits: 600 ms 
 
 ## What repairs it locally
 
-`worker.mjs` answers `/js/fresh?timers=as-is|same-turn&dispatcher=default|same-turn|of-request&keep=0|1` with a new Kotlin
+`worker.mjs` answers `/js/fresh?timers=as-is|same-turn&dispatcher=default|same-turn|of-request&keep=0|1|2|3` with a new Kotlin
 runtime in that configuration, and `/js/state` with what the dispatcher asked the runtime for since then.
 
 | Configuration | Result |
@@ -53,6 +53,8 @@ runtime in that configuration, and `/js/state` with what the dispatcher asked th
 | `dispatcher=same-turn`: one `SameTurn` for all requests | The same. |
 | `dispatcher=of-request&keep=1`: an `OfRequest` and a timer of its own for each request | The lock passes too, also in the middle of a streamed body (`/probe-locked-stream/300`) and when its holder leaves (`/probe-locked-ticks/100`). `Dispatchers.Default` inside a request (`/probe-default/100`) still hangs after `/probe-floating`. |
 | `timers=same-turn&dispatcher=of-request&keep=1` | Every probe passes, and 400 mixed requests do. |
+| `…&keep=3`: a beat every 100 ms in place of the timer | The same. A request that the runtime drops while it holds the lock (`/probe-dropped`, `/probe-dropped-fetch`) keeps it for good. |
+| `…&keep=2`: that beat, and requests unwind one whose beat stopped | The dropped request is cancelled by another after three beats, its `finally` runs, and the lock is free. No request that lived was unwound, also under `/probe-burn/400`. |
 
 `/js/instances?n=500&serve=1` starts 500 new instances of the module and asks each for `/health`: about 1 ms each.
 Issue 9, "What makes them work", has what this does not repair.

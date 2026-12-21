@@ -291,7 +291,8 @@ With all three, every case answered, and the same requests answered one at a tim
 
 What these measures do not repair, and what they cost:
 
-- **A request that the runtime drops while it holds a lock keeps it for good.** Locally that no longer happens. On
+- **A request that the runtime drops while it holds a lock keeps it for good**, unless the others unwind it: see the
+  next section. Locally that no longer happens by itself. On
   Cloudflare a request can be dropped for its CPU limit, and "when the client disconnects or the response is complete,
   tasks associated with that request may be canceled" (limits page, read on 2026-12-21). The signal of the request is aborted when the client
   disconnects, from compatibility date 2026-11-17 (request page), and an abort cancels the exchange, which unlocks.
@@ -304,6 +305,40 @@ What these measures do not repair, and what they cost:
 - **The timer in place of `ctx.waitUntil`, and the changed `setTimeout`, are workarounds.** The first rests on how the
   runtime decides that a request hangs. The second changes a global, or one entry of the imports that kotlinx-coroutines
   generates (`kotlinx.coroutines.setTimeout_$external_fun`), which is a name of theirs.
+
+### A dropped request, unwound by the ones that are still there
+
+A dropped request is not a matter of Kotlin. In JavaScript too, the `finally` of an `async` function did not run for a
+request that was given up as hung, nor for work that was left running when the response was sent. For the same work
+given to `ctx.waitUntil` it ran. The runtime ends a request as a system ends a process, but what the request shared
+with the others stays.
+
+So the others can do what the runtime does not. Probed as `Alive` in `probes.kt` (`keep=2`):
+
+- every request counts beats with a timer of its own, every 100 ms. That timer is also the one that keeps the runtime
+  from calling it hung. A dropped request has no timers any more;
+- a request whose count did not move over three beats of another is taken for dropped. That other cancels it, and
+  from then on the steps of the dropped one run in the turn of whoever asks for them. Its `finally` blocks run there.
+
+| Probe | With the beat alone (`keep=3`) | With the unwinding (`keep=2`) |
+|---|---|---|
+| The runtime gives a request up as hung while it holds the lock; two more ask for the lock | The lock stays held: the two, and one later, got no answer in 5 s. | After three beats one of the two cancels it with "The runtime dropped this request", its `finally` unlocks, and all three had the lock. |
+| A request ends while work of it holds the lock in the middle of a call of 3 s | the same | The same. Cancelling a call of a request that is gone, from the turn of another, raised nothing. |
+| Requests that are not dropped | | None was unwound: in every case of the section above, and while two clients burned CPU in turns, in steps of 0.1 s and of 0.38 s, with 7 requests waiting. |
+
+What this gives is weaker than what a server gives:
+
+- **Late.** A `finally` of a dropped request runs when another request has lived for three beats next to it, so
+  0.3 s after someone waits, and not before. If the isolate goes first it never runs, but then what it would have
+  put right is gone too.
+- **In the turn of another request.** It can put right what is Kotlin's: a lock, a count, an entry in a map. It cannot
+  use what the dropped request had open, which the runtime has taken back.
+- **On a sign and not on a fact.** A request that lives and does not beat for three beats of another would be cancelled
+  wrongly. That did not happen here, also under CPU, and the three beats can be more.
+- The runtime prints one warning when the response of an unwound request is settled from the turn of another:
+  "A promise was resolved or rejected from a different request context than the one it was created in."
+- Probed where a request is dropped as hung, and where it ends with work left. Not on Cloudflare, where a request is
+  dropped for a client that left and for its CPU limit.
 
 The other way out is **a Kotlin runtime for each request**: a new instance of the module, so no queue, lock or global is
 shared. Measured in the same isolate: 500 instances started in 0.48 to 0.59 s, and 500 started and asked for `/health`
@@ -332,7 +367,8 @@ What follows for any design of a Worker edge:
 7. **The dispatcher on Wasm** (issue 11, item 7): all requests share one queue. Answered on 2026-12-21: it fails in local
    workerd once a request takes more than 16 steps in a turn, and it can leave the isolate stuck. A dispatcher for
    each request, a timer for each request and a queue that never waits for a timer repair it locally: see "What makes
-   them work". Open: whether to build on these three, or on a Kotlin runtime for each request.
+   them work". Open: whether to build on these three, with or without the unwinding of dropped requests, or on a Kotlin
+   runtime for each request.
 8. **The entry `worker.mjs`:** documented, made by a template, or made by the toolchain.
 9. **Types for bindings** (KV, D1, R2, queues): the user's external interfaces, or an `http-cloudflare` module.
 10. **Deploying for real:** nothing was deployed. Before anyone relies on these results, deploy once to an account.
@@ -340,4 +376,5 @@ What follows for any design of a Worker edge:
     requests are enforced by the local workerd too (2026-12-21), so they need no deploy to be probed.
     What only a deploy shows: what becomes of a request whose client leaves (is its signal aborted before its work is
     dropped, and does a `finally` then run), what becomes of the isolate when a request passes its CPU limit, and
-    whether the timer that keeps a request from being called hung is honoured there as it is locally.
+    whether the timer that keeps a request from being called hung is honoured there as it is locally. And whether the
+    timers of a request that Cloudflare drops stop, which is what the unwinding goes by.
