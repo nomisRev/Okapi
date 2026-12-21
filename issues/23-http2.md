@@ -88,6 +88,20 @@ window of the connection because the server reads some of each request ahead, an
 numbers too. 1 MiB for a stream is faster, and makes the connection's almost 2 MiB. A window of our own for the connection is gone: Netty
 widens it when that of a stream is set, so that one stream cannot use it up.
 
+What the server holds for uploads that no handler reads, with an allocator that does not pool: 200 of them on 50 connections, 4 to a connection.
+
+| Window of a stream | In all | For a connection |
+|---|---|---|
+| 64 KiB, Netty's and Ktor's | 3 MiB | 64 KiB |
+| 512 KiB, ours | 78 MiB | 1.6 MiB |
+| 1 MiB | 177 MiB | 3.6 MiB |
+
+It is held only while a handler does not read, and it is the price of the speed above. More than the window of the connection is held because the server reads
+64 KiB of each request ahead, and Netty lets the client send more for that. Without that reading ahead it was more still, 480 KiB an upload in place of 400:
+what Netty keeps of an unread frame seems to cost more than the copy that the server makes. Not looked into.
+
+Ktor sets no setting of HTTP/2 (`Http2MultiplexCodecBuilder.forServer(handler).build()`), so it has Netty's 64 KiB, and no option was found that changes it.
+
 ### Not built
 
 - `Upgrade: h2c`, which RFC 9113, 3.1 has taken back, and server push, which browsers have removed.

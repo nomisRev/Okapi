@@ -120,7 +120,7 @@ private const val PIECE = 16 * 1024
  * - A handler or a client that ends early ends its stream, and the connection goes on with the others.
  * - A client can send 512 KiB of a request before its handler reads it, and almost 1 MiB on a connection, over all of its requests. So one upload that its
  *   handler does not read leaves room for others, and two can hold up every other upload of that connection until they end. The server reads
- *   some of each request ahead, which comes on top. `http2 = { initialSettings().initialWindowSize(…) }` sets the first, and with it Netty makes the second almost twice as large: a client sends no more than
+ *   some of each request ahead, which comes on top: about 1.6 MiB a connection, while its handlers read nothing. `http2 = { initialSettings().initialWindowSize(…) }` sets the first, and with it Netty makes the second almost twice as large: a client sends no more than
  *   that in one round trip, so a small one makes uploads slow.
  * - What is left of a request after its response is dropped, up to about 1 MiB, and then the client is told to stop. The connection goes on.
  *
