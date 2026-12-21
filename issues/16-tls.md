@@ -34,7 +34,7 @@ class Certificate(val chain: String, val privateKey: String)   // the key is PKC
   With `tls` the server speaks only `https`, and the origins it makes say `Scheme.Https`.
 - `nettyClient(origin, trust = listOf(pem))`: the CAs that it trusts besides the JVM's. The host name is checked, and SNI
   sends it. An origin of `https` is no longer refused.
-- HTTP/1.1 only, as now: ALPN offers `http/1.1`. No client certificates (mutual TLS) yet.
+- HTTP/1.1 only, as now: ALPN offers `http/1.1`. No parameter for client certificates (mutual TLS): on Netty they are configured with `ssl` since issue 21.
 
 `http-engine-tests` gets `TlsContract`, for an engine with a server that speaks TLS and a client that can trust a CA of a
 test. Its certificates are in its sources, made once with `openssl`: a CA, a certificate of `localhost` and

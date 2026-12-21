@@ -24,6 +24,7 @@ import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInboundHandlerAdapter
 import io.netty.channel.ChannelInitializer
 import io.netty.channel.ChannelOption
+import io.netty.channel.ChannelPipeline
 import io.netty.channel.EventLoopGroup
 import io.netty.channel.MultiThreadIoEventLoopGroup
 import io.netty.channel.group.ChannelGroup
@@ -32,7 +33,6 @@ import io.netty.channel.nio.NioIoHandler
 import io.netty.channel.socket.SocketChannel
 import io.netty.channel.socket.nio.NioServerSocketChannel
 import io.netty.handler.codec.TooLongFrameException
-import io.netty.handler.ssl.SslContext
 import io.netty.handler.ssl.SslContextBuilder
 import io.netty.handler.codec.http.DefaultFullHttpResponse
 import io.netty.handler.codec.http.DefaultHttpContent
@@ -40,6 +40,7 @@ import io.netty.handler.codec.http.DefaultHttpHeaders
 import io.netty.handler.codec.http.DefaultHttpResponse
 import io.netty.handler.codec.http.EmptyHttpHeaders
 import io.netty.handler.codec.http.HttpContent
+import io.netty.handler.codec.http.HttpDecoderConfig
 import io.netty.handler.codec.http.HttpHeaderNames
 import io.netty.handler.codec.http.HttpHeaderValues
 import io.netty.handler.codec.http.HttpMethod
@@ -54,6 +55,7 @@ import io.netty.handler.codec.http.TooLongHttpHeaderException
 import io.netty.handler.codec.http.TooLongHttpLineException
 import io.netty.util.ReferenceCountUtil
 import io.netty.util.concurrent.GlobalEventExecutor
+import io.netty.util.concurrent.ScheduledFuture
 import java.net.InetSocketAddress
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -62,6 +64,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
@@ -94,7 +97,24 @@ private const val DROPPED_AT_MOST = 1L shl 20
  *
  * With [tls] the server speaks only `https`, as the [Certificate] says it is, and the origins of its requests say so.
  *
+ * Netty is configured with its own types, and has its own defaults. [bootstrap], [ssl] and [decoder] are called once, before the
+ * server listens, and [pipeline] for each connection. What a handler can rely on (`docs/engines.md`) holds for as long as they leave it alone.
+ *
+ * A client may take for ever, unless [headTimeout] and [idleTimeout] say otherwise. A server that the internet reaches needs
+ * them, or a proxy in front that has such limits. How long a handler takes is not limited by either: use `withTimeout`.
+ *
  * @param port `null` for any port that is free: [Server.port] says which.
+ * @param headTimeout how long the head of a request may take, from its first byte, or from the start of the connection for the first one.
+ *   Then the client is told 408, and the connection is closed.
+ * @param idleTimeout how long the server waits for a client that does nothing: between two requests, for more of a body that the
+ *   handler reads, and for the client to take more of a response. Then the connection is closed. A handler that is slow, and a
+ *   response that is quiet, are not cut: there the client waits for the server.
+ * @param bootstrap options of the sockets, or an event loop group or a channel of your own. A group that is given is not shut down
+ *   with the server. `AUTO_READ` and the `childHandler` are the engine's, and are set after this.
+ * @param ssl the TLS of the server, after the certificate of [tls]: `{ trustManager(ca).clientAuth(ClientAuth.REQUIRE) }`. It needs [tls].
+ * @param decoder the limits of the parser: `{ setMaxHeaderSize(32 * 1024) }`.
+ * @param pipeline the handlers of a connection, called when the engine has added its own: `tls`, with [tls], then `codec`, `continue`
+ *   and `http`. `http` takes every message, so a handler of yours comes before it: `{ addBefore("http", "mine", Mine()) }`.
  */
 suspend fun ResourceScope.nettyServer(
     handler: HttpHandler,
@@ -103,15 +123,34 @@ suspend fun ResourceScope.nettyServer(
     context: CoroutineContext = EmptyCoroutineContext,
     grace: Duration = 5.seconds,
     tls: Certificate? = null,
+    headTimeout: Duration = Duration.INFINITE,
+    idleTimeout: Duration = Duration.INFINITE,
+    bootstrap: ServerBootstrap.() -> Unit = {},
+    ssl: (SslContextBuilder.() -> Unit)? = null,
+    decoder: HttpDecoderConfig.() -> Unit = {},
+    pipeline: ChannelPipeline.() -> Unit = {},
 ): Server {
+    require(headTimeout.isPositive()) { "headTimeout is $headTimeout. It is more than zero, and Duration.INFINITE for none." }
+    require(idleTimeout.isPositive()) { "idleTimeout is $idleTimeout. It is more than zero, and Duration.INFINITE for none." }
+    require(ssl == null || tls != null) { "ssl configures the TLS of a server that has a certificate: give tls = Certificate(…) too." }
     // A chain or a key that Netty cannot read fails here, before anything listens.
-    val secure = tls?.let { SslContextBuilder.forServer(it.chain.byteInputStream(), it.privateKey.byteInputStream()).build() }
-    val listening = install({ Listening.start(handler, host, port?.number ?: 0, context, secure) }) { server, _ -> server.stop(grace) }
+    val secure = tls?.let { SslContextBuilder.forServer(it.chain.byteInputStream(), it.privateKey.byteInputStream()).apply { ssl?.invoke(this) }.build() }
+    val parser = HttpDecoderConfig().apply(decoder)
+    val listening = install({
+        Listening.start(host, port?.number ?: 0, bootstrap) { exchanges, stopping ->
+            if (secure != null) addLast("tls", secure.newHandler(channel().alloc()))
+            addLast("codec", HttpServerCodec(parser))
+            addLast("continue", HttpServerExpectContinueHandler())
+            addLast("http", ServerConnection(handler, exchanges, context, stopping, if (secure != null) Scheme.Https else Scheme.Http, headTimeout, idleTimeout))
+            pipeline()
+        }
+    }) { server, _ -> server.stop(grace) }
     return Server(Port(listening.port))
 }
 
 private class Listening(
-    private val group: EventLoopGroup,
+    /** `null` when the group is not the server's own. */
+    private val group: EventLoopGroup?,
     private val acceptor: Channel,
     private val connections: ChannelGroup,
     private val exchanges: CompletableJob,
@@ -136,26 +175,29 @@ private class Listening(
         }
         exchanges.cancelAndJoin()
         connections.close().done()
-        group.shutdownGracefully(0, 0, TimeUnit.SECONDS).done()
+        group?.shutdownGracefully(0, 0, TimeUnit.SECONDS)?.done()
     }
 
     companion object {
-        suspend fun start(handler: HttpHandler, host: String, port: Int, context: CoroutineContext, secure: SslContext?): Listening {
-            val group = MultiThreadIoEventLoopGroup(NioIoHandler.newFactory())
+        suspend fun start(
+            host: String,
+            port: Int,
+            configure: ServerBootstrap.() -> Unit,
+            connection: ChannelPipeline.(exchanges: Job, stopping: AtomicBoolean) -> Unit,
+        ): Listening {
+            val bootstrap = ServerBootstrap().childOption(ChannelOption.TCP_NODELAY, true).apply(configure)
+            // Netty refuses a second group and a second channel: these are for a bootstrap that was given none.
+            if (bootstrap.config().channelFactory() == null) bootstrap.channel(NioServerSocketChannel::class.java)
+            val group = if (bootstrap.config().group() == null) MultiThreadIoEventLoopGroup(NioIoHandler.newFactory()).also(bootstrap::group) else null
             val connections = DefaultChannelGroup(GlobalEventExecutor.INSTANCE)
             val exchanges = SupervisorJob()
             val stopping = AtomicBoolean()
-            val bootstrap = ServerBootstrap().group(group)
-                .channel(NioServerSocketChannel::class.java)
-                // A connection is read when there is someone for what it brings: that is the backpressure of a body.
-                .childOption(ChannelOption.AUTO_READ, false)
-                .childOption(ChannelOption.TCP_NODELAY, true)
+            // A connection is read when there is someone for what it brings: that is the backpressure of a body.
+            bootstrap.childOption(ChannelOption.AUTO_READ, false)
                 .childHandler(object : ChannelInitializer<SocketChannel>() {
                     override fun initChannel(channel: SocketChannel) {
                         connections.add(channel)
-                        if (secure != null) channel.pipeline().addLast(secure.newHandler(channel.alloc()))
-                        val scheme = if (secure != null) Scheme.Https else Scheme.Http
-                        channel.pipeline().addLast(HttpServerCodec(), HttpServerExpectContinueHandler(), ServerConnection(handler, exchanges, context, stopping, scheme))
+                        channel.pipeline().connection(exchanges, stopping)
                     }
                 })
             try {
@@ -163,7 +205,7 @@ private class Listening(
                 bound.done()
                 return Listening(group, bound.channel(), connections, exchanges, stopping)
             } catch (e: Throwable) {
-                group.shutdownGracefully(0, 0, TimeUnit.SECONDS)
+                group?.shutdownGracefully(0, 0, TimeUnit.SECONDS)
                 throw e
             }
         }
@@ -188,6 +230,8 @@ internal class ServerConnection(
     private val stopping: AtomicBoolean,
     /** What the connection speaks, for the origin of its requests. */
     private val scheme: Scheme = Scheme.Http,
+    private val headTimeout: Duration = Duration.INFINITE,
+    private val idleTimeout: Duration = Duration.INFINITE,
 ) : ChannelInboundHandlerAdapter() {
     private lateinit var ctx: ChannelHandlerContext
     private lateinit var scope: CoroutineScope
@@ -203,6 +247,21 @@ internal class ServerConnection(
 
     /** The connection is ending: nothing more is read or answered. */
     private var over = false
+
+    /** A part of a head has arrived, and [headTimer] says when the rest has to be here. */
+    private var partial = false
+    private var headTimer: ScheduledFuture<*>? = null
+
+    /** Something of a request came out of the codec since the last [channelReadComplete]. */
+    private var decoded = false
+
+    /** When the client last did something, or began to have something to do. It is kept only for [idleTimeout]. */
+    private var moved = 0L
+    private var idleTimer: ScheduledFuture<*>? = null
+
+    /** What the connection had still to write, and how much of its first buffer was written, when [idle] last looked. */
+    private var unwritten = 0L
+    private var progress = 0L
 
     private class Chunk(val bytes: ByteString, val last: Boolean)
 
@@ -239,11 +298,62 @@ internal class ServerConnection(
     override fun channelActive(ctx: ChannelHandlerContext) {
         // Accepted as the server began to stop: it takes no request.
         if (stopping.get()) return end()
+        awaitHead()
+        if (idleTimeout.isFinite()) {
+            moved()
+            idleTimer = after(idleTimeout / 4, ::idle)
+        }
         ctx.read()
         ctx.fireChannelActive()
     }
 
+    private fun after(delay: Duration, block: () -> Unit): ScheduledFuture<*> =
+        ctx.executor().schedule(block, delay.inWholeNanoseconds.coerceAtLeast(1), TimeUnit.NANOSECONDS)
+
+    private fun moved() {
+        if (idleTimeout.isFinite()) moved = System.nanoTime()
+    }
+
+    private fun awaitHead() {
+        if (headTimeout.isInfinite() || headTimer != null) return
+        headTimer = after(headTimeout) { if (!over && current == null) late() }
+    }
+
+    /** The client did not send its request in time. One that sent a part of it is told so (RFC 9110, 15.5.9). */
+    private fun late() {
+        if (partial || current != null) refuse(HttpResponseStatus.REQUEST_TIMEOUT) else end()
+    }
+
+    /**
+     * Netty has a handler for this, which knows bytes and not exchanges: it cuts a client that is silent because it waits for the handler.
+     * This looks four times in each [idleTimeout], so that it sees whether a response moves.
+     */
+    private fun idle() {
+        if (over) return
+        val now = System.nanoTime()
+        val exchange = current
+        val buffer = ctx.channel().unsafe().outboundBuffer()
+        val left = buffer?.totalPendingWriteBytes() ?: 0
+        val written = buffer?.currentProgress() ?: 0
+        val waiting = when {
+            left > 0 -> left == unwritten && written == progress
+            exchange == null || !exchange.dispatched || exchange.answered -> true
+            else -> exchange.wanting && !exchange.received
+        }
+        unwritten = left
+        progress = written
+        if (!waiting) moved = now
+        val rest = idleTimeout - (now - moved).nanoseconds
+        when {
+            rest.isPositive() -> idleTimer = after(minOf(rest, idleTimeout / 4), ::idle)
+            // The handler was not called for this one, so nothing of an answer is out.
+            left == 0L && (exchange == null || !exchange.dispatched) -> late()
+            else -> end()
+        }
+    }
+
     override fun channelRead(ctx: ChannelHandlerContext, message: Any) {
+        decoded = true
         when (message) {
             is HttpRequest -> accept(message)
             is HttpContent -> {
@@ -272,6 +382,9 @@ internal class ServerConnection(
     }
 
     private fun begin(head: HttpRequest) {
+        partial = false
+        headTimer?.cancel(false)
+        headTimer = null
         val failure = head.decoderResult().cause()
         if (failure != null) {
             return refuse(
@@ -335,6 +448,13 @@ internal class ServerConnection(
     }
 
     override fun channelReadComplete(ctx: ChannelHandlerContext) {
+        moved()
+        // Bytes came, no request is being read, and nothing came out of the codec: they are the beginning of a head.
+        if (!decoded && current == null && !over) {
+            partial = true
+            awaitHead()
+        }
+        decoded = false
         if (!over) settle()
         ctx.fireChannelReadComplete()
     }
@@ -359,13 +479,19 @@ internal class ServerConnection(
     }
 
     private fun streamed(exchange: Exchange): Content {
-        val inbound = Inbound(ctx.executor(), more = {
-            if (current === exchange && !exchange.received && !over) {
-                exchange.ahead = 0
-                exchange.wanting = true
-                ctx.read()
-            }
-        })
+        val inbound = Inbound(
+            ctx.executor(),
+            more = {
+                if (current === exchange && !exchange.received && !over) {
+                    exchange.ahead = 0
+                    exchange.wanting = true
+                    moved()
+                    ctx.read()
+                }
+            },
+            // A handler that stopped reading, and does something else, does not wait for the client any more.
+            ended = { ctx.executor().onLoop { exchange.wanting = false } },
+        )
         exchange.early.forEach(inbound::offer)
         exchange.early.clear()
         exchange.body = inbound
@@ -488,6 +614,7 @@ internal class ServerConnection(
     private fun finished(exchange: Exchange, keep: Boolean) {
         if (over) return
         exchange.answered = true
+        moved()
         exchange.body?.end(IllegalStateException("The request is gone: its response was sent."))
         when {
             // Once the server stops, no request is taken after this one, even when its response was written before (RFC 9112, 9.3.2:
@@ -526,6 +653,8 @@ internal class ServerConnection(
 
     override fun channelInactive(ctx: ChannelHandlerContext) {
         over = true
+        headTimer?.cancel(false)
+        idleTimer?.cancel(false)
         current?.let { exchange ->
             exchange.body?.end(ConnectionFailed("The connection ended before the request did"))
             exchange.job?.cancel(CancellationException("The client is gone"))

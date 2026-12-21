@@ -20,6 +20,8 @@ import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInboundHandlerAdapter
 import io.netty.channel.ChannelInitializer
 import io.netty.channel.ChannelOption
+import io.netty.channel.ChannelPipeline
+import io.netty.channel.EventLoopGroup
 import io.netty.channel.MultiThreadIoEventLoopGroup
 import io.netty.channel.group.DefaultChannelGroup
 import io.netty.channel.nio.NioIoHandler
@@ -33,6 +35,7 @@ import io.netty.handler.codec.http.DefaultHttpRequest
 import io.netty.handler.codec.http.EmptyHttpHeaders
 import io.netty.handler.codec.http.HttpClientCodec
 import io.netty.handler.codec.http.HttpContent
+import io.netty.handler.codec.http.HttpDecoderConfig
 import io.netty.handler.codec.http.HttpHeaderNames
 import io.netty.handler.codec.http.HttpHeaderValues
 import io.netty.handler.codec.http.HttpMethod
@@ -80,19 +83,37 @@ import kotlinx.io.bytestring.ByteString
  * An origin of `https` is reached over TLS. The server's certificate must be for the host of the origin, and signed by a CA
  * that the JVM trusts or by one of [trust]: certificates of CAs, PEM, that are trusted besides the JVM's.
  * A server that is not believed is [ConnectionFailed], as one that does not answer.
+ *
+ * Netty is configured with its own types, and has its own defaults. [bootstrap], [ssl] and [decoder] are called once, before the
+ * first request, and [pipeline] for each connection. How long a call may take is `withTimeout` around it.
+ *
+ * @param bootstrap options of the sockets, `{ option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 2_000) }`, or an event loop group or a
+ *   channel of your own. A group that is given is not shut down with the client. `AUTO_READ` and the `handler` are the engine's, and are set after this.
+ * @param ssl what the client does over TLS, after [trust]. A certificate of the client: `{ keyManager(chain, key) }`.
+ * @param decoder the limits of the parser: `{ setMaxHeaderSize(32 * 1024) }`.
+ * @param pipeline the handlers of a connection, called when the engine has added its own: `tls`, for `https`, then `codec` and `http`.
+ *   `http` takes every message, so a handler of yours comes before it: `{ addBefore("http", "mine", Mine()) }`.
  */
-suspend fun ResourceScope.nettyClient(origin: String? = null, trust: List<String> = emptyList()): HttpClient {
+suspend fun ResourceScope.nettyClient(
+    origin: String? = null,
+    trust: List<String> = emptyList(),
+    bootstrap: Bootstrap.() -> Unit = {},
+    ssl: SslContextBuilder.() -> Unit = {},
+    decoder: HttpDecoderConfig.() -> Unit = {},
+    pipeline: ChannelPipeline.() -> Unit = {},
+): HttpClient {
     val default = origin?.let { Origin(it) }
     // A CA that cannot be read fails here, before any request.
-    val tls = tlsContext(trust)
-    val client = install({ Client(default, tls) }) { client, _ -> client.close() }
+    val tls = tlsContext(trust).apply(ssl).build()
+    val parser = HttpDecoderConfig().apply(decoder)
+    val client = install({ Client(default, tls, parser, bootstrap, pipeline) }) { client, _ -> client.close() }
     return HttpClient(client::exchange)
 }
 
 /** What a client of TLS trusts: the CAs of the JVM, and [trust]. The host name is checked, as `https` does (RFC 9110, 4.3.4). */
-private fun tlsContext(trust: List<String>): SslContext {
+private fun tlsContext(trust: List<String>): SslContextBuilder {
     val builder = SslContextBuilder.forClient().endpointIdentificationAlgorithm("HTTPS").protocols("TLSv1.3", "TLSv1.2")
-    if (trust.isEmpty()) return builder.build()
+    if (trust.isEmpty()) return builder
     val system = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(null as KeyStore?) }
         .trustManagers.filterIsInstance<X509TrustManager>().flatMap { it.acceptedIssuers.toList() }
     val given = trust.flatMap { pem ->
@@ -102,20 +123,31 @@ private fun tlsContext(trust: List<String>): SslContext {
     }
     val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
     (system + given).forEachIndexed { index, certificate -> store.setCertificateEntry("ca-$index", certificate) }
-    return builder.trustManager(TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }).build()
+    return builder.trustManager(TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) })
 }
 
-private class Client(private val default: Origin?, private val tls: SslContext) {
-    private val group = MultiThreadIoEventLoopGroup(NioIoHandler.newFactory())
+private class Client(
+    private val default: Origin?,
+    private val tls: SslContext,
+    private val parser: HttpDecoderConfig,
+    configure: Bootstrap.() -> Unit,
+    private val pipeline: ChannelPipeline.() -> Unit,
+) {
+    private val bootstrap = Bootstrap().option(ChannelOption.TCP_NODELAY, true).apply(configure)
+
+    /** `null` when the group is not the client's own. Netty refuses a second group and a second channel. */
+    private val group: EventLoopGroup?
+
+    init {
+        if (bootstrap.config().channelFactory() == null) bootstrap.channel(NioSocketChannel::class.java)
+        group = if (bootstrap.config().group() == null) MultiThreadIoEventLoopGroup(NioIoHandler.newFactory()).also(bootstrap::group) else null
+        bootstrap.option(ChannelOption.AUTO_READ, false)
+    }
+
     private val open = DefaultChannelGroup(GlobalEventExecutor.INSTANCE)
 
     /** For each origin the connections that wait for a request: the one that was used last is used first. */
     private val idle = ConcurrentHashMap<Origin, ConcurrentLinkedDeque<ClientConnection>>()
-
-    private val bootstrap = Bootstrap().group(group)
-        .channel(NioSocketChannel::class.java)
-        .option(ChannelOption.AUTO_READ, false)
-        .option(ChannelOption.TCP_NODELAY, true)
 
     suspend fun exchange(request: Request): Response {
         val origin = request.origin ?: default
@@ -143,8 +175,10 @@ private class Client(private val default: Origin?, private val tls: SslContext) 
             override fun initChannel(channel: SocketChannel) {
                 open.add(channel)
                 // The host goes to the server as SNI, and the certificate is checked against it.
-                if (origin.secure) handshake = tls.newHandler(channel.alloc(), origin.host, origin.port.number).also { channel.pipeline().addLast(it) }
-                connection = ClientConnection(origin.authority, waiting).also { channel.pipeline().addLast(HttpClientCodec(), it) }
+                if (origin.secure) handshake = tls.newHandler(channel.alloc(), origin.host, origin.port.number).also { channel.pipeline().addLast("tls", it) }
+                channel.pipeline().addLast("codec", HttpClientCodec(parser, false, false))
+                connection = ClientConnection(origin.authority, waiting).also { channel.pipeline().addLast("http", it) }
+                channel.pipeline().pipeline()
             }
         }).connect(origin.host, origin.port.number)
         try {
@@ -172,7 +206,7 @@ private class Client(private val default: Origin?, private val tls: SslContext) 
 
     suspend fun close() {
         open.close().done()
-        group.shutdownGracefully(0, 0, TimeUnit.SECONDS).done()
+        group?.shutdownGracefully(0, 0, TimeUnit.SECONDS)?.done()
     }
 }
 

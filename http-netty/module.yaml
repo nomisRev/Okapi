@@ -6,7 +6,8 @@ dependencies:
   - ../http: exported
   # A server and a client are held by a scope, and are closed where the scope ends.
   - io.arrow-kt:arrow-fx-coroutines:2.3.0: exported
-  - io.netty:netty-codec-http:4.2.22.Final
+  # Exported: a server and a client are configured with the types of Netty itself.
+  - io.netty:netty-codec-http:4.2.22.Final: exported
 
 test-dependencies:
   - ../http-engine-tests
