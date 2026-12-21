@@ -518,7 +518,8 @@ nettyServer(
 off. `headersTimeout` does not meet the second for certain, because any value can cut a client that is only slow. So it is off.
 
 - On `nettyServer`, `http2` begins with Netty's settings, 100 streams at once among them, and with one of our own that meets the three
-  conditions: a window of 1 MiB for a connection, which is Kestrel's. With Netty's 64 KiB one upload that nobody reads holds up all the others. `pipeline` is called for each
+  conditions: a window of 512 KiB for a stream, as in Jetty. Netty makes that of the connection almost twice as large. With its default of 64 KiB for both an upload is slow over a distance (0.6 MB/s at
+  50 ms, where 512 KiB give 8.3), and one upload that nobody reads holds up all the others. `pipeline` is called for each
   connection of HTTP/1.1 and each stream of HTTP/2, so `addBefore("http", …)` works in both.
 - A few settings are the engine's, and are set after yours: on Netty `AUTO_READ`, which is the backpressure of B4, and the
   handler of the bootstrap; on Node and Deno the port, the host and the certificate.

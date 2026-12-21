@@ -97,8 +97,10 @@ private class Frames(port: Int, settings: List<Pair<Int, Int>> = emptyList()) : 
         send(HEADERS, if (ends) END_HEADERS or END_STREAM else END_HEADERS, stream, ByteArray(block.readableBytes()).also(block::readBytes))
     }
 
-    /** The next frame. */
-    fun next(): Frame {
+    /** The next frame. Settings are acknowledged: until then the server holds the client to those of HTTP/2 (RFC 9113, 6.5.3). */
+    fun next(): Frame = read().also { if (it.type == SETTINGS && it.flags == 0) send(SETTINGS, 1, 0) }
+
+    private fun read(): Frame {
         val length = (input.readUnsignedByte() shl 16) or input.readUnsignedShort()
         val type = input.readUnsignedByte()
         val flags = input.readUnsignedByte()
@@ -149,7 +151,10 @@ class Http2Test {
         val said = settings.toList().chunked(6).associate { (it[0].toInt() shl 8) + it[1] to Frame(0, 0, 0, it.drop(2).toByteArray()).number }
         // RFC 9113, 6.5.2: SETTINGS_MAX_CONCURRENT_STREAMS and SETTINGS_MAX_HEADER_LIST_SIZE.
         assertEquals(100 to 8192, said[3] to said[6])
-        assertEquals((1 shl 20) - 65_535, client.next(0, WINDOW).number)
+        // SETTINGS_INITIAL_WINDOW_SIZE.
+        assertEquals(512 * 1024, said[4])
+        // Netty's: twice what a stream has over the 65,535 bytes of HTTP/2.
+        assertEquals(2 * (512 * 1024 - 65_535), client.next(0, WINDOW).number)
     }
 
     @Test
@@ -168,7 +173,7 @@ class Http2Test {
     fun `a request that is answered before it is all here is dropped and then told that it need not go on`() = frames(ok) { client ->
         client.ask(1, "POST", "/early")
         assertEquals("200" to "early", client.answer(1))
-        var window = 65_535
+        var window = STREAM_WINDOW
         var sent = 0
         while (true) {
             val size = minOf(window, 16_384)
@@ -293,11 +298,11 @@ class Http2Test {
             ok(request)
         }) { client ->
             // More than is read ahead of the handler, which reads nothing: 64 KiB are here, and the rest waits.
+            client.next(0, SETTINGS)
             client.ask(1, "POST", "/gone")
             client.ask(3, "GET", "/stays")
             repeat(4) { client.send(DATA, 0, 1, ByteArray(16_000)) }
-            while (client.next(1, WINDOW).number < 32_000) { }
-            repeat(3) { client.send(DATA, 0, 1, ByteArray(10_000)) }
+            repeat(20) { client.send(DATA, 0, 1, ByteArray(16_000)) }
             client.send(RESET, 0, 1, client.int(8))
             cancelled.await()
             go.complete(Unit)
@@ -307,9 +312,10 @@ class Http2Test {
 
     @Test
     fun `an upload that its handler leaves holds up no other stream`() = frames({ if (it.path == listOf("left")) awaitCancellation() else Response(Status.Ok, body = Content("${it.body.toByteString().size}")) }) { client ->
+        client.next(0, SETTINGS)
         client.ask(1, "POST", "/left")
         // What the stream lets a client send: its window, and what is opened again as 64 KiB are read ahead.
-        var window = 65_535
+        var window = STREAM_WINDOW
         var sent = 0
         client.socket.soTimeout = 500
         while (true) {
@@ -317,7 +323,7 @@ class Http2Test {
             if (size > 0) { client.send(DATA, 0, 1, ByteArray(size)); window -= size; sent += size; continue }
             window += try { client.next(1, WINDOW).number } catch (_: IOException) { break }
         }
-        assertTrue(sent in 65_535..200_000, "$sent bytes were taken")
+        assertTrue(sent in STREAM_WINDOW..2 * STREAM_WINDOW, "$sent bytes were taken")
         client.socket.soTimeout = 10_000
         client.ask(3, "POST", "/read")
         repeat(3) { client.send(DATA, 0, 3, ByteArray(16_000)) }

@@ -33,10 +33,11 @@ import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.TimeSource
 
 /**
- * What a client can send on a connection before anyone reads it, over all its streams. The default of HTTP/2 is that of one stream, 64 KiB, so one
- * upload that its handler leaves would hold up all the others of the connection. This is what Kestrel has.
+ * What a client can send on a stream before it is read. It sends no more than this in one round trip, so the 64 KiB of HTTP/2 make an upload
+ * slow over a distance: 0.6 MB/s at 50 ms, and 8.3 MB/s with this, which is what Jetty has. Netty makes the window of the connection, which all
+ * the streams share, almost twice as large by itself (960 KiB), so that one upload that nobody reads does not hold up the others.
  */
-private const val CONNECTION_WINDOW = 1 shl 20
+internal const val STREAM_WINDOW = 512 shl 10
 
 /** `h2`, and `http/1.1` for a client that does not know it (RFC 7301). */
 internal val BOTH_VERSIONS = ApplicationProtocolConfig(
@@ -162,10 +163,9 @@ internal fun ChannelPipeline.http2(
     configure: Http2FrameCodecBuilder.() -> Unit,
     stream: ChannelPipeline.() -> ServerConnection,
 ) {
-    val settings = Http2Settings.defaultSettings().maxHeaderListSize(maxHeaderSize.toLong())
-    val codec = Http2FrameCodecBuilder.forServer().initialSettings(settings).apply(configure).build()
+    val settings = Http2Settings.defaultSettings().maxHeaderListSize(maxHeaderSize.toLong()).initialWindowSize(STREAM_WINDOW)
     val connection = Http2ServerConnection(idleTimeout)
-    addLast("http2", codec)
+    addLast("http2", Http2FrameCodecBuilder.forServer().initialSettings(settings).apply(configure).build())
     addLast("streams", Http2MultiplexHandler(object : ChannelInitializer<Channel>() {
         override fun initChannel(channel: Channel) {
             // A stream is read when there is someone for what it brings, as a connection of HTTP/1.1 is: its client may send as much as was read.
@@ -174,16 +174,8 @@ internal fun ChannelPipeline.http2(
         }
     }))
     addLast("connection", connection)
-    codec.widen()
     // The connection is read all the time: its frames are for all of its streams, and each stream holds back its own client.
     channel().config().isAutoRead = true
-}
-
-private fun Http2FrameCodec.widen() {
-    val flow = connection().local().flowController()
-    val all = connection().connectionStream()
-    val more = CONNECTION_WINDOW - flow.windowSize(all)
-    if (more > 0) flow.incrementWindowSize(all, more)
 }
 
 /**

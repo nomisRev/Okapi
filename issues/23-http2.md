@@ -45,7 +45,7 @@ Not covered by that trial: how much is buffered when a handler or a client is sl
 3. The headers that Netty's codec adds do not reach the handler.
 4. Stopping: `GOAWAY`, and then the streams that are left within `grace`.
 5. `idleTimeout` closes a connection that has no stream, and ends a stream whose client stopped. One timer for each connection looks at its streams.
-6. A window of 1 MiB for a connection. 100 streams at once is Netty's own default. Against a client that opens and cancels streams quickly Netty has limits of its own.
+6. A window of 512 KiB for a stream, from which Netty makes that of the connection. 100 streams at once is Netty's own default. Against a client that opens and cancels streams quickly Netty has limits of its own.
 
 ### What came up
 
@@ -71,11 +71,22 @@ Defaults, read in the sources on 2026-12-21.
 | Vert.x, main branch | 16 MiB | 1 MiB |
 | nginx | the most that there is | not looked at |
 | Tomcat, Undertow | 64 KiB | 64 KiB |
-| Reactor Netty, Ktor | nothing set in the files that were read, so Netty's 64 KiB | the same |
-| **`nettyServer`** | **1 MiB** | **64 KiB, Netty's** |
+| Reactor Netty, Ktor | no default of their own in the files that were read, so Netty's 64 KiB | the same |
+| **`nettyServer`** | **960 KiB, which Netty makes of that of a stream** | **512 KiB** |
 
-**Open: the window of a stream.** A client sends at most one window for each round trip, so 64 KiB limit one upload to about 1.3 MB/s at 50 ms, which HTTP/1.1
-does not do. That is a calculation, and not measured.
+Simon on 2026-12-21, on 512 KiB instead of Netty's 64: "Sure". Measured with the client of the JDK over TLS, one upload of 8 MB through a proxy that adds 25 ms each way:
+
+| | 50 ms | no delay |
+|---|---|---|
+| HTTP/1.1 | 105 MB/s: the proxy takes all at once, so this is no real network | 911 MB/s |
+| HTTP/2, 64 KiB for a stream | 0.6 MB/s | 393 MB/s |
+| HTTP/2, 512 KiB | 8.3 MB/s | 977 MB/s |
+| HTTP/2, 1 MiB | 16.7 MB/s | 1156 MB/s |
+
+What the server took of 40 uploads that no handler reads, on one connection: 3.3 MiB with 64 KiB, 2.2 MiB with 512 KiB, 3.2 MiB with 1 MiB. It is more than the
+window of the connection because the server reads some of each request ahead, and Netty lets the client send more for that. What the client itself buffers is in these
+numbers too. 1 MiB for a stream is faster, and makes the connection's almost 2 MiB. A window of our own for the connection is gone: Netty
+widens it when that of a stream is set, so that one stream cannot use it up.
 
 ### Not built
 
@@ -92,7 +103,7 @@ Simon on 2026-12-21, all three as suggested:
    HTTP/2 are a block over Netty's `Http2FrameCodecBuilder`.
 
 Later that day: the names `http2` and `h2c` are fine; the number of streams is left to Netty; and a dispatcher for every request is not what we want,
-because it costs throughput: a handler moves the call that blocks. The 1 MiB is not his.
+because it costs throughput: a handler moves the call that blocks. The windows are compared above.
 
 ## The client, after the server
 

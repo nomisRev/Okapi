@@ -72,3 +72,4 @@ The code shows each of these, and this note keeps who decided and why. All are f
   - No dispatcher for every request, and no advice to set one: "I don't think we ever want to do this, because that would introduce dispatching for every
     request and decrease throughput. It does require slightly more care from the user". A handler puts the call that blocks in `withContext`.
   - The number of streams: "Leave default to engine?" It is Netty's, 100.
+  - The window of a stream is 512 KiB and not Netty's 64: "Sure", after a comparison and a measurement. That of the connection is what Netty makes of it.
