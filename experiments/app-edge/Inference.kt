@@ -4,6 +4,7 @@ import arrow.core.Either
 import arrow.core.raise.either
 import arrow.core.raise.withError
 import http.HttpClient
+import http.invoke
 import kotlinx.coroutines.flow.toList
 
 // Compiled, and not run: each line is a call whose types the compiler has to find by itself.

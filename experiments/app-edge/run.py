@@ -1,4 +1,4 @@
-"""Run from any directory with Python 3, patch, lsof and the project's Kotlin toolchain."""
+"""Run from any directory with Python 3, lsof and the project's Kotlin toolchain."""
 from pathlib import Path
 import os
 import shutil
@@ -34,10 +34,9 @@ with tempfile.TemporaryDirectory(prefix="typed-http-app-edge-") as directory:
     for name in modules:
         shutil.copytree(repo / name, root / name, ignore=shutil.ignore_patterns("build", ".kotlin"))
     (root / "project.yaml").write_text("modules: [" + ", ".join(modules) + "]\n")
-    subprocess.run(["patch", "-p1", "-i", str(here / "client.diff")], cwd=root, check=True)
     shutil.rmtree(root / "example/test")
     shutil.copy2(here / "probe.yaml", root / "example/module.yaml")
-    for name in ("Calls.kt", "Tracing.kt", "App.kt", "Inference.kt"):
+    for name in ("Tracing.kt", "App.kt", "Inference.kt"):
         shutil.copy2(here / name, root / "example/src")
     subprocess.run(["./kotlin", "build", "-m", "example", "-p", "jvm"], cwd=root, check=True, stdout=subprocess.DEVNULL)
 
@@ -91,4 +90,4 @@ with tempfile.TemporaryDirectory(prefix="typed-http-app-edge-") as directory:
             raise SystemExit(result.stdout + f"\nExpected a compile error for {line}")
         if before.startswith("// accepted") and reported:
             raise SystemExit(result.stdout + f"\nExpected no compile error for {line}")
-    print("The compiler refused the five wrong uses, and accepted the stream without its block.")
+    print("The compiler refused the five wrong uses, and accepted the engine that is started from a context.")
