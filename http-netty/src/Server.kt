@@ -179,7 +179,8 @@ private const val PIECE = 16 * 1024
  *   with an `HttpObjectAggregator` a request that has a body is never answered.
  * @throws IllegalArgumentException when a timeout is not more than zero, [ssl] comes without [tls], or [h2c] comes with [tls] or without [http2].
  */
-suspend fun ResourceScope.nettyServer(
+context(resources: ResourceScope)
+suspend fun nettyServer(
     handler: HttpHandler,
     port: Port? = null,
     host: String = "0.0.0.0",
@@ -205,7 +206,7 @@ suspend fun ResourceScope.nettyServer(
         ssl?.invoke(this)
     }.build() }
     val parser = HttpDecoderConfig().apply(decoder)
-    val listening = install({
+    val listening = resources.install({
         Listening.start(host, port?.number ?: 0, bootstrap) { exchanges, stopping ->
             val scheme = if (secure != null) Scheme.Https else Scheme.Http
             fun ChannelPipeline.serve(connection: ServerConnection): ServerConnection {

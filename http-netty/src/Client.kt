@@ -118,7 +118,8 @@ import kotlinx.io.bytestring.ByteString
  *   A `ReadTimeoutHandler` ends a connection that waits for its next request too, and a response that is quiet.
  * @throws IllegalArgumentException when [lingeringTimeout] is less than zero.
  */
-suspend fun ResourceScope.nettyClient(
+context(resources: ResourceScope)
+suspend fun nettyClient(
     origin: String? = null,
     trust: List<String> = emptyList(),
     lingeringTimeout: Duration = 30.seconds,
@@ -132,7 +133,7 @@ suspend fun ResourceScope.nettyClient(
     // A CA that cannot be read fails here, before any request.
     val tls = tlsContext(trust).apply(ssl).build()
     val parser = HttpDecoderConfig().apply(decoder)
-    val client = install({ Client(default, tls, parser, lingeringTimeout, bootstrap, pipeline) }) { client, _ -> client.close() }
+    val client = resources.install({ Client(default, tls, parser, lingeringTimeout, bootstrap, pipeline) }) { client, _ -> client.close() }
     return HttpClient(client::exchange)
 }
 

@@ -183,7 +183,8 @@ private fun closeConnections(server: JsAny): Unit = js("void server.closeAllConn
  * @param configure called once with the `http.Server`, before it listens, for what is not an option: `maxConnections`, or an event.
  *   A listener of `request` that is added here is called besides the one of this function, for the same request: it must not answer.
  */
-suspend fun ResourceScope.nodeServer(
+context(resources: ResourceScope)
+suspend fun nodeServer(
     handler: HttpHandler,
     port: Port? = null,
     host: String = "0.0.0.0",
@@ -196,7 +197,7 @@ suspend fun ResourceScope.nodeServer(
     val scheme = if (tls != null) Scheme.Https else Scheme.Http
     val exchanges = SupervisorJob()
     val scope = CoroutineScope(exchanges + context)
-    val server = install({
+    val server = resources.install({
         val http = import(if (tls != null) "node:https" else "node:http").await()!!
         val listener = { request: JsAny, address: String?, from: Int, authority: String?, said: String? -> named(scope, handler, request, peer(address, from), authority, scheme, said) }
         listen(http, listener, port?.number ?: 0, host, tls?.chain, tls?.privateKey, options, configure).await()!!
@@ -249,7 +250,8 @@ private fun shutdown(server: JsAny): Promise<JsAny?> = js("server.shutdown()")
  *   Deno does not know does nothing. The port and the host are those of this function, over yours, and so is the certificate with [tls].
  *   A `signal` that aborts stops the server before its scope ends. With `automaticCompression` a response is not the bytes and the headers that the handler gave.
  */
-suspend fun ResourceScope.denoServer(
+context(resources: ResourceScope)
+suspend fun denoServer(
     handler: HttpHandler,
     port: Port? = null,
     host: String = "0.0.0.0",
@@ -261,7 +263,7 @@ suspend fun ResourceScope.denoServer(
     val scheme = if (tls != null) Scheme.Https else Scheme.Http
     val exchanges = SupervisorJob()
     val scope = CoroutineScope(exchanges + context)
-    val server = install({
+    val server = resources.install({
         serve({ request, address, from, authority, said -> named(scope, handler, request, peer(address, from), authority, scheme, said) }, port?.number ?: 0, host, tls?.chain, tls?.privateKey, options)
     }) { server, _ ->
         val stopped = shutdown(server)

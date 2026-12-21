@@ -53,7 +53,7 @@ Three properties of this model decide most of what follows:
 
 ### 3.1 The lifetime of a server
 
-A server is a resource of a `ResourceScope`:
+A server is a resource of a `ResourceScope`, which its function takes from the context:
 
 ```kotlin
 resourceScope {
@@ -61,6 +61,9 @@ resourceScope {
     awaitCancellation()
 }                                                         // stopped when the scope ends
 ```
+
+So a function of your own that starts one says `context(_: ResourceScope)`, and a scope that is not the nearest is named:
+`context(outer) { nettyClient(origin) }`.
 
 **S1. A server listens when its function returns and has stopped when its scope has ended.** `Server.port` is the
 port it got, which matters when it asked for any (`port = 0`).

@@ -240,7 +240,7 @@ class NettyServerTest {
             val clients = this
             val (http, answer) = resourceScope {
                 val server = nettyServer(slow, host = "127.0.0.1")
-                val http = clients.nettyClient("http://127.0.0.1:${server.port}")
+                val http = context(clients) { nettyClient("http://127.0.0.1:${server.port}") }
                 val answer = async { http(Request(GET, listOf("slow"))).body.decodeToString() }
                 arrived.await()
                 http to answer
@@ -260,7 +260,7 @@ class NettyServerTest {
             val rest = CompletableDeferred<Unit>()
             val answer = resourceScope {
                 val server = nettyServer(echo, host = "127.0.0.1")
-                val http = clients.nettyClient("http://127.0.0.1:${server.port}")
+                val http = context(clients) { nettyClient("http://127.0.0.1:${server.port}") }
                 // A body of a length that is said is waited for whole: the handler is not called before the rest arrives.
                 val body = Content(flow { emit("hello".encodeToByteString()); rest.await(); emit(" world".encodeToByteString()) }, length = 11)
                 val answer = outer.async { http(Request(POST, listOf("x"), body = body)).body.decodeToString() }
@@ -320,7 +320,7 @@ class NettyServerTest {
             val clients = this
             resourceScope {
                 val server = nettyServer(waiting, host = "127.0.0.1", grace = 200.milliseconds)
-                val http = clients.nettyClient("http://127.0.0.1:${server.port}")
+                val http = context(clients) { nettyClient("http://127.0.0.1:${server.port}") }
                 outer.launch { runCatching { http(Request(GET, listOf("x"))) } }
                 arrived.await()
             }
