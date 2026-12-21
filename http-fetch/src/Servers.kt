@@ -33,7 +33,7 @@ private fun import(module: String): Promise<JsAny?> = js("import(module)")
  * This is the way between the two. The body of the request is read when the handler asks, and what the handler leaves of it is dropped.
  * The body of the response is written when the connection takes it. A connection that ends aborts the signal of the request.
  */
-private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?): Promise<JsAny?> = js(
+private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?, options: JsAny?, configure: (JsAny) -> Unit): Promise<JsAny?> = js(
     """new Promise((resolve, reject) => {
         const listener = async (req, res) => {
             const controller = new AbortController();
@@ -117,7 +117,8 @@ private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?, String?)
             }
         };
         // `http` is `node:https` when there is a certificate, and its server takes it first.
-        const server = cert === null ? http.createServer(listener) : http.createServer({ cert, key }, listener);
+        const server = http.createServer(cert === null ? { ...options } : { ...options, cert, key }, listener);
+        configure(server);
         server.once('error', reject);
         server.listen(port, host, () => resolve(server));
     })""",
@@ -158,7 +159,13 @@ private fun closeConnections(server: JsAny): Unit = js("void server.closeAllConn
  * The request is still one that the runtime read first: see [fetchHandler] for what that takes away.
  * With [tls] the server is one of `node:https`: it speaks only `https`, as the [Certificate] says it is.
  *
+ * Node has limits of its own for a client that takes long, and they hold here: 60 seconds for the head of a request, **5 minutes for
+ * a whole request, an upload that goes on included**, and 5 seconds between two requests. [options] changes them.
+ *
  * @param port `null` for any port that is free: [Server.port] says which.
+ * @param options what `http.createServer` takes, or `https.createServer` with [tls], as Node documents it: `js("({ requestTimeout: 0 })")`.
+ *   The `cert` and the `key` are those of [tls].
+ * @param configure called with the `http.Server` before it listens, for what is not an option: `maxConnections`, or an event.
  */
 suspend fun ResourceScope.nodeServer(
     handler: HttpHandler,
@@ -167,6 +174,8 @@ suspend fun ResourceScope.nodeServer(
     context: CoroutineContext = EmptyCoroutineContext,
     grace: Duration = 5.seconds,
     tls: Certificate? = null,
+    options: JsAny? = null,
+    configure: (JsAny) -> Unit = {},
 ): Server {
     val scheme = if (tls != null) Scheme.Https else Scheme.Http
     val exchanges = SupervisorJob()
@@ -174,7 +183,7 @@ suspend fun ResourceScope.nodeServer(
     val server = install({
         val http = import(if (tls != null) "node:https" else "node:http").await()!!
         val listener = { request: JsAny, address: String?, from: Int, authority: String?, said: String? -> named(scope, handler, request, peer(address, from), authority, scheme, said) }
-        listen(http, listener, port?.number ?: 0, host, tls?.chain, tls?.privateKey).await()!!
+        listen(http, listener, port?.number ?: 0, host, tls?.chain, tls?.privateKey, options, configure).await()!!
     }) { server, _ ->
         val closed = stopListening(server)
         // Until every connection has closed, each after the response it was in, and every exchange has ended. An exchange
@@ -190,9 +199,9 @@ suspend fun ResourceScope.nodeServer(
     return Server(Port(portOf(server)))
 }
 
-private fun serve(handler: (JsAny, String?, Int, String?, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?): JsAny = js(
+private fun serve(handler: (JsAny, String?, Int, String?, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?, options: JsAny?): JsAny = js(
     """Deno.serve(
-        cert === null ? { port, hostname: host, onListen() {} } : { port, hostname: host, cert, key, onListen() {} },
+        { onListen() {}, ...options, port, hostname: host, ...(cert === null ? {} : { cert, key }) },
         // Over TLS Deno speaks HTTP/2 with a client that offers it, and a request of HTTP/2 names its host in `:authority`,
         // which is in its URL and not in a `Host`.
         (request, info) => {
@@ -216,6 +225,10 @@ private fun shutdown(server: JsAny): Promise<JsAny?> = js("server.shutdown()")
  * Here [http.connection] knows the peer, and [http.Request.origin] is the host that the request named:
  * Deno lets in a request of HTTP/1.1 that names none, and that one has no origin.
  * With [tls] the server speaks only `https`, as the [Certificate] says it is.
+ *
+ * Deno has no limit for a client that takes long, and no option for one: a server that the internet reaches needs a proxy in front.
+ *
+ * @param options what `Deno.serve` takes, as Deno documents it: `js("({ tcpBacklog: 1024 })")`. The port, the host and the certificate are those of this function.
  */
 suspend fun ResourceScope.denoServer(
     handler: HttpHandler,
@@ -224,12 +237,13 @@ suspend fun ResourceScope.denoServer(
     context: CoroutineContext = EmptyCoroutineContext,
     grace: Duration = 5.seconds,
     tls: Certificate? = null,
+    options: JsAny? = null,
 ): Server {
     val scheme = if (tls != null) Scheme.Https else Scheme.Http
     val exchanges = SupervisorJob()
     val scope = CoroutineScope(exchanges + context)
     val server = install({
-        serve({ request, address, from, authority, said -> named(scope, handler, request, peer(address, from), authority, scheme, said) }, port?.number ?: 0, host, tls?.chain, tls?.privateKey)
+        serve({ request, address, from, authority, said -> named(scope, handler, request, peer(address, from), authority, scheme, said) }, port?.number ?: 0, host, tls?.chain, tls?.privateKey, options)
     }) { server, _ ->
         val stopped = shutdown(server)
         withTimeoutOrNull(grace) { exchanges.joinChildren() }

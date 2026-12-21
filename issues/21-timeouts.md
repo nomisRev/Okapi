@@ -1,6 +1,13 @@
 # 21. Timeouts in the engines
 
-**Undecided: the shape for the Netty server, below.**
+**Built on 2026-12-21.** Simon asked why the types of Netty were not exposed: "following engine default sounds safe but fully engine
+configuration should be possible". So option 1 below, but **off by default**, as Netty is, and with it:
+
+- `nettyServer` and `nettyClient` take `bootstrap`, `ssl`, `decoder` and `pipeline`, blocks over Netty's own types.
+- `nodeServer` takes `options` and `configure`, `denoServer` takes `options`: plain JavaScript objects.
+- The rule, in `docs/engines.md` 8.4: the platform's types and defaults, and a parameter of our own only for what the platform cannot do correctly.
+
+Client certificates came with `ssl`. The end of issue 17 is still open, at the end of this page.
 
 ## Problem
 

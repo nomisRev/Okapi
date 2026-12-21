@@ -206,6 +206,32 @@ private fun readsTheAbsoluteFormAndRefusesOtherTargets(): TestResult = runTest {
     check(called == expected) { "$called" }
 }
 
+private fun impatient(): JsAny = js("({ headersTimeout: 200, requestTimeout: 200, connectionsCheckingInterval: 50 })")
+
+private fun mark(server: JsAny): Unit = js("void (server.on('connection', () => { globalThis.connectionsSeen = (globalThis.connectionsSeen ?? 0) + 1; }))")
+
+private fun marked(): Int = js("globalThis.connectionsSeen ?? 0")
+
+private fun listening(): JsAny = js("({ port: 1, onListen() { globalThis.listenedByOption = true; } })")
+
+private fun listened(): Boolean = js("globalThis.listenedByOption === true")
+
+/** The options of the runtime reach it, and the port stays the one that the function was given. */
+private fun takesTheOptionsOfTheRuntime(): TestResult = runTest {
+    resourceScope {
+        val handler: HttpHandler = { Response(Status.Ok) }
+        if (deno) {
+            val server = denoServer(handler, host = "127.0.0.1", options = listening())
+            check(listened() && server.port.number != 1) { "${listened()} ${server.port}" }
+        } else {
+            val port = nodeServer(handler, host = "127.0.0.1", options = impatient(), configure = ::mark).port.number
+            val answer = raw(port, "GET /x HTTP/1.1\r\nHost: x\r\n").await<JsString>().toString()
+            check(answer.startsWith("HTTP/1.1 408")) { answer }
+            check(marked() == 1) { "${marked()}" }
+        }
+    }
+}
+
 /** There is no page here, so a client without an origin has none. */
 private fun refusesWithoutAnOrigin(): TestResult = runTest {
     val refused = runCatching { fetchClient()(Request(GET, listOf("x"))) }.exceptionOrNull()
@@ -268,6 +294,7 @@ fun main() {
         "a client that was given no origin refuses a request that does not say where it goes" to ::refusesWithoutAnOrigin,
         "a target in the absolute form is read with its own host and any other that is not a path is refused" to ::readsTheAbsoluteFormAndRefusesOtherTargets,
         "a request that arrives while the server stops is answered or not taken" to ::givesGraceToARequestThatArrivesWhileStopping,
+        "the options of the runtime reach it" to ::takesTheOptionsOfTheRuntime,
         "the client of the server of a function is that function" to endpoints::`the client of the server of a function is that function`,
         "a query and a header that is a list arrive as they were given" to endpoints::`a query and a header that is a list arrive as they were given`,
         "a HEAD is answered by the route of a GET without a body and a DELETE by 405" to endpoints::`a HEAD is answered by the route of a GET without a body and a DELETE by 405`,
