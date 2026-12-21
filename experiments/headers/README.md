@@ -53,7 +53,7 @@ What it says:
 - **`map` has the only fast lookup**, 15 ns for four with no allocation, against 69 ns. But its copy is 6–10× slower, and it allocates 8× more per exchange. A handler would need dozens of lookups per request before the map pays off.
 - **The lookup allocation (48 B)** is the list that `all("Accept")` returns, and is the same for `flat` and `fields`.
 
-Since issue 5, `flat` strips CR, LF and NUL from what a handler writes, and its `copy` uses `addUnsafe`, as the engines do. The cost of that is in issue 5: `respond` went from 5.2 to 6.5 ns, and the rest did not move. Since issue 18 a value is also trimmed and checked for a character above U+00FF: `respond` went to 7.4 ns, and a value of 907 characters from 110 to 540 ns (the issue has the variants tried).
+Since issue 5, `flat` strips CR, LF and NUL from what a handler writes, and its `copy` uses `addUnsafe`, as the engines do. The cost of that is in issue 5: `respond` went from 5.2 to 6.5 ns, and the rest did not move.
 
 ## Not measured
 

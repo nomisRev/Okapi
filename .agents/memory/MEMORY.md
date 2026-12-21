@@ -13,3 +13,6 @@
 - [No annotation-driven APIs](no-annotation-driven-apis.md) — values and DSLs, not annotations, describe an endpoint
 - [No Either in library paths](no-either-in-library-paths.md) — raise, recover({ }) { }, inline; Either is a wasted allocation
 - [OpenAPI-kt corpus](openapi-kt-corpus.md) — ~/Developer/OpenAPI-kt API Guru documents; limits are checked there
+- [uring-bench prototype](uring-bench-prototype.md) — our KMP io_uring core vs Kronos/Netty/Wasm; JVM+FFM fastest
+- [Strictness needs a standard](strictness-needs-a-standard.md) — refuse input beyond the platform only with an RFC or a real defect; compare frameworks first
+- [Pass to the engines](pass-to-the-engines.md) — don't rebuild in http what an engine already does (header trim/charset/validation); document differences instead. Caught 3 times

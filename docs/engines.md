@@ -340,10 +340,11 @@ They do arrive: a handler sees the `Host` and the `Content-Length` that the clie
 **H2. A header that is sent twice arrives with both of its values.** Whether as two pairs or as one pair with a
 comma is the engine's: Netty keeps two pairs, and a JavaScript runtime joins them. `Header.….list()` reads both.
 
-**H3. A header value arrives as the `Headers` that was sent holds it.** `Headers` takes the spaces and tabs off
-the ends of a value and refuses a character above U+00FF (`docs/standards.md`, "Header values"), so what an engine is
-given has one byte for each character. It writes that byte (Latin-1) and reads each byte back as one character. Node's
-`flushHeaders()` writes the head as UTF-8, so `nodeServer` sends it with an empty `Uint8Array` instead.
+**H3. A header value of Latin-1 arrives as it was sent.** An engine gives a value to its runtime as it is, and each
+runtime writes a character from U+0000 to U+00FF as one byte and reads a byte back as one character. Node's
+`flushHeaders()` writes the head as UTF-8, so `nodeServer` sends it with an empty `Uint8Array` instead. What a runtime
+does with spaces at the ends of a value, a control character or a character above U+00FF is its own:
+`issues/18-header-value-ends-and-non-ascii.md` has what each one does.
 
 ## 7. A request is complete
 
@@ -479,7 +480,7 @@ Tests are named as behaviours. `EC` is `EngineContract`, `SC` is `SocketContract
 `http-engine-tests/src/EngineContract.kt`. `NS` is `http-netty/test/NettyServerTest.kt`, `FD` is
 `http-netty/test/FullDuplexTest.kt`, `FE` is
 `http-fetch/test/FetchEngineTest.kt`, `ET` is `http/test/EngineTest.kt`, `MT` is `http/test/MessageTest.kt`,
-`OT` is `http/test/OutputTest.kt`, `CT` is `http/test/ClientTest.kt`, `HT` is `http/test/HeadersTest.kt`. The contract runs on Netty (JVM), in a browser against the function, and on
+`OT` is `http/test/OutputTest.kt`, `CT` is `http/test/ClientTest.kt`. The contract runs on Netty (JVM), in a browser against the function, and on
 Node and Deno through `http-fetch-live`.
 
 | Rule | Test |
@@ -513,7 +514,7 @@ Node and Deno through `http-fetch-live`.
 | B7 | MT, all three tests; EC `a streamed response that is let go of is given back at once` |
 | H1 | EC `the headers of the framing are the engine's`; ET `the headers of the framing are the same ones in any case` |
 | H2 | EC `a header that is sent twice arrives with both of its values` |
-| H3 | EC `a header value arrives without spaces at its ends and with its characters of Latin-1`; HT `a value is trimmed of spaces and tabs at its ends`, `a value with a character above U+00FF is refused` |
+| H3 | EC `a header value of Latin-1 arrives as it was sent` |
 | R1 | ET `an origin is a scheme and a host and a port`, `a text that is not an origin is told what an origin is` |
 | R2 | EC `a handler is told where its request was sent`; NS `a request of HTTP 1_1 names its host once and the handler is told which`; ET `the origin of a request that arrived is the scheme of its connection and the host that it named` |
 | R3 | SC `a request that says where it goes is sent there and not where its client was told`; NS `a client that was given no origin sends each request where it says and refuses one that does not say`; FE `a request that does not say where it goes is sent to the page or is refused` |
