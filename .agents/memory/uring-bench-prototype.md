@@ -19,4 +19,10 @@ Simon asked for the core to be "a KMP core module separately on top of io_uring"
 stack, because Kronos is a toy project. Codex reworked `uring/` the same evening (aa4acb8: connection coroutine,
 inlined serveHttp, shutdown); my re-run showed it faster, not slower: pipelined x16 JVM ~15.7M -> 17.4M, Native 5.4M ->
 9.0M. Simon then had the JNI/Java 17 backend removed: the JVM floor is Java 22 (FFM final), not 25 (827e45c).
+
+Simon wants `stop(gracePeriod, timeout)` there because an engine needs graceful shutdown (798960c). A Fable review
+followed on 2026-12-21 and he had all of its findings fixed (de4c63c, 6215bb9). Detached coroutines are cancelled once
+the ring stops; a serial fallback that keeps them alive was proposed and dropped.
+Measured the same day, not fixed and still to discuss with him: in `http-netty` a coroutine detached onto the event loop
+that yields for ever hangs the server's stop, and one in `delay` is never resumed, so its `finally` never runs.
 The Docker Mac host is noisy (load 10-15 with agents running): repeat a run whose rounds spread before trusting it. Related: [[earlier-typed-http-attempts]], [[typed-http-decisions]].
