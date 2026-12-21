@@ -164,8 +164,9 @@ fun originOrNull(scheme: Scheme, authority: String): Origin? {
         if (':' in host) return null
     }
     val number = when {
-        port == null -> scheme.defaultPort.number
-        port.isEmpty() || port.length > 5 || port.any { it !in '0'..'9' } -> return null
+        // `a.example:` is a host and an empty port, which is the port of the scheme (RFC 3986, 3.2.3 and 6.2.3).
+        port.isNullOrEmpty() -> scheme.defaultPort.number
+        port.length > 5 || port.any { it !in '0'..'9' } -> return null
         else -> port.toInt()
     }
     val name = host.lowercase()

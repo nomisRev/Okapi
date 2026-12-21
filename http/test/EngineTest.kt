@@ -106,7 +106,7 @@ class EngineTest {
     fun `a text that is not an origin is told what an origin is`() {
         val texts = listOf(
             "api.example.com", "ftp://example.com", "https://", "https://example.com/v1", "https://example.com?q=1", "https://user@example.com",
-            "https://exa mple.com", "https://example.com:0", "https://example.com:65536", "https://example.com:http", "https://example.com:",
+            "https://exa mple.com", "https://example.com:0", "https://example.com:65536", "https://example.com:http",
             "https://[::1", "https://[::1]8080", "https://::1", "https://[example.com]", "https://bücher.example", "https://a.example,b.example",
         )
         for (text in texts) {
@@ -125,7 +125,10 @@ class EngineTest {
         assertEquals(Origin("http://example.com"), originOrNull(Scheme.Http, "example.com"))
         assertEquals(Origin("https://example.com:8443"), originOrNull(Scheme.Https, "Example.COM:8443"))
         assertEquals(Origin(Scheme.Http, "::1", Port(80)), originOrNull(Scheme.Http, "[::1]"))
-        for (authority in listOf("", ":80", "example.com:", "a b", "user@example.com", "example.com/x", "a,b")) assertEquals(null, originOrNull(Scheme.Http, authority), authority)
+        // An empty port is the port of the scheme (RFC 3986, 3.2.3).
+        assertEquals(Origin("https://example.com"), originOrNull(Scheme.Https, "example.com:"))
+        assertEquals(Origin(Scheme.Http, "::1", Port(80)), originOrNull(Scheme.Http, "[::1]:"))
+        for (authority in listOf("", ":80", ":", "a b", "user@example.com", "example.com/x", "a,b")) assertEquals(null, originOrNull(Scheme.Http, authority), authority)
         assertEquals(Origin("https://example.com"), requestOrNull(GET, "/users", origin = Origin("https://example.com"))?.origin)
         assertEquals(null, requestOrNull(GET, "/users")?.origin)
     }
