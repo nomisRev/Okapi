@@ -18,15 +18,15 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 
-class ClientClosedTest {
-    // A coroutine that resumes late, as one does on a busy machine: the server has closed the connection by then.
-    private object Late : CoroutineDispatcher() {
-        private val thread = Executors.newSingleThreadExecutor { Thread(it, "late").apply { isDaemon = true } }
-        override fun dispatch(context: CoroutineContext, block: Runnable) {
-            thread.execute { Thread.sleep(50); block.run() }
-        }
+/** A coroutine that resumes late, as one does on a busy machine: the server has answered, or closed the connection, by then. */
+internal object Late : CoroutineDispatcher() {
+    private val thread = Executors.newSingleThreadExecutor { Thread(it, "late").apply { isDaemon = true } }
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        thread.execute { Thread.sleep(50); block.run() }
     }
+}
 
+class ClientClosedTest {
     @Test
     fun `a server that is not believed is a connection that failed`() = runBlocking(Late) {
         resourceScope {

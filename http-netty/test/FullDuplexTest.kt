@@ -46,8 +46,9 @@ class FullDuplexTest {
         assertEquals(first.size + rest.size, http(Request(POST, ["echo"], body = body)).body.toByteString().size)
     }
 
-    /** A body that never ends, and says when its sending was stopped. */
-    private fun endless(stopped: CompletableDeferred<Unit>) = Content(flow {
+    /** A body that never ends, and says when its sending began and when it was stopped. */
+    private fun endless(started: CompletableDeferred<Unit>, stopped: CompletableDeferred<Unit>) = Content(flow {
+        started.complete(Unit)
         try {
             while (true) {
                 emit(ByteString(ByteArray(1024)))
@@ -60,16 +61,22 @@ class FullDuplexTest {
 
     @Test
     fun `a request is stopped when its response is all here`() {
-        for (close in [false, true]) runBlocking(Dispatchers.Default) {
+        // On [Late] too, where the coroutine that sends resumes after an answer that does not wait for it.
+        for (dispatcher in listOf(Dispatchers.Default, Late)) for (close in [false, true]) runBlocking(dispatcher) {
             withTimeout(20.seconds) {
                 resourceScope {
+                    // The answer waits until the body has begun. One that comes before is right too, but then the body is
+                    // never collected, and has nothing that could say it was stopped.
+                    val started = CompletableDeferred<Unit>()
                     val server = nettyServer({ request ->
-                        if (request.path == ["early"]) Response(Status.ContentTooLarge, if (close) ["Connection" to "close"] else [], Content("no"))
-                        else Response(Status.Ok, body = Content("yes"))
+                        if (request.path == ["early"]) {
+                            started.await()
+                            Response(Status.ContentTooLarge, if (close) ["Connection" to "close"] else [], Content("no"))
+                        } else Response(Status.Ok, body = Content("yes"))
                     }, host = "127.0.0.1")
                     val http = nettyClient("http://127.0.0.1:${server.port}")
                     val stopped = CompletableDeferred<Unit>()
-                    val response = http(Request(POST, ["early"], body = endless(stopped)))
+                    val response = http(Request(POST, ["early"], body = endless(started, stopped)))
                     assertEquals(Status.ContentTooLarge, response.status)
                     stopped.await()
                     // The connection was in the middle of a request: the next one goes over another.
