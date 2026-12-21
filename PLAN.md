@@ -37,7 +37,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [ ] **`given` and `secured` on one endpoint.** Today a part next to a credential is written into the security: `oauth.with(version)`.
 - [ ] **A capture in a path prefix as a part of a security** (`/subscriptions/{id}/…`).
 - [ ] **`roundTrips` without `Either`.** It is the last `Either` in `http/src` (`Readings.kt`).
-- [ ] **A route inside `around { }` parses its captures twice** ([issue 15](issues/15-around-parses-twice.md)): about 490 ns for two UUIDs on Wasm. Splitting every route costs 88 B a request on the JVM. Undecided.
+- [x] **A route inside `around { }` parses its captures twice** ([issue 15](issues/15-around-parses-twice.md)). Closed as a documented cost: not parsing twice would cost every request 88 B on the JVM.
 - [ ] **Run-time checks that the FIR checker can make.** Three are known: a body or a capture of a path given to `with` or `given`, a stream that is carried out of its block, and `client(http)` on an endpoint with a stream inside a larger value.
 
 What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) under "Not built": a limit on the pool of the Netty client, `Forwarded` as a middleware, and the lifecycle hooks of a Workers-style platform.

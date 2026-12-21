@@ -1,5 +1,9 @@
 # 15. A route inside `around { }` parses its captures twice
 
+**Closed on 2026-12-21: option 1, a documented cost.** Splitting the match from the answer would save the second parse for a
+typed capture inside `around { }`, and cost every request 88 B on the JVM. The cost is in the documentation of
+`Route.around`. If it ever matters on Wasm, the prototype of option 4 is `15-around-parses-twice.diff`.
+
 ## Problem
 
 `Route.around` (`http/src/Middleware.kt`) runs the middleware only for a request that the route answers. To know that,
@@ -57,11 +61,11 @@ Two ways to weigh it:
    option 4.
 4. **Keep the match on the request.** Built as a prototype and measured; not in main. Below.
 
-Undecided. Option 4 removes the cost, but Simon is not yet confident in it.
+Option 4 removes the cost, but Simon is not confident in it.
 
 ## Option 4: the prototype (2026-12-20)
 
-`15-around-parses-twice.diff`, against e41527f (it conflicts with a later `init` in `Message.kt`). About 25 lines:
+`15-around-parses-twice.diff`, against e41527f (it applies again since issue 19). About 25 lines:
 
 ```kotlin
 // Request: not a part of equals, and a copy has none

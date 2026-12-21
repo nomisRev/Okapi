@@ -44,10 +44,13 @@ internal fun Operation.answers(request: Request): Boolean = request.method == me
  *
  * The middleware sees only the requests of this route. A request that no route answers is seen by none of them:
  * what is true of every request is a [Middleware] around [routes].
+ *
+ * To know that the request is this route's, its path is matched before the middleware runs, and again by the route. So a typed
+ * capture, such as `Path.uuid("id")`, is parsed twice in a route inside a middleware, and once in any other.
  */
 fun Route.around(middleware: (Operation) -> Middleware): Route {
-    // The route is asked only for a request that it answers, so it has an answer. It matches the path again, and parses
-    // a typed capture a second time: issues/15-around-parses-twice.md says why, and what that costs.
+    // The route is asked only for a request that it answers, so it has an answer. Why it matches the path again, and what
+    // that costs: issues/15-around-parses-twice.md.
     val route: HttpHandler = { request -> handle(request) ?: Response(Status.NotFound) }
     val wrapped = middleware(operation)(route)
     return Route(operation) { request -> if (operation.answers(request)) wrapped(request) else null }
