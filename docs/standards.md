@@ -17,7 +17,7 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | A case of 1xx, 204, 205 or 304 cannot be declared with a body | RFC 9110, 6.4.1 and 15.3.6 | `http/src/Output.kt` |
 | 405 says the methods that the path has in `Allow` | RFC 9110, 15.5.6 | `http/src/Router.kt` |
 | A header name compares without case | RFC 9110, 5.1 | `http/src/Headers.kt` |
-| CR, LF and NUL are stripped from a header | RFC 9110, 5.5 | `http/src/Headers.kt` |
+| A CR, an LF or a NUL in a header is refused by the runtime of an engine, and never makes another header | RFC 9110, 5.5 | H4 in `docs/engines.md`; `EngineContract` |
 | A header that is a list is cut at commas outside quotes | RFC 9110, 5.6.1 | `members` in `http/src/Part.kt` |
 | A request of HTTP/1.1 says its `Host` once | RFC 9112, 3.2 | `http-netty/src/Server.kt` |
 | A target in the absolute form (`GET http://host/x`) is read, and is the URL of the request: its scheme and its host are taken over those of the connection and of `Host` | RFC 9112, 3.2.2 and 3.3 | `requestOrNull` in `http/src/Engine.kt`; `http-fetch/src/Servers.kt` |

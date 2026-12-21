@@ -34,7 +34,7 @@ Generated inputs were tried first, with kotest-property: `checkAll(200, Arb.requ
 
 `awkwardCuts` and `a body arrives whole however it is cut in both directions`: one byte per chunk, odd sizes, empty chunks among others, only empty chunks, no chunks, and one chunk over 64 KiB. Each is sent with its length and without one (chunked), as a request and as a response.
 
-`a CR or an LF or a NUL anywhere in a header does not make another header`: CR, LF, CRLF, NUL and a blank line, at the start, the middle and the end of a value and of a name, in a request and in a response (issue 5).
+`a CR or an LF or a NUL in a header never makes another header` (rewritten by issue 19: refused, not stripped): CR, LF, CRLF, NUL and a blank line, at the start, the middle and the end of a value and of a name, in a request and in a response (issue 5).
 
 All of them pass on Netty, the in-memory `fetch` engine, Node and Deno.
 

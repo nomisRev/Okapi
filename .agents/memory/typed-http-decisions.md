@@ -32,6 +32,10 @@ The code shows each of these, and this note keeps who decided and why. All are f
   - The names `Headers` and `QueryParameters`, next to the part constructors `Header` and `Query`: "Agreed", after he saw that http4k has the same split. He had considered one `Query` for both.
   - The flat list stays after a benchmark that he asked for, with allocation and memory: "I'd like to have a strongly typed representation like http4s.. can you compare some solutions with a benchmark!" The results are in `experiments/headers/README.md`. Before it he said: "I find the flat list a bit odd though but both http4k and http4s do it.. So lets keep it." Neither of them uses a flat list of strings; both keep an object per header.
   - "We should always try to minimise these cost on the hot path."
+  - **Superseded on 2026-12-21 (issue 19)**, after a comparison with http4k, Ktor, Spring, Go and ASP.NET Core: `Headers` strips
+    nothing and `addUnsafe` is gone, the Netty client sends a body with `GET`, and `.` and `..` are segments. "let the
+    limitation live in the engine". A bearer token stays token68 on both sides: "follow Ktor/Spring here and refuse. RFC also
+    says to refuse". The three lines on the strip and `addUnsafe` below are how it was:
   - CR and LF in a header are stripped as http4k does, not refused: "I guess we'll do the same follow http4k behavior" (issue 5).
   - He trusts http4k and http4s "for strong engineering and correctness": compare them from their sources.
   - Engines add what their decoder read without the strip, through `Headers.Builder.addUnsafe`: kept for the hot path, after `addDecoded` got "it's a horrible name. Maybe `addStripped` and `addUnsafe` or something?". The stripping one stays plain `add` (my choice, from his two).

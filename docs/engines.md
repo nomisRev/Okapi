@@ -160,7 +160,7 @@ thread, on the JVM).
 | The handler throws before it returned a response. | `500` with no body. The connection goes on. | The exception. |
 | The handler throws a `CancellationException` while the exchange is not cancelled (a `withTimeout` of its own). | `500`. | An `IllegalStateException` with that cancellation as its cause. |
 | The handler answers with a 1xx, which is never a final response (RFC 9110, 15.2). | `500`. | An `IllegalStateException`. |
-| The handler answers with a header that its runtime refuses to send: on Netty, a value that starts with a space or a tab, or holds a control character or DEL. | `500`. | The runtime's exception: an `IllegalArgumentException` on Netty. |
+| The handler answers with a header that its runtime refuses to send: on Netty, a value that starts with a space or a tab, or holds a control character or DEL (H4). | `500`. | The runtime's exception: an `IllegalArgumentException` on Netty. |
 | The stream of the response throws after the head was sent. | A body that ends too soon: the connection is closed, and a client of this library fails with `ConnectionFailed`. The status was sent and cannot be taken back. | The exception. |
 | The stream of the response says a `length` and produces more or fewer bytes. | The same as a stream that throws. | An `IllegalStateException`. |
 | Writing to the connection fails. | Nothing: it is gone. | Nothing. The exchange is cancelled (S9). |
@@ -238,6 +238,7 @@ sees a client that went away (S9). The connection is not used again.
 | The request says nowhere to go, and neither does the engine. | `IllegalArgumentException` |
 | A request of `GET` or `HEAD` has a body, on `fetch` only: it cannot send one. | `IllegalArgumentException`, before anything is sent |
 | The path has a segment `.` or `..`, on `fetch` only: a URL removes them. | `IllegalArgumentException`, before anything is sent |
+| A header of the request cannot be sent (H4). | `IllegalArgumentException`, before anything is sent |
 | The stream of the request throws, or lies about its `length`. | That exception. The connection is closed. |
 
 `ConnectionFailed` is the one failure of a network. A status is never a failure of the engine: `500` is a
@@ -347,6 +348,12 @@ runtime writes a character from U+0000 to U+00FF as one byte and reads a byte ba
 `flushHeaders()` writes the head as UTF-8, so `nodeServer` sends it with an empty `Uint8Array` instead. What a runtime
 does with spaces at the ends of a value, a control character or a character above U+00FF is its own:
 `issues/18-header-value-ends-and-non-ascii.md` has what each one does.
+
+**H4. A header that cannot be sent is refused, and never makes another header.** `Headers` keeps a name and a value as
+they are given, and does not look for a CR, an LF or a NUL. The runtime does, whatever `http` does: a client's call fails
+with an `IllegalArgumentException` before anything is sent, and a handler's response becomes a 500 (S11). `fetch` trims a
+CR or an LF at the ends of a value instead of refusing it. An engine on a runtime that does not check must check itself:
+a CR and an LF end the line of a header on HTTP/1.1, and what follows is read as another one (RFC 9110, 5.5).
 
 ## 7. A request is complete
 
@@ -518,6 +525,7 @@ Node and Deno through `http-fetch-live`.
 | H1 | EC `the headers of the framing are the engine's`; ET `the headers of the framing are the same ones in any case` |
 | H2 | EC `a header that is sent twice arrives with both of its values` |
 | H3 | EC `a header value of Latin-1 arrives as it was sent` |
+| H4 | EC `a CR or an LF or a NUL in a header never makes another header`; NS `a header value that Netty refuses is answered with 500` |
 | R1 | ET `an origin is a scheme and a host and a port`, `a text that is not an origin is told what an origin is` |
 | R2 | EC `a handler is told where its request was sent`; NS `a request of HTTP 1_1 names its host once and the handler is told which`; ET `the origin of a request that arrived is the scheme of its connection and the host that it named` |
 | R3 | SC `a request that says where it goes is sent there and not where its client was told`; NS `a client that was given no origin sends each request where it says and refuses one that does not say`; FE `a request that does not say where it goes is sent to the page or is refused` |

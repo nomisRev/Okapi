@@ -17,7 +17,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **`Method` is an open set** ([issue 1](issues/1-method-is-open.md), small).
 - [x] **`MediaType` instead of strings** ([issue 2](issues/2-media-type.md), medium).
 - [x] **A `Headers` type** ([issue 3](issues/3-headers.md), large). It changes `Security.kt` and `Part.kt`.
-- [x] **CR, LF and NUL are stripped from a header when it is made** ([issue 5](issues/5-header-validation.md), small), as http4k does.
+- [x] **CR, LF and NUL are stripped from a header when it is made** ([issue 5](issues/5-header-validation.md), small), as http4k does. Undone by issue 19: the runtime of the engine refuses them.
 - [x] **Awkward inputs in the contract of the engines** ([issue 6](issues/6-engine-laws.md), small): tables of requests, responses, cuts of a body and bad characters in headers, which every engine runs.
 - [x] **`HEAD` for every `GET`, and `405 Method Not Allowed` with `Allow`** ([issue 10](issues/10-head-and-405.md), small).
 - [x] **The scopes of an endpoint are dropped by an authentication that does not take them** ([issue 7](issues/7-oauth-scopes-dropped.md), small). A token without the scope is let in.

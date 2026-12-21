@@ -114,7 +114,7 @@ object Flat : Candidate<Headers>("flat", "flat List<String> (http.Headers)") {
     override fun hold(wire: HttpHeaders, count: Int): Any = arrayOfNulls<Holder>(count).apply { for (i in indices) this[i] = Holder(copy(wire)) }
     override fun copy(wire: HttpHeaders): Headers {
         val headers = Headers.Builder(wire.size())
-        for (field in wire.iteratorCharSequence()) headers.addUnsafe(field.key.toString(), field.value.toString())
+        for (field in wire.iteratorCharSequence()) headers.add(field.key.toString(), field.value.toString())
         return headers.build()
     }
     override fun lookup(headers: Headers) = score(headers[CT], headers.all(ACCEPT), headers[AUTH], MISSING in headers)

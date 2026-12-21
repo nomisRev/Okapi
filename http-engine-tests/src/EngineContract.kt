@@ -716,51 +716,43 @@ abstract class EngineContract {
     }
 
     @Test
-    fun `a CR or an LF in a header does not make another header`() = live {
-        val seen = CompletableDeferred<Headers>()
+    fun `a CR or an LF or a NUL in a header never makes another header`() = live {
+        // `Headers` keeps them, and the runtime of the engine refuses them: `IllegalArgumentException` from the client, and 500
+        // from the server. `fetch` trims a CR or an LF at the ends of a value instead (Fetch, "normalize"), which is no other
+        // header either (H4).
+        val values = ArrayList<Pair<String, String>>()
+        val refused = ArrayList<Pair<String, String>>()
+        for (cut in ["\r", "\n", "\r\n", "\u0000", "\r\n\r\n"]) {
+            values += "X-Value" to cut + "X-Injected: 1"
+            values += "X-Value" to "a$cut"
+            refused += "X-Value" to "a${cut}X-Injected: 1"
+            for (name in [cut + "X-Name", "X-${cut}Name", "X-Name$cut", "X-Name: a${cut}X-Injected"]) refused += name to "1"
+        }
+        fun clean(headers: Headers, of: String) = headers.forEach { name, value ->
+            assertTrue(!Headers.sameName(name, "X-Injected"), of)
+            assertTrue((name + value).none { it == '\r' || it == '\n' || it == '\u0000' }, of)
+        }
+        var field = values.first()
+        var seen = Headers.Empty
         served({ request ->
-            seen.complete(request.headers)
-            Response(Status.Ok, ["Location" to "/x\r\nX-Injected: response"])
-        }) { http ->
-            val response = http(Request(GET, listOf("x"), headers = ["X-Next" to "a\r\nX-Injected: request"]))
-            assertEquals(Status.Ok, response.status)
-            assertEquals(listOf("/xX-Injected: response"), response.headers.all("location"))
-            assertEquals(emptyList(), response.headers.all("x-injected"))
+            seen = request.headers
+            Response(Status.Ok, if (request.path.single() == "response") Headers.of(field) else Headers.Empty, Content("ok"))
+        }, context = CoroutineExceptionHandler { _, _ -> }) { http ->
+            for (each in values + refused) {
+                field = each
+                val shown = "$each".map { if (it < ' ') "<${it.code}>" else "$it" }.joinToString("")
+                val response = http(Request(GET, ["response"]))
+                clean(response.headers, "$shown in the response")
+                if (response.status != Status.InternalServerError) assertTrue(each in values, "$shown is refused by the server")
+                seen = Headers.Empty
+                try {
+                    http(Request(GET, ["request"], headers = Headers.of(each)))
+                    assertTrue(each in values, "$shown is refused by the client")
+                } catch (_: IllegalArgumentException) {
+                }
+                clean(seen, "$shown in the request")
+            }
         }
-        val request = seen.await()
-        assertEquals(listOf("aX-Injected: request"), request.all("x-next"))
-        assertEquals(emptyList(), request.all("x-injected"))
-    }
-
-    @Test
-    fun `a CR or an LF or a NUL anywhere in a header does not make another header`() = live {
-        // Each of them, and a blank line, at the start, in the middle and at the end of a value and of a name. The
-        // header that each case would make is `X-Injected`; what is left of the field must be all that arrives.
-        val bad = ["\r", "\n", "\r\n", "\u0000", "\r\n\r\n"]
-        val fields = ArrayList<Pair<String, String>>()
-        val expected = ArrayList<Pair<String, String>>()
-        for ((i, cut) in bad.withIndex()) for (at in 0..2) {
-            val value = "ab".substring(0, at) + cut + "X-Injected: $i" + "ab".substring(at)
-            fields += "X-Value-$i-$at" to value
-            expected += "X-Value-$i-$at" to value.filterNot { it == '\r' || it == '\n' || it == '\u0000' }
-            val name = "X-Name-$i-$at"
-            val split = at * name.length / 2
-            fields += name.substring(0, split) + cut + name.substring(split) to "v"
-            expected += name to "v"
-        }
-        val headers = Headers.of(*fields.toTypedArray())
-        val seen = CompletableDeferred<Headers>()
-        served({ request ->
-            seen.complete(request.headers)
-            Response(Status.Ok, headers)
-        }) { http ->
-            val response = http(Request(GET, ["x"], headers = headers))
-            for ((name, value) in expected) assertEquals(listOf(value), response.headers.all(name), "$name in the response")
-            assertEquals(emptyList(), response.headers.all("x-injected"), "the response")
-        }
-        val request = seen.await()
-        for ((name, value) in expected) assertEquals(listOf(value), request.all(name), "$name in the request")
-        assertEquals(emptyList(), request.all("x-injected"), "the request")
     }
 
     @Test

@@ -143,7 +143,7 @@ class NettyServerTest {
     fun `a header value that Netty refuses is answered with 500`() = live {
         // A space at the start, a control character and DEL: Netty refuses each when it is added. Nothing is sent yet, so
         // the response is a 500, as Ktor and Spring answer on Netty, and not a connection that ends (issue 18).
-        for (value in listOf(" a", "\ta", "a\u0001b", "a\u000Bb", "a\u007Fb")) {
+        for (value in listOf(" a", "\ta", "a\u0001b", "a\u000Bb", "a\u007Fb", "a\r\nb", "a\u0000b", "a\n")) {
             val writing: HttpHandler = { Response(Status.Ok, ["X" to value], Content("ok")) }
             val answer = exchange(writing, "GET /x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
             assertTrue(answer.startsWith("HTTP/1.1 500 Internal Server Error"), "${value.map { it.code }}: $answer")

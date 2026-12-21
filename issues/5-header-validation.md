@@ -1,5 +1,8 @@
 # 5. Header names and values are checked when they are made
 
+**Undone on 2026-12-21 (issue 19).** `Headers` keeps what it is given, `Builder.addUnsafe` is gone, and the runtime of the
+engine refuses a CR, an LF or a NUL (H4 in `docs/engines.md`). The rest of this page is how it was.
+
 ## Problem
 
 A header is a line of text on HTTP/1.1: `Name: value\r\n`, and an empty line ends the headers. A name or a value that holds a CR or an LF therefore ends its line early, and what follows is read as another header, or as the body:

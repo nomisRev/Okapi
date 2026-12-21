@@ -44,13 +44,16 @@ internal fun newPairs(): JsAny = js("[]")
 
 internal fun addPair(pairs: JsAny, name: String, value: String): Unit = js("void pairs.push([name, value])")
 
+/** The runtime checks each name and each value, and throws a `TypeError` for one that cannot be sent. */
+internal fun newHeaders(pairs: JsAny): JsAny = js("new Headers(pairs)")
+
 private fun flatPairs(headers: JsAny): JsArray<JsString> = js("Array.from(headers).flat()")
 
 /** The entries of a `Headers`: a name that came twice is here once, with its values after each other and a comma between them. */
 internal fun fieldsOf(headers: JsAny): Headers {
     val flat = flatPairs(headers)
     val fields = Headers.Builder(flat.length / 2)
-    for (i in 0 until flat.length / 2) fields.addUnsafe(flat[i * 2].toString(), flat[i * 2 + 1].toString())
+    for (i in 0 until flat.length / 2) fields.add(flat[i * 2].toString(), flat[i * 2 + 1].toString())
     return fields.build()
 }
 

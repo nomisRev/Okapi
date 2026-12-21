@@ -83,8 +83,14 @@ private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): 
     // `fetch` throws a `TypeError` for one. Another engine sends it: RFC 9110, 9.3.1 and 9.3.2, says that a client SHOULD NOT, and some servers ask for it.
     require(!request.method.bodiless || request.body.empty) { "A request of ${request.method} cannot have a body here: `fetch` does not send one." }
     val controller = newAbortController()
-    val headers = newPairs()
-    request.headers.forEach { name, value -> if (!framing(name)) addPair(headers, name, value) }
+    val pairs = newPairs()
+    request.headers.forEach { name, value -> if (!framing(name)) addPair(pairs, name, value) }
+    // Made here and not by `fetch`, whose `TypeError` for a header is the one of a connection that failed.
+    val headers = try {
+        newHeaders(pairs)
+    } catch (e: Throwable) {
+        throw IllegalArgumentException("The runtime refuses a header of the request: ${e.message}", e)
+    }
     // Full duplex: the request is sent while the response arrives, so that a server can answer with the stream of the request.
     // The sending is not a child of the call, which would wait for it. It ends with the response instead (C2).
     val sending = Job()
