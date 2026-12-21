@@ -97,24 +97,50 @@ private const val DROPPED_AT_MOST = 1L shl 20
  *
  * With [tls] the server speaks only `https`, as the [Certificate] says it is, and the origins of its requests say so.
  *
- * Netty is configured with its own types, and has its own defaults. [bootstrap], [ssl] and [decoder] are called once, before the
- * server listens, and [pipeline] for each connection. What a handler can rely on (`docs/engines.md`) holds for as long as they leave it alone.
+ * ### A client that takes long
  *
- * A client may take for ever, unless [headTimeout] and [idleTimeout] say otherwise. A server that the internet reaches needs
- * them, or a proxy in front that has such limits. How long a handler takes is not limited by either: use `withTimeout`.
+ * By default a client may take for ever, as in Netty itself. A server that the internet reaches needs [headTimeout] and
+ * [idleTimeout], or a proxy in front that has such limits.
+ *
+ * | The client | Ended by | It is told |
+ * |---|---|---|
+ * | sends nothing after it connected | [headTimeout] or [idleTimeout] | nothing; 408 over TLS, once the handshake is done |
+ * | sends a head, and never its end | [headTimeout], however it goes on; [idleTimeout], when it stops | 408 |
+ * | sends no other request after a response | [idleTimeout] | nothing |
+ * | stops in a body that the handler was not called for yet: its length is said, and is 64 KiB at most | [idleTimeout] | 408 |
+ * | stops in a body that the handler reads | [idleTimeout] | nothing: the connection ends, and the handler is cancelled |
+ * | stops reading a response | [idleTimeout], up to a quarter later than it says | nothing: the connection ends, and the exchange is cancelled |
+ *
+ * Never ended by either: a handler that is slow, a response that is quiet, as a stream of events is, and a client that is
+ * slow but goes on. So a client that sends a body, or reads a response, a few bytes at a time holds its connection for as long as it likes:
+ * a limit for that is one of a proxy. How long a handler may take is `withTimeout` in it.
+ *
+ * Netty's own `ReadTimeoutHandler` and `IdleStateHandler`, put in [pipeline], do not do this. They see bytes and not requests, so they also
+ * end a client that is silent because it waits for the handler.
+ *
+ * ### The configuration of Netty
+ *
+ * Netty is configured with its own types, and has its own defaults. [bootstrap], [ssl] and [decoder] are called once, before the
+ * server listens, and [pipeline] for each connection, on its thread. What a handler can rely on (`docs/engines.md`) holds for as long as they
+ * leave the handlers of the engine as they are.
  *
  * @param port `null` for any port that is free: [Server.port] says which.
- * @param headTimeout how long the head of a request may take, from its first byte, or from the start of the connection for the first one.
- *   Then the client is told 408, and the connection is closed.
- * @param idleTimeout how long the server waits for a client that does nothing: between two requests, for more of a body that the
- *   handler reads, and for the client to take more of a response. Then the connection is closed. A handler that is slow, and a
- *   response that is quiet, are not cut: there the client waits for the server.
- * @param bootstrap options of the sockets, or an event loop group or a channel of your own. A group that is given is not shut down
- *   with the server. `AUTO_READ` and the `childHandler` are the engine's, and are set after this.
- * @param ssl the TLS of the server, after the certificate of [tls]: `{ trustManager(ca).clientAuth(ClientAuth.REQUIRE) }`. It needs [tls].
- * @param decoder the limits of the parser: `{ setMaxHeaderSize(32 * 1024) }`.
+ * @param headTimeout how long the head of a request may take in all, from its first byte, or from the start of the connection for the
+ *   first one: a TLS handshake is a part of that. The time between two requests is not, and neither is the body.
+ * @param idleTimeout how long the server waits for a client that does nothing, while it is the client's turn: between two requests, for more
+ *   of a body that the handler reads, and to take more of a response. It is not a limit on a whole request or response. Behind a proxy or a load
+ *   balancer it is longer than theirs, or the server can close a connection as they send a request on it.
+ * @param bootstrap options of the sockets, or an event loop group or a channel of your own. A channel of another transport needs the
+ *   group of that transport. A group that is given is not shut down with the server: that is for who made it.
+ *   `AUTO_READ` and the `childHandler` are the engine's: they are set after this, over yours.
+ * @param ssl the TLS of the server, after the certificate of [tls]: `{ trustManager(ca).clientAuth(ClientAuth.REQUIRE) }`. Without [tls]
+ *   it is an [IllegalArgumentException], and not a server without TLS. The engine speaks HTTP/1.1 only, so do not offer `h2` with ALPN.
+ * @param decoder the limits of the parser: `{ setMaxHeaderSize(32 * 1024) }`. Past them the client is told 414 or 431. It has no limit for a body.
  * @param pipeline the handlers of a connection, called when the engine has added its own: `tls`, with [tls], then `codec`, `continue`
- *   and `http`. `http` takes every message, so a handler of yours comes before it: `{ addBefore("http", "mine", Mine()) }`.
+ *   and `http`. `http` takes every message, so a handler of yours comes before it, and one that is added last sees nothing:
+ *   `{ addBefore("http", "mine", Mine()) }`. It has to pass on the reads and the messages one by one, as they come:
+ *   with an `HttpObjectAggregator` a request that has a body is never answered.
+ * @throws IllegalArgumentException when a timeout is not more than zero, or [ssl] comes without [tls].
  */
 suspend fun ResourceScope.nettyServer(
     handler: HttpHandler,

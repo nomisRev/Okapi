@@ -498,12 +498,18 @@ because it waits for the handler. That is why these two are parameters:
 
 | | Counts | Does not count | Then |
 |---|---|---|---|
-| `headTimeout` | from the first byte of a head, or the start of a connection, to the end of the head | the time between two requests; a body | `408`, or nothing to a client that sent nothing, and the connection is closed |
+| `headTimeout` | from the first byte of a head, or the start of a connection, to the end of the head | the time between two requests; a body | `408`, or nothing to a client that sent nothing, and the connection is closed. Over TLS the handshake is something: a client that says nothing after it gets a `408` |
 | `idleTimeout` | the time in which a client does nothing while the server waits for it: between requests, for a body that the handler reads, to take a response | a slow handler; a quiet response; a slow client that goes on | the connection is closed, after `408` when a request was begun and the handler not called |
 
 `idleTimeout` looks four times in its length, so a client that stops reading a response is closed up to a quarter later than it says.
 A client that sends a body, or takes a response, a few bytes at a time is not cut by either. A handler, and a call of a client, take
 `withTimeout`.
+
+**On Node, `requestTimeout: 0` turns off `headersTimeout` too**, because the default of that is the smaller of 60 s and
+`requestTimeout`. For long uploads give both: `{ requestTimeout: 0, headersTimeout: 60000 }`. A `headersTimeout` that is more than
+a `requestTimeout` is refused by Node. Node's `server.timeout` knows bytes and not exchanges, like Netty's handlers.
+
+The KDoc of each function says what each setting does at its edges. What other servers do is in `issues/21-timeouts.md`.
 
 ## 9. Writing an engine
 

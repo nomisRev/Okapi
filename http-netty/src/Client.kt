@@ -73,8 +73,8 @@ import kotlinx.io.bytestring.ByteString
  * `nettyClient("http://localhost:8080")`. Without either the request is refused with an [IllegalArgumentException].
  * The connections of an origin are kept for its next requests.
  *
- * A request is all sent before its response is handed over. A server that answers sooner is believed,
- * and what was not sent of the request is not sent.
+ * A response is handed over when its head arrives, and the request goes on while it is read. What was not sent of the
+ * request when the response is all here is not sent, and that connection is closed.
  *
  * A response of which the body is a stream holds its connection. The connection is free again when the collection of the stream ends:
  * at the end of the body it is kept for the next request, and when the collection is cancelled or fails it is closed.
@@ -84,15 +84,23 @@ import kotlinx.io.bytestring.ByteString
  * that the JVM trusts or by one of [trust]: certificates of CAs, PEM, that are trusted besides the JVM's.
  * A server that is not believed is [ConnectionFailed], as one that does not answer.
  *
- * Netty is configured with its own types, and has its own defaults. [bootstrap], [ssl] and [decoder] are called once, before the
- * first request, and [pipeline] for each connection. How long a call may take is `withTimeout` around it.
+ * Only two things are limited in time, and by Netty: connecting, 30 seconds, and the TLS handshake, 10 seconds. A server that never
+ * answers is waited for. How long a call may take is `withTimeout` around it, and the connection of a call that is cancelled is closed.
+ *
+ * Netty is configured with its own types, and has its own defaults. [bootstrap], [ssl] and [decoder] are called once, when the client
+ * is made, and [pipeline] for each connection, on its thread.
  *
  * @param bootstrap options of the sockets, `{ option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 2_000) }`, or an event loop group or a
- *   channel of your own. A group that is given is not shut down with the client. `AUTO_READ` and the `handler` are the engine's, and are set after this.
+ *   channel of your own. A channel of another transport needs the group of that transport. A group that is given is not shut down with
+ *   the client: that is for who made it. `AUTO_READ` and the `handler` are the engine's: they are set after this, over yours.
  * @param ssl what the client does over TLS, after [trust]. A certificate of the client: `{ keyManager(chain, key) }`.
- * @param decoder the limits of the parser: `{ setMaxHeaderSize(32 * 1024) }`.
+ *   A `trustManager` here takes the place of [trust] and of the CAs of the JVM, and `endpointIdentificationAlgorithm(null)` ends the
+ *   check of the host name. The engine speaks HTTP/1.1 only, so do not offer `h2` with ALPN.
+ * @param decoder the limits of the parser: `{ setMaxHeaderSize(32 * 1024) }`. A response past them is [ConnectionFailed].
  * @param pipeline the handlers of a connection, called when the engine has added its own: `tls`, for `https`, then `codec` and `http`.
- *   `http` takes every message, so a handler of yours comes before it: `{ addBefore("http", "mine", Mine()) }`.
+ *   `http` takes every message, so a handler of yours comes before it, and one that is added last sees nothing:
+ *   `{ addBefore("http", "mine", Mine()) }`. It has to pass on the reads and the messages one by one, as they come: no `HttpObjectAggregator`.
+ *   A `ReadTimeoutHandler` ends a connection that waits for its next request too, and a response that is quiet.
  */
 suspend fun ResourceScope.nettyClient(
     origin: String? = null,

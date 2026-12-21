@@ -159,13 +159,29 @@ private fun closeConnections(server: JsAny): Unit = js("void server.closeAllConn
  * The request is still one that the runtime read first: see [fetchHandler] for what that takes away.
  * With [tls] the server is one of `node:https`: it speaks only `https`, as the [Certificate] says it is.
  *
- * Node has limits of its own for a client that takes long, and they hold here: 60 seconds for the head of a request, **5 minutes for
- * a whole request, an upload that goes on included**, and 5 seconds between two requests. [options] changes them.
+ * ### A client that takes long
+ *
+ * Node has limits of its own, and they hold here. They are on by default, and [options] changes them:
+ *
+ * | Setting of Node | By default | Then |
+ * |---|---|---|
+ * | `headersTimeout`: the head of a request | 60 seconds, and never more than `requestTimeout` | 408, and the connection is closed |
+ * | `requestTimeout`: a whole request, **an upload that goes on included** | 5 minutes | the same |
+ * | `keepAliveTimeout`: between two requests | 5 seconds on Node 22; 65 in the alpha of Node 27 | the connection is closed |
+ *
+ * Node looks every 30 seconds (`connectionsCheckingInterval`), so a 408 can be that much later. It has no limit for a client that does not read its response.
+ *
+ * For uploads that take longer than 5 minutes, give both: `js("({ requestTimeout: 0, headersTimeout: 60000 })")`.
+ * `requestTimeout: 0` alone turns the limit of the head off too.
+ *
+ * `timeout`, or `setTimeout` on the server, is another thing: it sees bytes and not requests, so it also ends a client that
+ * waits for a slow handler, or for the next event of a stream that is quiet. Leave it off, as it is by default.
  *
  * @param port `null` for any port that is free: [Server.port] says which.
- * @param options what `http.createServer` takes, or `https.createServer` with [tls], as Node documents it: `js("({ requestTimeout: 0 })")`.
- *   The `cert` and the `key` are those of [tls].
- * @param configure called with the `http.Server` before it listens, for what is not an option: `maxConnections`, or an event.
+ * @param options what `http.createServer` takes, or `https.createServer` with [tls], as Node documents it. Node reads it, and not this library:
+ *   a name that Node does not know does nothing, and nobody says so. With [tls] its `cert` and `key` are those of [tls], over yours.
+ * @param configure called once with the `http.Server`, before it listens, for what is not an option: `maxConnections`, or an event.
+ *   A listener of `request` that is added here is called besides the one of this function, for the same request: it must not answer.
  */
 suspend fun ResourceScope.nodeServer(
     handler: HttpHandler,
@@ -226,9 +242,12 @@ private fun shutdown(server: JsAny): Promise<JsAny?> = js("server.shutdown()")
  * Deno lets in a request of HTTP/1.1 that names none, and that one has no origin.
  * With [tls] the server speaks only `https`, as the [Certificate] says it is.
  *
- * Deno has no limit for a client that takes long, and no option for one: a server that the internet reaches needs a proxy in front.
+ * Deno has no limit for a client that takes long, and no option for one: a client that sends nothing, or half a request, holds its
+ * connection for as long as it likes. A server that the internet reaches needs a proxy in front.
  *
- * @param options what `Deno.serve` takes, as Deno documents it: `js("({ tcpBacklog: 1024 })")`. The port, the host and the certificate are those of this function.
+ * @param options what `Deno.serve` takes, as Deno documents it: `js("({ tcpBacklog: 1024 })")`. Deno reads it, and not this library: a name that
+ *   Deno does not know does nothing. The port and the host are those of this function, over yours, and so is the certificate with [tls].
+ *   A `signal` that aborts stops the server before its scope ends. With `automaticCompression` a response is not the bytes and the headers that the handler gave.
  */
 suspend fun ResourceScope.denoServer(
     handler: HttpHandler,
