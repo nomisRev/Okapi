@@ -4,6 +4,9 @@
 except write down our findings / thoughts/ open questions". Nothing is built, and `experiments/cloudflare-worker` stays
 a probe.
 
+**2026-12-21:** [issue 22](22-http-cloudflare.md) proposes a module, `http-cloudflare`, and answers open questions 1, 5, 6, 7 and 9 below, as far as workerd
+on a laptop can. It waits for Simon's answer.
+
 ## Problem
 
 A Worker is a function that Cloudflare calls with three values:

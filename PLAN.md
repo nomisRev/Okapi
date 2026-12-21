@@ -65,7 +65,7 @@ Decided for later. None of these starts without a new decision.
 
 - One compiler plugin in place of KSP plus the checker.
 - A benchmark of io_uring through Panama against Netty.
-- **Cloudflare Workers: `env`, `ctx` and the edge of the app** ([issue 9](issues/9-workers-env-and-ctx.md)). Findings and open questions only. `experiments/cloudflare-worker` runs `http` in workerd today, without `env` and `ctx`.
+- **Cloudflare Workers: `env`, `ctx` and the edge of the app** ([issue 9](issues/9-workers-env-and-ctx.md)). Findings and open questions only. `experiments/cloudflare-worker` runs `http` in workerd today, without `env` and `ctx`. A module for it, `http-cloudflare`, with D1, KV, R2, queues and the rest, is proposed in [issue 22](issues/22-http-cloudflare.md), and waits for an answer.
 - The drafts in `upstream-issues/`: they wait for a review, and nothing is filed before it.
 
 ## Domain types without allocation
