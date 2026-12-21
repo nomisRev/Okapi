@@ -22,6 +22,7 @@ import http.routes
 import http.server
 import http.text
 import kotlin.js.Promise
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.serialization.Serializable
@@ -64,5 +65,14 @@ private val handle = fetchHandler(GlobalScope, app)
 /** What the Worker's `fetch` calls: a `Request` in, a promise of a `Response` out. */
 @JsExport
 fun serve(request: JsAny): Promise<JsAny?> = handle(request)
+
+// The same routes on the dispatcher of probes.kt.
+private val handleSameTurn = fetchHandler(CoroutineScope(SameTurn), app)
+
+@JsExport
+fun serveSameTurn(request: JsAny): Promise<JsAny?> = handleSameTurn(request)
+
+@JsExport
+fun serveOfRequest(request: JsAny, keep: Boolean): Promise<JsAny?> = ofRequest(app, request, keep)
 
 fun main() {}

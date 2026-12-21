@@ -250,12 +250,13 @@ isolates and the upload itself need an account. The rules above do not.
 
 workerd has `process.nextTick`, so `Dispatchers.Default` is the `NodeDispatcher` of kotlinx-coroutines 1.11.0. All requests
 share its one queue. It runs the queue in the turn that enqueued, and after 16 steps it goes on in a `setTimeout(0)`
-(`MessageQueue.yieldEvery`). The probes below fit this explanation, which was not observed directly: that timer belongs
-to the request that was running, it is dropped when that request ends, and the queue then never runs again.
+(`MessageQueue.yieldEvery`). That timer belongs to the request that was running, it is dropped when that request ends,
+and the queue then never runs again. Counted in `worker.mjs`, which wraps `setTimeout`: in the stuck isolate of the third
+row 374 timers of 0 ms were set and 373 ran, and in the fourth row one was set and none ran.
 
 | Probe (Kotlin, `fetchHandler(GlobalScope, …)`) | Result |
 |---|---|
-| Two requests take one `Mutex` | The one that waits is cancelled as hung. The lock then stays held: every later request that takes it is cancelled. Why it stays held was not examined. |
+| Two requests take one `Mutex` | The one that waits is cancelled as hung. The lock then stays held: every later request that takes it is cancelled. The log shows that the request that was given up still gets the lock when the holder unlocks, and then never ends. What fits, and was not observed: it resumed in the holder's turn, so the timer of its `delay` is the holder's, and goes with it. |
 | One request of 3000 `yield()`, with 6 that call `fetchClient` and 6 that `delay` | all answered |
 | Two requests of 3000 `yield()`, with the same 12 | The 6 that call `fetchClient` and one of the two are cancelled as hung. Afterwards every request that suspends through the dispatcher is cancelled, until the isolate is replaced. Twice out of two runs. |
 | `GlobalScope.launch { repeat(40) { yield() } }` with no `waitUntil` | It never finishes, and afterwards every request that suspends through the dispatcher is cancelled. |
@@ -263,11 +264,57 @@ to the request that was running, it is dropped when that request ends, and the q
 A handler that does not suspend, and one that only waits in `delay`, still answered in a stuck isolate: neither goes through the queue.
 The runs of 2026-12-20 passed because no request took more than 16 steps in one turn.
 
+A request that the runtime gives up is neither resumed nor cancelled: its coroutine stays where it was, no `finally` runs,
+and what it holds stays held.
+
+### What makes them work
+
+Three measures, each probed alone and together (`probes.kt`, and `worker.mjs` for `/js/fresh?timers=…&dispatcher=…&keep=…`,
+which starts a new Kotlin runtime in the same isolate). All three are needed:
+
+| Measure | What it repairs | What shows that it is needed |
+|---|---|---|
+| **The queue of a dispatcher never waits for a timer.** Either `setTimeout(…, 0)` runs as a microtask, which repairs `Dispatchers.Default` itself, or the requests run on a dispatcher that drains in the turn that enqueued (`SameTurn`). | The two requests of 3000 `yield()`, the work left with no `waitUntil`, and 400 mixed requests: all answered. As it is today, 239 of those 400 were cancelled. | With the two measures below and timers as they are, work left on `Dispatchers.Default` still sticks its queue: a later `withContext(Dispatchers.Default)` got no answer in 5 s. |
+| **A dispatcher for each request, whose steps run in turns of that request** (`OfRequest`). It is woken through a promise that the request made: the runtime runs what follows a promise in the request that made it, whoever settles it. | A step that another request asks for, by releasing a lock, runs as the request that waits, so what it opens is its own. | On one `SameTurn` for all requests, two requests on one `Mutex` fail as on `Dispatchers.Default`. |
+| **A timer of its own for each request, for as long as its exchange runs.** The runtime calls a request hung when nothing of its own is pending. | A request that waits for another is left alone. | `OfRequest` without it: the one that waits is cancelled as hung, and the lock stays held. With a timer only until the response is there: requests that wait in the middle of a streamed body are cancelled. `ctx.waitUntil` of a promise in its place: cancelled (JavaScript). |
+
+With all three, every case answered, and the same requests answered one at a time afterwards:
+
+- two requests on one `Mutex` held over a timer, and two and five on one held over a call with `fetchClient`: each had the lock in turn;
+- three streamed responses that take the lock in the middle of the body;
+- the holder of the lock leaves while it writes its body: the runtime aborts its signal, the exchange is cancelled,
+  the lock is released and the two that waited got it;
+- two requests of 3000 `yield()` with 12 others, and `Dispatchers.Default` used inside requests after work was left on it;
+- 4 streamed responses, 4 uploads of 3 MB in chunks and 6 calls at once, and 6 clients that leave in the middle;
+- 400 mixed requests, 20 at a time; and 10 rounds of 20 requests, 14 of them on the one lock and 2 of those with a
+  client that leaves: 140 took the lock, 20 were cancelled, none was called hung.
+
+What these measures do not repair, and what they cost:
+
+- **A request that the runtime drops while it holds a lock keeps it for good.** Locally that no longer happens. On
+  Cloudflare a request can be dropped for its CPU limit, and "when the client disconnects or the response is complete,
+  tasks associated with that request may be canceled" (limits page, read on 2026-12-21). The signal of the request is aborted when the client
+  disconnects, from compatibility date 2026-11-17 (request page), and an abort cancels the exchange, which unlocks.
+  Whether that abort always comes first is not something the local runtime shows: here a client that left before the
+  response, or while nothing was written, was not noticed at all, and its request ran to its end.
+- **A request that really hangs is no longer told so.** With a timer of its own it waits until its client leaves, where
+  the runtime would have answered 500 at once.
+- **An object of I/O still belongs to its request.** A stream, or a call in flight, of one request cannot be used by
+  another, with any dispatcher.
+- **The timer in place of `ctx.waitUntil`, and the changed `setTimeout`, are workarounds.** The first rests on how the
+  runtime decides that a request hangs. The second changes a global, or one entry of the imports that kotlinx-coroutines
+  generates (`kotlinx.coroutines.setTimeout_$external_fun`), which is a name of theirs.
+
+The other way out is **a Kotlin runtime for each request**: a new instance of the module, so no queue, lock or global is
+shared. Measured in the same isolate: 500 instances started in 0.48 to 0.59 s, and 500 started and asked for `/health`
+in 0.59 to 0.77 s, so about 1 ms a request on this machine, for a module of 2.05 MB. Nothing then lives from one request
+to the next: no cache of keys, and the app is built for every request.
+
 What follows for any design of a Worker edge:
 
-- **A request needs a dispatcher of its own**, whose queue never waits for a timer of another request. `Dispatchers.Default` cannot carry the requests of a Worker.
-- **No request may wait for another.** A `Mutex`, a `Deferred` or a `Channel` that requests share makes one of them hang in the eyes of the runtime. `Jwks` of `http-jwt` takes a `Mutex` while the keys are read for the first time (`http-jwt/src/Jwks.kt`), so two first requests at once would meet this. Not run.
-- **Work that outlives the response has to be given to `ctx.waitUntil`**, or it is dropped, and with more than 16 steps it takes the queue with it.
+- **The edge has to give every request a dispatcher of its own**, and keep the queue of `Dispatchers.Default` from waiting for a timer. `Dispatchers.Default` cannot carry the requests of a Worker.
+- **What requests share should not make one wait for another.** With the measures above a `Mutex` that requests share works locally, but a request that Cloudflare drops takes the lock with it. `Jwks` of `http-jwt` takes a `Mutex` while the keys are read for the first time (`http-jwt/src/Jwks.kt`). Not run with `Jwks` itself.
+- **Work that outlives the response has to be given to `ctx.waitUntil`**, or it is dropped.
 
 ## Open questions
 
@@ -283,10 +330,14 @@ What follows for any design of a Worker edge:
 6. **An I/O object used by a request that did not make it.** Answered on 2026-12-21: it fails in local workerd as the
    documentation says. See "What the local runtime enforces".
 7. **The dispatcher on Wasm** (issue 11, item 7): all requests share one queue. Answered on 2026-12-21: it fails in local
-   workerd once a request takes more than 16 steps in a turn, and it can leave the isolate stuck. Open: the dispatcher
-   that a Worker edge gives each request.
+   workerd once a request takes more than 16 steps in a turn, and it can leave the isolate stuck. A dispatcher for
+   each request, a timer for each request and a queue that never waits for a timer repair it locally: see "What makes
+   them work". Open: whether to build on these three, or on a Kotlin runtime for each request.
 8. **The entry `worker.mjs`:** documented, made by a template, or made by the toolchain.
 9. **Types for bindings** (KV, D1, R2, queues): the user's external interfaces, or an `http-cloudflare` module.
 10. **Deploying for real:** nothing was deployed. Before anyone relies on these results, deploy once to an account.
     The limits and the version of V8 are then those of Cloudflare and not of the local workerd. The rules about
     requests are enforced by the local workerd too (2026-12-21), so they need no deploy to be probed.
+    What only a deploy shows: what becomes of a request whose client leaves (is its signal aborted before its work is
+    dropped, and does a `finally` then run), what becomes of the isolate when a request passes its CPU limit, and
+    whether the timer that keeps a request from being called hung is honoured there as it is locally.

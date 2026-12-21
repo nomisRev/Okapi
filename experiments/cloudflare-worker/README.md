@@ -42,6 +42,21 @@ object brings the polyfills for those, so it works unchanged.
 
 The local workerd enforces the rules about requests, and not the limits: 600 ms of CPU and a `waitUntil` of 45 s both ran.
 
+## What repairs it locally
+
+`worker.mjs` answers `/js/fresh?timers=as-is|same-turn&dispatcher=default|same-turn|of-request&keep=0|1` with a new Kotlin
+runtime in that configuration, and `/js/state` with what the dispatcher asked the runtime for since then.
+
+| Configuration | Result |
+|---|---|
+| `timers=same-turn`: a `setTimeout(…, 0)` runs as a microtask | The rows of 3000 `yield()` and of `/probe-floating` pass. The lock does not. |
+| `dispatcher=same-turn`: one `SameTurn` for all requests | The same. |
+| `dispatcher=of-request&keep=1`: an `OfRequest` and a timer of its own for each request | The lock passes too, also in the middle of a streamed body (`/probe-locked-stream/300`) and when its holder leaves (`/probe-locked-ticks/100`). `Dispatchers.Default` inside a request (`/probe-default/100`) still hangs after `/probe-floating`. |
+| `timers=same-turn&dispatcher=of-request&keep=1` | Every probe passes, and 400 mixed requests do. |
+
+`/js/instances?n=500&serve=1` starts 500 new instances of the module and asks each for `/health`: about 1 ms each.
+Issue 9, "What makes them work", has what this does not repair.
+
 ## What is missing for a real Worker
 
 1. **`env` and `ctx` do not reach a handler.** `fetchHandler` gives the handler the `Request` only. Bindings (KV,
