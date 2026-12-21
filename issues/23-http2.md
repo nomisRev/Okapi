@@ -58,6 +58,25 @@ Not covered by that trial: how much is buffered when a handler or a client is sl
   stopping could fail with `NoSuchElementException` as the last connection closed.
 - The JDK's client gives a response when its request is all sent, so full duplex is tested with frames.
 
+### How much a client can send before it is read
+
+Defaults, read in the sources on 2026-12-21.
+
+| | Connection | Stream |
+|---|---|---|
+| Go, Armeria, hyper | 1 MiB | 1 MiB |
+| gRPC for Java, on Netty | 1 MiB, and more as it measures the network | the same |
+| Kestrel | 1 MiB | 768 KiB |
+| Jetty | 1 MiB | 512 KiB |
+| Vert.x, main branch | 16 MiB | 1 MiB |
+| nginx | the most that there is | not looked at |
+| Tomcat, Undertow | 64 KiB | 64 KiB |
+| Reactor Netty, Ktor | nothing set in the files that were read, so Netty's 64 KiB | the same |
+| **`nettyServer`** | **1 MiB** | **64 KiB, Netty's** |
+
+**Open: the window of a stream.** A client sends at most one window for each round trip, so 64 KiB limit one upload to about 1.3 MB/s at 50 ms, which HTTP/1.1
+does not do. That is a calculation, and not measured.
+
 ### Not built
 
 - `Upgrade: h2c`, which RFC 9113, 3.1 has taken back, and server push, which browsers have removed.
