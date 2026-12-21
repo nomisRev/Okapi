@@ -6,10 +6,10 @@ import http.HttpClient
 import http.Method.POST
 import http.Request
 import http.Status
-import http.chunks
 import http.decodeToString
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
@@ -47,7 +47,8 @@ class EarlyAnswerTest {
     private fun Socket.say(text: String) = getOutputStream().run { write(text.toByteArray()); flush() }
 
     private fun <A> talking(server: (Socket) -> Unit, linger: Duration = 10.seconds, block: suspend (HttpClient, connections: AtomicInteger) -> A): A =
-        ServerSocket(0).use { listening ->
+        // On this address only: on all of them, another program that has the same port on 127.0.0.1 would get the request.
+        ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")).use { listening ->
             val connections = AtomicInteger()
             thread(isDaemon = true) {
                 try {
@@ -60,7 +61,7 @@ class EarlyAnswerTest {
                 }
             }
             runBlocking(Dispatchers.Default) {
-                withTimeout(20.seconds) { resourceScope { block(nettyClient("http://127.0.0.1:${listening.localPort}", lingerTimeout = linger), connections) } }
+                withTimeout(20.seconds) { resourceScope { block(nettyClient("http://127.0.0.1:${listening.localPort}", lingeringTimeout = linger), connections) } }
             }
         }
 
@@ -92,19 +93,36 @@ class EarlyAnswerTest {
     }
 
     @Test
-    fun `the end of a streamed response waits for the request and its chunks do not`() = talking({ socket ->
-        socket.head()
-        // The end comes later than the chunk: an answer that comes at once is handed over whole.
-        socket.say(streamed.removeSuffix("0\r\n\r\n"))
-        Thread.sleep(200)
-        socket.say("0\r\n\r\n")
-        socket.getInputStream().readNBytes(100)
-        socket.head()
-    }) { http, _ ->
-        val heard = CompletableDeferred<Unit>()
-        val body = Content(flow { emit(ByteString(ByteArray(50))); heard.await(); emit(ByteString(ByteArray(50))) }, 100)
-        http.exchange(upload(body)) { response ->
-            response.body.chunks().collect { heard.complete(Unit) }
+    fun `a block that feeds its own request has the whole response first and the call ends after the request`() {
+        // In one piece, and with an end that comes after the head was handed over: then the response is a stream.
+        for (cut in [taken.length, streamed.length - 5]) {
+            val answer = if (cut == taken.length) taken else streamed
+            val got = CompletableDeferred<Int>()
+            talking({ socket ->
+                socket.head()
+                socket.say(answer.take(cut))
+                Thread.sleep(200)
+                socket.say(answer.drop(cut))
+                got.complete(socket.getInputStream().readNBytes(100).size)
+                socket.head()
+            }) { http, _ ->
+                val heard = CompletableDeferred<String>()
+                val body = Content(flow { emit(ByteString(ByteArray(50))); heard.await(); delay(200.milliseconds); emit(ByteString(ByteArray(50))) }, 100)
+                val text = withTimeout(5.seconds) { http.exchange(upload(body)) { response -> response.body.decodeToString().also(heard::complete) } }
+                assertEquals("ok" to 100, text to got.await())
+            }
+        }
+    }
+
+    @Test
+    fun `a block that does not read an accepted answer sends its request too and one that fails does not`() {
+        for (fails in [false, true]) {
+            val got = CompletableDeferred<Int>()
+            talking({ socket -> socket.head(); socket.say(taken); got.complete(socket.getInputStream().readNBytes(100).size) }) { http, _ ->
+                if (fails) assertFailsWith<IllegalStateException> { http.exchange(upload(slowly)) { error("no") } }
+                else assertEquals(Status.Accepted, http.exchange(upload(slowly)) { it.status })
+                assertEquals(!fails, got.await() == 100)
+            }
         }
     }
 
@@ -173,6 +191,6 @@ class EarlyAnswerTest {
 
     @Test
     fun `a time to linger below zero is refused`() {
-        runBlocking { resourceScope { assertFailsWith<IllegalArgumentException> { nettyClient(lingerTimeout = (-1).seconds) } } }
+        runBlocking { resourceScope { assertFailsWith<IllegalArgumentException> { nettyClient(lingeringTimeout = (-1).seconds) } } }
     }
 }

@@ -7,6 +7,7 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.jvm.JvmName
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
@@ -53,6 +54,29 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
   private var over = false
   private val mutex = Mutex()
   private val opened = ArrayList<Opened>()
+
+  /** What the engine is still sending: see [callWaitsFor]. Most calls have none. */
+  private var rests: ArrayList<Deferred<Unit>>? = null
+
+  suspend fun add(rest: Deferred<Unit>) {
+    val late = mutex.withLock { over.also { if (!it) (rests ?: ArrayList<Deferred<Unit>>(1).also { new -> rests = new }) += rest } }
+    if (late) rest.cancel()
+  }
+
+  /** After [end], when nothing is added any more: the block has its result, and the call has it when the requests are sent. */
+  suspend fun rest() {
+    val waited = rests ?: return
+    try {
+      waited.forEach { it.await() }
+    } catch (e: Throwable) {
+      giveUp()
+      throw e
+    }
+  }
+
+  fun giveUp() {
+    rests?.forEach { it.cancel() }
+  }
 
   /** [body] as the call hands it on: the same chunks, for as long as the call goes on. */
   suspend fun own(body: Content.Stream): Content.Stream {
@@ -114,6 +138,15 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
   }
 }
 
+/**
+ * For an engine: the call that this coroutine is a part of returns when [rest] is done, and not when its block is. It is how a request that
+ * is answered before it is all sent is sent to its end, while the block has the response already.
+ * A [rest] that fails fails the call. When the block fails, or the call is cancelled, [rest] is cancelled. It has to end by itself: nothing here bounds it.
+ */
+suspend fun callWaitsFor(rest: Deferred<Unit>) {
+  (currentCoroutineContext()[Exchange] ?: error(OUTSIDE)).add(rest)
+}
+
 /** The handler of a client, with its calls recorded: what the private constructor takes, so that it is not the public one. */
 private class Recorded(val handler: HttpHandler)
 
@@ -163,17 +196,24 @@ class HttpClient private constructor(private val wire: Recorded) {
    * The stream of the body is collected inside [read], once. After [read] the stream is over: whether it was read to its end,
    * left in the middle or never begun, and also when [read] failed or was cancelled. A stream that is carried out of [read]
    * fails when it is collected. The same holds for a response that a middleware got and did not hand on.
+   *
+   * A request that is not all sent when [read] is over can still be sent to its end before this returns: its engine says when.
    */
   suspend fun <A> exchange(request: Request, read: suspend (Response) -> A): A {
     val exchange = Exchange()
-    try {
-      return withContext(exchange) {
+    val result = try {
+      withContext(exchange) {
         val response = wire.handler(request)
         read(response.copy(body = exchange.handed(response.body)))
       }
-    } finally {
+    } catch (e: Throwable) {
       exchange.end()
+      exchange.giveUp()
+      throw e
     }
+    exchange.end()
+    exchange.rest()
+    return result
   }
 
   /**

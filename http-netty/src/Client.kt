@@ -9,6 +9,7 @@ import http.Origin
 import http.Request
 import http.Response
 import http.Status
+import http.callWaitsFor
 import http.framing
 import http.target
 import io.netty.bootstrap.Bootstrap
@@ -81,7 +82,7 @@ import kotlinx.io.bytestring.ByteString
  *
  * | The response | The rest of the request |
  * |---|---|
- * | 2xx, as a `202` to an upload that the server goes on reading | is sent. The call returns, or the stream of the response ends, when it is: at the latest when the server closes, or when nothing more of it was sent for [lingerTimeout] |
+ * | 2xx, as a `202` to an upload that the server goes on reading | is sent, and the call returns when it is: at the latest when the server closes, or when nothing more of it was sent for [lingeringTimeout]. A block of [HttpClient.exchange] has the response at once, and the call waits after it |
  * | any other status, or `Connection: close` | is not sent |
  *
  * A request that was not all sent closes its connection, and is not a failure: the response is what the server had to say.
@@ -95,13 +96,13 @@ import kotlinx.io.bytestring.ByteString
  * that the JVM trusts or by one of [trust]: certificates of CAs, PEM, that are trusted besides the JVM's.
  * A server that is not believed is [ConnectionFailed], as one that does not answer.
  *
- * Besides [lingerTimeout] two things are limited in time, and by Netty: connecting, 30 seconds, and the TLS handshake, 10 seconds. A server
+ * Besides [lingeringTimeout] two things are limited in time, and by Netty: connecting, 30 seconds, and the TLS handshake, 10 seconds. A server
  * that never answers is waited for. How long a call may take is `withTimeout` around it, and the connection of a call that is cancelled is closed.
  *
  * Netty is configured with its own types, and has its own defaults. [bootstrap], [ssl] and [decoder] are called once, when the client
  * is made, and [pipeline] for each connection, on its thread.
  *
- * @param lingerTimeout how long a request may stand still that the server has answered already, before the rest is given up: because the
+ * @param lingeringTimeout how long a request may stand still that the server has answered already, before the rest is given up: because the
  *   server does not read it, or because its stream has nothing to send. It is not a limit on the whole request. `Duration.ZERO` gives the rest
  *   up at once, and `Duration.INFINITE` never.
  * @param bootstrap options of the sockets, `{ option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 2_000) }`, or an event loop group or a
@@ -115,23 +116,23 @@ import kotlinx.io.bytestring.ByteString
  *   `http` takes every message, so a handler of yours comes before it, and one that is added last sees nothing:
  *   `{ addBefore("http", "mine", Mine()) }`. It has to pass on the reads and the messages one by one, as they come: no `HttpObjectAggregator`.
  *   A `ReadTimeoutHandler` ends a connection that waits for its next request too, and a response that is quiet.
- * @throws IllegalArgumentException when [lingerTimeout] is less than zero.
+ * @throws IllegalArgumentException when [lingeringTimeout] is less than zero.
  */
 suspend fun ResourceScope.nettyClient(
     origin: String? = null,
     trust: List<String> = emptyList(),
-    lingerTimeout: Duration = 30.seconds,
+    lingeringTimeout: Duration = 30.seconds,
     bootstrap: Bootstrap.() -> Unit = {},
     ssl: SslContextBuilder.() -> Unit = {},
     decoder: HttpDecoderConfig.() -> Unit = {},
     pipeline: ChannelPipeline.() -> Unit = {},
 ): HttpClient {
-    require(!lingerTimeout.isNegative()) { "lingerTimeout is $lingerTimeout. It is zero or more, and Duration.INFINITE for no limit." }
+    require(!lingeringTimeout.isNegative()) { "lingeringTimeout is $lingeringTimeout. It is zero or more, and Duration.INFINITE for no limit." }
     val default = origin?.let { Origin(it) }
     // A CA that cannot be read fails here, before any request.
     val tls = tlsContext(trust).apply(ssl).build()
     val parser = HttpDecoderConfig().apply(decoder)
-    val client = install({ Client(default, tls, parser, lingerTimeout, bootstrap, pipeline) }) { client, _ -> client.close() }
+    val client = install({ Client(default, tls, parser, lingeringTimeout, bootstrap, pipeline) }) { client, _ -> client.close() }
     return HttpClient(client::exchange)
 }
 
@@ -155,7 +156,7 @@ private class Client(
     private val default: Origin?,
     private val tls: SslContext,
     private val parser: HttpDecoderConfig,
-    private val lingerTimeout: Duration,
+    private val lingeringTimeout: Duration,
     configure: Bootstrap.() -> Unit,
     private val pipeline: ChannelPipeline.() -> Unit,
 ) {
@@ -203,7 +204,7 @@ private class Client(
                 // The host goes to the server as SNI, and the certificate is checked against it.
                 if (origin.secure) handshake = tls.newHandler(channel.alloc(), origin.host, origin.port.number).also { channel.pipeline().addLast("tls", it) }
                 channel.pipeline().addLast("codec", HttpClientCodec(parser, false, false))
-                connection = ClientConnection(origin.authority, waiting, lingerTimeout).also { channel.pipeline().addLast("http", it) }
+                connection = ClientConnection(origin.authority, waiting, lingeringTimeout).also { channel.pipeline().addLast("http", it) }
                 channel.pipeline().pipeline()
             }
         }).connect(origin.host, origin.port.number)
@@ -245,7 +246,7 @@ private class WriteFailed(cause: Throwable) : Exception(cause)
 private class ClientConnection(
     private val authority: String,
     private val idle: ConcurrentLinkedDeque<ClientConnection>,
-    private val lingerTimeout: Duration,
+    private val lingeringTimeout: Duration,
 ) : ChannelInboundHandlerAdapter() {
     private lateinit var ctx: ChannelHandlerContext
     val channel: Channel get() = ctx.channel()
@@ -277,6 +278,12 @@ private class ClientConnection(
         var unwritten = 0L
         var progress = 0L
         var lingering: ScheduledFuture<*>? = null
+
+        /** The request was not all sent when the response was handed over. It is written before [response] is completed, and read after. */
+        var goesOn = false
+
+        /** Nothing of the exchange goes on any more. The call waits for it when the response was handed over before the request was sent. */
+        val over = CompletableDeferred<Unit>()
     }
 
     override fun handlerAdded(ctx: ChannelHandlerContext) {
@@ -302,7 +309,8 @@ private class ClientConnection(
             } catch (e: Throwable) {
                 // The stream of the request threw, or lied about its length: the call fails with that, or the body of its response does.
                 ctx.executor().onLoop {
-                    if (!exchange.response.completeExceptionally(e)) exchange.body?.end(e)
+                    if (exchange.received) exchange.over.completeExceptionally(e)
+                    else if (!exchange.response.completeExceptionally(e)) exchange.body?.end(e)
                     end()
                 }
             }
@@ -314,10 +322,15 @@ private class ClientConnection(
             exchange.sending.cancel()
             throw e
         }
-        ctx.executor().onLoop {
-            // A server that answers before it has the request and closes the connection does not want the rest (RFC 9112, 9.5).
-            val head = exchange.head
-            if (!exchange.sent && head != null && !HttpUtil.isKeepAlive(head)) stopSending(exchange)
+        if (exchange.goesOn) {
+            exchange.over.invokeOnCompletion { cause ->
+                // The block failed, or the call was cancelled.
+                if (cause is CancellationException) {
+                    exchange.sending.cancel()
+                    channel.close()
+                }
+            }
+            callWaitsFor(exchange.over)
         }
         return response
     }
@@ -482,6 +495,9 @@ private class ClientConnection(
         exchange.early.forEach(inbound::offer)
         exchange.early.clear()
         exchange.body = inbound
+        // A server that answers before it has the request and closes the connection does not want the rest (RFC 9112, 9.5).
+        if (!exchange.sent && !HttpUtil.isKeepAlive(head)) stopSending(exchange)
+        exchange.goesOn = !exchange.sent
         exchange.response.complete(response(head, Content.Stream(HttpUtil.getContentLength(head, -1L).takeIf { it >= 0 }, inbound.chunks)))
     }
 
@@ -493,15 +509,19 @@ private class ClientConnection(
         exchange.received = true
         when {
             exchange.sent -> release(exchange)
-            head.status().codeClass() != HttpStatusClass.SUCCESS || !HttpUtil.isKeepAlive(head) || lingerTimeout == Duration.ZERO -> giveUp(exchange)
-            lingerTimeout.isFinite() -> {
+            head.status().codeClass() != HttpStatusClass.SUCCESS || !HttpUtil.isKeepAlive(head) || lingeringTimeout == Duration.ZERO -> giveUp(exchange)
+            lingeringTimeout.isFinite() -> {
                 exchange.moved = System.nanoTime()
                 linger(exchange)
             }
         }
+        val body = exchange.body
+        if (body != null) return body.end()
+        exchange.goesOn = !exchange.sent
+        exchange.response.complete(response(head, whole(exchange.early)))
     }
 
-    /** Looks four times in each [lingerTimeout] whether the request moves: one large write is sent for longer than that. */
+    /** Looks four times in each [lingeringTimeout] whether the request moves: one large write is sent for longer than that. */
     private fun linger(exchange: Exchange) {
         if (current !== exchange) return
         val now = System.nanoTime()
@@ -511,9 +531,9 @@ private class ClientConnection(
         if (left != exchange.unwritten || written != exchange.progress) exchange.moved = now
         exchange.unwritten = left
         exchange.progress = written
-        val rest = lingerTimeout - (now - exchange.moved).nanoseconds
+        val rest = lingeringTimeout - (now - exchange.moved).nanoseconds
         if (!rest.isPositive()) return giveUp(exchange)
-        exchange.lingering = ctx.executor().schedule({ linger(exchange) }, minOf(rest, lingerTimeout / 4).inWholeNanoseconds.coerceAtLeast(1), TimeUnit.NANOSECONDS)
+        exchange.lingering = ctx.executor().schedule({ linger(exchange) }, minOf(rest, lingeringTimeout / 4).inWholeNanoseconds.coerceAtLeast(1), TimeUnit.NANOSECONDS)
     }
 
     private fun giveUp(exchange: Exchange) {
@@ -521,7 +541,7 @@ private class ClientConnection(
         release(exchange)
     }
 
-    /** The connection is free when the request is all sent and the response is all here, and only then the end of the response is handed over. */
+    /** The connection is free when the request is all sent and the response is all here. */
     private fun release(exchange: Exchange) {
         if (current !== exchange || !exchange.received || !exchange.sent) return
         current = null
@@ -538,9 +558,7 @@ private class ClientConnection(
 
     private fun finish(exchange: Exchange) {
         exchange.lingering?.cancel(false)
-        val head = exchange.head
-        if (exchange.body == null && head != null) exchange.response.complete(response(head, whole(exchange.early)))
-        exchange.body?.end()
+        exchange.over.complete(Unit)
     }
 
     private fun fail(exchange: Exchange, failure: ConnectionFailed) {
@@ -557,8 +575,9 @@ private class ClientConnection(
         idle.remove(this)
         current?.let { exchange ->
             exchange.sending.cancel()
+            finish(exchange)
             // The server has said it all, and closed: it does not want the rest of the request.
-            if (exchange.received) return@let finish(exchange)
+            if (exchange.received) return@let
             val failure = ConnectionFailed(
                 if (exchange.head == null) "The connection ended before the response began" else "The connection ended before the response did",
                 exchange.notSent,

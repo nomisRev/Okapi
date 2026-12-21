@@ -283,4 +283,33 @@ class ClientTest {
         val answer: Either<TooMany, List<Int>> = either { count.client(memory)(7) { it.toList() } }
         assertEquals(Either.Right(listOf(7)), answer)
     }
+
+    @Test
+    fun `a call returns after what its engine still sends and its block does not wait for that`() = runTest {
+        val rest = CompletableDeferred<Unit>()
+        val client = HttpClient { callWaitsFor(rest); Response(Status.Ok) }
+        val read = CompletableDeferred<Unit>()
+        val call = async { client.exchange(Request(GET, ["x"])) { read.complete(Unit); it.status } }
+        read.await()
+        testScheduler.runCurrent()
+        assertEquals(false, call.isCompleted)
+        rest.complete(Unit)
+        assertEquals(Status.Ok, call.await())
+    }
+
+    @Test
+    fun `what an engine still sends is cancelled with its call and fails it`() = runTest {
+        val failing = CompletableDeferred<Unit>()
+        assertFailsWith<IllegalStateException> { HttpClient { callWaitsFor(failing); Response(Status.Ok) }.exchange(Request(GET, ["x"])) { error("the block") } }
+        assertEquals(true, failing.isCancelled)
+
+        val cancelled = CompletableDeferred<Unit>()
+        val call = launch { HttpClient { callWaitsFor(cancelled); Response(Status.Ok) }(Request(GET, ["x"])) }
+        testScheduler.runCurrent()
+        call.cancelAndJoin()
+        assertEquals(true, cancelled.isCancelled)
+
+        val broken = CompletableDeferred<Unit>().apply { completeExceptionally(IllegalStateException("the request")) }
+        assertEquals("the request", assertFailsWith<IllegalStateException> { HttpClient { callWaitsFor(broken); Response(Status.Ok) }(Request(GET, ["x"])) }.message)
+    }
 }

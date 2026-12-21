@@ -87,11 +87,25 @@ all here, and closed. Read in the sources of other clients, or measured (`fetch`
 | Node's `fetch` (undici) | cut at once: "Response completed before request" (measured, 202 and 413) |
 | Go `net/http` | given 50 ms, then cut |
 
-No consensus. Built on Netty: the line of curl, a 2xx, and the wait of .NET, so nothing goes on after the call (C2). The
-bound is **`lingerTimeout`**: how long the request may stand still, 30 s by default. The name is that of nginx (`lingering_timeout`), which bounds
-the other side of this. It counts a stream that has nothing to send too, because one that waits for the call to return would never end.
+No consensus. Built on Netty: the line of curl, a 2xx (Simon: "the right behavior here"), and a call that returns when the request is sent, so
+nothing goes on after it (C2). A block of `exchange` has the response at once, and the call waits after the block (`callWaitsFor` in
+`http/src/Client.kt`): a block that feeds its own request would otherwise wait for itself.
 
-Choices to review: the name, the 30 s, and 2xx only.
+The bound is **`lingeringTimeout`**, after `lingering_timeout` of nginx: how long the request may stand still, 30 s by default. It counts a stream that
+has nothing to send too, because one that waits for the call to return would never end. The defaults of others, read in their sources:
+
+| | By default | What it bounds |
+|---|---|---|
+| Apache httpd | 2 s, and 30 s in all | a server that lingers: the client sends nothing |
+| nginx `lingering_timeout`, `lingering_time` | 5 s, and 30 s in all | the same |
+| OkHttp `writeTimeout` | 10 s | a write that does not move; a body that has nothing to send is not counted |
+| Ktor CIO `requestTimeout` | 15 s | the whole call |
+| .NET `HttpClient.Timeout` | 100 s | the whole call |
+| Go | 50 ms | the rest of the request, in all |
+| curl | none | |
+
+None bounds just this, so no consensus. 30 s is longer than the limits on standing still above, on purpose: too short loses a part of an
+upload whose source pauses, and too long only holds a call to a server that is broken.
 
 `fetchClient` stops at once, as before. On Node nothing can be done: its `fetch` closes the connection, and does not tell the stream of the request,
 so a wait would be for nothing. Deno would go on if the engine let it, and a way to tell the two apart is not worth it yet.
