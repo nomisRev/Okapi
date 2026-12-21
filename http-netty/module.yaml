@@ -8,11 +8,14 @@ dependencies:
   - io.arrow-kt:arrow-fx-coroutines:2.3.0: exported
   # Exported: a server and a client are configured with the types of Netty itself.
   - io.netty:netty-codec-http:4.2.22.Final: exported
+  - io.netty:netty-codec-http2:4.2.22.Final: exported
 
 test-dependencies:
   - ../http-engine-tests
   # A key set of an issuer, read over https with the client of this engine.
   - ../http-jwt
+  # The JDK's client speaks HTTP/2, as code that is not Netty's: the streams of its bodies as flows.
+  - org.jetbrains.kotlinx:kotlinx-coroutines-jdk9:1.11.0
 
 settings:
   kotlin:

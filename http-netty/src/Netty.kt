@@ -51,9 +51,12 @@ internal inline fun EventExecutor.onLoop(crossinline block: () -> Unit) {
  * make a `Map.Entry` for each field, and a `List` around them. A name that Netty knows is a shared `AsciiString`,
  * which keeps its `String` once it has made it.
  */
-internal fun HttpHeaders.copied(): Headers {
+internal inline fun HttpHeaders.copied(wanted: (name: String) -> Boolean = { true }): Headers {
     val headers = Headers.Builder(size())
-    for (field in iteratorCharSequence()) headers.add(field.key.toString(), field.value.toString())
+    for (field in iteratorCharSequence()) {
+        val name = field.key.toString()
+        if (wanted(name)) headers.add(name, field.value.toString())
+    }
     return headers.build()
 }
 
@@ -91,6 +94,9 @@ internal class Inbound(
     private val queue = Channel<ByteString>(Channel.UNLIMITED)
     private val collected = AtomicBoolean()
 
+    @Volatile
+    private var gone: Throwable? = null
+
     fun offer(chunk: ByteString) {
         queue.trySend(chunk)
     }
@@ -99,11 +105,18 @@ internal class Inbound(
         queue.close(cause)
     }
 
+    /** Nobody gets what is left, also when all of it is here: how much had arrived is not for a handler to depend on (B6). */
+    fun drop(cause: Throwable) {
+        gone = cause
+        queue.close(cause)
+    }
+
     val chunks: Flow<ByteString> = flow {
         check(collected.compareAndSet(false, true)) { "A streamed body is collected once: it is the connection, and not a copy of what came over it." }
         var complete = false
         try {
             while (true) {
+                gone?.let { throw it }
                 var next = queue.tryReceive()
                 if (!next.isSuccess && !next.isClosed) {
                     loop.onLoop(more)

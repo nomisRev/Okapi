@@ -75,6 +75,9 @@ port it got, which matters when it asked for any (`port = 0`).
 4. The exchanges that are left are cancelled, and the server waits for them to end.
 5. All connections are closed and the threads of the engine are given back.
 
+In HTTP/2 a client is told with `GOAWAY` which of its requests are answered, and sends the others to another connection (RFC 9113, 6.8). The
+connection is closed when its last stream ends.
+
 A handler therefore sees a stopping server only as a cancellation, and only after `grace`.
 
 ### 3.2 The coroutine tree
@@ -99,9 +102,10 @@ not stop the server.
 finalizer of the resource (S2). So a handler that fails cannot cancel the code that started the server, and
 cancelling that code reaches the handlers through `stop(grace)`: they get their grace period first.
 
-**S6. On one connection, exchanges run one after another, in the order of the requests.** A client that sends its
+**S6. On one connection of HTTP/1.1, exchanges run one after another, in the order of the requests.** A client that sends its
 next request before it has read the response (pipelining) is made to wait: the next handler is called when the
 response before it is written. Exchanges of different connections run concurrently.
+In HTTP/2 an exchange is a stream, and the streams of a connection run concurrently too.
 
 ### 3.3 The context of an exchange
 
@@ -434,8 +438,9 @@ its documentation.
 | Client gone cancels the exchange | yes | yes | yes | when the platform says so |
 | Stop with `grace` | yes | yes | yes | no: the platform ends the function |
 | A client that takes long | closed after 75 s in which it does nothing (`idleTimeout`); no limit for a head that goes on, unless `headersTimeout` is given (section 8.4) | Node's: `408` after 60 s for a head and after **5 minutes for a whole request, an upload that goes on included**; 5 s between two requests; none for a response that is not read | no limit, and Deno has no option for one: use a proxy | the platform's |
-| Configured with | `bootstrap`, `ssl`, `decoder`, `pipeline`: Netty's types | `options` and `configure`: those of `http.createServer`, and the server | `options`: those of `Deno.serve` | the platform's |
+| Configured with | `bootstrap`, `ssl`, `http2`, `decoder`, `pipeline`: Netty's types | `options` and `configure`: those of `http.createServer`, and the server | `options`: those of `Deno.serve` | the platform's |
 | Client certificates | `ssl = { trustManager(ca).clientAuth(…) }` | `options` with `ca` and `requestCert`, not tested here | no | the platform's |
+| HTTP/2 | with TLS, for a client that offers it (`http2 = null`: not); without TLS with `h2c = true` | no | with TLS, for a client that offers it | the platform's |
 | TLS | `tls = Certificate(…)`, PEM; the origin says `https` | `tls = Certificate(…)`, a server of `node:https`, HTTP/1.1 | `tls = Certificate(…)`; HTTP/2 with a client that offers it, and its origin is read from `:authority` | the platform's |
 
 ### 8.2 Clients
@@ -511,6 +516,9 @@ nettyServer(
 `idleTimeout` on `nettyServer` meets them: Netty has no limit, a slow handler and a quiet response are not cut, and `Duration.INFINITE` turns it
 off. `headersTimeout` does not meet the second for certain, because any value can cut a client that is only slow. So it is off.
 
+- On `nettyServer`, `http2` begins with two limits that Netty does not have and that meet the three conditions: 100 streams at once, the least that
+  RFC 9113, 6.5.2 recommends, and a window of 1 MiB for a connection, which is Kestrel's. `pipeline` is called for each
+  connection of HTTP/1.1 and each stream of HTTP/2, so `addBefore("http", …)` works in both.
 - A few settings are the engine's, and are set after yours: on Netty `AUTO_READ`, which is the backpressure of B4, and the
   handler of the bootstrap; on Node and Deno the port, the host and the certificate.
 - The rules of this document hold for as long as the configuration leaves the engine's own handlers alone.
@@ -571,7 +579,7 @@ Node and Deno through `http-fetch-live`.
 | S3 | EC `the stream of a response is collected in the coroutine that called the handler` |
 | S4 | EC `a handler that fails is answered with 500 and the server goes on`; FE `a handler that fails ends neither the other exchanges nor the scope it was given` |
 | S5 | NS `cancelling the code that started a server reaches its handlers only after grace` |
-| S6 | NS `requests that do not wait for their responses are answered in their order`, `a thousand requests in one write are a thousand responses`; EC `requests at the same time are each answered` |
+| S6 | NS `requests that do not wait for their responses are answered in their order`, `a thousand requests in one write are a thousand responses`; EC `requests at the same time are each answered`. HTTP/2: `EngineContract` and `SocketContract` in `NettyHttp2Test`, with the client of the JDK, and `http-netty/test/Http2Test.kt`, frame by frame |
 | S7 | EC `a handler that fails is answered with 500 and the server goes on` (the handler of exceptions in `context`), `a handler runs on the dispatcher in the context of its server` |
 | S8 | EC `a context that a handler sets covers its call and not the stream of its response` |
 | S9 | EC `a client that goes away cancels the handler`, `a client that goes away while its body is unread cancels the handler`, `a stream that its reader leaves is stopped` |
@@ -623,7 +631,7 @@ Node and Deno through `http-fetch-live`.
 
 - A limit on the Netty client's pool, and a retry of a request that was sent on a connection the server had just
   closed.
-- HTTP/2 and HTTP/3 on the Netty engine and the Node server. Rule S6 becomes "one coroutine per stream" there.
+- HTTP/2 in the Netty client and the Node server, and HTTP/3 (issue 23).
 - `ctx.waitUntil` and the other lifecycle hooks of a Workers-style platform.
 - A native engine, and the Kronos engine.
 - Reading `Forwarded` and `X-Forwarded-*` as a middleware (R2).

@@ -453,7 +453,9 @@ abstract class EngineContract {
             assertEquals(Status.NoContent, http(Request(POST, ["x"], body = body)).status)
             // The response is with the client: the engine ends the exchange a moment later.
             delay(200.milliseconds)
-            assertFailsWith<IllegalStateException> { kept.await().toByteString() }
+            val left = kept.await()
+            // One that arrived with its head may be handed over whole (B1), and bytes stay what they are.
+            if (left is Content.Stream) assertFailsWith<IllegalStateException> { left.toByteString() }
         }
     }
 
@@ -817,6 +819,9 @@ abstract class SocketContract : EngineContract() {
     /** The client of the engine, for an origin where nothing listens. */
     abstract suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A
 
+    /** Of the server of [served]. */
+    open val scheme: Scheme = Scheme.Http
+
     @Test
     fun `a handler can ask who is calling`() = live {
         val seen = CompletableDeferred<Pair<Connection?, Origin?>>()
@@ -828,7 +833,7 @@ abstract class SocketContract : EngineContract() {
         // The peer is the client, on a port of its own. The origin is the server, as the client named it.
         assertEquals("127.0.0.1", assertNotNull(connection).address)
         // A port is a number from 1 to 65535 by its type, so that it is one is not asked here.
-        assertEquals(Scheme.Http to "127.0.0.1", assertNotNull(origin).let { it.scheme to it.host })
+        assertEquals(scheme to "127.0.0.1", assertNotNull(origin).let { it.scheme to it.host })
         assertTrue(origin.port != connection.port)
     }
 
@@ -880,7 +885,7 @@ abstract class SocketContract : EngineContract() {
     }
 
     @Test
-    fun `a request goes on as its response is read`() = live {
+    open fun `a request goes on as its response is read`() = live {
         served({ request -> Response(Status.Ok, body = Content(request.body.chunks())) }) { http ->
             // A piece of the request is sent after the one before it came back: only a client that sends and reads at once gets to the end.
             // The first is there before the call: Node's `fetch` sends nothing of a request, its head included, before its body has a chunk.

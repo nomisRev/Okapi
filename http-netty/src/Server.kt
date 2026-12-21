@@ -19,6 +19,7 @@ import http.requestOrNull
 import io.netty.bootstrap.ServerBootstrap
 import io.netty.buffer.Unpooled
 import io.netty.channel.Channel
+import io.netty.channel.ChannelFuture
 import io.netty.channel.ChannelFutureListener
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInboundHandlerAdapter
@@ -39,6 +40,7 @@ import io.netty.handler.codec.http.DefaultHttpContent
 import io.netty.handler.codec.http.DefaultHttpHeaders
 import io.netty.handler.codec.http.DefaultHttpResponse
 import io.netty.handler.codec.http.EmptyHttpHeaders
+import io.netty.handler.codec.http.FullHttpRequest
 import io.netty.handler.codec.http.HttpContent
 import io.netty.handler.codec.http.HttpDecoderConfig
 import io.netty.handler.codec.http.HttpHeaderNames
@@ -53,6 +55,11 @@ import io.netty.handler.codec.http.HttpVersion
 import io.netty.handler.codec.http.LastHttpContent
 import io.netty.handler.codec.http.TooLongHttpHeaderException
 import io.netty.handler.codec.http.TooLongHttpLineException
+import io.netty.handler.codec.http2.DefaultHttp2ResetFrame
+import io.netty.handler.codec.http2.Http2Error
+import io.netty.handler.codec.http2.Http2Exception
+import io.netty.handler.codec.http2.Http2FrameCodecBuilder
+import io.netty.handler.codec.http2.Http2ResetFrame
 import io.netty.util.ReferenceCountUtil
 import io.netty.util.concurrent.GlobalEventExecutor
 import io.netty.util.concurrent.ScheduledFuture
@@ -84,8 +91,13 @@ import kotlinx.io.bytestring.ByteString
 /** What is left of a request that was answered before it was read is read and dropped, up to this. Past it the connection ends. */
 private const val DROPPED_AT_MOST = 1L shl 20
 
+private const val ANSWERED = "The request is gone: its response was sent."
+
+/** A body goes to a stream of HTTP/2 in pieces of the size of its frames. */
+private const val PIECE = 16 * 1024
+
 /**
- * Serves [handler] over HTTP/1.1, until the scope ends.
+ * Serves [handler] over HTTP/1.1 and HTTP/2, until the scope ends.
  *
  * An exchange is one coroutine: it calls [handler], and then it collects the stream of the response.
  * It runs on the thread of its connection, so a handler that blocks holds up the other connections of that thread:
@@ -96,6 +108,20 @@ private const val DROPPED_AT_MOST = 1L shl 20
  * waits [grace] for the exchanges it is in, and cancels the ones that are left.
  *
  * With [tls] the server speaks only `https`, as the [Certificate] says it is, and the origins of its requests say so.
+ *
+ * ### HTTP/2
+ *
+ * With [tls] a client that offers HTTP/2 gets it, and any other gets HTTP/1.1 (ALPN). Without [tls] the server speaks HTTP/1.1, unless
+ * [h2c] is given. A handler sees no difference. Under it there are some:
+ *
+ * - The requests of one connection are answered at the same time, and not one after another: 100 at most, each a stream. They
+ *   run on the one thread of their connection, so a handler that blocks holds up the other requests of its client too.
+ * - A handler or a client that ends early ends its stream, and the connection goes on with the others.
+ * - A stream has a window of 64 KiB and the connection one of 1 MiB: that is what clients can send before a handler reads it. About 16 uploads that
+ *   their handlers do not read fill the second, and then no other upload of that connection goes on.
+ * - What is left of a request after its response is dropped, up to 1 MiB, and then the client is told to stop. A client that has many
+ *   such uploads can lose its connection: Netty ends one with more than 200 faults of streams in 30 seconds, and what is still on its way then counts.
+ *   `http2 = { encoderEnforceMaxRstFramesPerWindow(…) }` sets another number.
  *
  * ### A client that takes long
  *
@@ -111,6 +137,9 @@ private const val DROPPED_AT_MOST = 1L shl 20
  * | stops in a body that the handler was not called for yet: its length is said, and is 64 KiB at most | [idleTimeout] | 408 |
  * | stops in a body that the handler reads | [idleTimeout] | nothing: the connection ends, and the handler is cancelled |
  * | stops reading a response | [idleTimeout], up to a quarter later than it says | nothing: the connection ends, and the exchange is cancelled |
+ *
+ * In HTTP/2 the last three end the stream and not its connection. A connection without a stream is closed after [idleTimeout], and one that does not say its version after
+ * the shorter of the two.
  *
  * Never ended by either: a handler that is slow, a response that is quiet, as a stream of events is, and a client that is
  * slow but goes on. So a client that sends a body, or reads a response, a few bytes at a time holds its connection for as long as it likes:
@@ -136,13 +165,18 @@ private const val DROPPED_AT_MOST = 1L shl 20
  *   group of that transport. A group that is given is not shut down with the server: that is for who made it.
  *   `AUTO_READ` and the `childHandler` are the engine's: they are set after this, over yours.
  * @param ssl the TLS of the server, after the certificate of [tls]: `{ trustManager(ca).clientAuth(ClientAuth.REQUIRE) }`. Without [tls]
- *   it is an [IllegalArgumentException], and not a server without TLS. The engine speaks HTTP/1.1 only, so do not offer `h2` with ALPN.
+ *   it is an [IllegalArgumentException], and not a server without TLS. Its `applicationProtocolConfig` is what [http2] says: leave it alone.
+ * @param http2 the settings of HTTP/2, after those of the engine: `{ initialSettings().maxConcurrentStreams(250) }`. `null` for no HTTP/2.
+ *   It is called for each connection.
+ * @param h2c HTTP/2 without TLS, next to HTTP/1.1 on the same port. It is for a proxy or a service mesh that ends TLS and speaks HTTP/2 to the
+ *   server, as gRPC does; no browser speaks it. The client has to know that the server does: the `Upgrade` from HTTP/1.1 is not answered (RFC 9113, 3.1).
  * @param decoder the limits of the parser: `{ setMaxHeaderSize(32 * 1024) }`. Past them the client is told 414 or 431. It has no limit for a body.
- * @param pipeline the handlers of a connection, called when the engine has added its own: `tls`, with [tls], then `codec`, `continue`
- *   and `http`. `http` takes every message, so a handler of yours comes before it, and one that is added last sees nothing:
+ *   Of these HTTP/2 has the size of the headers, and [http2] has the others.
+ * @param pipeline the handlers of a connection of HTTP/1.1, and of each request of HTTP/2, which has a pipeline of its own. It is called when the engine has
+ *   added its own: `tls`, with [tls] and HTTP/1.1, then `codec`, `continue` and `http`. `http` takes every message, so a handler of yours comes before it, and one that is added last sees nothing:
  *   `{ addBefore("http", "mine", Mine()) }`. It has to pass on the reads and the messages one by one, as they come:
  *   with an `HttpObjectAggregator` a request that has a body is never answered.
- * @throws IllegalArgumentException when a timeout is not more than zero, or [ssl] comes without [tls].
+ * @throws IllegalArgumentException when a timeout is not more than zero, [ssl] comes without [tls], or [h2c] comes with [tls] or without [http2].
  */
 suspend fun ResourceScope.nettyServer(
     handler: HttpHandler,
@@ -155,22 +189,46 @@ suspend fun ResourceScope.nettyServer(
     idleTimeout: Duration = 75.seconds,
     bootstrap: ServerBootstrap.() -> Unit = {},
     ssl: (SslContextBuilder.() -> Unit)? = null,
+    http2: (Http2FrameCodecBuilder.() -> Unit)? = {},
+    h2c: Boolean = false,
     decoder: HttpDecoderConfig.() -> Unit = {},
     pipeline: ChannelPipeline.() -> Unit = {},
 ): Server {
     require(headersTimeout.isPositive()) { "headersTimeout is $headersTimeout. It is more than zero, and Duration.INFINITE for none." }
     require(idleTimeout.isPositive()) { "idleTimeout is $idleTimeout. It is more than zero, and Duration.INFINITE for none." }
     require(ssl == null || tls != null) { "ssl configures the TLS of a server that has a certificate: give tls = Certificate(…) too." }
+    require(!h2c || (tls == null && http2 != null)) { "h2c is HTTP/2 without TLS: it goes with neither tls = Certificate(…) nor http2 = null." }
     // A chain or a key that Netty cannot read fails here, before anything listens.
-    val secure = tls?.let { SslContextBuilder.forServer(it.chain.byteInputStream(), it.privateKey.byteInputStream()).apply { ssl?.invoke(this) }.build() }
+    val secure = tls?.let { SslContextBuilder.forServer(it.chain.byteInputStream(), it.privateKey.byteInputStream()).apply {
+        if (http2 != null) applicationProtocolConfig(BOTH_VERSIONS)
+        ssl?.invoke(this)
+    }.build() }
     val parser = HttpDecoderConfig().apply(decoder)
     val listening = install({
         Listening.start(host, port?.number ?: 0, bootstrap) { exchanges, stopping ->
+            val scheme = if (secure != null) Scheme.Https else Scheme.Http
+            fun ChannelPipeline.serve(connection: ServerConnection): ServerConnection {
+                addLast("continue", HttpServerExpectContinueHandler())
+                addLast("http", connection)
+                pipeline()
+                return connection
+            }
+            fun ChannelPipeline.http1(): ServerConnection {
+                addLast("codec", HttpServerCodec(parser))
+                return serve(ServerConnection(handler, exchanges, context, stopping, scheme, headersTimeout, idleTimeout))
+            }
             if (secure != null) addLast("tls", secure.newHandler(channel().alloc()))
-            addLast("codec", HttpServerCodec(parser))
-            addLast("continue", HttpServerExpectContinueHandler())
-            addLast("http", ServerConnection(handler, exchanges, context, stopping, if (secure != null) Scheme.Https else Scheme.Http, headersTimeout, idleTimeout))
-            pipeline()
+            if (http2 == null || (secure == null && !h2c)) {
+                http1()
+            } else {
+                val versions = Versions(minOf(headersTimeout, idleTimeout), stopping, http1 = { spent -> http1().start(spent) }, http2 = {
+                    http2(idleTimeout, parser.maxHeaderSize, http2) {
+                        addStreamCodec()
+                        serve(ServerConnection(handler, exchanges, context, stopping, scheme, idleTimeout = idleTimeout, stream = true))
+                    }
+                })
+                addLast("version", if (secure != null) AgreedOverTls(versions) else KnownByPreface(versions))
+            }
         }
     }) { server, _ -> server.stop(grace) }
     return Server(Port(listening.port))
@@ -189,13 +247,14 @@ private class Listening(
     suspend fun stop(grace: Duration) {
         stopping.set(true)
         acceptor.close().done()
-        for (channel in connections) channel.eventLoop().execute { channel.pipeline().get(ServerConnection::class.java)?.closeWhenIdle() }
+        for (channel in connections) channel.eventLoop().execute { for (named in channel.pipeline()) (named.value as? Stoppable)?.closeWhenIdle() }
         // Until every exchange has ended and every connection has closed. An exchange can begin during grace: the handler of
         // a request whose length is said is called when the rest of it arrives, and its connection stays open until then.
         withTimeoutOrNull(grace) {
             while (true) {
                 val running = exchanges.children.toList()
-                val open = connections.toList()
+                // Not `toList()`: that of one element takes the first of an iterator, which has none when the connection closed meanwhile.
+                val open = ArrayList(connections)
                 if (running.isEmpty() && open.isEmpty()) break
                 running.joinAll()
                 for (channel in open) channel.closeFuture().done()
@@ -260,7 +319,9 @@ internal class ServerConnection(
     private val scheme: Scheme = Scheme.Http,
     private val headersTimeout: Duration = Duration.INFINITE,
     internal val idleTimeout: Duration = Duration.INFINITE,
-) : ChannelInboundHandlerAdapter() {
+    /** This is a stream of HTTP/2, which has one exchange and ends with it. Its connection has the timer, and calls [look]. */
+    private val stream: Boolean = false,
+) : ChannelInboundHandlerAdapter(), Stoppable {
     private lateinit var ctx: ChannelHandlerContext
     private lateinit var scope: CoroutineScope
 
@@ -306,6 +367,14 @@ internal class ServerConnection(
         /** The response is all sent. */
         var answered = false
 
+        /** A part of the response is on its way to the client, and on a stream of HTTP/2 that is all that says so: it has no buffer to look at. */
+        @Volatile
+        var writing = false
+
+        /** The last of the response was written. A stream of HTTP/2 ends as that is sent, which is before the exchange knows it. */
+        @Volatile
+        var written = false
+
         /** The handler waits for a chunk. */
         var wanting = false
 
@@ -324,27 +393,29 @@ internal class ServerConnection(
     }
 
     override fun channelActive(ctx: ChannelHandlerContext) {
-        // Accepted as the server began to stop: it takes no request.
-        if (stopping.get()) return end()
-        awaitHead()
-        if (idleTimeout.isFinite()) {
-            moved()
-            idleTimer = after(idleTimeout / 4, ::idle)
-        }
-        ctx.read()
+        start()
         ctx.fireChannelActive()
     }
 
-    private fun after(delay: Duration, block: () -> Unit): ScheduledFuture<*> =
-        ctx.executor().schedule(block, delay.inWholeNanoseconds.coerceAtLeast(1), TimeUnit.NANOSECONDS)
+    /** The connection is here. It is called for one that was already when its version was known, which is not told that it is active: [spent] is what that took. */
+    fun start(spent: Duration = Duration.ZERO) {
+        // Accepted as the server began to stop: it takes no request. A client sends the request of a stream that was refused again (RFC 9113, 8.7).
+        if (stopping.get()) return if (stream) reset(Http2Error.REFUSED_STREAM) else end()
+        moved()
+        if (!stream) {
+            awaitHead(headersTimeout - spent)
+            if (idleTimeout.isFinite()) idleTimer = ctx.after(idleTimeout / 4, ::idle)
+        }
+        ctx.read()
+    }
 
     private fun moved() {
         if (idleTimeout.isFinite()) moved = System.nanoTime()
     }
 
-    private fun awaitHead() {
+    private fun awaitHead(limit: Duration = headersTimeout) {
         if (headersTimeout.isInfinite() || headTimer != null) return
-        headTimer = after(headersTimeout) { if (!over && current == null) late() }
+        headTimer = ctx.after(limit) { if (!over && current == null) late() }
     }
 
     /** The client did not send its request in time. One that sent a part of it is told so (RFC 9110, 15.5.9). */
@@ -357,13 +428,20 @@ internal class ServerConnection(
      * This looks four times in each [idleTimeout], so that it sees whether a response moves.
      */
     private fun idle() {
-        if (over) return
+        val rest = look()
+        if (rest.isPositive()) idleTimer = ctx.after(minOf(rest, idleTimeout / 4), ::idle)
+    }
+
+    /** How long the client may go on doing nothing. When that is no time at all, this has ended the connection, or the stream. */
+    fun look(): Duration {
+        if (over) return Duration.ZERO
         val now = System.nanoTime()
         val exchange = current
         val buffer = ctx.channel().unsafe().outboundBuffer()
         val left = buffer?.totalPendingWriteBytes() ?: 0
         val written = buffer?.currentProgress() ?: 0
         val waiting = when {
+            stream && exchange != null && exchange.writing -> true
             left > 0 -> left == unwritten && written == progress
             exchange == null || !exchange.dispatched || exchange.answered -> true
             else -> exchange.wanting && !exchange.received
@@ -373,16 +451,25 @@ internal class ServerConnection(
         if (!waiting) moved = now
         val rest = idleTimeout - (now - moved).nanoseconds
         when {
-            rest.isPositive() -> idleTimer = after(minOf(rest, idleTimeout / 4), ::idle)
+            rest.isPositive() -> {}
             // The handler was not called for this one, so nothing of an answer is out.
             left == 0L && (exchange == null || !exchange.dispatched) -> late()
             else -> end()
         }
+        return rest
     }
 
     override fun channelRead(ctx: ChannelHandlerContext, message: Any) {
         decoded = true
         when (message) {
+            // A request that is whole in one message: one without a body on a stream of HTTP/2, or what an aggregator of the user made.
+            is FullHttpRequest -> try {
+                val chunk = Chunk(message.content().toByteString(), last = true)
+                accept(message)
+                accept(chunk)
+            } finally {
+                message.release()
+            }
             is HttpRequest -> accept(message)
             is HttpContent -> {
                 val chunk = try {
@@ -428,7 +515,8 @@ internal class ServerConnection(
         val name = head.method().name()
         if (!Method.valid(name)) return refuse(HttpResponseStatus.BAD_REQUEST)
         val method = Method(name)
-        val headers = head.headers().copied()
+        // The codec of a stream tells its number and scheme in headers, and that it has a body in one that HTTP/2 does not have.
+        val headers = if (stream) head.headers().copied { it != "x-http2-stream-id" && it != "x-http2-scheme" && it != "transfer-encoding" } else head.headers().copied()
         val hosts = head.headers().getAll(HttpHeaderNames.HOST)
         val origin = when {
             hosts.size == 1 -> originOrNull(scheme, hosts[0].trim()) ?: return refuse(HttpResponseStatus.BAD_REQUEST)
@@ -445,7 +533,12 @@ internal class ServerConnection(
         over = true
         val response = DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, Unpooled.EMPTY_BUFFER)
         response.headers().set(HttpHeaderNames.CONTENT_LENGTH, 0).set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE)
-        ctx.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE)
+        ctx.writeAndFlush(response).addListener { if (stream) reset(Http2Error.NO_ERROR) else ctx.close() }
+    }
+
+    /** Ends a stream of HTTP/2 and says why. After a whole response [Http2Error.NO_ERROR] asks for no more of the request (RFC 9113, 8.1). */
+    private fun reset(why: Http2Error) {
+        ctx.writeAndFlush(DefaultHttp2ResetFrame(why)).addListener(ChannelFutureListener.CLOSE)
     }
 
     private fun take(exchange: Exchange, chunk: Chunk) {
@@ -453,6 +546,7 @@ internal class ServerConnection(
         when {
             exchange.answered -> {
                 exchange.dropped += chunk.bytes.size
+                exchange.received = chunk.last
                 if (exchange.dropped > DROPPED_AT_MOST) end() else if (chunk.last) next()
             }
             body == null -> {
@@ -553,8 +647,8 @@ internal class ServerConnection(
             val keep = write(exchange, response, headers)
             ctx.executor().onLoop { finished(exchange, keep) }
         } catch (e: Throwable) {
-            // A response that was begun cannot be taken back. The connection ends, and that is how the client knows.
-            ctx.close()
+            // A response that was begun cannot be taken back. The connection ends, or the stream, and that is how the client knows.
+            if (stream && e !is CancellationException) reset(Http2Error.INTERNAL_ERROR) else ctx.close()
             if (e is CancellationException && !currentCoroutineContext().isActive) throw e
             if (e !is Gone && failure == null) failure = e
         }
@@ -601,20 +695,45 @@ internal class ServerConnection(
                     written += chunk.size
                     check(length == null || written <= length) { "The stream of the response is longer than the $length bytes it said." }
                     // The next chunk is asked for when this one is on the connection: a slow client is a slow stream.
-                    channel.writeAndFlush(DefaultHttpContent(chunk.asByteBuf())).sent()
+                    exchange.writing = true
+                    send(chunk).sent()
+                    exchange.writing = false
                 }
             }
             check(length == null || written == length) { "The stream of the response ended after $written of the $length bytes it said." }
+            exchange.written = true
             channel.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT).sent()
         } else {
             // To HEAD the length is the one the body would have.
             // Not in a 1xx and not in a 204, which have no body to have a length of (RFC 9110, 8.6). A 304 says the length of what it stands for.
             if (length != null && response.status.kind != Status.Kind.Informational && response.status != Status.NoContent) headers.set(HttpHeaderNames.CONTENT_LENGTH, length)
             keepAlive(headers, head, keep)
+            exchange.writing = true
+            exchange.written = true
+            if (stream && body is Content.Bytes && !bodiless && body.bytes.size > PIECE) {
+                channel.write(DefaultHttpResponse(HttpVersion.HTTP_1_1, status, headers))
+                send(body.bytes)
+                channel.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT).sent()
+                return keep
+            }
             val content = if (body is Content.Bytes && !bodiless) body.bytes.asByteBuf() else Unpooled.EMPTY_BUFFER
             channel.writeAndFlush(DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, content, headers, EmptyHttpHeaders.INSTANCE)).sent()
         }
         return keep
+    }
+
+    /** The future of the last write. On a stream of HTTP/2 each piece that the client takes says that it moves, and the pieces are not copies. */
+    private fun send(chunk: ByteString): ChannelFuture {
+        val channel = ctx.channel()
+        val bytes = chunk.asByteBuf()
+        if (!stream) return channel.writeAndFlush(DefaultHttpContent(bytes))
+        while (true) {
+            val last = bytes.readableBytes() <= PIECE
+            val piece = DefaultHttpContent(if (last) bytes else bytes.readRetainedSlice(PIECE))
+            val written = if (last) channel.writeAndFlush(piece) else channel.write(piece)
+            written.addListener { moved() }
+            if (last) return written
+        }
     }
 
     /**
@@ -629,7 +748,7 @@ internal class ServerConnection(
         }
     }
 
-    private suspend fun io.netty.channel.ChannelFuture.sent() {
+    private suspend fun ChannelFuture.sent() {
         try {
             done()
         } catch (e: CancellationException) {
@@ -643,8 +762,10 @@ internal class ServerConnection(
         if (over) return
         exchange.answered = true
         moved()
-        exchange.body?.end(IllegalStateException("The request is gone: its response was sent."))
+        exchange.body?.drop(IllegalStateException(ANSWERED))
         when {
+            // A stream ends by itself when both sides are done.
+            stream && exchange.received -> over = true
             // Once the server stops, no request is taken after this one, even when its response was written before (RFC 9112, 9.3.2:
             // a client asks again for what a closed connection did not answer).
             !keep || stopping.get() -> end()
@@ -670,13 +791,15 @@ internal class ServerConnection(
         if (!over) settle()
     }
 
-    fun closeWhenIdle() {
-        if (current == null && later.isEmpty()) end()
+    override fun closeWhenIdle() {
+        if (if (stream) current?.answered == true else current == null && later.isEmpty()) end()
     }
 
     private fun end() {
         over = true
-        ctx.close()
+        // The client has its whole response, and is told that the rest of its request is not wanted. Not sooner than this: Netty answers each part
+        // that is on its way then with an error of the stream, and ends the connection at the 200th in 30 seconds.
+        if (stream && current?.answered == true) reset(Http2Error.NO_ERROR) else ctx.close()
     }
 
     override fun channelInactive(ctx: ChannelHandlerContext) {
@@ -684,15 +807,33 @@ internal class ServerConnection(
         headTimer?.cancel(false)
         idleTimer?.cancel(false)
         current?.let { exchange ->
-            exchange.body?.end(ConnectionFailed("The connection ended before the request did"))
-            exchange.job?.cancel(CancellationException("The client is gone"))
+            // A stream of HTTP/2 ends as the last of its response is sent, and `finished` comes after that.
+            val sent = stream && exchange.written
+            if (sent) {
+                exchange.body?.drop(IllegalStateException(ANSWERED))
+            } else {
+                exchange.body?.end(ConnectionFailed("The connection ended before the request did"))
+                exchange.job?.cancel(CancellationException("The client is gone"))
+            }
         }
         later.clear()
         ctx.fireChannelInactive()
     }
 
+    /** The client gave up a stream of HTTP/2. Netty closes it when all that came before was read, and a handler that reads nothing would go on until then. */
+    override fun userEventTriggered(ctx: ChannelHandlerContext, event: Any) {
+        ctx.fireUserEventTriggered(event)
+        if (stream && event is Http2ResetFrame) ctx.close()
+    }
+
     @Suppress("OVERRIDE_DEPRECATION")
     override fun exceptionCaught(ctx: ChannelHandlerContext, cause: Throwable) {
-        ctx.close()
+        if (!stream) {
+            ctx.close()
+            return
+        }
+        // A request that is malformed ends its stream with the error that Netty gives it, and the other streams go on (RFC 9113, 8.1.1).
+        over = true
+        reset((cause as? Http2Exception ?: cause.cause as? Http2Exception)?.error() ?: Http2Error.INTERNAL_ERROR)
     }
 }

@@ -1,10 +1,10 @@
 # 23. HTTP/2
 
-**Not started.** Simon on 2026-12-21: "super critical". The server of Netty comes first, then its client, then the Node server. HTTP/3 is later.
+**The server of Netty is built** (2026-12-21). Next is its client, then the Node server. HTTP/3 is later. Simon on 2026-12-21: "super critical".
 
 ## Where it stands
 
-Netty and Node speak HTTP/1.1 only, and over TLS offer nothing else. Deno, and `fetch` where its runtime does it, speak HTTP/2 already.
+`nettyServer` speaks HTTP/2 with TLS, and without it when `h2c = true`. The Netty client and the Node server speak HTTP/1.1 only. Deno, and `fetch` where its runtime does it, speak HTTP/2 already.
 
 ## What others do
 
@@ -35,24 +35,42 @@ Tried on 2026-12-21 with `ServerConnection` unchanged, over TLS, with the client
 
 Not covered by that trial: how much is buffered when a handler or a client is slow (B4), stopping, time limits, and refused requests.
 
-## What has to be built
+## What was built
 
-1. ALPN: `h2` and then `http/1.1`, and the pipeline of the version that was agreed on.
-2. A request that is answered and not read: the stream ends with `RST_STREAM` and `NO_ERROR` after the whole response (RFC 9113, 8.1), so that the client keeps it.
-3. The headers `x-http2-stream-id` and `x-http2-scheme`, which the codec adds, do not reach the handler.
-4. Stopping (S2): `GOAWAY`, and then the streams that are left within `grace`. `Listening.stop` looks for a `ServerConnection` in the connection today.
-5. `idleTimeout` is for the connection, and not between the requests of a stream. A stream's channel has no buffer of Netty that says whether a
-   response moves, so a client that stops reading has to be seen in another way.
-6. Limits: how many streams at once, and what Netty does by itself against a client that opens and cancels them quickly.
-7. The rules in `docs/engines.md`: S6 becomes one exchange per stream. `EngineContract` and `SocketContract` run over both versions.
+`http-netty/src/Http2.kt`, and a `ServerConnection` that knows when it is a stream. The contracts run over HTTP/2 with the client of the JDK
+(`NettyHttp2Test`), and `Http2Test` speaks frames.
 
-## Decisions for Simon
+1. ALPN: `h2` and then `http/1.1`. Without TLS the preface tells the versions apart.
+2. What is left of a request that is answered is dropped, up to 1 MiB, and then the stream ends with `RST_STREAM` and `NO_ERROR` (RFC 9113, 8.1).
+3. The headers that Netty's codec adds do not reach the handler.
+4. Stopping: `GOAWAY`, and then the streams that are left within `grace`.
+5. `idleTimeout` closes a connection that has no stream, and ends a stream whose client stopped. One timer for each connection looks at its streams.
+6. 100 streams at once, and a window of 1 MiB for a connection. Against a client that opens and cancels streams quickly Netty has limits of its own.
 
-1. **On by default with TLS?** Suggested: yes, as Ktor, Kestrel and Go. A client that does not offer it gets HTTP/1.1.
-2. **Without TLS?** A proxy or a service mesh that ends TLS can speak it to the application, and gRPC needs it there. Suggested: off by default, one parameter turns it on, as in Ktor and Go.
-3. **What `pipeline = { … }` configures.** With HTTP/2 a connection has no handler `http`, so `addBefore("http", …)` fails there. Suggested: it is
-   called for each pipeline that has `http` in it: that of a connection of HTTP/1.1, and that of each stream of HTTP/2. Then a handler sees the same messages in both.
-   Settings of HTTP/2 itself get a block over Netty's `Http2FrameCodecBuilder`.
+### What came up
+
+- **A reset that is sent too soon can cost the connection.** Netty answers each `DATA` frame that arrives for a stream that was reset with an error of that
+  stream, where RFC 9113, 5.1 says to ignore it, and ends a connection at more than 200 of those in 30 seconds. A test with 300 uploads that were
+  answered at once lost its connection. So the rest is dropped first. An upload over 1 MiB that nobody reads still costs a few of the 200.
+- **Two faults that HTTP/1.1 had too**, and hid better: a request body could be read after the response was sent when all of it had arrived (B6), and
+  stopping could fail with `NoSuchElementException` as the last connection closed.
+- The JDK's client gives a response when its request is all sent, so full duplex is tested with frames.
+
+### Not built
+
+- `Upgrade: h2c`, which RFC 9113, 3.1 has taken back, and server push, which browsers have removed.
+- WebSocket over HTTP/2 (RFC 8441).
+
+## Decisions
+
+Simon on 2026-12-21, all three as suggested:
+
+1. **On by default with TLS**, as in Ktor, Kestrel and Go. `http2 = null` turns it off.
+2. **Without TLS off by default**, and `h2c = true` turns it on, as in Ktor and Go.
+3. **`pipeline = { … }` is called for each pipeline that has `http` in it**: that of a connection of HTTP/1.1, and that of each stream of HTTP/2. The settings of
+   HTTP/2 are a block over Netty's `Http2FrameCodecBuilder`.
+
+The names `http2` and `h2c`, the 100 streams and the 1 MiB are not his.
 
 ## The client, after the server
 
