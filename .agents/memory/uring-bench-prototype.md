@@ -26,3 +26,10 @@ the ring stops; a serial fallback that keeps them alive was proposed and dropped
 Measured the same day, not fixed and still to discuss with him: in `http-netty` a coroutine detached onto the event loop
 that yields for ever hangs the server's stop, and one in `delay` is never resumed, so its `finally` never runs.
 The Docker Mac host is noisy (load 10-15 with agents running): repeat a run whose rounds spread before trusting it. Related: [[earlier-typed-http-attempts]], [[typed-http-decisions]].
+
+`uring-example/` (2026-12-21) is a server with SuspendApp 2.4.0 as its edge, and `scripts/check-example.sh` its 37
+scenarios on Native and the JVM. What an edge has to add to SuspendApp, and what it found: a failed server must end the
+app; on Native each signal after the first blocks one more thread, the GC's too, until the shutdown hangs (an upstream
+bug, not reported); an `install` runs on after the signal, so check for cancellation before a server opens; what a
+release fails with after a signal is swallowed. The clone in `~/Developer/arrow` was older than 2.4.0: read the
+published sources.
