@@ -52,7 +52,7 @@ class EngineTest {
         // Its scheme too, whatever the connection was (RFC 9112, 3.3).
         assertEquals(Origin("https://a.example"), requestOrNull(GET, "https://a.example/x", origin = Origin("http://x"))?.origin)
         // Its scheme is `http` or `https`, its host is one, and its path is read as any other.
-        for (target in listOf("ftp://a.example/x", "http:///x", "http://user@a.example/x", "http://a.example/../x")) {
+        for (target in listOf("ftp://a.example/x", "http:///x", "http://user@a.example/x")) {
             assertEquals(null, requestOrNull(GET, target, origin = Origin("http://x")), target)
         }
     }
@@ -61,16 +61,17 @@ class EngineTest {
     fun `a target that cannot be read is no request`() {
         // No `/` at its beginning, an escape that is not one, and bytes that are not UTF-8.
         for (target in listOf("users", "", "*", "/%zz", "/a%2", "/%C3", "/a?b=%E9", "/a?%ZZ=1")) assertEquals(null, requestOrNull(GET, target), target)
-        // `.` and `..`, escaped or not: a URL removes them, so a server would see another path than a rule in front of it.
-        for (target in listOf("/files/../secret", "/files/./a", "/..", "/files/%2e%2E", "/files/%2E")) assertEquals(null, requestOrNull(GET, target), target)
-        assertEquals(listOf("files", "...", ".a"), requestOrNull(GET, "/files/.../.a")?.path)
     }
 
     @Test
-    fun `a client does not send a dot segment`() {
-        for (path in listOf(listOf("files", "..", "secret"), listOf("."))) assertFailsWith<IllegalArgumentException> { Request(GET, path) }
+    fun `a dot segment is a segment like any other`() {
+        // Nothing is resolved, so the handler sees what was sent. `..%2Fsecret` is one segment too.
+        assertEquals(listOf("files", "..", "secret"), requestOrNull(GET, "/files/../secret")?.path)
+        assertEquals(listOf("files", "..", "."), requestOrNull(GET, "/files/%2e%2E/%2e")?.path)
+        assertEquals(listOf("files", "../secret"), requestOrNull(GET, "/files/..%2Fsecret")?.path)
+        assertEquals("/files/../secret", Request(GET, listOf("files", "..", "secret")).target())
         val file = Endpoint(GET, "files" / Path.string("name"), ok(json<String>()))
-        assertFailsWith<IllegalArgumentException> { file.encode("..") }
+        assertEquals(listOf("files", ".."), file.encode("..").path)
     }
 
     @Test

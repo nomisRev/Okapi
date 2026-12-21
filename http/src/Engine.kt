@@ -155,8 +155,8 @@ fun Request.target(): String = buildString {
  * The request that a server engine received: [target] is the line that [Request.target] writes, and [origin] is where it was sent,
  * which [originOrNull] reads from the scheme of the connection and from `Host`.
  * In the absolute form, `http://host/users/7`, the origin is the one of the target and not of `Host` (RFC 9112, 3.2.2).
- * `null` when it cannot be read: it is neither a path nor the absolute form of `http` or `https`, an escape is not one, the bytes are not UTF-8,
- * or a segment is `.` or `..`, escaped or not (see [Request]).
+ * `null` when it cannot be read: it is neither a path nor the absolute form of `http` or `https`, an escape is not one, or the bytes are not UTF-8.
+ * A segment `.` or `..` is one like any other: an engine whose runtime reads the target as a URL never gives one (docs/engines.md, 8.1).
  * A segment is unescaped after the path is cut, so an escaped `/` stays inside its segment. In a query `+` is a space.
  */
 fun requestOrNull(method: Method, target: String, headers: Headers = Headers.Empty, body: Content = Content.Empty, origin: Origin? = null): Request? {
@@ -174,7 +174,7 @@ fun requestOrNull(method: Method, target: String, headers: Headers = Headers.Emp
     }
     val mark = target.indexOf('?')
     val rawPath = if (mark < 0) target else target.substring(0, mark)
-    val path: List<String> = if (rawPath == "/") [] else rawPath.substring(1).split('/').map { unescaped(it, plusIsSpace = false)?.takeIf(::segment) ?: return null }
+    val path: List<String> = if (rawPath == "/") [] else rawPath.substring(1).split('/').map { unescaped(it, plusIsSpace = false) ?: return null }
     val query = QueryParameters.Builder()
     if (mark >= 0) for (pair in target.substring(mark + 1).split('&')) {
         if (pair.isEmpty()) continue
@@ -185,5 +185,3 @@ fun requestOrNull(method: Method, target: String, headers: Headers = Headers.Emp
     }
     return Request(method, path, query.build(), headers, body, origin)
 }
-
-private fun segment(text: String): Boolean = text != "." && text != ".."

@@ -36,7 +36,7 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 |---|---|---|
 | Unreserved characters are written as they are, every other byte as `%XX` | RFC 3986, 2.3 | `http/src/Engine.kt` |
 | An empty port, as in `Host: a.example:`, is the port of the scheme | RFC 3986, 3.2.3 and 6.2.3 | `originOrNull` in `http/src/Message.kt` |
-| `.` and `..` are no segment, escaped or not: a URL removes them | RFC 3986, 5.2.4 | `Request` in `http/src/Message.kt`, `requestOrNull` |
+| The `fetch` client refuses the segments `.` and `..`: a URL removes them. Elsewhere they are segments | RFC 3986, 5.2.4 | `http-fetch/src/Fetch.kt` |
 
 ## Media types and content negotiation
 

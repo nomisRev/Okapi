@@ -237,6 +237,7 @@ sees a client that went away (S9). The connection is not used again.
 | The response is not HTTP. | `ConnectionFailed` |
 | The request says nowhere to go, and neither does the engine. | `IllegalArgumentException` |
 | A request of `GET` or `HEAD` has a body (RFC 9110, 9.3.1 and 9.3.2: it has no defined meaning, and `fetch` cannot send one). | `IllegalArgumentException`, before anything is sent |
+| The path has a segment `.` or `..`, on `fetch` only: a URL removes them. | `IllegalArgumentException`, before anything is sent |
 | The stream of the request throws, or lies about its `length`. | That exception. The connection is closed. |
 
 `ConnectionFailed` is the one failure of a network. A status is never a failure of the engine: `500` is a
@@ -427,7 +428,7 @@ its documentation.
 | Headers the caller cannot set | `Host` and the framing (H1) | the same | also `Cookie`, `Origin`, `User-Agent`, `Referer` and the like |
 | `Set-Cookie` in a response | visible | visible | not visible |
 | Another origin | no restriction | no restriction | CORS: the browser asks the server first |
-| Path segments `.` and `..` | sent as they are | removed before sending | removed before sending |
+| Path segments `.` and `..` | sent as they are | `IllegalArgumentException`: a URL removes them | the same |
 
 ### 8.3 Workers-style runtimes in plain words
 

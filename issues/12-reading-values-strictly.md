@@ -84,7 +84,8 @@ Every item but 12 is fixed, with a test for each, in seven commits from `f35cb23
 - **1–2:** a grammar for each scalar, not `render(parse(s)) == s`. A double is written `1.0` on the JVM and `1` on Wasm, so that check would refuse on one platform what the other writes. A double reads any JSON number, so `1`, `1.0` and `1e0` are still one value.
 - **1–2, undone (2026-12-20):** numbers are read by the platform again (`toIntOrNull`, `toDoubleOrNull`). No standard gives a number in a path one spelling, and none of 12 frameworks does: Tapir, http4s, http4k, Ktor, Spring, axum, Go, ASP.NET Core, FastAPI, Hono with zod, Effect and Servant all read `012` and `+12` as 12, and most read `NaN` and `Infinity`. No CVE was found for it. The empty capture (item 3) stays.
 - **3:** an empty segment is no capture for every scalar, one of your own included, and a client refuses to write one.
-- **13:** `.` and `..` are refused in the constructor of `Request`, so a server engine answers such a target with a 400 too.
+- **13, undone (2026-12-21, issue 19):** `.` and `..` are segments, and only the `fetch` client refuses them. Before: `.` and `..` are refused in the constructor of `Request`, so a server engine answers such a target with a 400 too.
+- **14, undone (2026-12-21, issue 19):** bytes that are not UTF-8 are read as U+FFFD, and the credentials are verified.
 - **15:** a client refuses to send a bearer token that is not token68.
 - **16:** an `Authorization` header of another scheme is no credential for a bearer, not a broken one. A credential that cannot be read is a 400 for a required security too (RFC 9110, 15.5.1), with `Bearer error="invalid_request"` (RFC 6750, 3.1): decided after review, "fix and respect RFC".
 - **9:** a wildcard is refused when a body is made. `image/*` accepting every image can come later.

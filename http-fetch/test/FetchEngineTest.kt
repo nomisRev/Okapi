@@ -152,6 +152,22 @@ class FetchEngineTest : EngineContract() {
     }
 
     @Test
+    fun `what fetch cannot send is refused before it is sent`() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            var called = 0
+            val http = fetchClient("https://service.example", fetch = withoutNetwork(fetchHandler(scope) { called++; Response(Status.NoContent) }))
+            // A URL removes them, and the request would go to `/secret`.
+            for (segment in listOf(".", "..")) assertFailsWith<IllegalArgumentException>(segment) { http(Request(GET, listOf("files", segment, "secret"))) }
+            assertEquals(0, called)
+            // Three dots, and dots in a longer segment, are nothing special to a URL.
+            assertEquals(Status.NoContent, http(Request(GET, listOf("...", "../a"))).status)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `nobody who listens is a connection that failed`() = runTest {
         // The `fetch` of the browser, and a port where nothing listens.
         withContext(Dispatchers.Default) { assertFailsWith<ConnectionFailed> { fetchClient("http://127.0.0.1:9")(Request(GET, listOf("x"))) } }

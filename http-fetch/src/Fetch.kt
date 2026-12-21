@@ -78,6 +78,8 @@ private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): 
     requireNotNull(origin) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or fetchClient(\"https://…\")." }
     // The Fetch standard forbids these, and the runtime would throw a `TypeError` that does not say why.
     require(request.method.name.uppercase() !in FORBIDDEN) { "`fetch` cannot send a request of the method ${request.method}: the Fetch standard forbids CONNECT, TRACE and TRACK." }
+    // `fetch` takes a URL, which removes these, escaped or not (RFC 3986, 5.2.4): the request would go to another path.
+    require(request.path.none { it == "." || it == ".." }) { "`fetch` cannot send the path /${request.path.joinToString("/")}: a URL removes the segments `.` and `..`." }
     // RFC 9110, 9.3.1 and 9.3.2: a body of GET or HEAD has no defined meaning, and a client should not send one.
     // `fetch` throws a `TypeError` for one, so every engine refuses it.
     require(!request.method.bodiless || request.body.empty) { "A request of ${request.method} is sent without a body: RFC 9110 gives one no meaning (9.3.1 and 9.3.2), and `fetch` cannot send one." }

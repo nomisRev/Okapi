@@ -112,7 +112,7 @@ only Node and Deno do. `http-fetch-live` lists every contract test, and passed o
   tests cover what is.
 - C3 has the `SocketContract` tests; a browser's `fetch` is half duplex, so there is no more to test there.
 
-**A flake seen once**: `FullDuplexTest`, `a request is stopped when its response is all here`, timed out waiting for
+**A flake seen twice** (again on 2026-12-21, in one full run; ten runs alone and the next full run passed): `FullDuplexTest`, `a request is stopped when its response is all here`, timed out waiting for
 the stream of the request to stop, in one full run under load. It passed nine times after, alone and beside the Netty
 suite, and in the next full run. Not reproduced: if it comes back, a late dispatcher as in `ClientClosedTest` is where
 to start.
