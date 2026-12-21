@@ -66,6 +66,9 @@ private class Described<I, E, O>(
     val accept: String? = (output.cases + errors.cases).flatMap { case -> case.docs.flatMap { it.mediaTypes } }
         .map { it.type + "/" + it.subtype }.distinct().joinToString(", ").ifEmpty { null }
 
+    /** Whether no part of the response is a stream. Said once, so that a call does not look for it. */
+    val whole: Boolean = output.cases.none { case -> case.docs.any { it.streamed } }
+
     override fun encode(input: I): Request = request(Outgoing().also { this.input.write(input, it) })
 
     override fun describe(): String = buildString {
@@ -109,6 +112,9 @@ internal suspend fun <E, O> Endpoint<*, E, O>.decode(response: Response): O {
   ensure(errors == null) { errors }
   return output.decode(response)
 }
+
+/** Whether no part of the response of this endpoint is a stream: a response with one is read in a block. */
+internal val Endpoint<*, *, *>.whole: Boolean get() = (this as Described).whole
 
 private fun <I, E, O> endpoint(method: Method, path: Path<*>, input: Part<I, InRequest>, output: Output<O>, errors: Output<E>): Endpoint<I, E, O> =
     Described(method, path, output, errors, input)

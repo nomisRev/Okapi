@@ -30,6 +30,10 @@ fun ApiError.show(): String = when (this) {
     Forbidden -> "forbidden"
 }
 
+/** A function of an application: what it calls with is in its context, as is where an error goes, and its body is the calls. */
+context(_: HttpClient, _: Raise<ApiError>)
+suspend fun promote(id: Int): User = UserApi.rename(id to NewUser(UserApi.get(id).name.uppercase()))
+
 suspend fun main() {
     // The issuer of the access tokens runs in this process, and the API reads its keys over HTTP like those of any issuer.
     val issuer = Issuer(SigningKey.generate(Algorithm.ES256, kid = "2026-12"))
@@ -77,6 +81,16 @@ suspend fun main() {
     val kilobyte = ByteString(ByteArray(1024))
     println(either { avatar(1 to flowOf(kilobyte, kilobyte, kilobyte)) })
     println(either { avatar(9 to flowOf(kilobyte)) }.mapLeft { it.show() })
+
+    println("--- with the client in the context")
+    // The same calls without a function in between. The client was given the credential of `bearer` once, for every endpoint with it.
+    context(http.with(bearer) { "s3cret" }) {
+        println(health())
+        println(either { promote(1) })
+        println(either { promote(9) }.mapLeft { it.show() })
+        println(either { UserApi.me() })
+        println(UserApi.export { users -> users.toList().size })
+    }
 
     println("--- on the wire")
     println(UserApi.save.encode(SaveUser(1, ifMatch = "Ada", user = NewUser("Ada"))))

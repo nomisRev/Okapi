@@ -150,6 +150,9 @@ suspend fun callWaitsFor(rest: Deferred<Unit>) {
 /** The handler of a client, with its calls recorded: what the private constructor takes, so that it is not the public one. */
 private class Recorded(val handler: HttpHandler)
 
+/** What a client was given for [security]: [ask] is called for every call that needs it. */
+private class Credential(val security: Security<*, *>, val ask: suspend () -> Any?)
+
 /**
  * An HTTP client: a handler with a server at its other end. An engine makes one, `nettyClient("https://api.example.com")`,
  * and a handler in memory is one too: `HttpClient(routes(…))`, which is how an API is tested without a network.
@@ -161,9 +164,13 @@ private class Recorded(val handler: HttpHandler)
  *   The stream of the body is read inside the block. When the block ends, however it ends, the stream is over and its connection is given back.
  *
  * So a response does not hold a connection after the call that asked for it, and there is nothing to close.
- * A typed client is made of one: `UserApi.get.client(client)`.
+ * A typed client is made of one: `UserApi.get.client(client)`. And with one in the context an endpoint is called as it is:
+ * `context(client) { UserApi.get(7) }`.
+ *
+ * A client is given the credential of a security once, `client.with(bearer) { token() }`, and every call of an endpoint that
+ * is secured with it sends that.
  */
-class HttpClient private constructor(private val wire: Recorded) {
+class HttpClient private constructor(private val wire: Recorded, private val credentials: List<Credential>) {
   /**
    * [handler] answers the requests. When the body of an answer is a stream, the stream holds what [handler] opened for it
    * until its collection ends: that is all that an engine has to do. As an engine, it sends no body to a `HEAD`, nor with
@@ -184,6 +191,7 @@ class HttpClient private constructor(private val wire: Recorded) {
         else -> response
       }
     },
+    [],
   )
 
   /** The whole response to [request]: a body that arrives as a stream is read to its end, however long it is. */
@@ -220,7 +228,24 @@ class HttpClient private constructor(private val wire: Recorded) {
    * This client inside [middleware]: the same [Middleware] that goes around a server. The first one is the outermost.
    * `client.with(logged, retried(2))` logs a call once, and not each attempt.
    */
-  fun with(vararg middleware: Middleware): HttpClient = HttpClient(Recorded(wire.handler.with(*middleware)))
+  fun with(vararg middleware: Middleware): HttpClient = HttpClient(Recorded(wire.handler.with(*middleware)), credentials)
+
+  /**
+   * This client with the credential of [security]: a call of an endpoint that is secured with [security] sends what [credential] gives.
+   * `nettyClient("https://api.example.com").with(bearer) { token() }`.
+   *
+   * [credential] is asked for every such call, so a token that has run out is renewed there. Given a second time for the same
+   * security, it takes the place of the first. An endpoint that is secured with a security that the client was given nothing for
+   * cannot be called with the client in the context: that is an [IllegalStateException] when the call is made. A credential
+   * that may be missing, `bearer.optional()`, is the one of `bearer` when the client was given that, and else none is sent.
+   */
+  fun <C> with(security: Security<C, Security.Kind>, credential: suspend () -> C): HttpClient =
+    HttpClient(wire, credentials.filterNot { it.security == security } + Credential(security, credential))
+
+  /** What this client was given for [security], or `null` when it was given nothing for it. */
+  @Suppress("UNCHECKED_CAST") // `with` takes a credential of the type of its security.
+  internal fun <C> credential(security: Security<C, Security.Kind>): (suspend () -> C)? =
+    credentials.firstOrNull { it.security == security }?.ask as (suspend () -> C)?
 }
 
 /**

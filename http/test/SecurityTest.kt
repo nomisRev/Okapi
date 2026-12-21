@@ -563,4 +563,67 @@ class SecurityTest {
         // The two are two securities, also when they read the same of a request.
         assertEquals(listOf("optional oauth2 with header Xero-Tenant-Id", "optional (oauth2 with header Xero-Tenant-Id)"), listOf(catalogue.toString(), member.toString()))
     }
+
+    // ---- A credential that a client is given once.
+
+    @Test
+    fun `a client is given the credential of a security once and every call of that security sends it`() = runTest {
+        val bearer = Security.bearer()
+        val me = whoAmI.secured(bearer)
+        val asked = ArrayList<String>()
+        val http = HttpClient(echo(bearer)).with(bearer) { "t-ada".also { asked += it } }
+        // No call is told the credential.
+        val answers: Either<Refusal, List<String>> = either { context(http) { listOf(me(), me()) } }
+        assertEquals(Either.Right(listOf("t-ada", "t-ada")), answers)
+        // It is asked for every call, so a token that has run out is renewed there.
+        assertEquals(listOf("t-ada", "t-ada"), asked)
+        // A function that is made with a credential of its own sends that one.
+        val asGrace = me.client(http) { "t-grace" }
+        assertEquals(Either.Right("t-grace"), either<Refusal, String> { asGrace() })
+        // A middleware under the client keeps what the client was given, and a second credential takes the place of the first.
+        val unchanged: Middleware = { next -> next }
+        assertEquals(Either.Right("t-ada"), either<Refusal, String> { context(http.with(unchanged)) { me() } })
+        assertEquals(Either.Right("t-grace"), either<Refusal, String> { context(http.with(bearer) { "t-grace" }) { me() } })
+    }
+
+    @Test
+    fun `a client that was given no credential for a security cannot call its endpoints`() = runTest {
+        val bearer = Security.bearer()
+        val me = whoAmI.secured(bearer)
+        // The compiler does not see what a client was given: it is said when the call is made.
+        val http = HttpClient(echo(bearer)).with(Security.apiKey(Header.string("X-Api-Key"))) { "k-ada" }
+        val refused = assertFailsWith<IllegalStateException> { either<Refusal, String> { context(http) { me() } } }
+        assertEquals("GET /me is secured with bearer, and this client was given no credential for it: `client.with(security) { … }`.", refused.message)
+    }
+
+    @Test
+    fun `a security with parts is given to a client as the one value that it reads`() = runTest {
+        val key = Security.apiKey(Header.string("X-Api-Key")).with(Header.string("X-Tenant"))
+        val me = whoAmI.secured(key)
+        val both = Authentication(key, unauthenticated = { Refusal.Unauthorized }) { [key, tenant] -> "$key for $tenant" }
+        val http = HttpClient(routes(me.server(both) { who -> who })).with(key) { "k-ada" to "acme" }
+        assertEquals(Either.Right("k-ada for acme"), either<Refusal, String> { context(http) { me() } })
+    }
+
+    @Test
+    fun `a credential that may be missing is sent by a client that was given it and by no other`() = runTest {
+        val bearer = Security.bearer()
+        val visitor = bearer.optional()
+        val home = Endpoint(GET, "home", ok(json<String>()), refusal).secured(visitor)
+        val anyone: Authentication<String?, String?, Refusal> = Authentication(visitor) { token -> token }
+        val http = HttpClient(routes(home.server(anyone) { who: String? -> who ?: "stranger" }))
+        val answers: List<Either<Refusal, String>> = listOf(
+            // Given nothing: nobody is refused for not having a credential, so none is sent.
+            either { context(http) { home() } },
+            // Given the credential of the security that may be missing: it is there, so it is sent.
+            either { context(http.with(bearer) { "t-ada" }) { home() } },
+            // Given one for the optional security itself, which says for each call whether there is one.
+            either { context(http.with(bearer) { "t-ada" }.with(visitor) { null }) { home() } },
+        )
+        assertEquals(listOf(Either.Right("stranger"), Either.Right("t-ada"), Either.Right("stranger")), answers)
+
+        // With a part that must be there, nothing can be sent for a client that was given nothing.
+        val tenant = Endpoint(GET, "tenant", ok(json<String>()), refusal).secured(visitor.with(Header.string("X-Tenant")))
+        assertFailsWith<IllegalStateException> { either<Refusal, String> { context(http.with(bearer) { "t-ada" }) { tenant() } } }
+    }
 }

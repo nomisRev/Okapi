@@ -1,7 +1,9 @@
 package http
 
 import arrow.core.Either
+import arrow.core.raise.Raise
 import arrow.core.raise.either
+import arrow.core.raise.withError
 import http.Method.GET
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -311,5 +313,72 @@ class ClientTest {
 
         val broken = CompletableDeferred<Unit>().apply { completeExceptionally(IllegalStateException("the request")) }
         assertEquals("the request", assertFailsWith<IllegalStateException> { HttpClient { callWaitsFor(broken); Response(Status.Ok) }(Request(GET, ["x"])) }.message)
+    }
+
+    // ───────────── the call, with the client in the context ─────────────
+
+    // What an application writes: what it needs is in its context, and its body reads as calls.
+    context(_: HttpClient, _: Raise<TooMany>)
+    private suspend fun greetings(vararg names: String): List<String> = names.map { greet(it) }
+
+    @Test
+    fun `an endpoint is called as it is with the client in the context`() = runTest {
+        context(client) {
+            // `either` finds the error type by itself, also from a call that is not its last statement.
+            val inferred = either {
+                val first = greet("Ada")
+                "$first. ${greet("Grace")}"
+            }
+            val typed: Either<TooMany, String> = inferred
+            assertEquals(Either.Right("Hello, Ada. Hello, Grace") to 0, typed to network.held)
+            val all: Either<TooMany, List<String>> = either { greetings("Ada", "Grace") }
+            assertEquals(Either.Right(listOf("Hello, Ada", "Hello, Grace")), all)
+        }
+    }
+
+    @Test
+    fun `an endpoint without an input and without errors is called with nothing`() = runTest {
+        val ping = Endpoint(GET, "ping", ok(json<String>()))
+        // No `Raise` in the context: there is nothing to raise.
+        val answer: String = context(HttpClient(routes(ping.server { "pong" }))) { ping() }
+        assertEquals("pong", answer)
+    }
+
+    @Test
+    fun `an error of a call is raised in the context and a caller with errors of its own maps it`() = runTest {
+        context(client) {
+            var called = false
+            val refused: Either<TooMany, Unit> = either { count(-1) { called = true } }
+            assertEquals(Triple(Either.Left(TooMany(1)), false, 0), Triple(refused, called, network.held))
+            val mine: Either<String, List<Int>> = either { withError({ e: TooMany -> "wait ${e.retryAfter}" }) { count(-1) { it.toList() } } }
+            assertEquals(Either.Left("wait 1"), mine)
+        }
+    }
+
+    @Test
+    fun `a call with a block reads its stream inside it`() = runTest {
+        context(client) {
+            val first: Either<TooMany, List<Int>> = either { count(1_000_000) { numbers -> numbers.take(3).toList() } }
+            assertEquals(Either.Right(listOf(0, 1, 2)) to 0, first to network.held)
+            // No `Raise` and no argument.
+            assertEquals(listOf(1) to 0, watch { numbers -> numbers.take(1).toList() } to network.held)
+            // A stream inside a larger value is read in the block as well.
+            val read = download("cat.png") { (name, bytes) -> "$name: ${bytes.toList().sumOf(ByteString::size)} bytes" }
+            assertEquals("cat.png: 4 bytes" to 0, read to network.held)
+            // And carried out of the block it is over, as with any client.
+            val carried = watch { it }
+            assertEquals(over, assertFailsWith<IllegalStateException> { carried.toList() }.message)
+        }
+    }
+
+    @Test
+    fun `a call without a block of a response with a stream inside is refused when it is made`() = runTest {
+        // Its output is a pair, so the type does not say that it holds a stream, and the call compiles.
+        val refused = assertFailsWith<IllegalStateException> { context(client) { download("cat.png") } }
+        assertEquals(
+            "GET /files/{name}: a part of its response is a stream, and a stream is read in a block: `endpoint(input) { response -> … }`.",
+            refused.message,
+        )
+        assertEquals(0, network.opened)
     }
 }

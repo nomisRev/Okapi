@@ -121,10 +121,83 @@ fun <I, E, O> Endpoint<I, E, O>.streaming(http: HttpClient): Streaming<I, E, O> 
 
 /** A function returns after its response was read, so it cannot hand out a stream. Checked once, when the client is made. */
 internal fun Endpoint<*, *, *>.requireWhole() {
-    check(output.cases.none { case -> case.docs.any { it.streamed } }) {
+    check(whole) {
         "$this: a part of its response is a stream, and a stream is read in a block. Its client is `streaming(http)`, and not `client(http)`."
     }
 }
+
+/** As [requireWhole], for a call without a block. A call has no moment before it, so this is checked for each one. */
+internal fun Endpoint<*, *, *>.requireWholeCall() {
+    check(whole) { "$this: a part of its response is a stream, and a stream is read in a block: `endpoint(input) { response -> … }`." }
+}
+
+// The call: with an `HttpClient` in the context, an endpoint is called as the function that it describes.
+// `context(client) { UserApi.get(7) }`, and in a function of an application:
+//
+//     context(_: HttpClient, _: Raise<ApiError>)
+//     suspend fun rename(id: Int, name: String): User = UserApi.rename(id to NewUser(name))
+//
+// It is what `client(http)` makes, without the step in between. An error of the endpoint is raised in the `Raise<E>` of the
+// context, so `either { UserApi.get(7) }` finds the error type by itself, and a caller with errors of its own says what
+// becomes of it: `withError({ it.toMine() }) { UserApi.get(7) }`.
+//
+// One client is in a context. A program that calls two APIs says which one it means around the calls, `context(github) { … }`,
+// or makes its functions with `client(http)`.
+
+/** The whole response of this endpoint to [input], from the client in the context. */
+context(http: HttpClient, raise: Raise<E>)
+suspend operator fun <I, E, O> Endpoint<I, E, O>.invoke(input: I): O {
+    requireWholeCall()
+    return http.exchange(encode(input)) { decode(it) }
+}
+
+/** An endpoint that cannot fail needs no `Raise`. */
+@JvmName("callOfTotal")
+context(http: HttpClient)
+suspend operator fun <I, O> Endpoint<I, Nothing, O>.invoke(input: I): O {
+    requireWholeCall()
+    return http.exchange(encode(input)) { output.decode(it) }
+}
+
+/** An endpoint without an input takes no argument. */
+@JvmName("callOfUnit")
+context(http: HttpClient, raise: Raise<E>)
+suspend operator fun <E, O> Endpoint<Unit, E, O>.invoke(): O {
+    requireWholeCall()
+    return http.exchange(encode(Unit)) { decode(it) }
+}
+
+@JvmName("callOfTotalUnit")
+context(http: HttpClient)
+suspend operator fun <O> Endpoint<Unit, Nothing, O>.invoke(): O {
+    requireWholeCall()
+    return http.exchange(encode(Unit)) { output.decode(it) }
+}
+
+/**
+ * The response of this endpoint to [input] for as long as [block] runs, and what [block] made of it: the call for a response
+ * that is a stream, `UserApi.export { users -> users.toList() }`, or that has one inside. The stream is read inside [block], and it is
+ * over when [block] is: see [HttpClient.exchange]. An error of the endpoint is raised before [block] is called.
+ */
+@JvmName("callInBlock")
+context(http: HttpClient, raise: Raise<E>)
+suspend operator fun <I, E, O, R> Endpoint<I, E, O>.invoke(input: I, block: suspend (O) -> R): R =
+    http.exchange(encode(input)) { block(decode(it)) }
+
+@JvmName("callOfTotalInBlock")
+context(http: HttpClient)
+suspend operator fun <I, O, R> Endpoint<I, Nothing, O>.invoke(input: I, block: suspend (O) -> R): R =
+    http.exchange(encode(input)) { block(output.decode(it)) }
+
+@JvmName("callOfUnitInBlock")
+context(http: HttpClient, raise: Raise<E>)
+suspend operator fun <E, O, R> Endpoint<Unit, E, O>.invoke(block: suspend (O) -> R): R =
+    http.exchange(encode(Unit)) { block(decode(it)) }
+
+@JvmName("callOfTotalUnitInBlock")
+context(http: HttpClient)
+suspend operator fun <O, R> Endpoint<Unit, Nothing, O>.invoke(block: suspend (O) -> R): R =
+    http.exchange(encode(Unit)) { block(output.decode(it)) }
 
 // A client has `Raise<E>` as its receiver, like a handler, so `either { get(1) }` finds the error type by itself.
 // The two below call it where `Raise<E>` is a context parameter: `context(_: Raise<ApiError>) suspend fun load(id: Int) = get(id)`.
