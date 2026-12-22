@@ -45,6 +45,18 @@ import io.netty.handler.codec.http.HttpStatusClass
 import io.netty.handler.codec.http.HttpUtil
 import io.netty.handler.codec.http.HttpVersion
 import io.netty.handler.codec.http.LastHttpContent
+import io.netty.handler.codec.http2.Http2Error
+import io.netty.handler.codec.http2.Http2FrameCodecBuilder
+import io.netty.handler.codec.http2.Http2GoAwayFrame
+import io.netty.handler.codec.http2.Http2MultiplexHandler
+import io.netty.handler.codec.http2.Http2ResetFrame
+import io.netty.handler.codec.http2.Http2Settings
+import io.netty.handler.codec.http2.Http2SettingsFrame
+import io.netty.handler.codec.http2.Http2StreamChannelBootstrap
+import io.netty.handler.codec.http2.Http2StreamFrameToHttpObjectCodec
+import io.netty.handler.ssl.ApplicationProtocolNames
+import io.netty.handler.ssl.ApplicationProtocolNegotiationHandler
+import java.util.concurrent.atomic.AtomicInteger
 import io.netty.util.ReferenceCountUtil
 import io.netty.util.concurrent.ScheduledFuture
 import io.netty.util.concurrent.GlobalEventExecutor
@@ -72,11 +84,16 @@ import javax.net.ssl.X509TrustManager
 import kotlinx.io.bytestring.ByteString
 
 /**
- * A client over HTTP/1.1. Its connections are closed where the scope ends.
+ * A client over HTTP/1.1 and HTTP/2. Its connections are closed where the scope ends.
  *
  * A request goes to its [Request.origin]. A request without one goes to [origin], which is the usual way to use a client:
  * `nettyClient("http://localhost:8080")`. Without either the request is refused with an [IllegalArgumentException].
  * The connections of an origin are kept for its next requests.
+ *
+ * Over TLS the client offers HTTP/2 and HTTP/1.1, and the server chooses (RFC 9113, 3.2). A connection of HTTP/2 carries the requests of its
+ * origin at once, each on a stream, as many as the server allows; a new one is made when they run out. A request that is cut, or a response
+ * that is not read to its end, ends its stream and not the connection. Without TLS the client speaks HTTP/1.1, and HTTP/2 when it is told
+ * with [h2c] that the server does.
  *
  * A response is handed over when its head arrives, and the request goes on while it is read. When the response is all here first:
  *
@@ -110,13 +127,17 @@ import kotlinx.io.bytestring.ByteString
  *   the client: that is for who made it. `AUTO_READ` and the `handler` are the engine's: they are set after this, over yours.
  * @param ssl what the client does over TLS, after [trust]. A certificate of the client: `{ keyManager(chain, key) }`.
  *   A `trustManager` here takes the place of [trust] and of the CAs of the JVM, and `endpointIdentificationAlgorithm(null)` ends the
- *   check of the host name. The engine speaks HTTP/1.1 only, so do not offer `h2` with ALPN.
+ *   check of the host name. Its `applicationProtocolConfig` is what [http2] says: leave it alone.
  * @param decoder the limits of the parser: `{ setMaxHeaderSize(32 * 1024) }`. A response past them is [ConnectionFailed].
- * @param pipeline the handlers of a connection, called when the engine has added its own: `tls`, for `https`, then `codec` and `http`.
+ * @param http2 the settings of HTTP/2, after those of the engine: `{ initialSettings().maxHeaderListSize(16 * 1024) }`. `null` for HTTP/1.1 only.
+ *   A stream may be sent 512 KiB of a response before it is read, and not Netty's 64 KiB: that is what makes a download fast over a distance.
+ * @param h2c HTTP/2 without TLS, for a server that is known to speak it: a proxy or a service mesh. Every origin of `http` is spoken to that way.
+ * @param pipeline the handlers of a connection of HTTP/1.1, and of each request of HTTP/2, which has a pipeline of its own. It is called when
+ *   the engine has added its own: `tls`, for `https` and HTTP/1.1, then `codec` and `http`.
  *   `http` takes every message, so a handler of yours comes before it, and one that is added last sees nothing:
  *   `{ addBefore("http", "mine", Mine()) }`. It has to pass on the reads and the messages one by one, as they come: no `HttpObjectAggregator`.
  *   A `ReadTimeoutHandler` ends a connection that waits for its next request too, and a response that is quiet.
- * @throws IllegalArgumentException when [lingeringTimeout] is less than zero.
+ * @throws IllegalArgumentException when [lingeringTimeout] is less than zero, or [h2c] comes without [http2].
  */
 context(resources: ResourceScope)
 suspend fun nettyClient(
@@ -126,14 +147,17 @@ suspend fun nettyClient(
     bootstrap: Bootstrap.() -> Unit = {},
     ssl: SslContextBuilder.() -> Unit = {},
     decoder: HttpDecoderConfig.() -> Unit = {},
+    http2: (Http2FrameCodecBuilder.() -> Unit)? = {},
+    h2c: Boolean = false,
     pipeline: ChannelPipeline.() -> Unit = {},
 ): HttpClient {
     require(!lingeringTimeout.isNegative()) { "lingeringTimeout is $lingeringTimeout. It is zero or more, and Duration.INFINITE for no limit." }
+    require(!h2c || http2 != null) { "h2c is HTTP/2 without TLS, and http2 is null: HTTP/2 is off." }
     val default = origin?.let { Origin(it) }
     // A CA that cannot be read fails here, before any request.
-    val tls = tlsContext(trust).apply(ssl).build()
+    val tls = tlsContext(trust).apply { if (http2 != null) applicationProtocolConfig(BOTH_VERSIONS) }.apply(ssl).build()
     val parser = HttpDecoderConfig().apply(decoder)
-    val client = resources.install({ Client(default, tls, parser, lingeringTimeout, bootstrap, pipeline) }) { client, _ -> client.close() }
+    val client = resources.install({ Client(default, tls, parser, lingeringTimeout, bootstrap, http2, h2c, pipeline) }) { client, _ -> client.close() }
     return HttpClient(client::exchange)
 }
 
@@ -159,6 +183,8 @@ private class Client(
     private val parser: HttpDecoderConfig,
     private val lingeringTimeout: Duration,
     configure: Bootstrap.() -> Unit,
+    private val http2: (Http2FrameCodecBuilder.() -> Unit)?,
+    private val h2c: Boolean,
     private val pipeline: ChannelPipeline.() -> Unit,
 ) {
     private val bootstrap = Bootstrap().option(ChannelOption.TCP_NODELAY, true).apply(configure)
@@ -174,8 +200,15 @@ private class Client(
 
     private val open = DefaultChannelGroup(GlobalEventExecutor.INSTANCE)
 
-    /** For each origin the connections that wait for a request: the one that was used last is used first. */
+    /** For each origin the connections of HTTP/1.1 that wait for a request: the one that was used last is used first. */
     private val idle = ConcurrentHashMap<Origin, ConcurrentLinkedDeque<ClientConnection>>()
+
+    /** For each origin the connections of HTTP/2, which take a request whenever they have a stream to spare. */
+    private val shared = ConcurrentHashMap<Origin, ConcurrentLinkedDeque<Http2ClientConnection>>()
+
+    /** Whether an origin spoke HTTP/2 when it was last asked over TLS. Until that is known, one connection to it is made at a time. */
+    private val speaks = ConcurrentHashMap<Origin, Boolean>()
+    private val connecting = ConcurrentHashMap<Origin, CompletableDeferred<Unit>>()
 
     suspend fun exchange(request: Request): Response {
         val origin = request.origin ?: default
@@ -191,22 +224,77 @@ private class Client(
 
     private suspend fun connection(origin: Origin): ClientConnection {
         val waiting = idle.computeIfAbsent(origin) { ConcurrentLinkedDeque() }
+        val multiplexed = shared.computeIfAbsent(origin) { ConcurrentLinkedDeque() }
         while (true) {
-            val connection = waiting.pollFirst() ?: break
-            if (connection.channel.isActive) return connection
+            multiplexed.removeIf { it.gone }
+            for (connection in multiplexed) if (connection.reserve()) return connection.open()
+            while (true) {
+                val connection = waiting.pollFirst() ?: break
+                if (connection.channel.isActive) return connection
+            }
+            // A connection of HTTP/2 serves all the requests of its origin, so the requests that come while it is made wait for it.
+            if (http2 == null || !(origin.secure || h2c) || speaks[origin] == false) return connect(origin, waiting, multiplexed)
+            val mine = CompletableDeferred<Unit>()
+            val other = connecting.putIfAbsent(origin, mine)
+            if (other != null) {
+                other.await()
+                continue
+            }
+            try {
+                return connect(origin, waiting, multiplexed)
+            } finally {
+                connecting.remove(origin, mine)
+                mine.complete(Unit)
+            }
         }
+    }
+
+    private suspend fun connect(origin: Origin, waiting: ConcurrentLinkedDeque<ClientConnection>, multiplexed: ConcurrentLinkedDeque<Http2ClientConnection>): ClientConnection {
         // The handlers are kept here, not looked up in the pipeline later: Netty empties the pipeline of a channel that has
         // closed, and a server that does not believe this client closes it before this coroutine may run again.
         var handshake: SslHandler? = null
         var connection: ClientConnection? = null
+        var multiplexing: Http2ClientConnection? = null
+        // Known when the handlers of the version are in place: after the handshake over TLS, which completes its future before that.
+        val agreed = CompletableDeferred<Unit>()
+        fun ChannelPipeline.http1() {
+            addLast("codec", HttpClientCodec(parser, false, false))
+            connection = ClientConnection(origin.authority, waiting, lingeringTimeout).also { addLast("http", it) }
+            pipeline()
+            agreed.complete(Unit)
+        }
+        fun ChannelPipeline.http2(configure: Http2FrameCodecBuilder.() -> Unit) {
+            // A request that is pushed is not asked for (RFC 9113, 8.4).
+            val settings = Http2Settings.defaultSettings().pushEnabled(false).maxHeaderListSize(parser.maxHeaderSize.toLong()).initialWindowSize(STREAM_WINDOW)
+            addLast("http2", Http2FrameCodecBuilder.forClient().initialSettings(settings).apply(configure).build())
+            addLast("streams", Http2MultiplexHandler(Refused))
+            multiplexing = Http2ClientConnection(origin.authority, lingeringTimeout, pipeline).also { addLast("connection", it) }
+            // The connection is read all the time: its frames are for all of its streams, and each stream holds back its own server.
+            channel().config().isAutoRead = true
+            agreed.complete(Unit)
+        }
         val connecting: ChannelFuture = bootstrap.clone().handler(object : ChannelInitializer<SocketChannel>() {
             override fun initChannel(channel: SocketChannel) {
                 open.add(channel)
+                val pipeline = channel.pipeline()
                 // The host goes to the server as SNI, and the certificate is checked against it.
-                if (origin.secure) handshake = tls.newHandler(channel.alloc(), origin.host, origin.port.number).also { channel.pipeline().addLast("tls", it) }
-                channel.pipeline().addLast("codec", HttpClientCodec(parser, false, false))
-                connection = ClientConnection(origin.authority, waiting, lingeringTimeout).also { channel.pipeline().addLast("http", it) }
-                channel.pipeline().pipeline()
+                if (origin.secure) handshake = tls.newHandler(channel.alloc(), origin.host, origin.port.number).also { pipeline.addLast("tls", it) }
+                val configure = http2
+                when {
+                    configure == null || !origin.secure && !h2c -> pipeline.http1()
+                    !origin.secure -> pipeline.http2(configure)
+                    // The version is agreed on in the handshake (RFC 7301).
+                    else -> pipeline.addLast("version", object : ApplicationProtocolNegotiationHandler(ApplicationProtocolNames.HTTP_1_1) {
+                        override fun configurePipeline(ctx: ChannelHandlerContext, protocol: String) {
+                            if (protocol == ApplicationProtocolNames.HTTP_2) ctx.pipeline().http2(configure) else ctx.pipeline().http1()
+                        }
+
+                        // The handshake future says what failed.
+                        override fun handshakeFailure(ctx: ChannelHandlerContext, cause: Throwable) {
+                            ctx.close()
+                        }
+                    })
+                }
             }
         }).connect(origin.host, origin.port.number)
         try {
@@ -229,7 +317,17 @@ private class Client(
                 throw ConnectionFailed("$origin is not believed: ${e.message ?: e}", e)
             }
         }
-        return checkNotNull(connection) { "The channel to $origin was connected without being initialised." }
+        try {
+            agreed.await()
+        } catch (e: CancellationException) {
+            channel.close()
+            throw e
+        }
+        if (origin.secure && http2 != null) speaks[origin] = multiplexing != null
+        val multiplexes = multiplexing ?: return checkNotNull(connection) { "The channel to $origin was connected without being initialised." }
+        multiplexed.addFirst(multiplexes)
+        check(multiplexes.reserve()) { "A new connection of HTTP/2 to $origin has no stream to spare." }
+        return multiplexes.open()
     }
 
     suspend fun close() {
@@ -246,9 +344,15 @@ private class WriteFailed(cause: Throwable) : Exception(cause)
  */
 private class ClientConnection(
     private val authority: String,
-    private val idle: ConcurrentLinkedDeque<ClientConnection>,
+    /** Where it waits for its next request: `null` for a stream of HTTP/2, which has one exchange and ends with it. */
+    private val idle: ConcurrentLinkedDeque<ClientConnection>?,
     private val lingeringTimeout: Duration,
 ) : ChannelInboundHandlerAdapter() {
+    private val stream = idle == null
+
+    /** The code of the server's `RST_STREAM`. */
+    private var reset: Long? = null
+
     private lateinit var ctx: ChannelHandlerContext
     val channel: Channel get() = ctx.channel()
 
@@ -415,17 +519,18 @@ private class ClientConnection(
             // A server that speaks without being asked is not one to go on with.
             val exchange = current ?: return end()
             if (exchange.received) return giveUp(exchange)
-            when (message) {
-                is HttpResponse -> {
-                    val failure = message.decoderResult().cause()
-                    when {
-                        failure != null -> fail(exchange, ConnectionFailed("The response cannot be read: ${failure.message}", failure))
-                        !Status.valid(message.status().code()) ->
-                            fail(exchange, ConnectionFailed("The response cannot be read: ${message.status().code()} is not a status, which is a number from 100 to 599."))
-                        message.status().codeClass() == HttpStatusClass.INFORMATIONAL && message.status().code() != 101 -> exchange.interim = true
-                        else -> exchange.head = message
-                    }
+            // A head and its body can be one message: a response of HTTP/2 that has no body, or is a 1xx.
+            if (message is HttpResponse) {
+                val failure = message.decoderResult().cause()
+                when {
+                    failure != null -> return fail(exchange, ConnectionFailed("The response cannot be read: ${failure.message}", failure))
+                    !Status.valid(message.status().code()) ->
+                        return fail(exchange, ConnectionFailed("The response cannot be read: ${message.status().code()} is not a status, which is a number from 100 to 599."))
+                    message.status().codeClass() == HttpStatusClass.INFORMATIONAL && message.status().code() != 101 -> exchange.interim = true
+                    else -> exchange.head = message
                 }
+            }
+            when (message) {
                 is HttpContent -> {
                     val last = message is LastHttpContent
                     val failure = message.decoderResult().cause()
@@ -547,7 +652,8 @@ private class ClientConnection(
         if (current !== exchange || !exchange.received || !exchange.sent) return
         current = null
         val head = exchange.head
-        if (exchange.reusable && head != null && HttpUtil.isKeepAlive(head) && channel.isActive) {
+        val idle = idle
+        if (idle != null && exchange.reusable && head != null && HttpUtil.isKeepAlive(head) && channel.isActive) {
             idle.addFirst(this)
             // It is read while it waits: that is how a server that closes it is seen.
             ctx.read()
@@ -572,15 +678,28 @@ private class ClientConnection(
         ctx.close()
     }
 
+    /**
+     * The server ended the stream. After a whole response that is how it says that it does not want the rest of the request (RFC 9113, 8.1).
+     * Netty closes the stream after this, and the close says what failed.
+     */
+    override fun userEventTriggered(ctx: ChannelHandlerContext, event: Any) {
+        if (event is Http2ResetFrame) {
+            reset = event.errorCode()
+            current?.let { if (it.received) giveUp(it) else stopSending(it) }
+        }
+        ctx.fireUserEventTriggered(event)
+    }
+
     override fun channelInactive(ctx: ChannelHandlerContext) {
-        idle.remove(this)
+        idle?.remove(this)
         current?.let { exchange ->
             exchange.sending.cancel()
             finish(exchange)
             // The server has said it all, and closed: it does not want the rest of the request.
             if (exchange.received) return@let
+            val ended = if (stream) "The stream ended" + (reset?.let { " with ${Http2Error.valueOf(it) ?: it}" } ?: "") else "The connection ended"
             val failure = ConnectionFailed(
-                if (exchange.head == null) "The connection ended before the response began" else "The connection ended before the response did",
+                if (exchange.head == null) "$ended before the response began" else "$ended before the response did",
                 exchange.notSent,
             )
             exchange.response.completeExceptionally(failure)
@@ -593,6 +712,93 @@ private class ClientConnection(
     @Suppress("OVERRIDE_DEPRECATION")
     override fun exceptionCaught(ctx: ChannelHandlerContext, cause: Throwable) {
         current?.let { if (it.notSent == null) it.notSent = cause }
+        ctx.close()
+    }
+}
+
+/** A connection of HTTP/2, whose requests are its streams. Its server says how many of them it takes at once. */
+private class Http2ClientConnection(
+    private val authority: String,
+    private val lingeringTimeout: Duration,
+    private val pipeline: ChannelPipeline.() -> Unit,
+) : ChannelInboundHandlerAdapter() {
+    private lateinit var ctx: ChannelHandlerContext
+    private val streams = AtomicInteger()
+
+    /** Until the server says, 100: RFC 9113, 6.5.2, asks a server to allow no fewer. */
+    @Volatile
+    private var limit = 100
+
+    /** The server said `GOAWAY`, or the connection ended: it takes no other request. */
+    @Volatile
+    var gone = false
+        private set
+
+    override fun handlerAdded(ctx: ChannelHandlerContext) {
+        this.ctx = ctx
+    }
+
+    /** Takes a stream, when one is to spare. */
+    fun reserve(): Boolean {
+        while (true) {
+            if (gone || !ctx.channel().isActive) return false
+            val taken = streams.get()
+            if (taken >= limit) return false
+            if (streams.compareAndSet(taken, taken + 1)) return true
+        }
+    }
+
+    /** Opens the stream that [reserve] took. */
+    suspend fun open(): ClientConnection {
+        var connection: ClientConnection? = null
+        val opening = Http2StreamChannelBootstrap(ctx.channel()).handler(object : ChannelInitializer<Channel>() {
+            override fun initChannel(channel: Channel) {
+                // A stream is read when someone waits for what it brings, as a connection of HTTP/1.1 is.
+                channel.config().isAutoRead = false
+                channel.closeFuture().addListener { streams.decrementAndGet() }
+                channel.pipeline().addLast("codec", Http2StreamFrameToHttpObjectCodec(false))
+                connection = ClientConnection(authority, null, lingeringTimeout).also { channel.pipeline().addLast("http", it) }
+                channel.pipeline().pipeline()
+            }
+        }).open()
+        try {
+            opening.done()
+        } catch (e: CancellationException) {
+            opening.addListener { if (it.isSuccess) opening.now.close() else streams.decrementAndGet() }
+            throw e
+        } catch (e: Throwable) {
+            if (connection == null) streams.decrementAndGet()
+            throw ConnectionFailed("No stream could be opened to $authority: ${e.message ?: e}", e)
+        }
+        return checkNotNull(connection) { "The stream to $authority was opened without being initialised." }
+    }
+
+    /** What Netty tells of the connection, which it has answered: its settings, a GOAWAY, pings. */
+    override fun channelRead(ctx: ChannelHandlerContext, message: Any) {
+        when (message) {
+            is Http2SettingsFrame -> message.settings().maxConcurrentStreams()?.let { limit = it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
+            // The streams that it took go on; the server answers them.
+            is Http2GoAwayFrame -> gone = true
+        }
+        ReferenceCountUtil.release(message)
+    }
+
+    override fun channelInactive(ctx: ChannelHandlerContext) {
+        gone = true
+        ctx.fireChannelInactive()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun exceptionCaught(ctx: ChannelHandlerContext, cause: Throwable) {
+        ctx.close()
+    }
+}
+
+/** A stream that the server opens: a push, which [Http2Settings.pushEnabled] said not to send. */
+private object Refused : ChannelInboundHandlerAdapter() {
+    override fun isSharable() = true
+
+    override fun channelActive(ctx: ChannelHandlerContext) {
         ctx.close()
     }
 }

@@ -59,3 +59,31 @@ class NettyHttp2Test : SocketContract() {
     /** The JDK's client gives a response when its request is all sent. The server is asked for this in [Http2Test], with frames. */
     override fun `a request goes on as its response is read`() = Unit
 }
+
+/** All that an engine does, over HTTP/2, with this engine's client and server: the version is agreed on over TLS. */
+class NettyClientHttp2Test : SocketContract() {
+    override val scheme: Scheme = Scheme.Https
+
+    override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A = resourceScope {
+        val server = nettyServer(handler, host = "127.0.0.1", context = context, tls = TestCertificates.localhost)
+        block(nettyClient("https://127.0.0.1:${server.port}", trust = listOf(TestCertificates.authority)))
+    }
+
+    override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A = resourceScope {
+        val port = resourceScope { nettyServer({ Response(Status.NoContent) }, host = "127.0.0.1").port }
+        block(nettyClient("https://127.0.0.1:$port", trust = listOf(TestCertificates.authority)))
+    }
+}
+
+/** The same without TLS: both sides are told that the other speaks HTTP/2. */
+class NettyClientH2cTest : SocketContract() {
+    override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A = resourceScope {
+        val server = nettyServer(handler, host = "127.0.0.1", context = context, h2c = true)
+        block(nettyClient("http://127.0.0.1:${server.port}", h2c = true))
+    }
+
+    override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A = resourceScope {
+        val port = resourceScope { nettyServer({ Response(Status.NoContent) }, host = "127.0.0.1").port }
+        block(nettyClient("http://127.0.0.1:$port", h2c = true))
+    }
+}

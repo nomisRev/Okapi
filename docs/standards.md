@@ -32,7 +32,7 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 
 ## HTTP/2 (RFC 9113)
 
-On the Netty server. What Netty does by itself has no row. The tests are in `http-netty/test/Http2Test.kt`, and h2spec runs in
+On the Netty server and client. What Netty does by itself has no row. The tests are in `http-netty/test/Http2Test.kt`, and h2spec runs in
 `http-netty/test/H2specTest.kt`, which lists the checks that fail and why.
 
 | Behaviour | Standard | Where |
@@ -46,6 +46,11 @@ On the Netty server. What Netty does by itself has no row. The tests are in `htt
 | A request without `:method`, `:scheme` or `:path` ends its stream with `PROTOCOL_ERROR`: Netty is told to check, as Ktor tells it | RFC 9113, 8.3.1 | `http2` in `http-netty/src/Http2.kt` |
 | A request that is refused is not reset with its 400: what it still sends is dropped, as above | RFC 9113, 5.1 | `refuse` in `http-netty/src/Server.kt` |
 | A stream that the client resets is not reset back | RFC 9113, 5.4.2 | `userEventTriggered` in `http-netty/src/Server.kt` |
+| The client offers `h2` and `http/1.1` with ALPN, and the server chooses | RFC 9113, 3.2; RFC 7301 | `connect` in `http-netty/src/Client.kt` |
+| The client opens no more streams at once than the server's `SETTINGS_MAX_CONCURRENT_STREAMS`, and 100 until it is said | RFC 9113, 5.1.2 and 6.5.2 | `Http2ClientConnection` in `http-netty/src/Client.kt` |
+| The client asks for no push | RFC 9113, 8.4 and 6.5.2 | `connect` in `http-netty/src/Client.kt` |
+| A `RST_STREAM` after a whole response ends the sending of the request, and the response stands | RFC 9113, 8.1 | `userEventTriggered` in `http-netty/src/Client.kt` |
+| After `GOAWAY` a connection takes no new request | RFC 9113, 6.8 | `Http2ClientConnection` in `http-netty/src/Client.kt` |
 | A server that stops sends `GOAWAY` with the last stream that it answers | RFC 9113, 6.8 | `closeWhenIdle` in `http-netty/src/Http2.kt` |
 | A stream that comes as the server stops is refused with `REFUSED_STREAM`, so the client can send it again | RFC 9113, 8.7 | `start` in `http-netty/src/Server.kt` |
 

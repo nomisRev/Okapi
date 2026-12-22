@@ -4,7 +4,7 @@
 
 ## Where it stands
 
-`nettyServer` speaks HTTP/2 with TLS, and without it when `h2c = true`. The Netty client and the Node server speak HTTP/1.1 only. Deno, and `fetch` where its runtime does it, speak HTTP/2 already.
+`nettyServer` and `nettyClient` speak HTTP/2 with TLS, and without it when `h2c = true`. The Node server speaks HTTP/1.1 only. Deno, and `fetch` where its runtime does it, speak HTTP/2 already.
 
 ## What others do
 
@@ -140,3 +140,22 @@ because it costs throughput: a handler moves the call that blocks. The windows a
 
 A connection carries many exchanges, so the pool changes: one connection for an origin, and a new one when the streams run out. The end of issue 17 gets
 simpler: a server says with `RST_STREAM` that it does not want the rest, and a request that is cut ends its stream and not the connection.
+
+Simon on 2026-12-22, "Yes" to all four: on by default over TLS; `http2 = { }` and `h2c = true` as on the server; one connection for an origin and
+another only when its streams run out; a window of 512 KiB for a stream.
+
+### What was built
+
+- Over TLS the client offers `h2` and `http/1.1` with ALPN, and the server chooses. The handlers of the version are added in the handshake, by Netty's
+  `ApplicationProtocolNegotiationHandler`, which holds what arrives until then: a server sends its SETTINGS at once.
+- A connection of HTTP/2 is `Http2FrameCodec` and `Http2MultiplexHandler`, and each request opens a stream with `Http2StreamChannelBootstrap`. A stream
+  is served by the `ClientConnection` of HTTP/1.1, which has one exchange then, as `ServerConnection` does on the server.
+- The pool: for an origin the connections of HTTP/2 that have a stream to spare are used first. The server's `SETTINGS_MAX_CONCURRENT_STREAMS` says
+  how many; until it is known, 100 (RFC 9113, 6.5.2). A `GOAWAY` takes a connection out of the pool, and its streams go on.
+- Until an origin has said over TLS which version it speaks, one connection to it is made at a time: twenty requests at once would otherwise make
+  twenty connections to a server that takes them all on one. An origin of HTTP/1.1 is then connected to at once again.
+- Push is turned off (`SETTINGS_ENABLE_PUSH` 0, RFC 9113, 8.4).
+- Tests: the shared contract over TLS (`NettyClientHttp2Test`) and h2c (`NettyClientH2cTest`), and `Http2ClientTest` for the connections.
+
+Not built: a request that the server refuses with `REFUSED_STREAM`, or that comes after its `GOAWAY`, is not sent again (RFC 9113, 8.7 allows it).
+
