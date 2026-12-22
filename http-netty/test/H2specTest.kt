@@ -64,7 +64,7 @@ class H2specTest {
         /**
          * What passes or fails by what came first, and is not looked at here. `5.1/6` sends a second HEADERS frame on a stream whose request has ended,
          * and does not wait for the response. After the response the stream is closed, and Netty answers STREAM_CLOSED as the check asks. Before it,
-         * Netty reads the frame as trailers and answers PROTOCOL_ERROR, which fails the check. So it failed alone and passed in a full run of the tests.
+         * Netty counts the frame as one too many and answers PROTOCOL_ERROR, which fails the check. So it failed alone and passed in a full run of the tests.
          * What the server does in each order is in `Http2Test`, `a second head on a stream ends the stream and the others go on`, where the order is set.
          */
         val EITHER = setOf("5.1/6")

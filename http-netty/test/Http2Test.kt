@@ -297,7 +297,7 @@ class Http2Test {
             client.ask(3, "GET", "/after")
             assertEquals("200" to "after", client.answer(3))
         }
-        // Before the response Netty reads the head as trailers, which have no `:method` (8.1): the stream ends as well, with PROTOCOL_ERROR (1).
+        // Before the response Netty counts the head as one too many: the stream ends as well, with PROTOCOL_ERROR (1). Why is in upstream-issues/netty.
         // h2spec's 5.1/6 does not wait for the response, so it passes or fails by which of the two came first: see `H2specTest`.
         frames({ request -> if (request.path == listOf("first")) awaitCancellation() else ok(request) }) { client ->
             client.ask(1, "GET", "/first")
@@ -307,7 +307,7 @@ class Http2Test {
             client.ask(3, "GET", "/after")
             assertEquals("200" to "after", client.answer(3))
         }
-        // And so for a request whose body is not all here.
+        // And so for a request whose body is not all here: there the head is its trailers, which have no `:method` (8.1).
         frames({ request -> Response(Status.Ok, body = Content(request.body.decodeToString())) }) { client ->
             client.ask(1, "POST", "/first")
             client.send(DATA, 0, 1, "test".toByteArray())
