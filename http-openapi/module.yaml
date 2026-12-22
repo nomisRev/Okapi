@@ -1,0 +1,13 @@
+# OpenAPI 3.2 documents from a list of HTTP operations.
+product:
+  type: kmp/lib
+  platforms: [jvm, macosArm64, wasmJs]
+
+dependencies:
+  - ../http: exported
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-XXLanguage:+CompanionBlocks"]
+    serialization: enabled

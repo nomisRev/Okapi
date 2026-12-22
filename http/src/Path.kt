@@ -121,6 +121,18 @@ sealed class Path<in F>(internal val segments: List<Any>) { // String | Capture<
     /** Two paths of one shape answer the same requests. */
     internal fun shape(): List<String> = segments.map { if (it is Capture<*>) "{${it.scalar.type}}" else it as String }
 
+    /** The path with its literal segments escaped as in [Request.target] and its captures in braces, e.g. `/users/{id}`. */
+    val template: String
+        get() = buildString {
+            // OpenAPI 3.2, 4.8.2. A literal "{id}" on the wire is "%7Bid%7D".
+            if (segments.isEmpty()) append('/')
+            for (segment in segments) {
+                append('/')
+                if (segment is Capture<*>) append('{').append(segment.name).append('}')
+                else escaped(segment as String)
+            }
+        }
+
     private fun show(): String = segments.joinToString("/", prefix = "/") { if (it is Capture<*>) "{${it.name}}" else it as String }
 
     override fun toString(): String = show()

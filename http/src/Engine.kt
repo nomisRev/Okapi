@@ -74,7 +74,7 @@ fun framing(name: String): Boolean = FRAMING.any { Headers.sameName(it, name) }
 private const val HEX = "0123456789ABCDEF"
 
 /** A letter, a digit and `-._~` are written as they are, and every other byte of the UTF-8 as `%XX` (RFC 3986). */
-private fun StringBuilder.escaped(text: String): StringBuilder {
+internal fun StringBuilder.escaped(text: String): StringBuilder {
     for (byte in text.encodeToByteArray()) {
         val code = byte.toInt() and 0xFF
         val char = code.toChar()

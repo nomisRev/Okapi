@@ -1,5 +1,10 @@
 # 4. OpenAPI from the endpoints
 
+**Step 1 is implemented.** [The generator](../http-openapi/src/OpenApi.kt) groups operations
+by path and writes their declared statuses. [The golden test](../http-openapi/test/OpenApiTest.kt)
+covers two operations on one path. Each capture has a required path parameter with an empty
+schema. Typed parameters come next. Automatic responses and security are still open.
+
 ## Problem
 
 An endpoint is a value, so the API can describe itself the way Tapir's `OpenAPIDocsInterpreter` does.
