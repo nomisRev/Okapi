@@ -16,14 +16,14 @@ import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.startupcheck.StartupCheckStrategy
 import org.testcontainers.utility.DockerImageName
 
-/** h2spec, about 150 checks of RFC 9113 and RFC 7541, against the server. Without Docker it is not run. */
+/** h2spec, about 150 checks of RFC 9113 and RFC 7541, against the server. It runs in Docker, and fails without it: a check that is skipped is not seen to be. */
 class H2specTest {
     @Test fun `h2spec over h2c`() = h2spec(tls = false)
 
     @Test fun `h2spec over tls`() = h2spec(tls = true)
 
     private fun h2spec(tls: Boolean) = runBlocking(Dispatchers.Default) {
-        if (!DockerClientFactory.instance().isDockerAvailable) return@runBlocking println("h2spec: no Docker, not run")
+        check(DockerClientFactory.instance().isDockerAvailable) { "h2spec runs in Docker, and Docker is not running: start it." }
         resourceScope {
             val server = nettyServer({ request -> request.body.toByteString(); Response(Status.Ok, body = Content("hello")) },
                 host = "127.0.0.1", h2c = !tls, tls = if (tls) TestCertificates.localhost else null)

@@ -78,4 +78,7 @@ The code shows each of these, and this note keeps who decided and why. All are f
   - No dispatcher for every request, and no advice to set one: "I don't think we ever want to do this, because that would introduce dispatching for every
     request and decrease throughput. It does require slightly more care from the user". A handler puts the call that blocks in `withContext`.
   - The number of streams: "Leave default to engine?" It is Netty's, 100.
+  - No test is skipped in silence: "Don't silently skip seems bad". h2spec fails without Docker.
+  - The client over HTTP/2, "Yes" to all four (2026-12-22): on by default over TLS with ALPN; `http2 = { }` and `h2c = true` as on the server;
+    one connection for an origin, and another only when its streams run out; a window of 512 KiB for a stream, as the server's.
   - The window of a stream is 512 KiB and not Netty's 64: "Sure", after a comparison and a measurement. That of the connection is what Netty makes of it.
