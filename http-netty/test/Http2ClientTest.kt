@@ -210,4 +210,23 @@ class Http2ClientTest {
             assertEquals(2, seen.get())
         }
     }
+
+    @Test
+    fun `requests that wait for the first connection to an origin fail with it`() = live {
+        // A socket that closes each connection that it accepts, before the handshake of TLS: the connect fails, and the attempts are counted.
+        val socket = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+        val accepted = AtomicInteger()
+        val acceptor = Thread { runCatching { while (true) socket.accept().use { accepted.incrementAndGet() } } }.apply { isDaemon = true; start() }
+        try {
+            resourceScope {
+                val http = nettyClient("https://127.0.0.1:${socket.localPort}", trust = [TestCertificates.authority])
+                val failures = kotlinx.coroutines.coroutineScope { List(20) { async { runCatching { http(Request(GET, ["x"])) }.exceptionOrNull() } }.awaitAll() }
+                assertEquals(List(20) { true }, failures.map { it is ConnectionFailed })
+            }
+            assertEquals(1, accepted.get())
+        } finally {
+            socket.close()
+            acceptor.join()
+        }
+    }
 }

@@ -157,6 +157,27 @@ another only when its streams run out; a window of 512 KiB for a stream.
 - Push is turned off (`SETTINGS_ENABLE_PUSH` 0, RFC 9113, 8.4).
 - Tests: the shared contract over TLS (`NettyClientHttp2Test`) and h2c (`NettyClientH2cTest`), and `Http2ClientTest` for the connections.
 
+### Other clients: the first connection, and the streams before SETTINGS
+
+Read in their sources on 2026-12-22 (Go master and x/net, OkHttp, the JDK, curl, hyper-util, Reactor Netty, Armeria, Vert.x 5, gRPC-Java).
+
+| Client | Requests at once to a new origin | Remembers HTTP/1.1 | Streams before SETTINGS | Streams run out |
+|---|---|---|---|---|
+| Go 1.26 `net/http` | a connection each, the extra closed | no | 100 | new connection |
+| Go master pool, x/net `http2` | wait for one | while the pool entry lives | 100 | new connection, or queue if strict |
+| OkHttp | a connection each, the extra closed | no | unlimited | new connection |
+| JDK `HttpClient` | a connection each, one kept | yes, forever | unlimited | the request fails |
+| curl | wait for one only with `PIPEWAIT` | while an HTTP/1.1 connection lives | 100 | new connection |
+| hyper-util | a connection each, the losers cancelled | no | 100 | queue on the one connection |
+| Reactor Netty | a connection each, by default | no | unlimited | new connection, then queue |
+| Armeria | wait for one | yes, an LRU of 65,536 | waits for SETTINGS | new connection |
+| Vert.x 5 | wait for one | no | waits for SETTINGS | queue, 1 connection |
+| gRPC-Java | wait for one | no HTTP/1.1 | waits for SETTINGS | buffer on the one connection |
+| **typed-http** | wait for one | yes, updated on every connect over TLS | 100 | new connection |
+
+Go hands the failure of the first connection to those that waited for it, and so does this client: without that, twenty requests to a host that is
+down would wait for twenty connects one after the other.
+
 A request that the server did not process is sent once more, on another stream or connection (RFC 9113, 8.7): one refused with `REFUSED_STREAM`,
 one after the last stream of a `GOAWAY`, and one whose head was never written. A body that is a stream is sent again only if none of it went. Once:
 a server that refuses it twice is not asked a third time, and the request fails with what the server said.

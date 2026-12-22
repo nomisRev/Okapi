@@ -246,14 +246,18 @@ private class Client(
             val mine = CompletableDeferred<Unit>()
             val other = connecting.putIfAbsent(origin, mine)
             if (other != null) {
+                // The connection that they waited for failed: so do they, or a host that is down would make each wait for a timeout of its own.
                 other.await()
                 continue
             }
             try {
-                return connect(origin, waiting, multiplexed)
+                return connect(origin, waiting, multiplexed).also { mine.complete(Unit) }
+            } catch (e: Throwable) {
+                // A request that was cancelled says nothing of the origin: the next tries again.
+                if (e is CancellationException) mine.complete(Unit) else mine.completeExceptionally(e)
+                throw e
             } finally {
                 connecting.remove(origin, mine)
-                mine.complete(Unit)
             }
         }
     }
