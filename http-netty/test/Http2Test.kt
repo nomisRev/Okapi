@@ -286,6 +286,40 @@ class Http2Test {
     }
 
     @Test
+    fun `a second head on a stream ends the stream and the others go on`() {
+        // RFC 9113, 5.1: a HEADERS frame on a stream that is half-closed (remote) or closed is an error of STREAM_CLOSED (5).
+        // After the response the stream is closed, and Netty says so.
+        frames(ok) { client ->
+            client.ask(1, "GET", "/first")
+            assertEquals("200" to "first", client.answer(1))
+            client.ask(1, "GET", "/second")
+            assertEquals(5, client.next(1, RESET).number)
+            client.ask(3, "GET", "/after")
+            assertEquals("200" to "after", client.answer(3))
+        }
+        // Before the response Netty reads the head as trailers, which have no `:method` (8.1): the stream ends as well, with PROTOCOL_ERROR (1).
+        // h2spec's 5.1/6 does not wait for the response, so it passes or fails by which of the two came first: see `H2specTest`.
+        frames({ request -> if (request.path == listOf("first")) awaitCancellation() else ok(request) }) { client ->
+            client.ask(1, "GET", "/first")
+            client.ask(1, "GET", "/second")
+            val reset = client.next(1, RESET, HEADERS)
+            assertEquals(RESET to 1, reset.type to reset.number)
+            client.ask(3, "GET", "/after")
+            assertEquals("200" to "after", client.answer(3))
+        }
+        // And so for a request whose body is not all here.
+        frames({ request -> Response(Status.Ok, body = Content(request.body.decodeToString())) }) { client ->
+            client.ask(1, "POST", "/first")
+            client.send(DATA, 0, 1, "test".toByteArray())
+            client.ask(1, "GET", "/second")
+            val reset = client.next(1, RESET, HEADERS)
+            assertEquals(RESET to 1, reset.type to reset.number)
+            client.ask(3, "GET", "/after")
+            assertEquals("200" to "", client.answer(3))
+        }
+    }
+
+    @Test
     fun `a request without a scheme or a path ends its stream`() = frames(ok) { client ->
         // RFC 9113, 8.3.1. Netty checks it when it is told to.
         client.head(1, DefaultHttp2Headers(false).method("GET").path("/").authority("127.0.0.1:1"), ends = true)

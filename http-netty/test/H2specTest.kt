@@ -35,7 +35,7 @@ class H2specTest {
                     it.logs
                 }
             }
-            val failed = failures(output)
+            val failed = failures(output) - EITHER
             assertEquals(if (tls) KNOWN - "3.5/2" else KNOWN, failed, output.substringAfter("Failures:", output))
         }
     }
@@ -56,10 +56,18 @@ class H2specTest {
             "3.5/2",
             // Netty's, which it leaves out of its own run of h2spec (testsuite-http2/pom.xml of 4.2.22.Final): it does not check the state of a stream
             // that a HEADERS frame names. Ktor checks it in a logger of frames; here it is left to Netty (upstream-issues/netty).
-            "5.1/6", "5.1/12", "5.1.1/2",
+            "5.1/12", "5.1.1/2",
             // Netty's: GOAWAY with FLOW_CONTROL_ERROR is expected, and Netty sends another code.
             "6.9.1/2",
         )
+
+        /**
+         * What passes or fails by what came first, and is not looked at here. `5.1/6` sends a second HEADERS frame on a stream whose request has ended,
+         * and does not wait for the response. After the response the stream is closed, and Netty answers STREAM_CLOSED as the check asks. Before it,
+         * Netty reads the frame as trailers and answers PROTOCOL_ERROR, which fails the check. So it failed alone and passed in a full run of the tests.
+         * What the server does in each order is in `Http2Test`, `a second head on a stream ends the stream and the others go on`, where the order is set.
+         */
+        val EITHER = setOf("5.1/6")
     }
 }
 
