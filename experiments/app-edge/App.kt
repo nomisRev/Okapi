@@ -16,12 +16,12 @@ import http.around
 import http.div
 import http.invoke
 import http.json
-import http.jwt.Algorithm
-import http.jwt.SigningKey
 import http.netty.nettyServer
 import http.ok
 import http.routes
 import http.server
+import io.github.nomisrev.jwt.Algorithm
+import io.github.nomisrev.jwt.SigningKey
 import io.opentelemetry.api.trace.Tracer
 import io.opentelemetry.sdk.common.CompletableResultCode
 import io.opentelemetry.sdk.trace.SdkTracerProvider

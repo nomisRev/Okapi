@@ -11,7 +11,7 @@ import urllib.request
 
 here = Path(__file__).resolve().parent
 repo = here.parents[1]
-modules = ["example", "http", "http-checker", "http-engine-tests", "http-fetch", "http-fetch-live", "http-jwt", "http-ksp", "http-netty"]
+modules = ["example", "http", "http-checker", "http-engine-tests", "http-fetch", "http-fetch-live", "http-jwt", "http-ksp", "http-netty", "kmp-jwt"]
 
 
 def call(port, method, path, headers=None):

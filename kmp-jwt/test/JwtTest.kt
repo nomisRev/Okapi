@@ -1,4 +1,4 @@
-package http.jwt
+package io.github.nomisrev.jwt
 
 import arrow.core.Either
 import arrow.core.raise.either

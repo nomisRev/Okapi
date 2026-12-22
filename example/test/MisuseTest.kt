@@ -790,6 +790,7 @@ class MisuseTest {
         import http.*
         import http.Method.*
         import http.jwt.*
+        import io.github.nomisrev.jwt.*
         import kotlinx.coroutines.flow.*
     """.trimIndent()
 

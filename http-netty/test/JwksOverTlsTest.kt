@@ -7,10 +7,10 @@ import http.Method.GET
 import http.Response
 import http.Status
 import http.engine.TestCertificates
-import http.jwt.Algorithm
 import http.jwt.Jwks
-import http.jwt.Jwt
-import http.jwt.SigningKey
+import io.github.nomisrev.jwt.Algorithm
+import io.github.nomisrev.jwt.Jwt
+import io.github.nomisrev.jwt.SigningKey
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds

@@ -1,4 +1,4 @@
-package http.jwt
+package io.github.nomisrev.jwt
 
 // The examples of RFC 7515, appendix A, taken from its text by a script. A key that signs has its private part.
 object Rfc7515 {

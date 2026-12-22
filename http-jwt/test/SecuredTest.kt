@@ -25,6 +25,11 @@ import http.only
 import http.routes
 import http.secured
 import http.server
+import io.github.nomisrev.jwt.Algorithm
+import io.github.nomisrev.jwt.Jwt
+import io.github.nomisrev.jwt.JwtProblem
+import io.github.nomisrev.jwt.SigningKey
+import io.github.nomisrev.jwt.jwkSet
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject

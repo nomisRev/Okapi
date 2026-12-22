@@ -1,4 +1,4 @@
-package http.jwt
+package io.github.nomisrev.jwt
 
 // The key sets that four issuers published on 2026-12-19. Written by real.py.
 object Published {

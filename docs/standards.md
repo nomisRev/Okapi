@@ -94,17 +94,17 @@ On the Netty server and client. What Netty does by itself has no row. The tests 
 | An event stream ends a line in CRLF, LF or CR | WHATWG HTML, 9.2.5 | `splitLines` in `http/src/Stream.kt` |
 | An empty `data` line makes the event `""`; an event without `data` is dropped | WHATWG HTML, 9.2.6 | `splitEvents` in `http/src/Stream.kt` |
 
-## Tokens (`http-jwt`)
+## Tokens (`kmp-jwt`)
 
 | Behaviour | Standard | Where |
 |---|---|---|
-| A `crit` header is refused: no extension is understood | RFC 7515, 4.1.11 | `http-jwt/src/Jwt.kt` |
-| `application/jwt` and `JWT` are the same `typ` | RFC 7515, 4.1.9 | `http-jwt/src/Jwt.kt` |
-| A time is seconds and can have a fraction | RFC 7519, 2 | `http-jwt/src/Jwt.kt` |
-| A token for another audience is refused | RFC 7519, 4.1.3; RFC 8725, 3.9 | `http-jwt/src/Jwt.kt` |
-| An access token says `typ: at+jwt` and has `exp` | RFC 9068, 2.1 and 2.2 | `http-jwt/src/Jwt.kt` |
-| The algorithms, and the least sizes of HMAC secrets and RSA keys | RFC 7518, 3.2 and 3.3; RFC 8037 | `http-jwt/src/Keys.kt` |
-| A key of a JWKS that is of no use is left out | RFC 7517, 5 | `http-jwt/src/Keys.kt` |
+| A `crit` header is refused: no extension is understood | RFC 7515, 4.1.11 | `kmp-jwt/src/Jwt.kt` |
+| `application/jwt` and `JWT` are the same `typ` | RFC 7515, 4.1.9 | `kmp-jwt/src/Jwt.kt` |
+| A time is seconds and can have a fraction | RFC 7519, 2 | `kmp-jwt/src/Jwt.kt` |
+| A token for another audience is refused | RFC 7519, 4.1.3; RFC 8725, 3.9 | `kmp-jwt/src/Jwt.kt` |
+| An access token says `typ: at+jwt` and has `exp` | RFC 9068, 2.1 and 2.2 | `kmp-jwt/src/Jwt.kt` |
+| The algorithms, and the least sizes of HMAC secrets and RSA keys | RFC 7518, 3.2 and 3.3; RFC 8037 | `kmp-jwt/src/Keys.kt` |
+| A key of a JWKS that is of no use is left out | RFC 7517, 5 | `kmp-jwt/src/Keys.kt` |
 
 ## Forms and validation design experiment
 
@@ -132,4 +132,4 @@ What a standard allows and the library does not do. Each is pinned by a test, so
 |---|---|---|
 | The Netty client sends a body with `GET` or `HEAD` when the caller gives one | RFC 9110, 9.3.1 and 9.3.2: a client SHOULD NOT | There are APIs that ask for one, such as the search of Elasticsearch, and the clients of http4k, Ktor, Spring, Go and .NET can send it. `http-netty/src/Client.kt` |
 | `iso-8859-1` is ISO-8859-1, not windows-1252 | WHATWG Encoding reads it as windows-1252 | As http4s, Spring and Ktor read it. The two differ in 0x80–0x9F only. `http/src/Charset.kt` |
-| A token without `exp` is refused unless `requireExpiry = false` | RFC 7519 makes every claim optional | A token that never expires is rarely meant. `http-jwt/src/Jwt.kt` |
+| A token without `exp` is refused unless `requireExpiry = false` | RFC 7519 makes every claim optional | A token that never expires is rarely meant. `kmp-jwt/src/Jwt.kt` |

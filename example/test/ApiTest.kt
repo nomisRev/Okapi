@@ -22,9 +22,9 @@ import http.Status
 import http.client
 import http.decodeToString
 import http.invoke
-import http.jwt.Algorithm
-import http.jwt.SigningKey
 import http.roundTrips
+import io.github.nomisrev.jwt.Algorithm
+import io.github.nomisrev.jwt.SigningKey
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList

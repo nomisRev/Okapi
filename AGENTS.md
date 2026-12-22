@@ -5,7 +5,8 @@ Toolchain 0.15.0, errors with Arrow's `Raise`, on JVM, Wasm and macOS. `PLAN.md`
 an item's design is in `issues/`.
 
 `http` is the library; `http-netty` and `http-fetch` are engines, `http-java` a client on the JDK's, `http-engine-tests` their shared
-suite and `docs/engines.md` their contract; `http-jwt` verifies tokens; `http-ksp` and
+suite and `docs/engines.md` their contract; `kmp-jwt` verifies tokens and knows no HTTP, and `http-jwt`
+reads an issuer's keys for it with our client; `http-ksp` and
 `http-checker` are the KSP generator and the FIR checker; `example` is an API written with it.
 
 `.agents/memory/` holds what agents learned in earlier sessions: Simon's decisions, the designs he

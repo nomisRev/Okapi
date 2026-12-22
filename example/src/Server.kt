@@ -12,10 +12,10 @@ import http.Authentication
 import http.HttpClient
 import http.HttpHandler
 import http.jwt.Jwks
-import http.jwt.Jwt
-import http.jwt.JwtProblem
 import http.routes
 import http.server
+import io.github.nomisrev.jwt.Jwt
+import io.github.nomisrev.jwt.JwtProblem
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.fold
 

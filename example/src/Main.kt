@@ -17,8 +17,8 @@ import http.Request
 import http.client
 import http.decodeToString
 import http.invoke
-import http.jwt.Algorithm
-import http.jwt.SigningKey
+import io.github.nomisrev.jwt.Algorithm
+import io.github.nomisrev.jwt.SigningKey
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.io.bytestring.ByteString

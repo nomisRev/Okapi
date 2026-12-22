@@ -4,12 +4,12 @@ import http.Endpoint
 import http.HttpHandler
 import http.Method.GET
 import http.json
-import http.jwt.Jwt
-import http.jwt.SigningKey
-import http.jwt.jwkSet
 import http.ok
 import http.routes
 import http.server
+import io.github.nomisrev.jwt.Jwt
+import io.github.nomisrev.jwt.SigningKey
+import io.github.nomisrev.jwt.jwkSet
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock

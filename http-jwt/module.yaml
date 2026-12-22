@@ -1,14 +1,11 @@
-# JSON Web Tokens: verifying them with the keys of their issuer, and signing our own.
-# The cryptography is cryptography-kotlin's, and no type of it is in the API of this module.
+# What `kmp-jwt` needs of `http`: the keys of an issuer, read with the client of this library.
 product:
   type: kmp/lib
   platforms: [jvm, macosArm64, wasmJs]
 
 dependencies:
   - ../http: exported
-  - dev.whyoleg.cryptography:cryptography-core:0.6.0
-  # The provider of each platform: the JDK, WebCrypto, and CryptoKit or OpenSSL.
-  - dev.whyoleg.cryptography:cryptography-provider-optimal:0.6.0
+  - ../kmp-jwt: exported
 
 test-dependencies:
   - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
