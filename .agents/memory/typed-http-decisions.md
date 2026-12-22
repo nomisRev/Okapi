@@ -103,3 +103,8 @@ The code shows each of these, and this note keeps who decided and why. All are f
   `ConnectionFailed` and `LengthMismatch` are `kotlinx.io.IOException`s (http takes `kotlinx-io-core`); `StreamConsumed` and `StreamOver` stay
   `IllegalStateException`s, a mistake of the caller. "Please build both exception families, and bring in IOException".
 - **A 304 says no `Content-Length` (2026-12-22).** Asked for the RFC (9110, 8.6 and 15.4.5), then "Yes".
+- **A server refuses a `Job` in its `context` (2026-12-22).** He asked "For the coroutineContext, the server is scoped on its own so it
+  should not inherit Job? Is that acceptable scope usage?" Shown the two ways, refusing it at start with an `IllegalArgumentException` (A) or
+  leaving it out with `context.minusKey(Job)` (B): "Let's do A". So the lifetime of a server is said once, by its `ResourceScope`, and what
+  says it a second time is refused, not ignored. `fetchHandler(scope, …)` inherits on purpose: there the scope is the lifetime. What a job did
+  before is in the message of commit `baedf34` and in S5 of `docs/engines.md`.
