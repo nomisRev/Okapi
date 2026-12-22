@@ -1,7 +1,7 @@
 # 27. Value validation and field counts
 
-**Implemented in `http` for paths, parameters, headers, bodies and streams.** The form and
-multipart examples still run in the [isolated experiment](../experiments/forms/README.md).
+**Implemented in `http` for paths, parameters, headers, bodies, streams and [forms](../docs/forms.md).**
+The [interoperability checks](../experiments/forms/README.md) exercise these rules with Node.
 
 ## What an endpoint says
 

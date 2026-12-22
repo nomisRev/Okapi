@@ -1,4 +1,4 @@
-"""Run from any directory with Python 3, patch, Node 22 and the project's Kotlin toolchain."""
+"""Exercise the library against Node 22 in a temporary project with the Kotlin toolchain."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,12 +16,7 @@ with tempfile.TemporaryDirectory(prefix="typed-http-forms-") as directory:
     root = Path(directory)
     shutil.copy2(repo / "kotlin", root)
     for name in ("http", "http-ksp"):
-        shutil.copytree(repo / name, root / name, ignore=shutil.ignore_patterns("build", ".kotlin"))
-    run(root, "patch", "-p1", "-i", str(here / "parts.diff"))
-    run(root, "patch", "-p1", "-i", str(here / "sections.diff"))
-    run(root, "patch", "-p1", "-i", str(here / "cardinality.diff"))
-    for name in ("Form.kt", "Multipart.kt", "Decoder.kt", "Sections.kt", "Cardinality.kt", "StreamRules.kt"):
-        shutil.copy2(here / name, root / "http/src")
+        shutil.copytree(repo / name, root / name, ignore=shutil.ignore_patterns("build", ".kotlin", "test"))
     (root / "project.yaml").write_text("modules: [http, http-ksp, probe]\n")
     (root / "probe/src").mkdir(parents=True)
     shutil.copy2(here / "probe.yaml", root / "probe/module.yaml")
@@ -29,7 +24,6 @@ with tempfile.TemporaryDirectory(prefix="typed-http-forms-") as directory:
     shutil.copy2(here / "Typed.kt", root / "probe/src")
     shutil.copy2(here / "Counts.kt", root / "probe/src")
     shutil.copy2(here / "Values.kt", root / "probe/src")
-    run(root, "./kotlin", "build", "-m", "http")
     run(root, "node", str(here / "fixtures.mjs"), "write")
     run(root, "./kotlin", "run", "-m", "probe", "--", directory)
     run(root, "node", str(here / "fixtures.mjs"), "read")

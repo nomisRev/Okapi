@@ -38,6 +38,11 @@ a comma inside quotes stays in its member. The writer checks those members again
 the same rules before sending. Query values keep their commas. A list retains duplicates
 and order.
 
+[Form fields](forms.md) use the same scalar rules, including `.range(1..10)`.
+For a complete record use `Field.int("copies").nullable()`. For a streaming section
+use `Section.int("copies").maybe()`. An omitted section produces no callback.
+File `byteSize` applies per occurrence, even if the handler skips the file.
+
 A range rejects non-finite floating point bounds and inputs, and treats both signs of zero
 as equal. String length counts Unicode code points. A pattern searches for a substring
 unless anchored. Choose regex syntax supported on all of your target platforms.

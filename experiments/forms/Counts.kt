@@ -24,13 +24,9 @@ private fun Doc.schema() = buildJsonObject {
     if (names.isNotEmpty()) put("required", JsonArray(names))
     putJsonObject("properties") {
         for (doc in fields) {
-            val (kind, count) = requireNotNull(doc.field)
+            val count = doc.occurrences
             val item = buildJsonObject {
-                when (kind) {
-                    FieldKind.File -> Unit
-                    FieldKind.Text -> put("type", "string")
-                    else -> put("type", kind.name.lowercase())
-                }
+                if (!doc.file) put("type", doc.type)
                 for (constraint in doc.constraints) when (constraint) {
                     is Constraint.Bounds<*> -> {
                         (constraint.min as? Number)?.let { put("minimum", it) }
@@ -44,7 +40,7 @@ private fun Doc.schema() = buildJsonObject {
                     else -> Unit
                 }
             }
-            if (!count.repeated) put(doc.name, item)
+            if (count == null) put(doc.name, item)
             else putJsonObject(doc.name) {
                 put("type", "array")
                 put("items", item)

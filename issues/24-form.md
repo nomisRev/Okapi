@@ -1,7 +1,8 @@
 # 24. URL-encoded form bodies
 
-**Design for review, 2026-12-22.** Shares [validation](27-validation.md) with query parameters. The [runnable experiment](../experiments/forms/README.md)
-changes a temporary copy only. [Issue 25](25-multipart.md) reuses the same text fields for uploads.
+**Implemented in [Form.kt](../http/src/Form.kt).** See [Forms and file uploads](../docs/forms.md)
+and the [interoperability checks](../experiments/forms/README.md). [Issue 25](25-multipart.md)
+reuses the same text fields for uploads.
 
 ## One value in the handler and the client
 
@@ -48,7 +49,7 @@ existing scalar and record rules. Decide on shorthand after trying the OAuth and
 ## Keep the field in its body
 
 The problem with making `Field` another `Query` is that a bare field would fit any endpoint input.
-The experiment widens only the generic machinery shared by records and their members.
+The library widens only the generic machinery shared by records and their members.
 
 ```kotlin
 sealed interface Place
@@ -79,10 +80,8 @@ multipart(Parts.Pair(Field.file("photo"), Header.string("X-Trace")))
 This costs a wider bound in [Part.kt](../http/src/Part.kt), [Record.kt](../http/src/Record.kt)
 and the [KSP generator](../http-ksp/src/PartsProcessor.kt). The same generated constructor works
 inside and outside a form. No new annotation or getter is required. The diagnostics mention
-`InForm` or `InMultipart` and sometimes also report inference failures. Test with the FIR checker
-and existing misuse suite before accepting that cost. An alternative is to keep the current bounds
-and check a record's locations at run time, when `form(...)` is built. That leaves bare fields usable
-as endpoint inputs unless more checks are added.
+`InForm` or `InMultipart` and sometimes also report inference failures.
+[MisuseTest](../example/test/MisuseTest.kt) checks these declarations with the FIR checker.
 
 Expose one outer `Doc(In.Body, ...)` with child field docs. This preserves the existing check against
 two bodies, the receiver's byte limit and the rule that a body owns its content type. Duplicate field
@@ -104,7 +103,7 @@ Keep field information structured through transformations. Never infer schema fr
   With the form content type, zero bytes means zero fields, even when an engine supplies `Content.Empty`.
   This lets an all-default form round-trip. Without a type, keep the current fallback for bytes and
   report a missing body for `Content.Empty`. Verify both cases on real engines.
-- A wrong media type or explicitly incompatible charset gets 415. The proposed first version reads
+- A wrong media type or explicitly incompatible charset gets 415. The codec reads
   UTF-8. Too many bytes gets 413. Missing, duplicate or invalid field values are `Problem(In.Field, ...)`
   with the wire name. Accumulate independent failures and reuse the endpoint's `malformed` policy
   or default 400. A domain error raised by the handler remains a separate declared case.
@@ -117,7 +116,7 @@ and uses query encoders. http4k `lens/webForm.kt` binds typed form fields and fi
 its field lens. Here `Field.string` keeps the empty value so a browser can distinguish clearing an input
 from leaving a control out.
 
-## Implementation after review
+## Original implementation checklist
 
 1. Decide on `Field`, the location hierarchy and a request-only `FormBody`. If accepted, widen the
    bounds together and run KSP and FIR regression tests. Keep form-specific storage off unrelated

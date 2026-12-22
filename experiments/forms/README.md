@@ -1,33 +1,32 @@
-# Form API review
+# Form interoperability checks
 
 See [URL-encoded forms](../../issues/24-form.md) and [multipart uploads](../../issues/25-multipart.md).
 Start with [value constraints](Values.kt), [typed streaming](Typed.kt) or [bounded forms and raw sections](Main.kt).
 No module in the main build uses this code.
 
-Run from the root with Python 3, Node 22, `patch` and the project's Kotlin toolchain.
+Run from the root with Python 3, Node 22 and the project's Kotlin toolchain.
 
 ```sh
 python3 experiments/forms/run.py
 ```
 
 [The runner](run.py) creates a temporary Kotlin project with copies of `http` and `http-ksp`.
-It applies [the location type changes](parts.diff), [the extra Cases overload](sections.diff),
-and [field metadata and completion checks](cardinality.diff) only there.
-It builds the library with [forms](Form.kt), [multipart framing](Multipart.kt) and
-[section codecs](Sections.kt), then runs an in-memory JVM application with KSP.
+It builds the current library and runs an in-memory JVM application with KSP.
+The early patches and codec sketches in this directory are historical. See the
+[current API and limits](../../docs/forms.md) for what ships.
 It compiles [invalid declarations](Misuse.kt) and checks that every example fails.
 The temporary project is removed when the runner exits.
 
 ## Validation and typed streaming on 2026-12-22
 
-- The probe uses the library's [validation rules](../../http/src/Validation.kt) and adds
-  [file checks](StreamRules.kt). It exercises read and write checks, defaults, transforms,
+- The probe uses the library's [validation rules](../../http/src/Validation.kt) and
+  [file checks](../../http/src/Sections.kt). It exercises read and write checks, defaults, transforms,
   Unicode length, route matching, counts, response values and schema metadata.
 
 - [Two endpoints for the same wire contract](Counts.kt) compare a record with `Int?` and
   `List<Upload>` against individual typed events. Both accept one title, an optional integer
   and one to three files. Both produce the same OpenAPI object schema in the probe.
-- [Occurrence bounds](Cardinality.kt) are checked on both read and write. The tests cover
+- [Occurrence bounds](../../http/src/MultipartStream.kt) are checked on both read and write. The tests cover
   missing and empty values, duplicates, exceeded bounds, an unread request, a swallowed
   rejection, and the difference between preflight checks and a lazy producer.
 - The patched library compiled on JVM, Wasm and macOS. The JVM client and server used the
@@ -56,7 +55,7 @@ The temporary project is removed when the runner exits.
   to collect a retained file failed. A producer sent 4,096 bytes and waited for the handler to
   consume some before sending the last five. The handler saw all 4,101 bytes without deadlock.
 
-## Limits of this experiment
+## Limits of the original experiment
 
 The [decoder](Decoder.kt) is for local fixtures. It accepts a subset of disposition syntax, copies
 buffers, and has no separate limits for streamed headers, sections or total length. It does not

@@ -1,8 +1,8 @@
 # 25. Multipart forms and file uploads
 
-**Design for review, 2026-12-22.** Shares [validation](27-validation.md) with [URL-encoded forms](24-form.md).
-All three multipart paths ran in the [isolated experiment](../experiments/forms/README.md). The names, shape and
-limits are proposals. The experiment is deliberately incomplete as a MIME parser.
+**Implemented in `http`.** See [Forms and file uploads](../docs/forms.md) for the API, limits
+and failure semantics. The [interoperability checks](../experiments/forms/README.md)
+use the library's [incremental parser](../http/src/MultipartWire.kt).
 
 ## What should the handler receive?
 
@@ -164,7 +164,7 @@ encoding a collection inside one text value is a different contract from repeati
 
 ### When counts are checked
 
-Each message gets its own [counters](../experiments/forms/Cardinality.kt). Count declared names
+Each message gets its own [counters](../http/src/MultipartStream.kt). Count declared names
 independently, including files skipped by the handler. Unknown names are drained and ignored by
 both typed readers. The raw reader exposes them. Resource limits also apply to unknown input.
 
@@ -178,9 +178,10 @@ both typed readers. The raw reader exposes them. Resource limits also apply to u
 | Client constructs `Multipart(a, b, …)` | Check known cases during `encode`, before opening any file flow. |
 | Client constructs `Multipart(flow { … })` | Check each emitted case before its header and check minima before writing the closing delimiter. Stop the write on failure. Earlier bytes may already have left the process. |
 
-The [route hook](../experiments/forms/cardinality.diff) runs only on successful return. A handler
-that needs validated input before a side effect must finish the fold first. Only the typed streaming
-body installs the hook. An unread raw stream still follows the engine lifecycle.
+The [route hook](../http/src/Readings.kt) runs only on successful return. A handler
+that needs validated input before a side effect must finish the fold first. Typed streaming bodies
+and raw streams with an explicit `.limit(bytes)` install the hook. That limit includes all framing
+and skipped fields. An unread raw stream without a limit follows the engine lifecycle.
 
 Report a bad count as a field problem with the wire name, bound and observed count. `missing`
 means the count is zero. A count of one against a minimum of two is insufficient but present.
@@ -190,7 +191,7 @@ missing fields. Streaming validation can reject a request after some callbacks h
 
 ### How the mapping works
 
-The [KSP change](../experiments/forms/sections.diff) generates a second overload of
+The [KSP processor](../http-ksp/src/PartsProcessor.kt) generates a second overload of
 `Cases.UploadPart` alongside the existing status cases. It takes one `SectionCodec<T>` per
 subclass, where `T` is the type of its single constructor property. The generator needs only
 the Kotlin shape. All wire names and conversions live in the call. For instance, renaming
@@ -263,7 +264,7 @@ advance the parser past a live file.
 Read the incoming multipart once. Each incoming file owns a slice of the same forward-only
 stream. Read its bytes once inside the current callback. Returning skips any remainder. A second
 read or a read started after return fails at run time. Kotlin still allows saving the reference
-or launching work that outlives the callback. The probe guards sequential use only. Finish all
+or launching work that outlives the callback. The reader rejects overlapping reads. Finish all
 file reads before returning. Cancellation must stop the producer and unread requests remain
 subject to the [engine's request lifecycle](../docs/engines.md).
 
@@ -303,7 +304,7 @@ the common small form a typed record while keeping a sequential path available.
   Once a response has begun, the engine can only fail the exchange. A later error cannot undo earlier
   application writes. Stage uploads until validation succeeds if partial writes are unacceptable.
 
-## Implementation after review
+## Original implementation checklist
 
 1. Reuse the field placement checks from issue 24. Represent file kind and multiplicity explicitly
    for [OpenAPI](4-openapi.md). Keep a single body doc. A file list is an array under one property.

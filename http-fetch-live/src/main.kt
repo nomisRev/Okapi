@@ -380,6 +380,9 @@ private fun refusesWithoutAnOrigin(): TestResult = runTest {
 /** The tests of [SocketContract] with [e], each named with [prefix]. */
 private fun contract(e: SocketContract, prefix: String): List<Pair<String, () -> TestResult>> = listOf(
         "a request arrives as it was sent" to e::`a request arrives as it was sent`,
+        "a form keeps its text separate from the query of the same name" to e::`a form keeps its text separate from the query of the same name`,
+        "bounded and streaming uploads carry the same binary file across engine buffers" to e::`bounded and streaming uploads carry the same binary file across engine buffers`,
+        "a multipart file is read before its producer finishes" to e::`a multipart file is read before its producer finishes`,
         "a request with awkward parts arrives as it was sent" to e::`a request with awkward parts arrives as it was sent`,
         "a response arrives as it was sent" to e::`a response arrives as it was sent`,
         "a response with awkward parts arrives as it was sent" to e::`a response with awkward parts arrives as it was sent`,

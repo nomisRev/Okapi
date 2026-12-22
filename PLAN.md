@@ -58,8 +58,8 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 ## Features
 
 - [x] **Value validation and field counts** ([issue 27](issues/27-validation.md)). [Rules](docs/validation.md) apply on read and write. `Doc.constraints` and `Doc.occurrences` keep value rules and field counts separate for the OpenAPI schema work.
-- [ ] **URL-encoded form bodies** ([issue 24](issues/24-form.md)). 115 APIs (4.5%) have an operation that takes only a form. OAuth 2 token requests also use `application/x-www-form-urlencoded`.
-- [ ] **Multipart forms and file uploads** ([issue 25](issues/25-multipart.md)). 115 APIs (4.5%) have an operation that takes only an upload.
+- [x] **URL-encoded form bodies** ([issue 24](issues/24-form.md)). [Typed fields](docs/forms.md) form one request body and combine with captures, query parameters and headers.
+- [x] **Multipart forms and file uploads** ([issue 25](issues/25-multipart.md)). [Read a complete record or stream sections](docs/forms.md) with shared validation and generated case mappings.
 - [ ] **OpenAPI from the endpoints** ([issue 4](issues/4-openapi.md), large). [`http-openapi`](http-openapi/src/OpenApi.kt) writes paths, methods and declared responses. Next are parameter schemas. Automatic responses, including the 401 for a missing credential, follow later.
 - [x] **Server-rendered HTML with Compose** ([issue 20](issues/20-compose-html.md)). A shared HTML body and an optional JVM renderer. [Run the example](docs/compose-html.md) for a profile, a typed 404 and links to search results. Forms and Wasm hydration can follow independently.
 - [ ] **`http-oauth`** ([issue 35](issues/35-oauth.md)) implements OAuth 2 flows on form bodies. 1,005 APIs (40%) declare OAuth 2. Of the 1,287 flows that they declare, 894 are implicit, 343 authorization code, 41 client credentials and 9 password. The implicit flow is deprecated (RFC 9700), so authorization code with PKCE and client credentials come first.
@@ -111,8 +111,6 @@ The rules this plan follows:
 
 | Issue | Size | Main decision |
 |---|---|---|
-| [URL-encoded forms](issues/24-form.md) | medium | How typed fields form one body and share the existing record constructors |
-| [Multipart forms](issues/25-multipart.md) | large | When a handler gets a complete record and when it reads files in wire order |
 | [OpenAPI from the endpoints](issues/4-openapi.md) | large | a schema model in core, written by a new `http-openapi` module; OpenAPI 3.2 JSON, so `QUERY` has its own field; metadata with `documented(…)` on the endpoint, and the schemes become public subclasses of `Security`; no Redoc or Swagger UI yet |
 
 ## Kotlin 2.5.0 language features

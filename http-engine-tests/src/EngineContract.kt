@@ -6,6 +6,23 @@ import http.LengthMismatch
 import http.StreamConsumed
 import http.StreamOver
 import http.Content
+import http.Endpoint
+import http.Field
+import http.MediaType
+import http.Multipart
+import http.Pair
+import http.Parts
+import http.Query
+import http.Section
+import http.Upload
+import http.client
+import http.form
+import http.multipart
+import http.multipartStream
+import http.ok
+import http.routes
+import http.server
+import http.text
 import http.Headers
 import http.HttpClient
 import http.HttpHandler
@@ -253,6 +270,42 @@ abstract class EngineContract {
                 assertEquals(listOf(method.name), response.headers.listed("x-method"))
                 assertEquals(if (method == HEAD) "" else "a body", response.body.decodeToString(), "$method")
             }
+        }
+    }
+
+    @Test
+    fun `a form keeps its text separate from the query of the same name`() = live {
+        val endpoint = Endpoint(POST, "draft", ok(text())) {
+            Parts.Pair(Query.string("title"), form(Field.string("title").list(1, 3)))
+        }
+        served(routes(endpoint.server { (query, fields) -> query + "/" + fields.joinToString("/") })) { http ->
+            val submit = endpoint.client(http)
+            assertEquals("query/a+b & café//a=b", submit("query" to listOf("a+b & café", "", "a=b")))
+        }
+    }
+
+    @Test
+    fun `bounded and streaming uploads carry the same binary file across engine buffers`() = live {
+        val bounded = Endpoint(POST, "upload", ok(text())) {
+            multipart(Parts.Pair(Field.file("file"), Field.string("title")))
+        }
+        val streamed = Endpoint(POST, "upload", ok(text())) { multipartStream() }
+        val chunks = List(16) { bytes(16385, it) }
+        val file = Upload("data.bin", MediaType.Application.OctetStream, Content(chunks.asFlow()).toByteString())
+        served(routes(bounded.server { (received, title) ->
+            if (received == file) title else "wrong file"
+        })) { http ->
+            val first = Section("file", file.filename, file.mediaType, chunks.asFlow())
+            val last = Section("title", null, null, flowOf("café".encodeToByteString()))
+            assertEquals("café", streamed.client(http)(Multipart(first, last)))
+        }
+        served(routes(streamed.server { parts ->
+            parts.fold("") { result, part ->
+                val data = Content(part.bytes).toByteString()
+                result + if (data == file.bytes) part.filename else data.decodeToString()
+            }
+        })) { http ->
+            assertEquals("data.bincafé", bounded.client(http)(file to "café"))
         }
     }
 
@@ -908,6 +961,30 @@ abstract class SocketContract : EngineContract() {
 
     // Full duplex (C3): a client sends its request while it reads the response, so that a server can answer with the stream
     // of the request. A browser's `fetch` does not, and has no socket of its own: these are here, and not in EngineContract.
+
+    @Test
+    fun `a multipart file is read before its producer finishes`() = live {
+        val upload = Endpoint(POST, "upload", ok(text())) { multipartStream() }
+        val started = CompletableDeferred<Unit>()
+        val chunk = bytes(128 * 1024)
+        val file = Section("file", "large.bin", null, flow {
+            emit(chunk)
+            started.await()
+            repeat(31) { emit(chunk) }
+        })
+        served(routes(upload.server { parts ->
+            var size = 0L
+            parts.forEachPart { part ->
+                part.bytes.collect {
+                    if (it.size > 0) started.complete(Unit)
+                    size += it.size
+                }
+            }
+            size.toString()
+        })) { http ->
+            assertEquals((32 * chunk.size).toString(), upload.client(http)(Multipart(file)))
+        }
+    }
 
     @Test
     fun `a request that is sent slowly is echoed whole`() = live {
