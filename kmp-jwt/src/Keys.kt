@@ -200,7 +200,7 @@ private fun Raise<String>.described(key: JsonObject, rsa: Algorithm, hmac: Algor
     }
 
     // The algorithms of the key, and the bytes that a signature of it has.
-    val (algorithms: Set<Algorithm>, signature: Int) = when (kty) {
+    val [algorithms: Set<Algorithm>, signature: Int] = when (kty) {
         "RSA" -> {
             val modulus = (bytes("n") ?: raise("it has no modulus")).dropWhile { it == 0.toByte() }
             val bits = if (modulus.isEmpty()) 0 else modulus.size * 8 - ((modulus.first().toInt() and 0xFF).countLeadingZeroBits() - 24)

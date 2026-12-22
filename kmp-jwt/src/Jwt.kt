@@ -80,7 +80,7 @@ private suspend fun Raise<JwtProblem>.signed(token: String, keys: KeySource, alg
     // A fourth part says that there are too many, and no more are made: a text of periods is not a string for each of them.
     val parts = token.split('.', limit = 4)
     ensure(parts.size == 3) { JwtProblem.Malformed }
-    val (header, signature) = try {
+    val [header, signature] = try {
         parser.parseToJsonElement(jsonText(base64.decode(parts[0]))).jsonObject to base64.decode(parts[2])
     } catch (_: IllegalArgumentException) {
         raise(JwtProblem.Malformed)
