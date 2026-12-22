@@ -111,7 +111,8 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | The algorithms, and the least sizes of HMAC secrets and RSA keys | RFC 7518, 3.2 and 3.3; RFC 8037 | `kmp-jwt/src/Keys.kt` |
 | A key of a JWKS that is of no use is left out | RFC 7517, 5 | `kmp-jwt/src/Keys.kt` |
 | A verifier names the algorithms that it takes, and a token of another is refused before a key is looked for | RFC 8725, 3.1 | `algorithms` of `Jwt.verifier` in `kmp-jwt/src/Jwt.kt` |
-| A header or claims that are not UTF-8 are refused, and not read with U+FFFD | RFC 7519, 7.2, steps 4 and 10; RFC 8725, 3.7 | `utf8` in `kmp-jwt/src/Jwt.kt` |
+| A header or claims that are not UTF-8 are refused, and not read with U+FFFD | RFC 7519, 7.2, steps 4 and 10; RFC 8725, 3.7 | `jsonText` in `kmp-jwt/src/Jwt.kt` |
+| A header or claims that are not JSON by the grammar of RFC 8259 are refused, whatever the parser would read: a value without quotes, a control character in a string | RFC 7515, 10.12; RFC 7519, 7.2, steps 4 and 10 | `isJson` in `kmp-jwt/src/Json.kt` |
 
 ## OpenAPI
 

@@ -61,21 +61,26 @@ sealed interface JwtProblem {
 private class Signed(val header: JsonObject, val payload: ByteArray)
 
 /**
- * The text that [bytes] are in UTF-8. Bytes that are not UTF-8 are not a token, and are not read with U+FFFD in their place:
- * a header and a set of claims are "a UTF-8-encoded representation of a completely valid JSON object" (RFC 7519, 7.2,
- * steps 4 and 10; RFC 8725, 3.7).
+ * The text of a header or of a set of claims, which are "a UTF-8-encoded representation of a completely valid JSON object"
+ * (RFC 7519, 7.2, steps 4 and 10). Bytes that are not UTF-8 are not a token, and are not read with U+FFFD in their place
+ * (RFC 8725, 3.7). A text that is not JSON by its grammar is not one either, whatever a parser makes of it
+ * (RFC 7515, 10.12): [isJson].
  */
-private fun Raise<JwtProblem>.utf8(bytes: ByteArray): String = try {
-    bytes.decodeToString(throwOnInvalidSequence = true)
-} catch (_: CharacterCodingException) {
-    raise(JwtProblem.Malformed)
+private fun Raise<JwtProblem>.jsonText(bytes: ByteArray): String {
+    val text = try {
+        bytes.decodeToString(throwOnInvalidSequence = true)
+    } catch (_: CharacterCodingException) {
+        raise(JwtProblem.Malformed)
+    }
+    ensure(isJson(text)) { JwtProblem.Malformed }
+    return text
 }
 
 private suspend fun Raise<JwtProblem>.signed(token: String, keys: KeySource, algorithms: Set<Algorithm>): Signed {
     val parts = token.split('.')
     ensure(parts.size == 3) { JwtProblem.Malformed }
     val (header, signature) = try {
-        parser.parseToJsonElement(utf8(base64.decode(parts[0]))).jsonObject to base64.decode(parts[2])
+        parser.parseToJsonElement(jsonText(base64.decode(parts[0]))).jsonObject to base64.decode(parts[2])
     } catch (_: IllegalArgumentException) {
         raise(JwtProblem.Malformed)
     }
@@ -135,7 +140,7 @@ class JwtVerifier<C> internal constructor(
         val signed = signed(token, keys, algorithms)
         if (type != null) ensure(signed.header.string("typ")?.mediaType() == type.mediaType()) { JwtProblem.WrongType(signed.header.string("typ")) }
         val payload = try {
-            parser.parseToJsonElement(utf8(signed.payload)).jsonObject
+            parser.parseToJsonElement(jsonText(signed.payload)).jsonObject
         } catch (_: IllegalArgumentException) {
             raise(JwtProblem.Malformed)
         }

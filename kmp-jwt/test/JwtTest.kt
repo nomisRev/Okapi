@@ -114,6 +114,30 @@ class JwtTest {
     }
 
     @Test
+    fun `a header or claims that are not JSON are refused`() = runTest {
+        val signer = SigningKey.secret(Algorithm.HS256, ByteArray(32) { it.toByte() })
+
+        /** A token of [signer] with these texts as its header and as its claims: the signature is right. */
+        suspend fun signed(header: String, claims: String): String {
+            val text = part(header) + "." + part(claims)
+            return text + "." + base64.encode(signer.generator.get().generateSignature(text.encodeToByteArray()))
+        }
+        val header = """{"alg":"HS256"}"""
+        fun claims(more: String) = """{"iss":"joe","exp":1300819380,"http://example.com/is_root":true$more}"""
+        val verifier = joes(signer.verifyingKey)
+        assertEquals(Either.Right(joe), verifier.read(signed(header, claims(""))))
+        assertEquals(Either.Right(joe), verifier.read(signed("{\"alg\" :\r\n \"HS256\"}", " " + claims(""","note":[1.5e3,"\u0001",null]""") + "\n")))
+
+        // What the parser reads into a tree is not what decides (RFC 7515, 10.12): a member that nothing reads is enough.
+        assertEquals(Either.Left(JwtProblem.Malformed), verifier.read(signed("""{"alg":"HS256","note":abc}""", claims(""))))
+        for (more in listOf(""","note":abc""", ""","note":01""", ""","note":NaN""", ""","note":0x10""", ""","note":'x'""", ",\"note\":\"a\nb\"", ",\"note\":\"a\u0001b\"")) {
+            assertEquals(Either.Left(JwtProblem.Malformed), verifier.read(signed(header, claims(more))), more)
+        }
+        // A time with a letter after its digits, which was read as a number.
+        assertEquals(Either.Left(JwtProblem.Malformed), verifier.read(signed(header, claims(""","nbf":1300818000d"""))))
+    }
+
+    @Test
     fun `a header or claims that are not UTF-8 are refused`() = runTest {
         val signer = SigningKey.secret(Algorithm.HS256, ByteArray(32) { it.toByte() })
         fun bytes(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }
