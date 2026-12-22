@@ -91,3 +91,11 @@ The code shows each of these, and this note keeps who decided and why. All are f
     client stays, because it comes with the server's one dependency: "This gives netty servers a client implementation out-of-the-box without
     extra dependencies." Forgetting idle origins, as Go does, was not built. Next: an engine for the JDK's `HttpClient` in `http-java`, and one
     for the most used JVM client library, "but its all just delegating".
+  - `http-java` and `http-okhttp` were built (2026-12-22). The stream of a request is read in the caller's context, with no dispatcher of
+    ours: "Shouldn't it be deferred to a users withContext/flowOn? 'caller's context', yes." Where OkHttp's reads block "needs to be
+    configurable": `blocking`, `Dispatchers.IO` by default. Duplex on OkHttp is opt-in (`duplex = true`), "B is fine", as in Ktor.
+- **Exceptions in two families (2026-12-22).** "I think `IOException` is actually expected and our IllegalState is bad practice.
+  CancellationException : IllegalStateException which makes it even more sensitive in Kotlin." After a review of every throw:
+  `ConnectionFailed` and `LengthMismatch` are `kotlinx.io.IOException`s (http takes `kotlinx-io-core`); `StreamConsumed` and `StreamOver` stay
+  `IllegalStateException`s, a mistake of the caller. "Please build both exception families, and bring in IOException".
+- **A 304 says no `Content-Length` (2026-12-22).** Asked for the RFC (9110, 8.6 and 15.4.5), then "Yes".

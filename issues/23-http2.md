@@ -1,10 +1,12 @@
 # 23. HTTP/2
 
-**The server of Netty is built** (2026-12-21). Next is its client, then the Node server. HTTP/3 is later. Simon on 2026-12-21: "super critical".
+**The server of Netty is built** (2026-12-21), **and its client** (2026-12-22), with two clients that delegate: `http-java` and `http-okhttp`. Next is
+the Node server. HTTP/3 is later. Simon on 2026-12-21: "super critical".
 
 ## Where it stands
 
-`nettyServer` and `nettyClient` speak HTTP/2 with TLS, and without it when `h2c = true`. The Node server speaks HTTP/1.1 only. Deno, and `fetch` where its runtime does it, speak HTTP/2 already.
+`nettyServer` and `nettyClient` speak HTTP/2 with TLS, and without it when `h2c = true`. `javaClient` and `okHttpClient` speak what the JDK's
+client and OkHttp speak, HTTP/2 included. The Node server speaks HTTP/1.1 only. Deno, and `fetch` where its runtime does it, speak HTTP/2 already.
 
 ## What others do
 
@@ -182,3 +184,24 @@ A request that the server did not process is sent once more, on another stream o
 one after the last stream of a `GOAWAY`, and one whose head was never written. A body that is a stream is sent again only if none of it went. Once:
 a server that refuses it twice is not asked a third time, and the request fails with what the server said.
 
+## Clients that delegate (2026-12-22)
+
+Simon: "I am currently in favor of just delegating, and not building extra logic around it unless really necessary." Spring, Ktor and http4k all
+hand the pool to a client library. Two modules do that, and add only what the contract asks (`docs/engines.md`):
+
+- `http-java`: `javaClient`, over the JDK's `HttpClient`, configured with its own builders. Half duplex, over HTTP/1.1 and HTTP/2. Over HTTP/1.1
+  the JDK writes a header as US-ASCII and a tab as a space: its tests say so (H3).
+- `http-okhttp`: `okHttpClient`, over OkHttp 5, the most used client of the JVM. `blocking` says where OkHttp's reads block, `Dispatchers.IO`
+  unless it is given another, as Ktor's engine dispatcher is. `duplex = true` sends a stream in full duplex, which OkHttp does over HTTP/2 only.
+  OkHttp refuses a header value beyond ASCII, and follows redirects unless it is told not to.
+- In both, the stream of a request is read in the context of its call, and not on a thread of the client: a contract test holds every engine to it.
+  The JDK's `asPublisher()` read it on `Dispatchers.Unconfined`, and OkHttp's body in a `runBlocking` of its own.
+
+What came up on the way, each in its own commit:
+
+- **Exceptions in two families.** An `IOException` (`kotlinx.io.IOException`, `java.io.IOException` on the JVM) is the network's or the peer's:
+  `ConnectionFailed`, and `LengthMismatch` for a stream that lies about its length, as in OkHttp and the JDK. An `IllegalStateException` is a
+  mistake of the caller: `StreamConsumed` and `StreamOver`. A `CancellationException` is an `IllegalStateException`, so the contract asserts these
+  types and not their base. A line over its limit stays an `IllegalArgumentException`: it is internal, and turned into a refusal of the body.
+- **A 304 says no `Content-Length`** (RFC 9110, 8.6 and 15.4.5): the Netty server said `0` for every 304 of a typed endpoint. OkHttp read a body
+  after such a 304 over HTTP/1.1, as Ktor's client did until 3.6.3 (KTOR-9936): `upstream-issues/okhttp/README.md`, not filed.

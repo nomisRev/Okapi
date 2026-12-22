@@ -205,7 +205,7 @@ resourceScope {
 **C1. A client engine is a resource too, where it owns connections.** `nettyClient` owns its connections and
 closes them when its scope ends. `fetchClient` owns nothing, because the runtime owns the connections, and so it
 is made without a scope. `javaClient` is either: built from a block, it owns the JDK's client and closes it with its
-scope; given a JDK client, it leaves the closing to whoever made it.
+scope; given a JDK client, it leaves the closing to whoever made it. `okHttpClient` is the same with OkHttp's.
 
 **C2. A call is structured: everything it starts ends before it returns.** Sending the request is a coroutine that
 the response holds: it ends when the request is all sent, or is given up (C3), when the collection of its stream ends before the response does, or
