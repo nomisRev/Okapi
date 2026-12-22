@@ -6,10 +6,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -172,5 +174,29 @@ class JwksTest {
         clock.instant += 2.minutes
         assertEquals(Either.Left(JwtProblem.UnknownKey("k2")), verifier.read(Jwt.sign(joe, SigningKey.generate(Algorithm.ES256, kid = "k2"))))
         assertEquals(30_000L, currentTime)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a request that gives up by a timeout of its own is a read that failed`() = runTest {
+        val key = SigningKey.generate(Algorithm.ES256, kid = "k1")
+        val token = Jwt.sign(joe, key)
+        var hangs = true
+        val keys = Jwks(timeout = Duration.INFINITE, clock = clock) { if (hangs) withTimeout(1.seconds) { awaitCancellation() } else jwkSet(key).toString() }
+        val verifier = Jwt.verifier<Joe>(keys, clock = clock)
+        // The caller was not cancelled: it is told that the keys cannot be read, and the next one asks again.
+        assertTrue(verifier.read(token).leftOrNull() is JwtProblem.KeysUnavailable)
+        hangs = false
+        assertEquals(Either.Right(joe), verifier.read(token))
+
+        // A caller that is cancelled itself while the request runs is cancelled, and the next one is not held up by it.
+        var waits = true
+        val slow = Jwt.verifier<Joe>(Jwks(timeout = Duration.INFINITE, clock = clock) { if (waits) awaitCancellation() else jwkSet(key).toString() }, clock = clock)
+        val caller = async { slow.read(token) }
+        runCurrent()
+        caller.cancelAndJoin()
+        assertTrue(caller.isCancelled)
+        waits = false
+        assertEquals(Either.Right(joe), slow.read(token))
     }
 }

@@ -2,6 +2,8 @@ package io.github.nomisrev.jwt
 
 import arrow.core.raise.Raise
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -18,7 +20,9 @@ import kotlin.time.Instant
 /**
  * The keys of an issuer, as the JWKS document that it publishes has them.
  *
- * The document is read again after [refresh], and for a `kid` that it does not have, but not more often than every [retry]:
+ * The document is read again after [refresh], and for a `kid` that it does not have (OpenID Connect Core, 10.1.1: "the
+ * verifier knows to go back to the jwks_uri location to re-retrieve the keys when it sees an unfamiliar kid value"), but not
+ * more often than every [retry]:
  * a key that the issuer rotated in is found, and a stream of tokens with made-up `kid`s is not a stream of requests.
  * Callers that need the document at the same time wait for one request, and its answer is theirs.
  * When the document cannot be read, the keys that are known stay in use, and it is asked for again after [retry].
@@ -64,8 +68,14 @@ class Jwks internal constructor(
             else withTimeoutOrNull(timeout) { document() } ?: return State(keys, now, read, "The document did not arrive within $timeout.")
             State(Key.jwks(read, rsa), now, now, null)
         } catch (e: CancellationException) {
+            // The cancellation of this caller ends the read. One that the request threw by itself, as a timeout of its own
+            // does, is a read that failed: it is not the caller that was cancelled.
+            currentCoroutineContext().ensureActive()
+            State(keys, now, read, e.message ?: e.toString())
+        } catch (e: Error) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // In a browser a request that fails can be a `JsException`, which is no `Exception`.
             State(keys, now, read, e.message ?: e.toString())
         }
     }
