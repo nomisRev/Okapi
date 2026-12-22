@@ -1,6 +1,6 @@
 package http
 
-/** The same declaration after adding one rule, so that .list(), .maybe() and .limit() stay available. */
+/** The same declaration after adding one rule, so that .list(), .nullable() and .limit() stay available. */
 interface Validatable<A, out Self> {
     fun validate(rule: Rule<A>): Self
 }
@@ -99,8 +99,8 @@ fun <A : Collection<*>, S> Validatable<A, S>.size(min: Int = 0, max: Int? = null
     })
 }
 
-fun <A : Any, W : Place> Parameter<A, W>.maybe(): Part<A?, W> = optional()
-fun <A : Any> Body<A>.maybe(): Part<A?, Anywhere> = optional()
+fun <A : Any, W : Place> Parameter<A, W>.nullable(): Part<A?, W> = optional()
+fun <A : Any> Body<A>.nullable(): Part<A?, Anywhere> = optional()
 
 internal fun Doc.withRule(rule: Rule<*>) = Doc(
     location, name, type, required, mediaTypes, limit, streamed, fields, field, constraints + rule.constraint,

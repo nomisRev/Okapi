@@ -13,8 +13,8 @@ val scores = Endpoint(POST, "players" / Path.int("id").min(1) / "scores", ok(tex
     Parts.Scores(
         id = id,
         scores = Query("score", score).list(min = 1, max = 5),
-        label = Header.string("X-Label").length(1, 8).pattern("^[A-Z]+$").maybe(),
-        note = text().length(max = 80).limit(1024).maybe(),
+        label = Header.string("X-Label").length(1, 8).pattern("^[A-Z]+$").nullable(),
+        note = text().length(max = 80).limit(1024).nullable(),
     )
 }
 
@@ -26,7 +26,7 @@ private inline fun rejectedAt(location: In, name: String, run: () -> Any?) {
 }
 
 private suspend fun checkRanges() {
-    val limit = Query.int("limit").range(1..100).maybe()
+    val limit: Part<Int?, InRequest> = Query.int("limit").range(1..100).nullable()
     val page = Endpoint(POST, "page", ok(text())) { limit }
     val app = HttpClient(routes(page.server { it?.toString() ?: "absent" }))
     val send = page.client(app)
@@ -47,7 +47,7 @@ private suspend fun checkRanges() {
     check(Scalar.double.range(0.0..1.0).parse("-0.0") == 0.0)
     check(Scalar.float.min(0f).max(1f).parse("-0.0") == 0f)
     check(runCatching { Scalar.double.range(0.0..Double.NaN) }.isFailure)
-    println("maybe and inclusive ranges passed omitted, duplicate, boundary and numeric type checks.")
+    println("Nullable parameters and inclusive ranges passed omitted, duplicate, boundary and numeric type checks.")
 }
 
 suspend fun checkValues() {
@@ -90,7 +90,7 @@ suspend fun checkValues() {
     val tags = Query.string("tag").length(1, 8).set(min = 2)
     rejectedAt(In.Query, "tag") { tags.write(setOf("tag"), Outgoing()) }
     val note = Endpoint(POST, "note", ok(text())) {
-        form(Field.string("note").length(1, 8).pattern("^a").maybe())
+        form(Field.string("note").length(1, 8).pattern("^a").nullable())
     }
     val forms = HttpClient(routes(note.server { it ?: "absent" }))
     check(note.client(forms)(null) == "absent")

@@ -19,8 +19,8 @@ val scores = Endpoint(POST, "players" / Path.int("id").min(1) / "scores", ok(tex
     Parts.Scores(
         id = id,
         scores = Query("score", score).list(min = 1, max = 5),
-        label = Header.string("X-Label").length(1, 8).pattern("^[A-Z]+$").maybe(),
-        note = text().length(max = 80).limit(1024).maybe(),
+        label = Header.string("X-Label").length(1, 8).pattern("^[A-Z]+$").nullable(),
+        note = text().length(max = 80).limit(1024).nullable(),
     )
 }
 ```
@@ -35,7 +35,7 @@ the length check. The note has separate limits on decoded characters and incomin
 | Declaration | Kotlin value | Meaning |
 |---|---|---|
 | `Field.int("n")` | `Int` | Exactly one value |
-| `Field.int("n").maybe()` | `Int?` | Absence becomes null and a null sends nothing |
+| `Field.int("n").nullable()` | `Int?` | Absence becomes null and a null sends nothing |
 | `Field.int("n").default(1)` | `Int` | No occurrence becomes one, one sends none |
 | `Field.int("n").list(1, 3)` | `List<Int>` | One to three occurrences, preserving duplicates and order |
 | `Field.int("n").set(1, 3)` | `Set<Int>` | One to three distinct decoded values |
@@ -50,11 +50,15 @@ fields cannot round-trip `List<Upload?>` or distinguish `null` from an empty lis
 Use named slots or an explicit manifest when position matters. For example, give each attachment
 an ID and include ordered nullable IDs in a JSON manifest.
 
-`maybe()` means zero or one occurrence. On a section it delegates to `occurs(0, 1)`.
-On a parameter or body it uses the existing `optional()` implementation for compatibility.
-Keep one preferred spelling in examples. A path segment must exist. Authentication has its own optional
-security policy and remains separate. `json<Int?>()` requires a body and permits JSON null.
-`json<Int>().maybe()` permits a missing body and requires an integer in a present one.
+`nullable()` gives the handler a `T?` for a query parameter, header, bounded field or body.
+For example, `Field.file("file").nullable()` gives an `Upload?`. The probe reuses the existing
+`optional()` implementation for parameters and bodies. Only streamed multipart sections have
+`maybe()`, shorthand for `occurs(0, 1)`. The callback receives a `T` when the section is present
+and never runs for an absent section.
+
+A path segment must exist. Authentication has its own optional security policy and remains
+separate. `json<Int?>()` requires a body and permits JSON null.
+`json<Int>().nullable()` permits a missing body and requires an integer in a present one.
 Neither silently maps an invalid value to null.
 
 The [multipart contract](25-multipart.md) specifies completion checks, skipped files and
@@ -65,7 +69,7 @@ Both list and set default to empty when absent. A positive minimum rejects that 
 ## Inclusive ranges
 
 ```kotlin
-Query.int("limit").range(1..100).maybe()
+Query.int("limit").range(1..100).nullable()
 Path.long("id").min(1L)
 Field.double("fraction").range(0.0..1.0)
 Header.int("X-Retries").max(5)
@@ -117,7 +121,7 @@ the memory needed to decode a body.
   Never catch cancellation or a storage failure as a validation error.
 - Check every declared rule on both read and write. The first failing rule stops that value.
   Independent record members and repeated parameters keep their existing error accumulation.
-  Invalid or duplicate present values remain errors even with `maybe` or `default`.
+  Invalid or duplicate single values remain errors with `nullable`, `maybe` or `default`.
 - Check stream maxima before forwarding the offending item or chunk. Check minima only on a
   normal end. Early cancellation gives no guarantee about unread data. A late failure cannot
   undo a write. Raw streams have no stable chunk count. A framed item count uses logical values.

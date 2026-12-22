@@ -41,7 +41,7 @@ val id = send(Submission("Report", listOf(Upload("chart.png", MediaType.Image.Pn
 
 The limit is an example, applied to the complete encoded body including headers and delimiters.
 Keep the existing one MiB default for reads. The sender does not get a size guarantee from a read limit.
-Use `Field.file("file")` for exactly one, `.maybe()` for zero or one and `.list()` for
+Use `Field.file("file")` for exactly one, `.nullable()` for zero or one and `.list()` for
 zero or more in arrival order. The probe counts a section with an empty filename as present and
 preserves the empty filename. The application can decide whether to accept it as an upload.
 
@@ -133,7 +133,7 @@ data class UploadForm(val title: String, val copies: Int?, val files: List<Uploa
 val uploadForm = Endpoint(POST, "uploads", ok(text())) {
     multipart(Parts.UploadForm(
         title = Field.string("title").length(max = 80),
-        copies = Field.int("copies").range(1..10).maybe(),
+        copies = Field.int("copies").range(1..10).nullable(),
         files = Field.file("file").list(min = 1, max = 3),
     ))
 }
@@ -142,7 +142,7 @@ val uploadForm = Endpoint(POST, "uploads", ok(text())) {
 | Wire occurrences per name | Bounded field | Complete record | Streamed section | Handler sees |
 |---|---|---|---|---|
 | Exactly one | `Field.string("title")` | `String` | `Section.string("title")` | One `Title(String)` |
-| Zero or one | `Field.int("copies").maybe()` | `Int?` | `Section.int("copies").maybe()` | Zero or one `Copies(Int)` |
+| Zero or one | `Field.int("copies").nullable()` | `Int?` | `Section.int("copies").maybe()` | Zero or one `Copies(Int)` |
 | Zero or more | `Field.file("file").list()` | `List<Upload>` | `Section.file("file").occurs()` | One `Attachment(FilePart)` per file |
 | One to three | `.list(min = 1, max = 3)` | Checked `List<Upload>` | `.occurs(min = 1, max = 3)` | One to three separate attachments |
 
