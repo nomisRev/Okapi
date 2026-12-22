@@ -57,7 +57,7 @@ fun stream(mediaType: MediaType = MediaType.Application.OctetStream): RawStream 
 class RawStream internal constructor(mediaType: MediaType) : Part<Flow<ByteString>, Anywhere> by Streamed(mediaType, { it }, { it }) {
     fun byteSize(min: Long = 0, max: Long? = null): Part<Flow<ByteString>, Anywhere> {
         val size = ByteSize(min, max)
-        return validating(size) { chunks, refused ->
+        return validating(listOf(size)) { chunks, refused ->
             flow {
                 var total = 0L
                 chunks.collect { chunk ->
@@ -82,15 +82,17 @@ class FramedStream<A> internal constructor(
         min: Int = 0,
         max: Int? = null,
         reason: String = "invalid item",
-        accepts: (A) -> Boolean = { true },
-    ): Part<Flow<A>, Anywhere> = validating(Constraint.Size(min, max)) { items, refused ->
+        accepts: ((A) -> Boolean)? = null,
+    ): Part<Flow<A>, Anywhere> = validating(
+        listOfNotNull(Constraint.Size(min, max), accepts?.let { Constraint.Custom(reason) }),
+    ) { items, refused ->
         flow {
             fun fail(message: String): Nothing = throw refused(listOf(Problem(In.Body, "body", false, message)))
             var count = 0L
             items.collect { item ->
                 count++
                 if (max != null && count > max) fail("more than $max items")
-                if (!accepts(item)) fail("item $count: $reason")
+                if (accepts != null && !accepts(item)) fail("item $count: $reason")
                 emit(item)
             }
             if (count < min) fail("fewer than $min items")
@@ -99,12 +101,12 @@ class FramedStream<A> internal constructor(
 }
 
 private fun <A> Part<Flow<A>, Anywhere>.validating(
-    constraint: Constraint,
+    constraints: List<Constraint>,
     check: (Flow<A>, (List<Problem>) -> Exception) -> Flow<A>,
 ): Part<Flow<A>, Anywhere> {
     val doc = docs.single()
     return PartOf(
-        listOf(Doc(In.Body, "body", doc.type, true, doc.mediaTypes, streamed = true, constraints = listOf(constraint))),
+        listOf(Doc(In.Body, "body", doc.type, true, doc.mediaTypes, streamed = true, constraints = constraints)),
         { message -> check(read(message), message.refused) },
         { value, out -> write(check(value, ::Rejected), out) },
     )

@@ -70,7 +70,6 @@ internal fun List<Rule<*>>.constraints(): List<Constraint> {
             prev is Constraint.Bounds<*> && next is Constraint.Bounds<*> -> prev.intersect(next)
             prev is Constraint.Length && next is Constraint.Length -> Constraint.Length(maxOf(prev.min, next.min), least(prev.max, next.max))
             prev is Constraint.Size && next is Constraint.Size -> Constraint.Size(maxOf(prev.min, next.min), least(prev.max, next.max))
-            prev is ByteSize && next is ByteSize -> prev.intersect(next)
             else -> error("Unknown constraint $next")
         }
     }
@@ -176,10 +175,6 @@ data class ByteSize(val min: Long, val max: Long?) : Constraint {
     }
 }
 
-fun Body<ByteString>.byteSize(min: Long = 0, max: Long? = null): Body<ByteString> {
-    val size = ByteSize(min, max)
-    return validate(Rule(size, "invalid byte count") {
-        size.check(it.size.toLong(), true, ::Rejected)
-        true
-    })
-}
+/** Check the payload before decoding it and after encoding it, even for a custom binary codec. */
+fun Body<ByteString>.byteSize(min: Long = 0, max: Long? = null): Body<ByteString> =
+    withByteSize(ByteSize(min, max))

@@ -96,10 +96,15 @@ class Body<A> internal constructor(
     private val limit: Long?,
     private val prior: List<Constraint> = emptyList(),
     private val rules: List<Rule<A>> = emptyList(),
+    private val payloadSize: ByteSize? = null,
 ) : Part<A, Anywhere>, Validatable<A, Body<A>> {
-    private val constraints = prior + rules.constraints()
+    private val valueConstraints: List<Constraint> = prior + rules.constraints()
+    private val constraints: List<Constraint> = if (payloadSize == null) valueConstraints else valueConstraints + payloadSize
 
-    override fun validate(rule: Rule<A>): Body<A> = Body(wires, limit, prior, rules + rule)
+    override fun validate(rule: Rule<A>): Body<A> = Body(wires, limit, prior, rules + rule, payloadSize)
+
+    internal fun withByteSize(size: ByteSize): Body<A> =
+        Body(wires, limit, prior, rules, payloadSize?.intersect(size) ?: size)
 
     /** A body of your own: one media type, and the bytes of a value. [decode] may throw [IllegalArgumentException]. */
     constructor(mediaType: MediaType, encode: (A) -> ByteString, decode: (ByteString) -> A) :
@@ -122,6 +127,7 @@ class Body<A> internal constructor(
         val text = message.headers[CONTENT_TYPE]
         val said = text?.let(MediaType::parseOrNull)
         val wire = if (text == null) wires.first() else wires[accepting(text, said, reads)]
+        payloadSize?.check(bytes.size.toLong(), true, ::Rejected)
         return try {
             rules.check(wire.decode(said, bytes))
         } catch (e: IllegalArgumentException) {
@@ -131,8 +137,10 @@ class Body<A> internal constructor(
 
     override fun write(value: A, message: Outgoing) {
         val wire = wires[preferred(message.accept, mediaTypes)]
+        val bytes = checked(In.Body, "body") { wire.encode(rules.check(value)) }
+        payloadSize?.check(bytes.size.toLong(), true, ::Rejected)
         message.headers.add(CONTENT_TYPE, wire.mediaType.text)
-        message.body = Content.Bytes(checked(In.Body, "body") { wire.encode(rules.check(value)) })
+        message.body = Content.Bytes(bytes)
     }
 
     /**
@@ -142,14 +150,14 @@ class Body<A> internal constructor(
      */
     fun limit(bytes: Long): Body<A> {
         require(bytes > 0) { "A limit of $bytes bytes leaves no body to read." }
-        return Body(wires, bytes, prior, rules)
+        return Body(wires, bytes, prior, rules, payloadSize)
     }
 
     /** The same body, seen as another type. It is still a body, so it can be [optional]. */
     fun <B> transform(to: (A) -> B, from: (B) -> A): Body<B> =
         Body(wires.map { wire ->
             Wire(wire.mediaType, { wire.encode(rules.check(from(it))) }, { said, bytes -> to(rules.check(wire.decode(said, bytes))) }, wire.reads)
-        }, limit, constraints)
+        }, limit, valueConstraints, payloadSize = payloadSize)
 
     companion object {
         /** What a server reads of a body that does not say its [limit]: one mebibyte. */

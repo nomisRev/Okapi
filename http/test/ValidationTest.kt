@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import kotlinx.io.bytestring.ByteString
+import kotlinx.io.bytestring.decodeToString
 import kotlinx.io.bytestring.encodeToByteString
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -144,6 +145,24 @@ class ValidationTest {
     }
 
     @Test
+    fun `binary bounds measure the encoded payload on both sides of a codec`() {
+        val tagged = Body<ByteString>(
+            MediaType.Application.OctetStream,
+            { ("tag:" + it.decodeToString()).encodeToByteString() },
+            { it.decodeToString().removePrefix("tag:").encodeToByteString() },
+        )
+        val value = "a".encodeToByteString()
+        val limited = tagged.byteSize(max = 1)
+        assertEquals(Status.ContentTooLarge, assertFailsWith<Rejected> { limited.sent(value) }.problems.single().status)
+        assertEquals(Status.ContentTooLarge, assertFailsWith<Rejected> { limited.read(tagged.sent(value).arrives()) }.problems.single().status)
+        val exact = tagged.byteSize(5, 5).limit(10).transform({ it.decodeToString() }, { it.encodeToByteString() })
+        assertEquals("a", exact.read(exact.sent("a").arrives()))
+        assertEquals(listOf(ByteSize(5, 5)), exact.docs.single().constraints)
+        assertFailsWith<Rejected> { exact.sent("ab") }
+        assertFailsWith<Rejected> { exact.read(tagged.sent(ByteString()).arrives()) }
+    }
+
+    @Test
     fun `byte bounds count all chunks and refuse the first excessive one before forwarding it`() = runTest {
         val pair = "ab".encodeToByteString()
         val raw = stream().byteSize(2, 3)
@@ -160,6 +179,16 @@ class ValidationTest {
         for (app in listOf(routes(upload.server { it.toList().toString() }), routes(save.server { "ok" }))) {
             assertEquals(Status.ContentTooLarge, app(Request(POST, listOf("file"), body = Content("abcd"))).status)
             assertEquals(Status.BadRequest, app(Request(POST, listOf("file"), body = Content("a"))).status)
+        }
+    }
+
+    @Test
+    fun `framed streams document the item predicate only when supplied`() {
+        for (framed in listOf(json.lines<Int>(), json.events<Int>())) {
+            val size = Constraint.Size(1, 2)
+            assertEquals(listOf(size), framed.items(1, 2).docs.single().constraints)
+            val positive = framed.items(1, 2, "positive") { it > 0 }
+            assertEquals(listOf(size, Constraint.Custom("positive")), positive.docs.single().constraints)
         }
     }
 

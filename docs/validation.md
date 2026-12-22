@@ -57,7 +57,9 @@ val samples = json.lines<Int>().items(1, 100, "negative sample") { it >= 0 }
 val updates = json.events<String>().items(min = 1)
 ```
 
-A raw stream counts bytes. Lines and events count complete items, independent of how
+A binary body's `byteSize` measures the encoded payload before decoding and after
+encoding, including any bytes added by a custom codec. A raw stream counts bytes.
+Lines and events count complete items, independent of how
 the network cuts the stream. The stream checks each maximum and predicate before
 forwarding the offending chunk or item. A minimum is checked only at normal completion.
 Reading a prefix leaves the rest unchecked, and a late failure cannot undo an earlier write.
