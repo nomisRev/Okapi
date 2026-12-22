@@ -27,7 +27,7 @@ internal class WptQuery(val input: String, val output: List<Pair<String, String>
 /** A way in which this library reads an authority otherwise than WHATWG URL: [authority] as it was written, [ours] and [theirs] as origins or hosts. */
 private class Difference(val name: String, val why: String, val matches: (authority: String, ours: String?, theirs: String?) -> Boolean)
 
-private val DNS = ('a'..'z') + ('0'..'9') + listOf('.', '-', '_')
+private val HOST = ('a'..'z') + ('A'..'Z') + ('0'..'9') + "-._~!$&'()*+,;=%".toList()
 
 private fun lastLabel(host: String): String = host.trimEnd('.').substringAfterLast('.')
 
@@ -38,11 +38,11 @@ private val differences = listOf(
     Difference("not ASCII", "a name of another alphabet is read in the form of DNS only, `xn--…` (Message.kt); WHATWG applies IDNA") { authority, ours, _ ->
         authority.any { it.code > 0x7F } && ours == null
     },
-    Difference("escaped host", "RFC 3986, 3.2.2, allows an escape in a name, which no client sends in `Host`; WHATWG decodes it, then applies IDNA") { authority, ours, _ ->
-        '%' in authority && ours == null
+    Difference("escape as written", "an escape in a name is kept as it was written (RFC 3986, 3.2.2); WHATWG decodes it, then applies IDNA") { authority, ours, _ ->
+        '%' in authority && ours != null
     },
-    Difference("not DNS", "a name is in the letters of DNS (Message.kt), where RFC 3986, 3.2.2, and WHATWG allow `!$&'()*+,;=` and more; a `,` is two `Host` joined") { authority, ours, _ ->
-        ours == null && authority.lowercase().substringBeforeLast(':').any { it !in DNS && it != '[' && it != ']' && it != ':' }
+    Difference("not RFC 3986", "a host holds only what RFC 3986, 3.2.2, allows; WHATWG also takes `\"`, `` ` ``, `{`, `}` and more") { authority, ours, theirs ->
+        ours == null && theirs != null && authority.substringBeforeLast(':').any { it !in HOST && it != '[' && it != ']' && it != ':' }
     },
     Difference("numeric name", "a host that is not an IPv4address is a name (RFC 3986, 3.2.2, first match); WHATWG reads a last label that is a number as IPv4") { _, ours, _ ->
         val host = ours?.let { originOrNull(it)?.host ?: it }

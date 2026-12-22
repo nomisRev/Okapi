@@ -119,13 +119,31 @@ data class Origin(val scheme: Scheme, val host: String, val port: Port = scheme.
 }
 
 // A name, or an address. An address of IPv6 is the one host with a colon: digits of sixteen, colons, and dots for the IPv4 at its end.
-// A name is in the letters of DNS, so a name of another alphabet is written as DNS has it: `xn--bcher-kva.example`.
-// A comma is not in them: it is what two `Host` headers look like after someone joined them.
+// A name is a reg-name of RFC 3986, 3.2.2: unreserved characters, sub-delims and escapes, kept as they were written. That is
+// what `Host` may say (RFC 9110, 7.2), and what Go's server takes. A name of another alphabet is written as DNS has it,
+// `xn--bcher-kva.example`, or in escapes. Two `Host` headers that a runtime joined, `a.example, b.example`, hold a space,
+// which no host does.
 private fun validHost(host: String): Boolean = when {
     host.isEmpty() -> false
     ':' in host -> host.all { it == ':' || it == '.' || it in '0'..'9' || it in 'a'..'f' }
-    else -> host.all { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '.' || it == '_' }
+    else -> regName(host)
 }
+
+/** RFC 3986, 3.2.2: `*( unreserved / pct-encoded / sub-delims )`, in small letters. */
+private fun regName(host: String): Boolean {
+    var index = 0
+    while (index < host.length) {
+        val char = host[index]
+        index += when {
+            char in 'a'..'z' || char in '0'..'9' || char in "-._~!$&'()*+,;=" -> 1
+            char == '%' && index + 2 < host.length && host[index + 1].isHexDigit() && host[index + 2].isHexDigit() -> 3
+            else -> return false
+        }
+    }
+    return true
+}
+
+private fun Char.isHexDigit(): Boolean = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
 
 /** The origin that [text] is: `https://api.example.com`, and nothing after it but a `/`. A port that is not said is the one of the scheme. */
 fun Origin(text: String): Origin =

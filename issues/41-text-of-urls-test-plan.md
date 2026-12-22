@@ -110,8 +110,8 @@ decoder make of it. To update: download the three files of a newer commit and ru
 |---|---|
 | userinfo is refused | not in `Host` (RFC 9110, 7.2), must not be sent (RFC 9110, 4.2.4) |
 | a host not in ASCII is refused | names are read in the DNS form only (`xn--…`); WHATWG applies IDNA |
-| an escape in a host is refused | RFC 3986, 3.2.2 allows it; no client sends it in `Host`. **To review** |
-| `!$&'()*+;=` and the like are refused | DNS letters only; a `,` is two `Host` joined. RFC 3986 allows them. **To review** |
+| an escape in a host is kept as written | RFC 3986, 3.2.2; WHATWG decodes it and applies IDNA. Taken since Simon chose RFC 3986 |
+| `"`, `` ` ``, `{`, `}` are refused | RFC 3986, 3.2.2 does not have them; WHATWG takes them. `!$&'()*+,;=` are taken, as in Go's server |
 | `0x7f.1`, `1.2.3.4.5`, `foo.09` are names | RFC 3986, 3.2.2: what is not an IPv4address is a reg-name; WHATWG reads them as IPv4 or refuses them |
 | IPv6 is kept as written | WHATWG writes RFC 5952's form, so `[0:0::1]` and `[::1]` are two origins here. **To review** |
 | port 0 is refused | no request goes to port 0 |
@@ -139,4 +139,7 @@ Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a
 ## Choices, to review
 
 - **The WPT files are converted, not read at run time**, because Wasm and native tests read no files today.
-- **The three marked "To review"** in the table of step 1.
+- **IPv6 kept as written**, in the table of step 1.
+
+Decided after step 1: a host follows RFC 3986, 3.2.2 (Simon: "Yes"), as Go's `ValidHostHeader` does; two `Host` that a
+runtime joined hold a space, which is still refused.
