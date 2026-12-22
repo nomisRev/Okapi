@@ -5,7 +5,10 @@ except write down our findings / thoughts/ open questions". Nothing is built, an
 a probe.
 
 **2026-12-21:** [issue 22](22-http-cloudflare.md) proposes a module, `http-cloudflare`, and answers open questions 1, 5, 6, 7 and 9 below, as far as workerd
-on a laptop can. It waits for Simon's answer.
+on a laptop can.
+
+**2026-12-22.** The [first module prototype](../http-cloudflare/README.md) runs in local workerd.
+The notes below record the earlier experiment.
 
 ## Problem
 

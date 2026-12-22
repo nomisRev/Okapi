@@ -428,7 +428,7 @@ The rules above are what a handler can rely on. This section is what it cannot, 
 `fetchHandler(scope, handler)`: the function that a platform calls for each request, which is what a Cloudflare
 Worker exports. **No Worker has been deployed for this project**: the Function column is what `http-fetch` does,
 tested in a browser against a `fetch` that calls the function directly, and the facts about the platform are from
-its documentation.
+its documentation. The [Cloudflare adapter](../http-cloudflare/README.md) also has local workerd tests.
 
 ### 8.1 Servers
 
@@ -492,7 +492,8 @@ socket, no listener and no process that the handler owns. For a handler this mea
    the plan. An exchange that passes one is ended by the platform, and the handler is not told as a cancellation.
 6. **Its coroutine scope is its own to end.** `fetchHandler(scope, handler)` starts each exchange in `scope`, under
    a supervisor. Nothing ends that scope: a Worker has no shutdown to hook into. Work that must outlive a response
-   has to be given to the platform (`ctx.waitUntil`), which this library does not do yet.
+   has to be given to the platform. In `http-cloudflare`, `workerApp` gives each request its own dispatcher
+   and `background { }` registers a promise with that request's `ctx.waitUntil`.
 7. **Calls to other services go through `fetch`.** `fetchClient(fetch = binding)` takes what to call in the place of
    the global `fetch`: a function, or an object with a `fetch` method, which is what a service binding is. Its method
    is called on it, as a binding requires.
@@ -642,6 +643,6 @@ Node and Deno through `http-fetch-live`.
 - A limit on the Netty client's pool, and a retry of a request that was sent on a connection the server had just
   closed.
 - HTTP/2 in the Netty client and the Node server, and HTTP/3 (issue 23).
-- `ctx.waitUntil` and the other lifecycle hooks of a Workers-style platform.
+- Non-HTTP Worker events such as cron and queues (issue 22).
 - A native engine, and the Kronos engine.
 - Reading `Forwarded` and `X-Forwarded-*` as a middleware (R2).

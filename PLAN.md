@@ -42,10 +42,11 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **A route inside `around { }` parses its captures twice** ([issue 15](issues/15-around-parses-twice.md)). Closed as a documented cost: not parsing twice would cost every request 88 B on the JVM.
 - [ ] **Run-time checks that the FIR checker can make.** Two are known: a body or a capture of a path given to `with` or `given`, and a stream that is carried out of its block. It makes a third: `client(http)`, and a call without a block, of an endpoint with a stream in its response, where the type shows the stream.
 
-What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) under "Not built": a limit on the pool of the Netty client, `Forwarded` as a middleware, and the lifecycle hooks of a Workers-style platform.
+What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) under "Not built": a limit on the pool of the Netty client, `Forwarded` as a middleware, and non-HTTP Worker events.
 
 ## Features
 
+- [ ] **Cloudflare Workers** ([issue 22](issues/22-http-cloudflare.md)). The [prototype](http-cloudflare/README.md) serves HTTP in local workerd with typed bindings, KV and background work. Deployment and the remaining bindings are open.
 - [ ] **Value validation and field counts** ([issue 27](issues/27-validation.md)). Apply the same rules on read and write, and expose them to OpenAPI.
 - [ ] **URL-encoded form bodies** ([issue 24](issues/24-form.md)). 115 APIs (4.5%) have an operation that takes only a form. OAuth 2 token requests also use `application/x-www-form-urlencoded`.
 - [ ] **Multipart forms and file uploads** ([issue 25](issues/25-multipart.md)). 115 APIs (4.5%) have an operation that takes only an upload.
@@ -68,7 +69,6 @@ Decided for later. None of these starts without a new decision.
 
 - One compiler plugin in place of KSP plus the checker.
 - A benchmark of io_uring through Panama against Netty.
-- **Cloudflare Workers: `env`, `ctx` and the edge of the app** ([issue 9](issues/9-workers-env-and-ctx.md)). Findings and open questions only. `experiments/cloudflare-worker` runs `http` in workerd today, without `env` and `ctx`. A module for it, `http-cloudflare`, with D1, KV, R2, queues and the rest, is proposed in [issue 22](issues/22-http-cloudflare.md), and waits for an answer.
 - The drafts in `upstream-issues/`: they wait for a review, and nothing is filed before it.
 
 ## Domain types without allocation

@@ -1,0 +1,41 @@
+#!/bin/sh
+# Usage from the project root: http-cloudflare/worker dev example-cloudflare
+set -eu
+cd "$(dirname "$0")/.."
+wrangler=wrangler@4.176.1
+action=${1:-build}
+app=${2:-example-cloudflare}
+name=$(basename "$app")
+case "$action" in
+    check)
+        http-cloudflare/worker build example-cloudflare
+        http-cloudflare/worker build http-cloudflare-live
+        exec node http-cloudflare-live/check.mjs "$wrangler" ;;
+    build|dev|dry-run|deploy) ;;
+    *) echo "usage: $0 [check|build|dev|dry-run|deploy] [module directory]" >&2; exit 2 ;;
+esac
+test -f "$app/wrangler.toml" || { echo "Missing $app/wrangler.toml" >&2; exit 2; }
+
+./kotlin build -m "$name" -v release
+src="build/tasks/_${name}_buildWasmJsAppWasmJsRelease"
+out="$app/build/worker"
+mkdir -p "$out"
+cp "$src/$name.wasm" "$src/$name.import-object.mjs" "$src/$name.js-builtins.mjs" "$out/"
+# Workers receive precompiled Wasm. Kotlin's default loader expects a file or a URL.
+cat >"$out/worker.mjs" <<EOF
+import wasm from './$name.wasm'
+import { importObject } from './$name.import-object.mjs'
+
+const { exports } = new WebAssembly.Instance(wasm, importObject)
+exports._start()
+export default exports.worker()
+EOF
+
+cd "$app"
+case "$action" in
+    build) exit 0 ;;
+    dev) set -- dev --local ;;
+    dry-run) set -- deploy --dry-run --outdir build/bundle ;;
+    deploy) set -- deploy ;;
+esac
+exec npx --yes "$wrangler" "$@"

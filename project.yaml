@@ -1,5 +1,6 @@
 modules:
   - example
+  - example-cloudflare
   - experiments/cloudflare-worker
   - experiments/coroutines
   - experiments/headers
@@ -10,6 +11,7 @@ modules:
   - http
   - http-checker
   - http-cloudflare
+  - http-cloudflare-live
   - http-engine-tests
   - http-fetch
   - http-fetch-live

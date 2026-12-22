@@ -1,8 +1,16 @@
 # 22. `http-cloudflare`: a module for Cloudflare Workers
 
-**Status (2026-12-21): a proposal, waiting for Simon's answer.** Nothing is built in the library. The code below was tried in
-a copy of this repository, which is kept as a patch: [`22-http-cloudflare.diff`](22-http-cloudflare.diff). It ran in
-workerd, the runtime of Workers, on a laptop. **Nothing was deployed to Cloudflare.**
+**Prototype, 2026-12-22.** [Run the greeting app and workerd tests](../http-cloudflare/README.md).
+The module implements HTTP, typed bindings, text KV and `background`. The loader calls the exported
+`worker()` directly. The request dispatcher lives in `http-cloudflare`, and `http-fetch` needs no
+new public API. The dispatcher alone fixed the I/O context but workerd still dropped requests
+waiting on a shared `Deferred` without a timeout. A timer tied to the exchange job keeps those
+requests alive, including while they stream. The [live fixture](../http-cloudflare-live/src/Worker.kt)
+and [checks](../http-cloudflare-live/check.mjs) reproduce both cases.
+
+The wider proposal below describes the [original patch](22-http-cloudflare.diff) tried on 2026-12-21
+in a separate copy of the repository. Its API sketches and results refer to that patch.
+**Nothing was deployed to Cloudflare.**
 
 Simon asked for it on 2026-12-21:
 

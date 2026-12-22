@@ -1,0 +1,10 @@
+product: wasm-js/app
+
+dependencies:
+  - ../http-cloudflare
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-XXLanguage:+CompanionBlocks"]
+    serialization: enabled

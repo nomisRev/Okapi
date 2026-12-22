@@ -1,0 +1,11 @@
+# Local integration tests only.
+name = "typed-http-worker-tests"
+main = "build/worker/worker.mjs"
+compatibility_date = "2026-12-01"
+
+[vars]
+GREETING = "Hello"
+
+[[kv_namespaces]]
+binding = "NOTES"
+id = "local-notes"
