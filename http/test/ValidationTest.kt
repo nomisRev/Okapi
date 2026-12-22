@@ -98,6 +98,26 @@ class ValidationTest {
     }
 
     @Test
+    fun `repeated headers check the members the reader sees`() {
+        val one = Header.string("X-Tag").list(1, 1)
+        for (line in listOf("red,blue", "", "  ")) {
+            val problem = assertFailsWith<Rejected> { one.sent(listOf(line)) }.problems.first()
+            assertEquals(In.Header, problem.location)
+            assertEquals("X-Tag", problem.name)
+        }
+        val quoted = listOf("\"red,blue\"")
+        assertEquals(quoted, one.read(one.sent(quoted).arrives()))
+        val names = Header.string("X-Tag").length(3).list(1, 3)
+        assertFailsWith<Rejected> { names.sent(listOf("a,b")) }
+        assertFailsWith<Rejected> { names.sent(listOf(" a ")) }
+        assertEquals(listOf("red", "blue"), names.read(names.sent(listOf("red, blue")).arrives()))
+        val distinct = Header.string("X-Tag").set(min = 2)
+        assertFailsWith<Rejected> { distinct.sent(setOf("red", "red,red")) }
+        val query = Query.string("tag").list(1, 1)
+        assertEquals(listOf("red,blue"), query.read(query.sent(listOf("red,blue")).arrives()))
+    }
+
+    @Test
     fun `a transform keeps previous rules and a default cannot mask a bad value`() {
         val seconds = Query.long("s").min(1L).max(5L).transform(Long::toString, String::toLong).length(1).default("1")
         assertEquals("1", seconds.read(seconds.sent("1").arrives()))

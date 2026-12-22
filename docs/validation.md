@@ -32,8 +32,11 @@ still yields to a numeric capture, and overlapping numeric routes are refused at
 Apply value rules before choosing a single modifier for absence or repetition.
 `nullable()` and `optional()` give the same result. Duplicate single values and malformed
 values still fail. A missing list or set is empty, which fails a positive minimum.
-Header counts follow comma splitting. Query values keep their commas. A list retains
-duplicates and order. The counts apply after checking each member.
+Repeated headers count the members that the receiver reads. For example, `"red, blue"`
+counts as two members even when written as one line. Empty members are ignored and
+a comma inside quotes stays in its member. The writer checks those members against
+the same rules before sending. Query values keep their commas. A list retains duplicates
+and order.
 
 A range rejects non-finite floating point bounds and inputs, and treats both signs of zero
 as equal. String length counts Unicode code points. A pattern searches for a substring

@@ -20,8 +20,8 @@
 +    private fun shape(count: Occurrences) = if (location == In.Field) FieldShape(scalar.kind(), count) else null
 +    override val docs: List<Doc> get() = listOf(Doc(location, name, scalar.type, true, constraints = scalar.constraints, field = shape(Occurrences.One)))
 
-@@ -304,3 +309,4 @@
-     private fun <C : Collection<A>> repeated(count: Repetition, collect: (List<A>) -> C): Part<C, W> {
+@@ -322,3 +326,4 @@
+         val checkHeaders = location == In.Header && (count.min > 0 || count.max != null || scalar.constraints.isNotEmpty())
 -        val doc = Doc(location, name, "list of ${scalar.type}", count.min > 0, constraints = scalar.constraints, occurrences = count)
 +        val doc = Doc(location, name, "list of ${scalar.type}", count.min > 0, constraints = scalar.constraints, occurrences = count,
 +            field = shape(Occurrences.repeated(count.min, count.max)))

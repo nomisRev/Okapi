@@ -298,25 +298,37 @@ class Parameter<A, out W : InRequest> internal constructor(
         repeated(Repetition(min, max, distinct = true)) { it.toSet() }
 
     private fun <C : Collection<A>> repeated(count: Repetition, collect: (List<A>) -> C): Part<C, W> {
+        fun decode(members: List<String>): C {
+            val problems = ArrayList<Problem>()
+            val values = ArrayList<A>()
+            for (raw in members) {
+                try {
+                    values.add(scalar.parse(location, name, raw))
+                } catch (e: Rejected) {
+                    problems += e.problems
+                }
+            }
+            if (problems.isNotEmpty()) throw Rejected(problems)
+            return collect(values).also { count.check(location, name, it.size) }
+        }
+
+        val checkHeaders = location == In.Header && (count.min > 0 || count.max != null || scalar.constraints.isNotEmpty())
         val doc = Doc(location, name, "list of ${scalar.type}", count.min > 0, constraints = scalar.constraints, occurrences = count)
         return PartOf(
             listOf(doc),
-            { message ->
-                val problems = ArrayList<Problem>()
-                val values = ArrayList<A>()
-                for (raw in listed(message)) {
-                    try {
-                        values.add(scalar.parse(location, name, raw))
-                    } catch (e: Rejected) {
-                        problems += e.problems
-                    }
-                }
-                if (problems.isNotEmpty()) throw Rejected(problems)
-                collect(values).also { count.check(location, name, it.size) }
-            },
+            { message -> decode(listed(message)) },
             { values, message ->
-                count.check(location, name, values.size)
-                for (value in values) add(value, message)
+                if (checkHeaders) {
+                    // A rendered line may contain several members or none (RFC 9110, 5.6.1).
+                    val lines = values.map { checked(location, name) { scalar.render(it) } }
+                    val members = lines.flatMap(::members)
+                    if (members == lines) count.check(location, name, values.size)
+                    else decode(members)
+                    for (line in lines) message.headers.add(name, line)
+                } else {
+                    count.check(location, name, values.size)
+                    for (value in values) add(value, message)
+                }
             },
         )
     }

@@ -19,7 +19,7 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | 405 says the methods that the path has in `Allow` | RFC 9110, 15.5.6 | `http/src/Router.kt` |
 | A header name compares without case | RFC 9110, 5.1 | `http/src/Headers.kt` |
 | A CR, an LF or a NUL in a header is refused by the runtime of an engine, and never makes another header | RFC 9110, 5.5 | H4 in `docs/engines.md`; `EngineContract` |
-| A header that is a list is cut at commas outside quotes | RFC 9110, 5.6.1 | `members` in `http/src/Part.kt` |
+| Header list constraints count nonempty members separated by commas outside quotes on read and write | RFC 9110, 5.6.1 | `members` in `http/src/Part.kt`, `http/test/ValidationTest.kt` |
 | A request of HTTP/1.1 says its `Host` once | RFC 9112, 3.2 | `http-netty/src/Server.kt` |
 | A target in the absolute form (`GET http://host/x`) is read, and is the URL of the request: its scheme and its host are taken over those of the connection and of `Host` | RFC 9112, 3.2.2 and 3.3 | `requestOrNull` in `http/src/Engine.kt`; `http-fetch/src/Servers.kt` |
 | No `Content-Length` on a 1xx or a 204 | RFC 9110, 8.6 | `http-netty/src/Server.kt` |
