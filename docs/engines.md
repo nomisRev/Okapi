@@ -493,7 +493,8 @@ socket, no listener and no process that the handler owns. For a handler this mea
 6. **Its coroutine scope is its own to end.** `fetchHandler(scope, handler)` starts each exchange in `scope`, under
    a supervisor. Nothing ends that scope: a Worker has no shutdown to hook into. Work that must outlive a response
    has to be given to the platform. In `http-cloudflare`, `workerApp` gives each request its own dispatcher
-   and `background { }` registers a promise with that request's `ctx.waitUntil`.
+   and `background { }` registers a promise with that request's `ctx.waitUntil`. A queue batch or a scheduled
+   event has its own invocation and uses the same dispatcher policy.
 7. **Calls to other services go through `fetch`.** `fetchClient(fetch = binding)` takes what to call in the place of
    the global `fetch`: a function, or an object with a `fetch` method, which is what a service binding is. Its method
    is called on it, as a binding requires.
@@ -643,6 +644,5 @@ Node and Deno through `http-fetch-live`.
 - A limit on the Netty client's pool, and a retry of a request that was sent on a connection the server had just
   closed.
 - HTTP/2 in the Netty client and the Node server, and HTTP/3 (issue 23).
-- Non-HTTP Worker events such as cron and queues (issue 22).
 - A native engine, and the Kronos engine.
 - Reading `Forwarded` and `X-Forwarded-*` as a middleware (R2).

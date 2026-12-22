@@ -1,0 +1,28 @@
+# Local example with unauthenticated writes. Use only with local bindings.
+name = "typed-http-press"
+main = "build/worker/worker.mjs"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "press"
+database_id = "local-press"
+
+[[r2_buckets]]
+binding = "ART"
+bucket_name = "poster-art"
+
+[[queues.producers]]
+binding = "PRINTS"
+queue = "print-jobs"
+
+[[queues.consumers]]
+queue = "print-jobs"
+max_batch_timeout = 1
+max_retries = 3
+
+[triggers]
+crons = ["0 18 * * *"]

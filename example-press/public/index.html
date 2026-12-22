@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Afterglow — Landscape print studio</title>
+<link rel="stylesheet" href="/studio.css">
+<header>
+  <div class="brand"><i></i>Afterglow</div>
+  <span>Landscape print studio</span>
+</header>
+<main>
+  <section class="desk">
+    <figure>
+      <img id="proof" width="480" height="620" alt="Your landscape proof">
+    </figure>
+    <form>
+      <small>Series 01 &nbsp; / &nbsp; The coast</small>
+      <h1>Make a <br>landscape.</h1>
+      <p>Every title draws a different coastline. Pick a palette and send your poster to the print queue.</p>
+      <label for="title">Print title</label>
+      <div class="field">
+        <input id="title" value="Cape Solstice" maxlength="24" autocomplete="off" required>
+        <button id="shuffle" type="button" aria-label="Suggest another title" title="Another title">↻</button>
+      </div>
+      <fieldset>
+        <legend>Palette</legend>
+        <label><input type="radio" name="palette" value="0" checked><b></b>Ember</label>
+        <label><input type="radio" name="palette" value="1"><b></b>Tide</label>
+        <label><input type="radio" name="palette" value="2"><b></b>Haze</label>
+      </fieldset>
+      <button class="print" type="submit">Queue print <span>↗</span></button>
+      <output aria-live="polite"></output>
+    </form>
+  </section>
+  <section class="shelf">
+    <div class="tools">
+      <h2>Recent prints</h2>
+      <button id="publish" disabled>Download contact sheet ↓</button>
+    </div>
+    <p id="empty">Your first print will appear here. Select any finished print to save its SVG.</p>
+    <div id="gallery"></div>
+  </section>
+</main>
+<footer>Kotlin/Wasm &nbsp;·&nbsp; Cloudflare Workers<span>D1 / R2 / Queues / Cron</span></footer>
+<script type="module" src="/studio.js"></script>
+</html>

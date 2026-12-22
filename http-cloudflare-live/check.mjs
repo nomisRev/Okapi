@@ -139,3 +139,32 @@ await serve('http-cloudflare-live', async (request, url) => {
   await request('/fail', 500)
   assert.equal(await request('/hello'), 'Hello')
 })
+
+await serve('example-press', async request => {
+  assert.match(await request('/'), /Afterglow/)
+  await request('/sheet', 404)
+  await request('/art/1', 404)
+  await request('/prints', 400, 'POST', { title: '', palette: 0 })
+  await request('/prints', 400, 'POST', { title: 'Unknown', palette: 5 })
+  const title = 'Sand & <sea>'
+  const proof = await request('/preview?' + new URLSearchParams({ title, palette: 1 }))
+  assert.ok(proof.includes('Sand &amp; &lt;sea&gt;'))
+  const print = JSON.parse(await request('/prints', 202, 'POST', { title, palette: 1 }))
+  assert.equal(print.ready, 0)
+  const until = Date.now() + 15000
+  while (true) {
+    const [row] = JSON.parse(await request('/prints'))
+    assert.equal(row.id, print.id)
+    if (row.ready === 1) break
+    assert.ok(Date.now() < until, 'Print was never delivered')
+    await sleep(200)
+  }
+  const svg = await request('/art/' + print.id)
+  assert.ok(svg.includes('Sand &amp; &lt;sea&gt;'))
+  assert.ok(!svg.includes('PROOF'))
+  await request('/cdn-cgi/local/scheduled?cron=0+18+*+*+*')
+  const sheet = await request('/sheet')
+  assert.ok(sheet.includes(svg))
+  await request('/sheet', 204, 'POST')
+  assert.equal(await request('/sheet'), sheet)
+})

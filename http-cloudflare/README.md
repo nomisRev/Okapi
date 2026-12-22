@@ -1,6 +1,8 @@
 # Kotlin/Wasm on Cloudflare Workers
 
-A prototype for HTTP Workers. Start with [the greeting app](../example-cloudflare/src/Worker.kt).
+Start with [the greeting app](../example-cloudflare/src/Worker.kt), or use
+`http-cloudflare/worker dev example-press` to try [Afterglow](../example-press/README.md),
+a print studio with D1, R2, a queue and a scheduled job.
 From the repository root, with the Kotlin toolchain, Node 22 or later and npm installed, run
 
 ```sh
@@ -74,12 +76,38 @@ current request's [waitUntil](https://developers.cloudflare.com/workers/runtime-
 It may start before the response, and the platform can stop it. Await a write before returning
 success if the client relies on it. Do not retain request or response streams in background work.
 
+## Database, files and events
+
+See the [studio's Worker](../example-press/src/Worker.kt) and [Wrangler file](../example-press/wrangler.toml)
+for a complete app. Declare `D1Database`, `R2Bucket` and `Queue` beside the other bindings on `Env`.
+
+- [D1](https://developers.cloudflare.com/d1/worker-api/prepared-statements/) binds values in
+  `db.execute(sql, ...)` and `db.query<Row>(sql, ...)`. The first returns D1's change count.
+  The second decodes rows into serializable types by column name. Use `db.batch { execute(...); execute(...) }`
+  for statements that should commit together. Parameters can be null, String, Int, Double, Boolean or a
+  Long in the safe JavaScript integer range. Read SQLite booleans as Int. Select large integers as
+  text when exact digits matter. There is no binary column mapping yet.
+- [R2](https://developers.cloudflare.com/r2/objects/upload-objects/) accepts
+  `bucket.put(key, Content(chunks))` without a length. The implementation buffers one 5 MiB part
+  plus the current chunk, waits for each upload, and attempts to abort if collection fails.
+  Small objects need one put. Read `bucket.get(key)?.content?.chunks` in the same invocation, or
+  `bucket.delete(key)` to remove it. A stored object also has `size` and a quoted HTTP `etag`.
+- [Queues](https://developers.cloudflare.com/queues/configuration/batching-retries/) use text messages.
+  Send `env.PRINTS.send(id, json<Int>())` and register `queue("print-jobs", json<Int>()) { id -> ... }`
+  in the builder. Both sides use a UTF-8 body, including JSON encoded as text. Use the queue name
+  from Wrangler, not the name of the producer binding. Messages in a batch run sequentially.
+  Each success is acknowledged separately. A decoding or handler failure retries that message.
+  Repeated delivery is possible, so make the operation safe to repeat.
+- [Cron](https://developers.cloudflare.com/workers/runtime-apis/handlers/scheduled/) dispatches by the
+  exact expression in Wrangler. `cron("0 18 * * *") { time -> ... }` receives the scheduled UTC time in
+  epoch milliseconds. Unregistered triggers fail the event. Each event gets its own request dispatcher.
+
 ## Verify and package
 
 | Command | What it does |
 |---|---|
-| `./kotlin test -m http-cloudflare` | Tests route reuse, changing bindings and waitUntil in a browser |
-| `http-cloudflare/worker check` | Builds the example and test app and runs both in local workerd on temporary ports with fresh KV storage |
+| `./kotlin test -m http-cloudflare` | Tests lifecycle, queue failures, scheduling, D1 parameters and R2 cleanup in a browser |
+| `http-cloudflare/worker check` | Runs both examples and the test app in local workerd on temporary ports with fresh storage |
 | `http-cloudflare/worker build` | Prepares the release files in `example-cloudflare/build/worker` |
 | `http-cloudflare/worker dry-run` | Also bundles the example in `example-cloudflare/build/bundle` without uploading |
 | `http-cloudflare/worker deploy my-worker` | Publishes the named app using the configured Wrangler account |

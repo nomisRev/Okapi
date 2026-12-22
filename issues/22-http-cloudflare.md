@@ -1,9 +1,12 @@
 # 22. `http-cloudflare`: a module for Cloudflare Workers
 
 **Prototype, 2026-12-22.** [Run the greeting app and workerd tests](../http-cloudflare/README.md).
-The module implements HTTP, typed bindings, text KV and `background`. The loader calls the exported
-`worker()` directly. The request dispatcher lives in `http-cloudflare`, and `http-fetch` needs no
-new public API. The dispatcher alone fixed the I/O context but workerd still dropped requests
+The module implements HTTP, typed bindings, text KV, `background`, D1, R2, queues and cron.
+[Afterglow](../example-press/README.md) exercises the last four together. D1 accepts safe Long
+parameters. The queue sends UTF-8 text and processes one message at a time. R2 supports unknown
+length uploads in 5 MiB parts through two new public helpers in `http-fetch`, `toUint8Array`
+and `readableChunks`. The loader calls the exported `worker()` directly.
+The request dispatcher lives in `http-cloudflare`. The dispatcher alone fixed the I/O context but workerd still dropped requests
 waiting on a shared `Deferred` without a timeout. A timer tied to the exchange job keeps those
 requests alive, including while they stream. The [live fixture](../http-cloudflare-live/src/Worker.kt)
 and [checks](../http-cloudflare-live/check.mjs) reproduce both cases.

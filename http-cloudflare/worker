@@ -10,6 +10,7 @@ case "$action" in
     check)
         http-cloudflare/worker build example-cloudflare
         http-cloudflare/worker build http-cloudflare-live
+        http-cloudflare/worker build example-press
         exec node http-cloudflare-live/check.mjs "$wrangler" ;;
     build|dev|dry-run|deploy) ;;
     *) echo "usage: $0 [check|build|dev|dry-run|deploy] [module directory]" >&2; exit 2 ;;
