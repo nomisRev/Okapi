@@ -545,6 +545,8 @@ abstract class EngineContract {
             for (code in [204, 304, 204]) {
                 val response = http(Request(GET, ["$code"]))
                 assertEquals(code to "", response.status.code to response.body.decodeToString())
+                // A 204 has no length (RFC 9110, 8.6), and a 304 would say the length of a 200 that the engine does not know (RFC 9110, 15.4.5).
+                assertEquals(null, response.headers["Content-Length"], "$code")
             }
         }
     }

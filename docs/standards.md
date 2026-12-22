@@ -14,6 +14,7 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | A `HEAD` is answered by the route of `GET` | RFC 9110, 9.1 | `http/src/Readings.kt` |
 | A status is any number from 100 to 599 | RFC 9110, 15 | `http/src/Status.kt` |
 | 1xx, 204 and 304 have no body | RFC 9110, 6.4.1 | `Status.bodiless` |
+| A 304 says no `Content-Length`: it could say only the length of the 200 that it stands for | RFC 9110, 8.6 and 15.4.5 | B5 in `docs/engines.md`; `http-netty/src/Server.kt`, `http-fetch/src/Fetch.kt` |
 | A case of 1xx, 204, 205 or 304 cannot be declared with a body | RFC 9110, 6.4.1 and 15.3.6 | `http/src/Output.kt` |
 | 405 says the methods that the path has in `Allow` | RFC 9110, 15.5.6 | `http/src/Router.kt` |
 | A header name compares without case | RFC 9110, 5.1 | `http/src/Headers.kt` |

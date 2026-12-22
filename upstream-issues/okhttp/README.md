@@ -12,6 +12,6 @@ They do not disagree. A 304 may say the length of the representation that it sta
 whatever its headers say (RFC 9112, 6.3, rule 1). So OkHttp waits for bytes that never come: the call fails with "Read timed out"
 after its read timeout, 10 s by default, and the connection is lost.
 
-`nettyServer` sends such a 304 when the handler answers one with a body: `Content-Length` is the length of that body, and the body is
-not sent. Seen with `http-okhttp/test/OkHttpEngineTest.kt`, which skips `a response of 204 or 304 has no body whatever the handler
-answered` for it. Over HTTP/2 a 304 ends with the END_STREAM of its HEADERS, and OkHttp reads it right.
+`nettyServer` sent such a 304 when the handler answered one with a body, until it stopped saying a length in a 304 at all
+(RFC 9110, 15.4.5). Another server that says one still meets this. Over HTTP/2 a 304 ends with the END_STREAM of its HEADERS, and
+OkHttp reads it right. Ktor's client had the same fault, and fixed it in 3.6.3 (KTOR-9936).

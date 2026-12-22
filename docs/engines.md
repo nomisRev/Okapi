@@ -355,7 +355,8 @@ handler has not asked for, and no more, so that it sees a client that leaves (S9
 
 **B5. A response to `HEAD`, and one with status 204, 205 or 304, has no body**, whatever the handler answered. To
 `HEAD` the `Content-Length` is the one the body would have had; a 205 says `Content-Length: 0` (RFC 9110, 15.3.6: a
-server must not send content with it). A 1xx is never a final response (RFC 9110, 15.2): a handler that answers one
+server must not send content with it). A 204 and a 304 say no `Content-Length`: a 304 may say only the length of the 200
+that it stands for, which the engine does not know, and should not say it (RFC 9110, 8.6 and 15.4.5). A 1xx is never a final response (RFC 9110, 15.2): a handler that answers one
 has failed (S11).
 
 **B6. A request body lives as long as its exchange.** What the handler did not read when the response is sent is

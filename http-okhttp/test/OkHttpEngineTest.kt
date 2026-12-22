@@ -44,12 +44,6 @@ class OkHttpEngineTest : SocketContract() {
 
     /** OkHttp refuses a header value outside of US-ASCII (H3 in docs/engines.md). */
     override fun `a header value of Latin-1 arrives as it was sent`() = Unit
-
-    /**
-     * Netty's server says the length of what a 304 stands for (RFC 9110, 8.6), and OkHttp waits for that many bytes of a body over HTTP/1.1,
-     * which a 304 never has (RFC 9112, 6.3). `upstream-issues/okhttp/README.md`.
-     */
-    override fun `a response of 204 or 304 has no body whatever the handler answered`() = Unit
 }
 
 /** The same over TLS, where OkHttp and Netty's server agree on HTTP/2. */

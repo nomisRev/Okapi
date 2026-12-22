@@ -312,7 +312,8 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
             when {
                 // Its length is 0, which says that there is none (RFC 9110, 15.3.6).
                 reset -> addPair(out, "Content-Length", "0")
-                body is Content.Bytes && status != Status.NoContent -> addPair(out, "Content-Length", body.bytes.size.toString())
+                // None in a 304, which could say only the length of the 200 that it stands for (RFC 9110, 8.6 and 15.4.5).
+                body is Content.Bytes && status != Status.NoContent && status != Status.NotModified -> addPair(out, "Content-Length", body.bytes.size.toString())
             }
             respond(newResponse(bytes?.toJs(), status.code, out))
             responded = true

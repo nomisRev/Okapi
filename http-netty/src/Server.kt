@@ -756,8 +756,11 @@ internal class ServerConnection(
             channel.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT).sent()
         } else {
             // To HEAD the length is the one the body would have.
-            // Not in a 1xx and not in a 204, which have no body to have a length of (RFC 9110, 8.6). A 304 says the length of what it stands for.
-            if (length != null && response.status.kind != Status.Kind.Informational && response.status != Status.NoContent) headers.set(HttpHeaderNames.CONTENT_LENGTH, length)
+            // Not in a 1xx and not in a 204, which have no body to have a length of (RFC 9110, 8.6). Not in a 304 either: one may say the length of
+            // the 200 that it stands for, and only that (RFC 9110, 8.6), which the engine cannot know; and it should not (RFC 9110, 15.4.5).
+            if (length != null && response.status.kind != Status.Kind.Informational && response.status != Status.NoContent && response.status != Status.NotModified) {
+                headers.set(HttpHeaderNames.CONTENT_LENGTH, length)
+            }
             keepAlive(headers, head, keep)
             exchange.writing = true
             exchange.written = true
