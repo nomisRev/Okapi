@@ -114,6 +114,41 @@ class JwtTest {
     }
 
     @Test
+    fun `a header or claims that are not UTF-8 are refused`() = runTest {
+        val signer = SigningKey.secret(Algorithm.HS256, ByteArray(32) { it.toByte() })
+        fun bytes(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }
+
+        /** A token of [signer] with these bytes as its header and as its claims: the signature is right. */
+        suspend fun signed(header: ByteArray, claims: ByteArray): String {
+            val text = base64.encode(header) + "." + base64.encode(claims)
+            return text + "." + base64.encode(signer.generator.get().generateSignature(text.encodeToByteArray()))
+        }
+
+        /** JSON with [inside] as the bytes of the text of a member that nothing reads. */
+        fun json(start: String, inside: ByteArray): ByteArray = start.encodeToByteArray() + inside + "\"}".encodeToByteArray()
+        val header = """{"alg":"HS256","note":""""
+        val claims = """{"iss":"joe","exp":1300819380,"http://example.com/is_root":true,"note":""""
+        val verifier = joes(signer.verifyingKey)
+
+        // What is UTF-8 is read, of two bytes and of four.
+        val text = "é😀".encodeToByteArray()
+        assertEquals(Either.Right(joe), verifier.read(signed(json(header, text), json(claims, text))))
+
+        val not = mapOf(
+            "a byte that UTF-8 does not have" to bytes(0xFF),
+            "a character that ends before its last byte" to bytes(0xC3),
+            "a byte of the middle of a character with no first one" to bytes(0xA9),
+            "a longer form of a character than its shortest" to bytes(0xC0, 0x80),
+            "half of a surrogate pair" to bytes(0xED, 0xA0, 0x80),
+            "a character after the last of Unicode" to bytes(0xF4, 0x90, 0x80, 0x80),
+        )
+        for ((what, wrong) in not) {
+            assertEquals(Either.Left(JwtProblem.Malformed), verifier.read(signed(json(header, wrong), json(claims, text))), "a header with $what")
+            assertEquals(Either.Left(JwtProblem.Malformed), verifier.read(signed(json(header, text), json(claims, wrong))), "claims with $what")
+        }
+    }
+
+    @Test
     fun `a token cannot choose its algorithm`() = runTest {
         // The unsecured token of the specification, appendix A.5.
         assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("none")), joes(rs256).read(Rfc7515.A5_UNSECURED))
@@ -128,6 +163,28 @@ class JwtTest {
         assertEquals(setOf(Algorithm.RS256, Algorithm.PS256), Key.jwk(Rfc7515.A2_KEY, rsa = setOf(Algorithm.RS256, Algorithm.PS256, Algorithm.ES256)).algorithms)
         assertEquals(setOf(Algorithm.RS384), Key.jwk(with(Rfc7515.A2_KEY, "alg" to "RS384"), rsa = setOf(Algorithm.PS256)).algorithms)
         assertEquals(setOf(Algorithm.ES256), es256.algorithms)
+
+        // A verifier that names its algorithms takes no other, of whatever its keys verify (RFC 8725, 3.1).
+        val several = KeySource(es256, rs256, hs256)
+        val asymmetric = Jwt.verifier<Joe>(several, algorithms = setOf(Algorithm.ES256, Algorithm.RS256), clock = then)
+        assertEquals(Either.Right(joe), asymmetric.read(Rfc7515.A2_TOKEN))
+        assertEquals(Either.Right(joe), asymmetric.read(Rfc7515.A3_TOKEN))
+        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("HS256")), asymmetric.read(Rfc7515.A1_TOKEN))
+        val either = Key.jwk(Rfc7515.A2_KEY, rsa = setOf(Algorithm.RS256, Algorithm.PS256))
+        assertEquals(Either.Right(joe), Jwt.verifier<Joe>(either, algorithms = setOf(Algorithm.RS256), clock = then).read(Rfc7515.A2_TOKEN))
+        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), Jwt.verifier<Joe>(either, algorithms = setOf(Algorithm.PS256), clock = then).read(Rfc7515.A2_TOKEN))
+        // The algorithms of the verifier take away from those of the keys, and add none.
+        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), Jwt.verifier<Joe>(es256, algorithms = setOf(Algorithm.RS256), clock = then).read(Rfc7515.A2_TOKEN))
+        // The same for a payload that is not claims.
+        val payload: Either<JwtProblem, ByteArray> = either { Key.jwk(Rfc7515.A4_KEY).payload(Rfc7515.A4_TOKEN, algorithms = setOf(Algorithm.ES256)) }
+        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("ES512")), payload)
+        // A token of another algorithm is refused before a key is looked for: the keys of the issuer are not read for it.
+        var reads = 0
+        val remote = Jwt.verifier<Joe>(Jwks(clock = then) { reads++; """{"keys":[${Rfc7515.A3_KEY}]}""" }, algorithms = setOf(Algorithm.ES256), clock = then)
+        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("HS256")), remote.read(Rfc7515.A1_TOKEN))
+        assertEquals(0, reads)
+        assertEquals(Either.Right(joe), remote.read(Rfc7515.A3_TOKEN))
+        assertEquals(1, reads)
 
         // An algorithm is one of the list, in the letters of the list.
         val rest = Rfc7515.A1_TOKEN.substringAfter('.')

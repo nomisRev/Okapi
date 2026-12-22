@@ -105,6 +105,8 @@ On the Netty server and client. What Netty does by itself has no row. The tests 
 | An access token says `typ: at+jwt` and has `exp` | RFC 9068, 2.1 and 2.2 | `kmp-jwt/src/Jwt.kt` |
 | The algorithms, and the least sizes of HMAC secrets and RSA keys | RFC 7518, 3.2 and 3.3; RFC 8037 | `kmp-jwt/src/Keys.kt` |
 | A key of a JWKS that is of no use is left out | RFC 7517, 5 | `kmp-jwt/src/Keys.kt` |
+| A verifier names the algorithms that it takes, and a token of another is refused before a key is looked for | RFC 8725, 3.1 | `algorithms` of `Jwt.verifier` in `kmp-jwt/src/Jwt.kt` |
+| A header or claims that are not UTF-8 are refused, and not read with U+FFFD | RFC 7519, 7.2, steps 4 and 10; RFC 8725, 3.7 | `utf8` in `kmp-jwt/src/Jwt.kt` |
 
 ## Forms and validation design experiment
 
