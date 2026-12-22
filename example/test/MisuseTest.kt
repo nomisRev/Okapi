@@ -737,16 +737,29 @@ class MisuseTest {
 
         right("a verifier of the tokens of an issuer, and the authentication that asks it") {
             """
-            val access = Jwt.verifier<Access>(Jwks(HttpClient(routes())), issuers = setOf(ISSUER), audiences = setOf(AUDIENCE), type = "at+jwt")
-            val tokens = Authentication(oauth, unauthenticated = { Unauthorized }) { token, scopes ->
-                val granted = withError({ _: JwtProblem -> Unauthorized }) { access.verify(token) }
-                if (granted.scopes.containsAll(scopes)) granted.sub else raise(Forbidden)
+            suspend fun api(issuer: HttpClient): HttpHandler {
+                // The keys are read before the API takes a request, and an API that cannot read them does not start.
+                val keys = JwksOrThrow(issuer)
+                val access = Jwt.verifier<Access>(keys, issuers = setOf(ISSUER), audiences = setOf(AUDIENCE), type = "at+jwt", algorithms = setOf(Algorithm.ES256))
+                val tokens = Authentication(oauth, unauthenticated = { Unauthorized }) { token, scopes ->
+                    val granted = withError({ _: JwtProblem -> Unauthorized }) { access.verify(token) }
+                    if (granted.scopes.containsAll(scopes)) granted.sub else raise(Forbidden)
+                }
+                return routes(purge.server(tokens) { _, id -> id })
             }
-            val x = purge.server(tokens) { _, id -> id }
+            // Where a start without keys is not the end of the program, why they cannot be read is a value.
+            suspend fun keys(issuer: HttpClient) = either { Jwks(issuer) }
+            suspend fun stored() = either { Jwks { "{}" } }
             val own = Jwt.verifier<Access>(Key.secret(Algorithm.HS256, ByteArray(32)))
-            val stored = Jwt.verifier<Access>(Jwks { "{}" })
             suspend fun read(token: String) = either { own.verify(token) }
             """
+        }
+        wrong("the keys of an issuer where a first read that fails has nowhere to go", "no context argument for '_: Raise<JwtProblem.KeysUnavailable>' found") {
+            """suspend fun keys(issuer: HttpClient) = Jwks(issuer)"""
+        }
+        // The keys are read before they are handed out, and that waits for the issuer: `suspend`, and `async` to do more meanwhile.
+        wrong("the keys of an issuer read where nothing can wait for them", "can only be called from a coroutine or another suspend function") {
+            """val keys = JwksOrThrow(HttpClient(routes()))"""
         }
         wrong("a token read where its problem has nowhere to go", "no context argument for 'raise: Raise<JwtProblem>' found") {
             """suspend fun who(access: JwtVerifier<Access>, token: String): String = access.verify(token).sub"""
@@ -754,13 +767,13 @@ class MisuseTest {
         // The compiler asks for the place where a `JwtProblem` becomes an error of the API: `withError`.
         wrong("a problem of a token that is not turned into an error of the API", "no context argument for 'raise: Raise<JwtProblem>' found") {
             """
-            val access = Jwt.verifier<Access>(Jwks(HttpClient(routes())))
+            val access = Jwt.verifier<Access>(Key.secret(Algorithm.HS256, ByteArray(32)))
             val x = purge.server(Authentication(oauth, unauthenticated = { Unauthorized }) { token, _ -> access.verify(token) }) { _, id -> id }
             """
         }
         wrong("the same, with the authentication as a value of its own", "actual type is 'Authentication<String, Access, Any>', but 'Authentication<String,") {
             """
-            val access = Jwt.verifier<Access>(Jwks(HttpClient(routes())))
+            val access = Jwt.verifier<Access>(Key.secret(Algorithm.HS256, ByteArray(32)))
             val tokens = Authentication(oauth, unauthenticated = { Unauthorized }) { token, _ -> access.verify(token) }
             val x = purge.server(tokens) { _, id -> id }
             """
@@ -770,7 +783,7 @@ class MisuseTest {
         }
         // The keys are asked for with an HTTP client, and a client is for a host: `Jwks(client, "path")`.
         wrong("the keys of an issuer as an address", "actual type is 'String', but 'HttpClient' was expected") {
-            """val x = Jwks("https://id.example.com/.well-known/jwks.json")"""
+            """suspend fun x() = JwksOrThrow("https://id.example.com/.well-known/jwks.json")"""
         }
         wrong("an algorithm that a token may not have", "unresolved reference 'none'") {
             """val x = Key.jwk("{}", rsa = setOf(Algorithm.none))"""

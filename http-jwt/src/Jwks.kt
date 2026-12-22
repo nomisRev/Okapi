@@ -1,5 +1,7 @@
 package http.jwt
 
+import arrow.core.raise.Raise
+import arrow.core.raise.recover
 import http.Endpoint
 import http.Format
 import http.HttpClient
@@ -10,6 +12,7 @@ import http.json
 import http.ok
 import io.github.nomisrev.jwt.Algorithm
 import io.github.nomisrev.jwt.Jwks
+import io.github.nomisrev.jwt.JwtProblem
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
@@ -24,9 +27,12 @@ private const val DOCUMENT_LIMIT = 256L * 1024
 /**
  * The keys of an issuer, read with the client of this library: the document is what [issuer] answers to a GET of [path].
  * `Jwks(google, "oauth2/v3/certs")`, where `google` is the HTTP client for the host of the issuer.
- * The other parameters are those of [io.github.nomisrev.jwt.Jwks].
+ *
+ * As [io.github.nomisrev.jwt.Jwks], whose parameters the others are, it reads the document before it returns, and a first
+ * read that fails raises why. [JwksOrThrow] is for the start of a server.
  */
-fun Jwks(
+context(_: Raise<JwtProblem.KeysUnavailable>)
+suspend fun Jwks(
     issuer: HttpClient,
     path: String = ".well-known/jwks.json",
     rsa: Set<Algorithm> = setOf(Algorithm.RS256),
@@ -41,3 +47,17 @@ fun Jwks(
     // The client has read the document as JSON, with its limit. `Jwks` takes it as text, and reads it once more.
     return Jwks(rsa, refresh, retry, timeout, clock) { fetch().toString() }
 }
+
+/**
+ * [Jwks] for where a first read that fails ends the program anyway, such as the start of a server:
+ * it throws an [IllegalStateException] that says why.
+ */
+suspend fun JwksOrThrow(
+    issuer: HttpClient,
+    path: String = ".well-known/jwks.json",
+    rsa: Set<Algorithm> = setOf(Algorithm.RS256),
+    refresh: Duration = 1.hours,
+    retry: Duration = 1.minutes,
+    timeout: Duration = 10.seconds,
+    clock: Clock = Clock.System,
+): Jwks = recover({ Jwks(issuer, path, rsa, refresh, retry, timeout, clock) }) { throw IllegalStateException("The keys cannot be read: ${it.reason}") }
