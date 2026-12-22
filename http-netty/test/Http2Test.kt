@@ -286,6 +286,27 @@ class Http2Test {
     }
 
     @Test
+    fun `a request without a scheme or a path ends its stream`() = frames(ok) { client ->
+        // RFC 9113, 8.3.1. Netty checks it when it is told to.
+        client.head(1, DefaultHttp2Headers(false).method("GET").path("/").authority("127.0.0.1:1"), ends = true)
+        assertEquals(1, client.next(1, RESET).number)
+        client.head(3, DefaultHttp2Headers(false).method("GET").scheme("http").authority("127.0.0.1:1"), ends = true)
+        assertEquals(1, client.next(3, RESET).number)
+        client.ask(5, "GET", "/after")
+        assertEquals("200" to "after", client.answer(5))
+    }
+
+    @Test
+    fun `a request with trailers is read to its end and answered`() =
+        frames({ request -> Response(Status.Ok, body = Content(request.body.decodeToString())) }) { client ->
+            // RFC 9113, 8.1: a HEADERS frame that ends the stream after the body holds its trailers.
+            client.ask(1, "POST", "/x", "trailer" to "x-test")
+            client.send(DATA, 0, 1, "test".toByteArray())
+            client.head(1, DefaultHttp2Headers(false).add("x-test", "ok"), ends = true)
+            assertEquals("200" to "test", client.answer(1))
+        }
+
+    @Test
     fun `a head that is too large is answered with 431`() = frames(ok) { client ->
         client.ask(1, "GET", "/", "x-large" to "v".repeat(9000))
         assertEquals("431", client.headers(client.next(1, HEADERS))[":status"])

@@ -172,7 +172,8 @@ internal fun ChannelPipeline.http2(
 ) {
     val settings = Http2Settings.defaultSettings().maxHeaderListSize(maxHeaderSize.toLong()).initialWindowSize(STREAM_WINDOW)
     val connection = Http2ServerConnection(idleTimeout)
-    addLast("http2", Http2FrameCodecBuilder.forServer().initialSettings(settings).apply(configure).build())
+    // RFC 9113, 8.3.1: a request without `:method`, `:scheme` or `:path` is malformed. Netty serves it unless it is told to check, as Ktor tells it.
+    addLast("http2", Http2FrameCodecBuilder.forServer().initialSettings(settings).validateRequiredPseudoHeaders(true).apply(configure).build())
     addLast("streams", Http2MultiplexHandler(object : ChannelInitializer<Channel>() {
         override fun initChannel(channel: Channel) {
             // A stream is read when there is someone for what it brings, as a connection of HTTP/1.1 is: its client may send as much as was read.
