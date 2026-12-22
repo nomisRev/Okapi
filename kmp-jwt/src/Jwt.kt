@@ -77,7 +77,8 @@ private fun Raise<JwtProblem>.jsonText(bytes: ByteArray): String {
 }
 
 private suspend fun Raise<JwtProblem>.signed(token: String, keys: KeySource, algorithms: Set<Algorithm>): Signed {
-    val parts = token.split('.')
+    // A fourth part says that there are too many, and no more are made: a text of periods is not a string for each of them.
+    val parts = token.split('.', limit = 4)
     ensure(parts.size == 3) { JwtProblem.Malformed }
     val (header, signature) = try {
         parser.parseToJsonElement(jsonText(base64.decode(parts[0]))).jsonObject to base64.decode(parts[2])
@@ -193,7 +194,8 @@ object Jwt {
      * A token without `exp` is refused, as one that never expires, unless [requireExpiry] is false. RFC 7519 makes every claim
      * optional; an access token (RFC 9068, 2.2) and an ID token (OpenID Connect Core, 2) must have `exp`.
      *
-     * With [issuers], a token's `iss` is one of them. A token with an `aud` is refused unless one of [audiences] is in it, and so
+     * With [issuers], a token's `iss` is one of them. Without them no `iss` is checked, where `exp` and `aud` are checked
+     * unasked: that the keys are those of the issuer is then for the application to know (RFC 8725, 3.8). A token with an `aud` is refused unless one of [audiences] is in it, and so
      * by a verifier without [audiences]: a token of an issuer for one service is not taken by another (RFC 7519, 4.1.3, and
      * RFC 8725, 3.9). [type] is the `typ` that a token must say, such as `at+jwt` for an access token (RFC 9068): a token for
      * one purpose is then not taken for another.

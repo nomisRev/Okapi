@@ -92,6 +92,7 @@ class JwtTest {
             "two parts" to "$header.$payload",
             "four parts" to "$token.",
             "five parts as an encrypted token has" to "$token.a.b",
+            "periods and nothing else" to ".".repeat(100_000),
             "a space before" to " $token",
             "a line break after" to "$token\n",
             "a header that is not base64url" to "!$header.$payload.$signature",
@@ -113,15 +114,28 @@ class JwtTest {
         assertEquals(Either.Left(JwtProblem.Malformed), joes(signer.verifyingKey).read(Jwt.sign(listOf(joe), signer)))
     }
 
+    /** A token of [signer] with these texts as its header and as its claims: the signature is right. */
+    private suspend fun signed(signer: SigningKey, header: String, claims: String): String {
+        val text = part(header) + "." + part(claims)
+        return text + "." + base64.encode(signer.generator.get().generateSignature(text.encodeToByteArray()))
+    }
+
+    @Test
+    fun `of a name that a header or claims have twice the last one is read`() = runTest {
+        val signer = SigningKey.secret(Algorithm.HS256, ByteArray(32) { it.toByte() })
+        val verifier = joes(signer.verifyingKey)
+        // One of the two ways of RFC 7515, 4: "use a JSON parser that returns only the lexically last duplicate member name".
+        fun claims(first: String, last: String) = """{"iss":"$first","exp":1300819380,"http://example.com/is_root":true,"iss":"$last"}"""
+        assertEquals(Either.Right(joe), verifier.read(signed(signer, """{"alg":"HS256"}""", claims("mallory", "joe"))))
+        assertEquals(Either.Left(JwtProblem.WrongIssuer("mallory")), verifier.read(signed(signer, """{"alg":"HS256"}""", claims("joe", "mallory"))))
+        assertEquals(Either.Right(joe), verifier.read(signed(signer, """{"alg":"none","alg":"HS256"}""", claims("joe", "joe"))))
+        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("none")), verifier.read(signed(signer, """{"alg":"HS256","alg":"none"}""", claims("joe", "joe"))))
+    }
+
     @Test
     fun `a header or claims that are not JSON are refused`() = runTest {
         val signer = SigningKey.secret(Algorithm.HS256, ByteArray(32) { it.toByte() })
-
-        /** A token of [signer] with these texts as its header and as its claims: the signature is right. */
-        suspend fun signed(header: String, claims: String): String {
-            val text = part(header) + "." + part(claims)
-            return text + "." + base64.encode(signer.generator.get().generateSignature(text.encodeToByteArray()))
-        }
+        suspend fun signed(header: String, claims: String): String = signed(signer, header, claims)
         val header = """{"alg":"HS256"}"""
         fun claims(more: String) = """{"iss":"joe","exp":1300819380,"http://example.com/is_root":true$more}"""
         val verifier = joes(signer.verifyingKey)

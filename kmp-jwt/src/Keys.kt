@@ -76,7 +76,10 @@ internal fun JsonObject.string(name: String): String? = (this[name] as? JsonPrim
 /** The least bits of an RSA key (RFC 7518, 3.3). */
 private const val RSA_BITS = 2048
 
-/** The most bits of an RSA key: the JDK refuses more, and no issuer publishes one. */
+/**
+ * The most bits of an RSA key (RFC 7518, 8.6: "Implementations should set and enforce upper limits on the key sizes they
+ * accept"): the JDK refuses more, and no issuer publishes one.
+ */
 private const val RSA_MAX_BITS = 16384
 
 // A key is made by the cryptography of the platform, and in a browser that is asynchronous.

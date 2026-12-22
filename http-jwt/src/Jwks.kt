@@ -25,6 +25,10 @@ private const val DOCUMENT_LIMIT = 256L * 1024
  * The keys of an issuer, read with the client of this library: the document is what [issuer] answers to a GET of [path].
  * `Jwks(google, "oauth2/v3/certs")`, where `google` is the HTTP client for the host of the issuer.
  * The other parameters are those of [io.github.nomisrev.jwt.Jwks].
+ *
+ * The answer is a 200 with a document of 256 kB at most, as `application/json` or `application/jwk-set+json` when it says
+ * what it is: an endpoint of this library reads what it declares. No standard asks that of a JWKS document. One that is
+ * served as something else is read with a request of one's own: `Jwks { … }` of [io.github.nomisrev.jwt.Jwks].
  */
 fun Jwks(
     issuer: HttpClient,

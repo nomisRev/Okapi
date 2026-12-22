@@ -109,6 +109,13 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | A verifier that names a `type` refuses a token of another `typ`: `type = "at+jwt"` for an access token | RFC 9068, 4 | `type` of `Jwt.verifier` in `kmp-jwt/src/Jwt.kt` |
 | A `kid` that the keys of an issuer do not have reads its document again | OpenID Connect Core, 10.1.1 | `Jwks` in `kmp-jwt/src/Jwks.kt` |
 | The algorithms, and the least sizes of HMAC secrets and RSA keys | RFC 7518, 3.2 and 3.3; RFC 8037 | `kmp-jwt/src/Keys.kt` |
+| An RSA key has 16384 bits at most | RFC 7518, 8.6 | `RSA_MAX_BITS` in `kmp-jwt/src/Keys.kt` |
+| An HMAC is compared in constant time | RFC 7518, 3.2 | `sameBytes` in `kmp-jwt/src/Keys.kt` |
+| An ECDSA signature has twice the bytes of a coordinate of its curve, and ES256 is P-256, ES384 is P-384 and ES512 is P-521 | RFC 7518, 3.4 | `Verifying.accepts` and `curves` in `kmp-jwt/src/Keys.kt` |
+| A coordinate of an EC key has the full size of its curve | RFC 7518, 6.2.1.2 | `described` in `kmp-jwt/src/Keys.kt` |
+| A part of a token, and a member of a JWK that is bytes, is base64url without padding and without any other character | RFC 7515, 2 and 5.2, step 2 | `base64` in `kmp-jwt/src/Keys.kt` |
+| Of a name that a header or claims have twice, the last one is read | RFC 7515, 4 | The parser of kotlinx.serialization: `parser` in `kmp-jwt/src/Keys.kt` |
+| A `kid` is a hint: a token without one is tried with every key of its algorithm, and so is a key without one | RFC 7515, 4.1.4 | `Key.signs` in `kmp-jwt/src/Keys.kt` |
 | A key of a JWKS that is of no use is left out | RFC 7517, 5 | `kmp-jwt/src/Keys.kt` |
 | A verifier names the algorithms that it takes, and a token of another is refused before a key is looked for | RFC 8725, 3.1 | `algorithms` of `Jwt.verifier` in `kmp-jwt/src/Jwt.kt` |
 | A key is used with one algorithm: its `alg`, or what its curve says, and an RSA key without `alg` the one that is said for it, RS256 unless said | RFC 8725, 3.1 | `described` in `kmp-jwt/src/Keys.kt` |
@@ -167,4 +174,5 @@ What a standard allows and the library does not do. Each is pinned by a test, so
 | `iso-8859-1` is ISO-8859-1, not windows-1252 | WHATWG Encoding reads it as windows-1252 | As http4s, Spring and Ktor read it. The two differ in 0x80–0x9F only. `http/src/Charset.kt` |
 | A token without `exp` is refused unless `requireExpiry = false` | RFC 7519 makes every claim optional | A token that never expires is rarely meant. `kmp-jwt/src/Jwt.kt` |
 | A token whose `iat` is later than now, by more than the leeway, is refused | RFC 7519, 4.1.6 says what `iat` is and asks for no check | Simon: "iat in future needs to be refused", as go-jose and jwx do (issue 8). `kmp-jwt/src/Jwt.kt` |
+| An Ed25519 key signs as `EdDSA`, and its JWK says that `alg` | RFC 9864, 4.1.2 deprecates `EdDSA`, and 4.4: its replacement, `Ed25519`, "SHOULD be utilized in new deployments" | `jsonwebtoken` of Rust and `golang-jwt` know `EdDSA` and no `Ed25519`, so a token that says the new name is refused by them. Both names are read. `kmp-jwt/src/Keys.kt` |
 | `none` is no algorithm here: a token without a signature is refused | RFC 7519, 8: "only HMAC SHA-256 ("HS256") and "none" MUST be implemented" | RFC 8725, 3.2: a library SHOULD NOT consume a token that uses `none` unless the caller asks for it, and there is no way to ask. `kmp-jwt/src/Jwt.kt` |
