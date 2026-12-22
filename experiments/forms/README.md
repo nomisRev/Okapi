@@ -1,7 +1,8 @@
 # Form API review
 
 See [URL-encoded forms](../../issues/24-form.md) and [multipart uploads](../../issues/25-multipart.md).
-Start with [the endpoints and their clients](Main.kt). No module in the main build uses this code.
+Start with [typed streaming](Typed.kt) or [bounded forms and raw sections](Main.kt).
+No module in the main build uses this code.
 
 Run from the root with Python 3, Node 22, `patch` and the project's Kotlin toolchain.
 
@@ -10,10 +11,22 @@ python3 experiments/forms/run.py
 ```
 
 [The runner](run.py) creates a temporary Kotlin project with copies of `http` and `http-ksp`.
-It applies [the location type changes](parts.diff) only there, copies [the form codec](Form.kt)
-and [multipart code](Multipart.kt) into that copy, and runs an in-memory JVM application with KSP.
-It then compiles [four invalid declarations](Misuse.kt) and checks that every line fails.
+It applies [the location type changes](parts.diff) and [the extra Cases overload](sections.diff)
+only there. It builds the library with [forms](Form.kt), [multipart framing](Multipart.kt) and
+[section codecs](Sections.kt), then runs an in-memory JVM application with KSP.
+It compiles [invalid declarations](Misuse.kt) and checks that every example fails.
 The temporary project is removed when the runner exits.
+
+## Typed streaming on 2026-12-22
+
+- The patched library compiled on JVM, Wasm and macOS. The JVM client and server used the
+  same body alone and inside a generated record with a path capture and a query parameter.
+- Node read the Kotlin client's file, title, integer and second file in order. The handler
+  also read Node's form without a count. A gated producer checked incremental file reads.
+- The probe checked nested docs, ambiguous names, unknown fields, a file with no filename,
+  malformed integers, a text field over one MiB, expired files and repeated reads.
+- Kotlin refused an omitted case, two mismatched codecs, collecting the outer value into
+  a list and a non-exhaustive handler.
 
 ## What was tried on 2026-12-21
 

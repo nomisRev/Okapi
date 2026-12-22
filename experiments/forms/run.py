@@ -18,12 +18,15 @@ with tempfile.TemporaryDirectory(prefix="typed-http-forms-") as directory:
     for name in ("http", "http-ksp"):
         shutil.copytree(repo / name, root / name, ignore=shutil.ignore_patterns("build", ".kotlin"))
     run(root, "patch", "-p1", "-i", str(here / "parts.diff"))
-    for name in ("Form.kt", "Multipart.kt", "Decoder.kt"):
+    run(root, "patch", "-p1", "-i", str(here / "sections.diff"))
+    for name in ("Form.kt", "Multipart.kt", "Decoder.kt", "Sections.kt"):
         shutil.copy2(here / name, root / "http/src")
     (root / "project.yaml").write_text("modules: [http, http-ksp, probe]\n")
     (root / "probe/src").mkdir(parents=True)
     shutil.copy2(here / "probe.yaml", root / "probe/module.yaml")
     shutil.copy2(here / "Main.kt", root / "probe/src")
+    shutil.copy2(here / "Typed.kt", root / "probe/src")
+    run(root, "./kotlin", "build", "-m", "http")
     run(root, "node", str(here / "fixtures.mjs"), "write")
     run(root, "./kotlin", "run", "-m", "probe", "--", directory)
     run(root, "node", str(here / "fixtures.mjs"), "read")
@@ -35,4 +38,4 @@ with tempfile.TemporaryDirectory(prefix="typed-http-forms-") as directory:
     for number, line in enumerate(bad.read_text().splitlines(), 1):
         if line.startswith("val wrong") and (result.returncode == 0 or f"Misuse.kt:{number}:" not in result.stdout):
             raise SystemExit(result.stdout + f"\nExpected a compile error for {line}")
-    print("Compiler refused the four invalid field placements.")
+    print("Compiler refused the invalid field placements and multipart case declarations.")

@@ -1,7 +1,7 @@
 # 25. Multipart forms and file uploads
 
-**Design for review, 2026-12-21.** Second in the feature track, after [URL-encoded forms](24-form.md).
-Both paths ran in the [isolated experiment](../experiments/forms/README.md). The names, shape and
+**Design for review, 2026-12-22.** Second in the feature track, after [URL-encoded forms](24-form.md).
+All three multipart paths ran in the [isolated experiment](../experiments/forms/README.md). The names, shape and
 limits are proposals. The experiment is deliberately incomplete as a MIME parser.
 
 ## What should the handler receive?
@@ -13,7 +13,8 @@ that earlier file requires storage or a constraint on order. Make the choice exp
 | Endpoint input | Handler receives | When it can start | Storage |
 |---|---|---|---|
 | `multipart(fields)` | A typed record with `Upload` values | After the whole body has been read and validated | Bounded in memory |
-| `multipartStream()` | `Flow<Section>` in wire order | As soon as the handler starts collecting | Current buffers, application owns persistence |
+| `multipartStream(cases)` | `Multipart<UploadPart>` in wire order | One typed section at a time | Current buffers and bounded text fields |
+| `multipartStream()` | `Multipart<Section>` with dynamic names | One raw section at a time | Current buffers, application owns persistence |
 | Existing `stream(MediaType.Image.Png)` | `Flow<ByteString>` | As bytes arrive | No multipart framing, suitable for a raw PUT |
 
 ### Small, bounded forms
@@ -50,56 +51,134 @@ metadata separate from any effective default. A content type and a filename are 
 sender. The application chooses its own storage name. Cross-field errors are available before the
 handler writes anything. Reuse the form receiver, `malformed` policy and nested docs from issue 24.
 
-### Large files or a dynamic set of parts
+### Typed streaming
+
+`Multipart<A>` visits one `A` per recognized section in arrival order. The sealed type describes
+one occurrence. The following [endpoint and client](../experiments/forms/Typed.kt) run in the probe.
 
 ```kotlin
-data class Section(
-    val name: String,
-    val filename: String?,
-    val mediaType: MediaType?,
-    val bytes: Flow<ByteString>,
-)
+@Cases
+sealed interface UploadPart {
+    data class Title(val value: String) : UploadPart
+    data class Copies(val count: Int) : UploadPart
+    data class Attachment(val file: FilePart) : UploadPart
+}
+
+val uploads = multipartStream(Cases.UploadPart(
+    title = Section.text("title"),
+    copies = Section.text("copies", Scalar.int),
+    attachment = Section.file("file"),
+))
+
+val upload = Endpoint(POST, "uploads", ok(text())) { uploads }
+```
+
+The inferred type is `Endpoint<Multipart<UploadPart>, Nothing, String>`. The same body combines
+with captures and query parameters as one part of a request.
+
+```kotlin
+@Parts
+data class ProjectUpload(val id: Int, val preview: Boolean, val parts: Multipart<UploadPart>)
+
+val uploadFiles = Endpoint(POST, "projects" / Path.int("id") / "files", ok(text())) { id ->
+    Parts.ProjectUpload(id, Query.boolean("preview").default(false), uploads)
+}
+```
+
+The client supplies the same values. A file can come first. Use `Multipart(flow { … })` for a
+producer that discovers more sections as it runs.
+
+```kotlin
+val send = uploadFiles.client(http)
+val result = send(ProjectUpload(42, true, Multipart(
+    UploadPart.Attachment(FilePart("scan.png", MediaType.Image.Png, source)),
+    UploadPart.Title("Report"),
+    UploadPart.Copies(2),
+)))
+```
+
+A handler can keep the title, count and storage identifiers. Here the suspending `store` function
+consumes the file inside the callback and returns a storage identifier.
+
+```kotlin
+data class Receipt(val title: String? = null, val copies: Int = 1, val files: List<String> = emptyList())
+
+val route = upload.server { parts ->
+    val receipt = parts.fold(Receipt()) { acc, part ->
+        when (part) {
+            is UploadPart.Title -> acc.copy(title = part.value)
+            is UploadPart.Copies -> acc.copy(copies = part.count)
+            is UploadPart.Attachment -> acc.copy(files = acc.files + store(part.file.bytes))
+        }
+    }
+    receipt.files.joinToString()
+}
+```
+
+The example keeps the last title and count. A handler can instead count occurrences and validate
+at the end. A late invalid count can arrive after a file has been written. Stage files when the
+whole request must succeed before publishing them.
+
+### How the mapping works
+
+The [KSP change](../experiments/forms/sections.diff) generates a second overload of
+`Cases.UploadPart` alongside the existing status cases. It takes one `SectionCodec<T>` per
+subclass, where `T` is the type of its single constructor property. The generator needs only
+the Kotlin shape. All wire names and conversions live in the call. For instance, renaming
+`Attachment` leaves the wire name `"file"` unchanged.
+
+| Wire name | Decode one section | Encode one value |
+|---|---|---|
+| `title` | Read bounded text and construct `Title(text)` | Write `part.value` |
+| `copies` | Parse text with `Scalar.int` and construct `Copies(n)` | Render `part.count` with that scalar |
+| `file` | Construct `Attachment(FilePart(filename, mediaType, bytes))` | Stream `part.file` with its metadata |
+
+On read the library looks up the codec by name. On write generated code selects the codec with
+an exhaustive `when`. No reflection, handwritten getters or discriminator field. A missing case
+or mismatched codec fails compilation. Duplicate declared names are ambiguous and fail when the
+endpoint is built. Repeated incoming names produce separate values. The probe skips undeclared
+names like the bounded form. Use raw sections when the application needs to see every name.
+
+The extra overload is limited to direct data subclasses with one accessible constructor property.
+A multi-property case would need its own codec or a single payload type wrapping those properties.
+Before shipping, check overload diagnostics and generated code size for existing status-only sums.
+
+**What OpenAPI can learn.** The probe checks one streamed body with three nested field docs.
+Each known name may occur zero or more times. Describe the request by wire name, with repeated
+values under each property. The Kotlin sealed type dispatches individual occurrences. Modeling the
+whole body as a choice between title, copies and file would lose requests that contain all three.
+A schema of properties also loses interleaving. State any order requirements separately. The probe
+uses display types. [Issue 4](4-openapi.md) still needs structural schemas and explicit multiplicity
+before generating a document. Handler defaults and checks inside a fold cannot be inferred.
+
+### Sequential access and dynamic names
+
+```kotlin
+data class FilePart(val filename: String?, val mediaType: MediaType?, val bytes: Flow<ByteString>)
+data class Section(val name: String, val filename: String?, val mediaType: MediaType?, val bytes: Flow<ByteString>)
 
 val transfer = Endpoint(POST, "transfer", ok(text())) { multipartStream() }
 
 val route = transfer.server { sections ->
     var count = 0L
-    sections.collect { section ->
-        if (section.name == "file") {
-            section.bytes.collect { chunk -> count += chunk.size }
-        }
+    sections.forEachPart { section ->
+        if (section.name == "file") section.bytes.collect { chunk -> count += chunk.size }
     }
     count.toString()
 }
 ```
 
-The client sends a flow of the same values. For example, with `source: Flow<ByteString>`,
+Both typed and raw inputs expose `fold(initial, step)` and `forEachPart(action)`. The client can
+supply `Multipart(Section("file", "scan.bin", MediaType.Application.OctetStream, source))`.
+The outer flow stays private so operators such as `buffer()` and `toList()` cannot accidentally
+advance the parser past a live file.
 
-```kotlin
-val send = transfer.client(http)
-val total = send(flowOf(Section("file", "scan.bin", MediaType.Application.OctetStream, source)))
-```
-
-Each incoming section owns a slice of a single forward-only stream. Read its bytes once inside the
-current `collect` call. Moving to the next section skips any remainder. Collecting again or after the
-callback returns fails at run time. A handler that stops reading the outer flow leaves the remainder
-to the [engine's request lifecycle](../docs/engines.md). Cancellation must stop the producer.
-
-**A concern for review** is that a plain `Flow<Section>` permits `buffer()`, `toList()` and concurrent
-operators. They can separate the section from its reader. The prototype demonstrates the failure on
-a retained flow. An alternative for the library is a scoped visitor on both sides.
-
-```kotlin
-// Alternative only
-transfer.server { parts ->
-    parts.forEachPart { part -> store(part.name, part.bytes) }
-}
-```
-
-A visitor could keep the outer flow private and enforce sequential access. It would also need a client
-constructor for producing sections. Compare the extra API with using ordinary flow operators and a
-clear lifetime error. Do not expose a record of independently readable file flows without a storage
-policy. The application can spool to disk or external storage when it needs random access.
+Read the incoming multipart once. Each incoming file owns a slice of the same forward-only
+stream. Read its bytes once inside the current callback. Returning skips any remainder. A second
+read or a read started after return fails at run time. Kotlin still allows saving the reference
+or launching work that outlives the callback. The probe guards sequential use only. Finish all
+file reads before returning. Cancellation must stop the producer and unread requests remain
+subject to the [engine's request lifecycle](../docs/engines.md).
 
 The local Ktor `content/Multipart.kt` exposes sequential `readPart` and `forEachPart` as well as a flow.
 http4s `multipart/Multipart.scala` carries a collection of parts with a boundary. The split above gives

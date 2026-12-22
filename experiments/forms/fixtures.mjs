@@ -14,10 +14,14 @@ if (process.argv[2] === 'write') {
     writeFileSync('node.type', r.headers.get('content-type'))
     writeFileSync('node.body', new Uint8Array(await r.arrayBuffer()))
 } else {
-    for (const name of ['bounded', 'streamed']) {
+    for (const name of ['bounded', 'streamed', 'typed']) {
         const headers = { 'content-type': readFileSync(name+'.type', 'utf8') }
         const form = await new Response(readFileSync(name+'.body'), { headers }).formData()
         assert.equal(form.get('title'), text)
+        if (name === 'typed') {
+            assert.deepEqual([...form.keys()], ['file', 'title', 'copies', 'file'])
+            assert.equal(form.get('copies'), '2')
+        }
         const files = form.getAll('file')
         assert.deepEqual(files.map(f => f.name), ['a.bin', 'empty.txt'])
         assert.deepEqual(new Uint8Array(await files[0].arrayBuffer()), binary)

@@ -1,0 +1,26 @@
+--- a/http-ksp/src/PartsProcessor.kt
++++ b/http-ksp/src/PartsProcessor.kt
+@@ -142,2 +142,23 @@
+         subclasses.forEach { record(it, asked = false) }
++        // A single property supplies both the section payload type and its getter.
++        val properties = subclasses.map { subclass ->
++            if (Modifier.DATA !in subclass.modifiers) return
++            val constructor = subclass.primaryConstructor?.takeIf(::visible) ?: return
++            val property = constructor.parameters.singleOrNull() ?: return
++            if (subclass.getAllProperties().none { it.simpleName == property.name && visible(it) }) return
++            property
++        }
++        val codecs = parameters.indices.joinToString { i ->
++            "${parameters[i]}: http.SectionCodec<${properties[i].type.resolve().render()}>"
++        }
++        val readers = parameters.indices.joinToString { i -> "${parameters[i]}.readAs(::Variant$i)" }
++        val writers = parameters.indices.joinToString("\n") { i ->
++            val property = quoted(properties[i].name!!.asString())
++            "            is Variant$i -> ${parameters[i]}.write(it.$property)"
++        }
++        val variants = names.mapIndexed { i, case -> "$case as Variant$i" }
++        write(type, "SectionsOf", listOf("http.SectionCases") + variants) {
++            "${visibility}fun http.Cases.Companion.${type.simpleName.asString()}($codecs): http.SectionCases<$name> =\n" +
++                "    SectionCases<$name>(listOf($readers)) {\n        when (it) {\n$writers\n        }\n    }\n"
++        }
+     }

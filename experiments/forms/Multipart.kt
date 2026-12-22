@@ -3,6 +3,8 @@ package http
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.io.bytestring.*
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.uuid.Uuid
 
 data class Upload(val filename: String?, val mediaType: MediaType?, val bytes: ByteString)
@@ -27,19 +29,39 @@ class FileField internal constructor(private val name: String) : Part<Upload, In
 }
 
 // A file on the wire can come before the first text field.
-data class Section(val name: String, val filename: String?, val mediaType: MediaType?, val bytes: Flow<ByteString>)
+data class Section(val name: String, val filename: String?, val mediaType: MediaType?, val bytes: Flow<ByteString>) {
+    companion object
+}
 
-fun multipartStream(): Part<Flow<Section>, InRequest> = PartOf(
-    listOf(Doc(In.Body, "body", "multipart/form-data", true, listOf(MediaType.Multipart.FormData), streamed = true)),
+fun multipartStream(): Part<Multipart<Section>, InRequest> = streamSections(emptyList(), { it }, { it })
+
+@OptIn(ExperimentalAtomicApi::class)
+internal fun <A : Any> streamSections(
+    fields: List<Doc>,
+    decode: suspend (Section) -> A?,
+    encode: (A) -> Section,
+): Part<Multipart<A>, InRequest> = PartOf(
+    listOf(Doc(In.Body, "body", "multipart/form-data", true, listOf(MediaType.Multipart.FormData), streamed = true, fields = fields)),
     { input ->
         accepting(input.headers, listOf(MediaType.Multipart.FormData))
         val boundary = boundary(input.headers[CONTENT_TYPE]?.let { MediaType(it) })
-        sections(input, boundary)
+        val started = AtomicBoolean(false)
+        val incoming = sections(input, boundary).onStart {
+            check(started.compareAndSet(false, true)) { "Read incoming multipart only once" }
+        }
+        Multipart(incoming.mapNotNull { section ->
+            try {
+                decode(section)
+            } catch (e: Rejected) {
+                throw input.refused(e.problems)
+            }
+        })
     },
     { parts, out ->
         val boundary = begin(out)
         out.body = Content(flow {
-            parts.collect { part ->
+            parts.forEachPart { value ->
+                val part = encode(value)
                 emit(header(boundary, part.name, part.filename, part.mediaType))
                 emitAll(part.bytes)
                 emit(crlf)
@@ -128,7 +150,7 @@ private fun sections(input: Incoming, boundary: String): Flow<Section> = flow {
                 var started = false
                 var ended = false
                 val bytes = flow {
-                    check(live && !started) { "Read the section once inside collect" }
+                    check(live && !started) { "Read the section once inside fold or forEachPart" }
                     started = true
                     while (true) {
                         val frame = frames.receive()
