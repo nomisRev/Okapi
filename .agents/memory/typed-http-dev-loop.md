@@ -17,6 +17,8 @@ metadata:
 
 **`tack test` and kotlin-test.** On 2026-12-20 I made `tack test` read kotlin-test output: it writes the result block from the runner's Started/Passed/Failed lines. I also made a multiplatform module without the JVM run on its first platform. This is commit `6b75348` in agent-tools-for-kotlin; 104 cases of `verification/test-runner` pass.
 
+**A flaky case in `H2specTest`** (2026-12-22). In two of four full `./kotlin test` runs, h2spec's `5.1/6` passed, once over h2c and once over TLS, and the test failed because `KNOWN` expects it to fail. Nothing in `http-netty` had changed, and the test passed alone. When a full run fails on `expected: <[… 5.1/6 …]>` only, it is this, not your change: run again, and tell Simon. Not repaired: the list says "a change here is a change in what the server does". My guess, not measured: load, since `kmp-jwt` now also runs its tests in the iOS simulator. The full run takes about 80 s since then. `tack test` printed `ALL: ok` for a module whose `./kotlin test` ended with 1 (tvOS and watchOS test programs that abort), so trust the status of `./kotlin test` for a platform that is new.
+
 **IDE CLI.** It cannot import a Kotlin Toolchain project ("noBuildSystemFound"). Its search commands work; `usages` and `diagnostics` do not. IntelliJ imports the project, and `tack ij` reaches it once it has been opened with `idea ~/Developer/typed-http`.
 
 **Why:** in the session of 2026-12-18 to 2026-12-20, almost all of the waste was context: 22 auto-compactions, about 2.2M characters of `cat`/`sed`/`grep` output, whole-file rewrites, and 33 digs through jars. Build time was not the problem.

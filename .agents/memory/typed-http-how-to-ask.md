@@ -5,7 +5,7 @@ metadata:
   type: feedback
 ---
 
-- **A decision question stands on its own**, with the code before and after and what each answer changes. A question in one abstract line got "Wdym?", "Unclear" and "Please Clarify" (2026-12-19).
+- **A decision question stands on its own**, with the code before and after and what each answer changes. A question in one abstract line got "Wdym?", "Unclear" and "Please Clarify" (2026-12-19). It happened again on 2026-12-22: five one-line "Decisions for you" at the end of a long reply got "What?" and "What additions?", because each pointed at a section above and named things ("the four additions") without listing them.
 - **An open design starts from concrete needs.** Give the reason for each mechanism and code for each option. Nothing goes into `src` before he picks. When a discussion stalls he prefers small real code with tests: "maybe it's easier to review after we have the code".
 - **Do not defend a name or a slot with what the data mostly holds**: "'almost all tenancy' still might indicate we're not finding the right abstraction".
 - **Name a parameter after what it is used for.** He questioned `response(value, to: Request?)`, whose request was there only for its `Accept` header.

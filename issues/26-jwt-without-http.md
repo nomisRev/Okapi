@@ -1,6 +1,9 @@
 # 26. A JWT library without HTTP: `kmp-jwt` under `http-jwt`
 
-**Status (2026-12-22): a comparison and a proposal, waiting for Simon's answer.** Nothing is moved, and nothing is built.
+**Status (2026-12-22): split and built for 14 platforms; the verifier names its algorithms and reads UTF-8 strictly.**
+Open: what a first read of the keys that fails does to a start, and which additions are wanted. See
+[Simon's answers](#simons-answers-and-what-is-built) at the end. The sections before it are the comparison as it was written, before
+anything was moved.
 
 Simon on 2026-12-22:
 
@@ -128,8 +131,8 @@ allow that); a token inside a token (`cty: JWT`) and text after the claims are `
 
 | | RFC | Here |
 |---|---|---|
-| **Bytes that are not UTF-8 are accepted** | RFC 7519, 7.2, steps 4 and 10: "Verify that the resulting octet sequence is a UTF-8-encoded representation of a completely valid JSON object"; RFC 8725, 3.7 | Probed: a claim with the byte `FF` verifies, and the byte is read as U+FFFD. So does a header. `decodeToString()` replaces what it cannot read. **A defect, small:** the signature still covers the bytes |
-| The caller cannot name the algorithms | RFC 8725, 3.1: "Libraries MUST enable the caller to specify a supported set of algorithms" | The keys say them. With a key set of an issuer, the issuer says them, out of the 13 that are built |
+| **Bytes that are not UTF-8 are accepted** | RFC 7519, 7.2, steps 4 and 10: "Verify that the resulting octet sequence is a UTF-8-encoded representation of a completely valid JSON object"; RFC 8725, 3.7 | Probed: a claim with the byte `FF` verifies, and the byte is read as U+FFFD. So does a header. `decodeToString()` replaces what it cannot read. **A defect, small:** the signature still covers the bytes. **Repaired:** `Malformed` |
+| The caller cannot name the algorithms | RFC 8725, 3.1: "Libraries MUST enable the caller to specify a supported set of algorithms" | The keys say them. With a key set of an issuer, the issuer says them, out of the 13 that are built. **Built:** `algorithms` of `Jwt.verifier` |
 | One key, two algorithms | RFC 8725, 3.1: "each key MUST be used with exactly one algorithm" | Only when the caller asks: `rsa = setOf(RS256, PS256)`. The default is one |
 | `EdDSA` is written for an Ed25519 key | RFC 9864, 4.1.2: the name is "Deprecated", and `Ed25519` is to be used "in new deployments" | Both are read. `EdDSA` is written, which every verifier knows today |
 | No thumbprint | RFC 7638 | Not built |
@@ -139,7 +142,7 @@ allow that); a token inside a token (`cty: JWT`) and text after the claims are `
 | A `kid` that is new | OpenID Connect Core, 10.1.1: "The verifier knows to go back to the jwks_uri location to re-retrieve the keys when it sees an unfamiliar kid value" | Holds |
 | Encryption; JWS as JSON; a payload that is not base64 (RFC 7797); a token inside a token; Ed448; ES256K | RFC 7516; RFC 7515, 7.2; RFC 7519, 7.2, step 8; RFC 8037; RFC 8812 | Not built. A token that needs one is refused |
 
-The first row is the one to repair whatever else is decided: read the bytes strictly, and answer `Malformed`.
+The first row was the one to repair whatever else is decided, and is repaired: the bytes are read strictly, and the answer is `Malformed`.
 
 ## The first read of the keys, in a scope of the server
 
@@ -195,10 +198,78 @@ So A is Go's `jwkset`: a reader in the background, and a start that waits for it
   Today that server makes one.
 - Such a reader needs coroutines and nothing of `http`, so it is `kmp-jwt`'s. `http-jwt` passes the scope on.
 
-## Open, for Simon
+## Simon's answers, and what is built
 
-1. A or B: is the reader with `await()`, one line of the application, the answer?
-2. Is "a scope, or each caller reads" right, with what it costs a server that gives none?
-3. The split: the name of the package, and whether `kmp-jwt` gets more targets at once.
-4. Which of the four additions (targets, PEM, reading without verifying, thumbprint) are wanted.
-5. A verifier that names its algorithms (RFC 8725, 3.1): `algorithms: Set<Algorithm>`, empty for "what the keys say"?
+Asked on 2026-12-22: A or B for the first read; whether "a scope, or each caller reads" is right; the package and the targets; which of
+the four additions; `algorithms` on the verifier. His answers, the same day:
+
+- **The package and the targets:** "io.github.nomisrev.jwt, and add whatever targets we can add." Built. `kmp-jwt` has the tokens, the
+  keys and `Jwks { fetch }`. `http-jwt` keeps `Jwks(issuer: HttpClient)` in `http.jwt` and exports `kmp-jwt`. The platforms are in
+  `kmp-jwt/module.yaml`, with why tvOS, watchOS, `wasmWasi` and `android` are not among them.
+- **`algorithms` on the verifier:** "Yes, you said this is required by (RFC 8725, 3.1). We want to respect RFCs". Built:
+  `Jwt.verifier<Claims>(keys, issuers = …, algorithms = setOf(Algorithm.ES256))`. Without it, the keys alone say. A token of another
+  algorithm is refused before a key is looked for, so the keys of an issuer are not read for it. That the parameter comes after `type`
+  is my choice: the callers that give `issuers` by position still compile.
+- **Bytes that are not UTF-8**, the defect of the table above: repaired on the same principle, without asking.
+- **The first read of the keys:** "I was thinking about making this `suspend`, Jwks(issuer, background). So a user should explicitly do
+  `async { Jwks }` if they want to run it async, that also removes the `background` parameter." Not built yet: see below.
+- "What?" to the second question and "What additions?" to the fourth: both were asked in one line without code, and are asked again.
+
+### The first read, as a `suspend` function
+
+```kotlin
+fun main() = serverApp {
+    val issuer = nettyClient("https://id.example.com")
+    val keys = Jwks(issuer)                    // suspends until the document is read: no request is served before it
+    nettyServer(app(keys, database()), port)
+}
+
+// In parallel with the rest of the start, by the hand of the application:
+coroutineScope {
+    val keys = async { Jwks(issuer) }
+    val db = database()
+    nettyServer(app(keys.await(), db), port)
+}
+```
+
+This replaces the scope and `await()` of the section above: nothing of `kmp-jwt` starts a coroutine. It is A. B, a server that
+takes requests before the keys are there, is no longer offered.
+
+**Open: what `Jwks(issuer)` does when the first read fails.** It changes the signature, so it is not built before the answer.
+
+```kotlin
+// 1. It raises: the start fails with the reason, unless the application recovers.
+context(_: Raise<JwtProblem.KeysUnavailable>)
+suspend fun Jwks(issuer: HttpClient, …): Jwks
+
+// 2. It returns without keys, as today: a token is answered 503 until a read succeeds, and one is tried every `retry`.
+suspend fun Jwks(issuer: HttpClient, …): Jwks
+```
+
+Go's `jwkset` does 2 unless `RequireFirstFetch` is set. `axum-jwks` does 1.
+
+### What a later read does to the callers of that moment
+
+The reads after the first one happen in a request, as today, since no coroutine of ours runs between requests:
+
+| The read | Who reads | The other callers of that moment |
+|---|---|---|
+| The keys are older than `refresh` | The first caller that notices (`mutex.tryLock()`) | Go on with the keys that are known, without waiting |
+| A `kid` that is not known, at most every `retry` | The first caller that has it (`mutex.withLock`) | Those with such a `kid` wait for that one read |
+| No document was ever read | The same | Wait. With a first read at the start, only after that one failed |
+
+The second and third rows are what cannot run on a Worker, where a request cannot wait for what another request started
+([issue 9](9-workers-env-and-ctx.md)): there each caller would read for itself, as `jose` does on Cloudflare. On a server that costs one
+request to the issuer for each caller of that moment, at a rotation and for each burst of made-up `kid`s once a minute, where the lock
+makes it one. So the lock stays for servers, and the Worker edge of [issue 22](22-http-cloudflare.md) asks for a `Jwks` without it.
+That is my reading, and nothing is built for it.
+
+### Still open
+
+1. What a first read that fails does: 1 or 2 above.
+2. Which of the additions are wanted, now that the targets are there: a key as PEM (`Key.pem(Algorithm.RS256, text)`), reading a
+   token without verifying it, and the thumbprint of a key (RFC 7638). The names are mine.
+3. `rsa: Set<Algorithm>` lets one RSA key verify two algorithms when the caller gives two, and RFC 8725, 3.1 says "each key MUST be
+   used with exactly one algorithm". `rsa: Algorithm = Algorithm.RS256` would hold it.
+4. `Jwks(issuer)` hands the document on as text, so it is parsed twice for each read. The other way is a public constructor of
+   `JsonObject`.
