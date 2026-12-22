@@ -9,6 +9,7 @@ modules:
   - experiments/routing-wasm
   - http
   - http-checker
+  - http-cloudflare
   - http-engine-tests
   - http-fetch
   - http-fetch-live
