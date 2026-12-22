@@ -99,6 +99,43 @@ await serve('http-cloudflare-live', async (request, url) => {
   await reader.cancel()
   assert.equal(await request('/locked/1'), notes[1].text)
   console.log('Cancelling a stream released its mutex')
+  await request('/file', 404)
+  for (const size of [0, 27, 10 * 1024 * 1024 + 17]) {
+    const bytes = Buffer.allocUnsafe(size)
+    for (let i = 0; i < size; i++) bytes[i] = (i * 13 + (i >>> 18)) & 255
+    const response = await fetch(url + '/file', {
+      method: 'PUT', body: bytes, headers: { 'content-type': 'application/octet-stream' },
+      signal: AbortSignal.timeout(30000),
+    })
+    assert.equal(response.status, 204, await response.text())
+    const file = await fetch(url + '/file', { signal: AbortSignal.timeout(30000) })
+    assert.equal(file.status, 200)
+    assert.ok(bytes.equals(Buffer.from(await file.arrayBuffer())), 'R2 round trip of ' + size + ' bytes')
+  }
+  await request('/file', 204, 'DELETE')
+  await request('/file', 404)
+  console.log('R2 empty, single and multipart round trips passed')
+
+  await request('/rollback', 204, 'POST')
+  assert.deepEqual(JSON.parse(await request('/jobs')), [])
+  await request('/cdn-cgi/local/scheduled?cron=0+3+*+*+*')
+  const jobs = [{ id: 'retry', text: 'again' }, { id: 'once', text: "Ada's λ" }]
+  await Promise.all(jobs.map(job => request('/jobs', 204, 'POST', job)))
+  const until = Date.now() + 15000
+  while (true) {
+    const rows = JSON.parse(await request('/jobs'))
+    if (rows.some(row => row.attempts === 2) && rows.length === 3) {
+      assert.deepEqual(rows, [
+        { id: 'cron', attempts: 1, text: null },
+        { id: 'once', attempts: 1, text: "Ada's λ" },
+        { id: 'retry', attempts: 2, text: 'again' },
+      ])
+      break
+    }
+    assert.ok(Date.now() < until, 'Missing delivery: ' + JSON.stringify(rows))
+    await sleep(250)
+  }
+  console.log('D1 rollback, scheduled insert and per-message retry passed')
   await request('/fail', 500)
   assert.equal(await request('/hello'), 'Hello')
 })

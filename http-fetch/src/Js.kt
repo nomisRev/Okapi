@@ -26,7 +26,12 @@ private fun bytesOfBinary(binary: String): JsAny =
 private fun binaryOfBytes(bytes: JsAny): String =
     js("(() => { let binary = ''; for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return binary; })()")
 
-/** A `Uint8Array` with these bytes. */
+/** Copy these bytes into a JavaScript Uint8Array for a runtime binding. */
+fun ByteString.toUint8Array(): JsAny = toJs()
+
+/** Read a JavaScript ReadableStream of Uint8Array chunks once, cancelling the reader if collection stops. */
+fun readableChunks(stream: JsAny): Flow<ByteString> = Arriving(stream).chunks
+
 internal fun ByteString.toJs(): JsAny {
     val chars = CharArray(size)
     for (index in 0 until size) chars[index] = (this[index].toInt() and 0xFF).toChar()

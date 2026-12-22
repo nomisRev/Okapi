@@ -9,3 +9,24 @@ GREETING = "Hello"
 [[kv_namespaces]]
 binding = "NOTES"
 id = "local-notes"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "receipt-tests"
+database_id = "local-receipts"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "file-tests"
+
+[[queues.producers]]
+binding = "JOBS"
+queue = "jobs"
+
+[[queues.consumers]]
+queue = "jobs"
+max_batch_timeout = 1
+max_retries = 1
+
+[triggers]
+crons = ["0 3 * * *"]

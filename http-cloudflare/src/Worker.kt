@@ -18,13 +18,38 @@ import kotlinx.coroutines.promise
 /** The default export of a Worker module. Cloudflare supplies all three arguments. */
 external interface Worker : JsAny {
     fun fetch(request: JsAny, env: JsAny, ctx: ExecutionContext): Promise<JsAny?>
+    fun scheduled(trigger: JsAny, env: JsAny, ctx: ExecutionContext): Promise<JsAny?>
+    fun queue(batch: JsAny, env: JsAny, ctx: ExecutionContext): Promise<JsAny?>
 }
 
 external interface ExecutionContext : JsAny {
     fun waitUntil(promise: Promise<JsAny?>)
 }
 
-private fun module(fetch: (JsAny, JsAny, ExecutionContext) -> Promise<JsAny?>): Worker = js("({ fetch })")
+private typealias Event<A> = (A, JsAny, ExecutionContext) -> Promise<JsAny?>
+
+private fun module(fetch: Event<JsAny>, scheduled: Event<Trigger>, queue: Event<Batch>): Worker =
+    js("({ fetch, scheduled, queue })")
+
+private class App(val env: JsAny, val events: WorkerScope, val http: HttpHandler)
+
+private fun invocation(ctx: ExecutionContext): CoroutineScope {
+    // The exchange and waitUntil work share a dispatcher. Cancelling one must not cancel the other.
+    val scope = CoroutineScope(SupervisorJob() + RequestDispatcher() + report)
+    return scope + Invocation(ctx, scope)
+}
+
+private fun event(ctx: ExecutionContext, run: suspend () -> Unit): Promise<JsAny?> =
+    invocation(ctx).promise {
+        keepAlive()
+        try {
+            run()
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            throw e
+        }
+        null
+    }
 
 private class Invocation(val ctx: ExecutionContext, val scope: CoroutineScope) :
     AbstractCoroutineContextElement(Invocation) {
@@ -50,21 +75,25 @@ private val report = CoroutineExceptionHandler { _, error -> error.printStackTra
  * Construct the routes on first use and reuse them while Cloudflare supplies the same bindings.
  * Keep request bodies, in-flight I/O and the execution context out of the shared handler.
  */
-fun <Env : JsAny> workerApp(build: (Env) -> HttpHandler): Worker {
-    var bindings: JsAny? = null
-    var cached: HttpHandler? = null
-    return module { request, env, ctx ->
-        val handler = cached?.takeIf { bindings == env } ?: build(env.unsafeCast()).also {
-            bindings = env
-            cached = it
-        }
-        // The exchange and waitUntil work share a dispatcher. Cancelling one must not cancel the other.
-        val scope = CoroutineScope(SupervisorJob() + RequestDispatcher() + report)
-        fetchHandler(scope + Invocation(ctx, scope)) { incoming ->
-            keepAlive()
-            handler(incoming)
-        }(request)
+fun <Env : JsAny> workerApp(build: WorkerScope.(Env) -> HttpHandler): Worker {
+    var cached: App? = null
+    fun app(env: JsAny): App {
+        cached?.let { if (it.env == env) return it }
+        val events = WorkerScope()
+        return App(env, events, events.build(env.unsafeCast())).also { cached = it }
     }
+
+    return module(
+        fetch = { request, env, ctx ->
+            val handler = app(env).http
+            fetchHandler(invocation(ctx)) { incoming ->
+                keepAlive()
+                handler(incoming)
+            }(request)
+        },
+        scheduled = { trigger, env, ctx -> event(ctx) { app(env).events.scheduled(trigger) } },
+        queue = { batch, env, ctx -> event(ctx) { app(env).events.consume(batch) } },
+    )
 }
 
 // workerd considers a request hung if its only pending work is waiting for another
@@ -80,4 +109,4 @@ private suspend fun keepAlive() {
 }
 
 /** A Worker that needs no bindings. */
-fun workerApp(build: () -> HttpHandler): Worker = workerApp<JsAny> { _ -> build() }
+fun workerApp(build: WorkerScope.() -> HttpHandler): Worker = workerApp<JsAny> { _ -> build() }
