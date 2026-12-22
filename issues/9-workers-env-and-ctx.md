@@ -365,6 +365,27 @@ What follows for any design of a Worker edge:
 None of them lets a request wait for another. `Jwks` of `http-jwt` does, in two places: `tryLock` while old keys are
 read again, and `withLock` while no document was read yet or a `kid` is unknown.
 
+### And how servers read them (sources read on 2026-12-22)
+
+Asked because a server could read the keys once, before it listens, where a Worker cannot: it has no I/O at load.
+
+| | First read | Callers at the same time | Read again |
+|---|---|---|---|
+| Go, `coreos/go-oidc` v3 | Discovery when the provider is made, and its failure is returned. The keys at the first verification. | Share one request: "inflight suppresses parallel execution of updateKeys". | For a `kid` it has not seen. No loop. |
+| Go, `auth0/go-jwt-middleware` | At the first verification. Making the provider does no I/O. | `fetchMu sync.Mutex // Ensures only one fetch per URI at a time` | In the background, started by a request once the keys are past 80% of 15 minutes. |
+| Go, `MicahParks/jwkset` `jwksclient` | `New` "returns after the first fetch of every source". A first fetch that fails "does not stop `New`: it is retried in the background", unless `RequireFirstFetch`. | Share the fetch in flight. | A goroutine for each source, every hour. For an unknown `kid` at most once in five minutes. |
+| Rust, `jwt-authorizer` | Discovery in `build().await`, and its failure is an error. The keys at the first verification. | A `tokio::sync::Mutex` held across the fetch. | On demand, for a key that is not found. No task. |
+| Rust, `axum-jwks` | The constructor awaits the fetch and returns its failure. | No lock: the keys are a map. | Never, as far as its source shows. |
+| Rust, `tower-oauth2-resource-server` | Discovery in `build().await`: "otherwise startup will fail". The keys by a task that `build` starts and does not wait for. | A request never fetches. | That task, every 60 s. A failure is logged. |
+| Spring Security | Deferred to the first request with a token: "Resource Server startup is not coupled to the authorization server's availability." | not shown | "caches in-memory the authorization server's JWK set for 5 minutes" |
+
+axum has nothing of its own, and the `jsonwebtoken` crate reads a key set and does not fetch one. What `MicahParks/keyfunc`
+itself does when it is made could not be read from its source.
+
+Three shapes: read at the first request and let callers share that request (what `Jwks` does), read when the program
+starts, and a task that owns the keys so that no request reads them. Where the read is at the start, a failure either
+stops the start or is put up with, and then a request has to be able to read the document after all.
+
 ## Open questions
 
 1. **Work after the response** (question 2): A, B, C, or a member of a `WorkerApp`'s scope. Simon's doubt about A: the
