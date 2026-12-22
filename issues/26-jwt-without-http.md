@@ -294,6 +294,13 @@ waits for five of them. `retry` is left for a `kid` that is not known and for ol
 are keys to go on with. Not in every case, as the review below found (5): a token of a key that was rotated in has no key to go on
 with, and when the read for it fails it is `UnknownKey` for the whole of `retry`.
 
+Simon, on what holds a read back, after the review: "Bucket is good". So the reads are limited as `JwkProvider` limits them:
+`attempts` reads, 10, can follow each other, and one more is allowed every `retry`. Every read takes one, also the read of keys
+that are old. `retry` holds no read back by itself any more: a token of a key that was rotated in reads the document at once, and
+when that read fails the token is refused with `KeysUnavailable` and not with `UnknownKey`, since the keys could not be asked
+about it. When the bucket is empty nothing is read: without keys the token is refused with the failure of the last read, and with
+keys a `kid` that they do not have is `UnknownKey`. The name `attempts` is mine.
+
 What is `JwkProvider`'s is the first read in a request, and one lock that the callers of a read wait at. What is not, and was here
 before this day:
 
@@ -301,9 +308,9 @@ before this day:
 |---|---|---|---|
 | The lock | Blocks a thread | Suspends, and a caller whose key is known does not wait for a read of old keys | Coroutines |
 | The age of the document | None | `refresh`, an hour | A key that the issuer took out is not believed for longer |
-| Made-up `kid`s | 10 reads, then an exception that Ktor throws on | One read every `retry`, and `UnknownKey` meanwhile | The answer stays a 401 |
+| Made-up `kid`s | 10 reads and one more each minute, then an exception that Ktor throws on | The same reads, then `UnknownKey` without a read | The answer stays a 401 |
 | A read that hangs | No timeout unless one is set | `timeout`, 10 seconds | The callers of that moment wait for it |
-| Reads while no document was ever read | 10, and one more each minute | One after the other, for as long as tokens arrive | No bucket to set. An issuer that is down or an address that is wrong is asked without a pause, and while an issuer hangs each token waits for `timeout` |
+| Reads while no document was ever read | 10, and one more each minute | The same, as `attempts` and `retry`, then `KeysUnavailable` with the failure of the last read | The bucket is `JwkProvider`'s |
 
 Gone with the revert: a way to read the keys at the start, and a start that fails while the issuer is down. `JwkProvider` has
 neither.
@@ -315,13 +322,13 @@ Every read happens in a request, since no coroutine of ours runs between request
 | The read | Who reads | The other callers of that moment |
 |---|---|---|
 | The keys are older than `refresh` | The first caller that notices (`mutex.tryLock()`) | Go on with the keys that are known, without waiting |
-| A `kid` that is not known, at most every `retry` | The first caller that has it (`mutex.withLock`) | Those with such a `kid` wait for that one read |
+| A `kid` that is not known, while the bucket has a read | The first caller that has it (`mutex.withLock`) | Those with such a `kid` wait for that one read |
 | No document was ever read | The same | Wait, and get its answer. The next caller reads again |
 
 The second and third rows are what cannot run on a Worker, where a request cannot wait for what another request started
 ([issue 9](9-workers-env-and-ctx.md)): there each caller would read for itself, as `jose` does on Cloudflare. On a server that costs one
-request to the issuer for each caller of that moment, at a rotation and for each burst of made-up `kid`s once a minute, where the lock
-makes it one. The lock stays, and for a Worker Simon asks to "think of something else": what there is to choose from is under the
+request to the issuer for each caller of that moment, at a rotation and for each made-up `kid` that the bucket lets through, where
+the lock makes it one. The lock stays, and for a Worker Simon asks to "think of something else": what there is to choose from is under the
 open questions of [issue 22](22-http-cloudflare.md), and nothing is built for it.
 
 ### The independent review
@@ -332,11 +339,11 @@ token or a token of another algorithm accepted. Its findings that were not run b
 
 | | Finding | Run here | State |
 |---|---|---|---|
-| 1 | A header or claims that are not JSON are read: `{"alg":"HS256","note":abc}`, `01`, `+1`, `NaN`, `0x10`, `'x'`, a raw newline or U+0001 in a string, `"nbf":1300818000d`. RFC 7515, 10.12: "any JSON inputs not conforming to the JSON-text syntax defined in RFC 7159 MUST be rejected in their entirety". The tree reader of kotlinx.serialization reads a value without quotes whatever `isLenient` says | Yes, the same on all three. Refused already: a name without quotes, a trailing comma, an escape that is none, text after the object, a byte order mark | **Open: how.** See "Still open", 1 |
+| 1 | A header or claims that are not JSON are read: `{"alg":"HS256","note":abc}`, `01`, `+1`, `NaN`, `0x10`, `'x'`, a raw newline or U+0001 in a string, `"nbf":1300818000d`. RFC 7515, 10.12: "any JSON inputs not conforming to the JSON-text syntax defined in RFC 7159 MUST be rejected in their entirety". The tree reader of kotlinx.serialization reads a value without quotes whatever `isLenient` says | Yes, the same on all three. Refused already: a name without quotes, a trailing comma, an escape that is none, text after the object, a byte order mark | **Repaired**: `isJson` checks the grammar of RFC 8259 before kotlinx.serialization reads the text, which has no setting for it. Simon: "we can create a non lenient parser here?" |
 | 2 | A `fetch` that gives up by a timeout of its own threw `TimeoutCancellationException` out of `verify`, in a caller that nobody cancelled | Yes | **Repaired**: a cancellation that is not the caller's is a read that failed. A `Throwable` that is no `Exception`, as a browser has them, too |
-| 3 | Before the first document, every token is a request to the issuer. Of the libraries read only `jwtk` does that; `jwt-authorizer` waits 10 seconds after a failure | Is what the test says | Open, with 5: "Still open", 2 |
-| 4 | A set whose key has no `kid` is read again every `retry` for tokens that name one, though they verify | Yes: 4 requests for 4 tokens, 2 minutes apart | Open: "Still open", 3 |
-| 5 | With keys known, a read that fails is not said to anyone, and a token of a key that was rotated in is `UnknownKey` for `retry` | Read | Open, with 3 |
+| 3 | Before the first document, every token is a request to the issuer. Of the libraries read only `jwtk` does that; `jwt-authorizer` waits 10 seconds after a failure | Is what the test says | **Repaired**: the bucket. Simon: "Bucket is good" |
+| 4 | A set whose key has no `kid` is read again every `retry` for tokens that name one, though they verify | Yes: 4 requests for 4 tokens, 2 minutes apart | **Repaired**: where no key has a `kid`, the `kid` of a token is no reason to read again. A set that has keys of both kinds still reads again for a `kid` that is new. The choice between the two is mine |
+| 5 | With keys known, a read that fails is not said to anyone, and a token of a key that was rotated in is `UnknownKey` for `retry` | Read | **Repaired** with 3: such a token reads at once, and is `KeysUnavailable` when that read failed |
 | 6 | One caller for each refresh waits for the issuer although its key is known | Is what the test says | In issue 8; the libraries that do not wait refresh in the background |
 | 7 | `Jwks(issuer)` wants 200, a JSON media type when one is said, 256 kB at most, and follows no redirect. Rust and Go do not look at the media type; `joken_jwks` wants the same two | Not run | Open: no standard binds a client |
 | 9 | One RSA key verifies two algorithms when `rsa` has two | | "Still open", 5 |
@@ -353,20 +360,11 @@ Corrected by the review in what this issue and issue 8 said: `jsonwebtoken` does
 
 ### Still open
 
-1. **A text that is not JSON** (the review, 1). Three ways: a check of the grammar of RFC 8259 before kotlinx.serialization reads
-   the text, about 45 lines of our own; a check of what was probed only, the values without quotes and the control characters in a
-   string; or a departure that is declared. Not built: the first is a parser of ours next to the one of the platform.
-2. **What holds a read back after one that failed** (the review, 3 and 5), which is one question: without keys the next token asks
-   again and nothing bounds it, and with keys a token of a new key is `UnknownKey` for `retry`. `JwkProvider` has its bucket for
-   both, `jwt-authorizer` 10 seconds.
-3. **A key without a `kid`** (the review, 4): `knows` says that a token with a `kid` is of an unknown key, and `signs` that such a
-   key can have signed it. If `knows` follows `signs`, a set with one such key never reads again for a `kid` that is new.
-4. What a Worker gets in the place of the lock ([issue 22](22-http-cloudflare.md), open question 4). And whether a server gets a
+1. What a Worker gets in the place of the lock ([issue 22](22-http-cloudflare.md), open question 4). And whether a server gets a
    way to read the keys at its start again, as a call of its own next to the lazy read and not as the constructor.
-   And whether the reads without keys get a bound, as the bucket of `JwkProvider` is one: today nothing stops them.
-5. Which of the additions are wanted, now that the targets are there: a key as PEM (`Key.pem(Algorithm.RS256, text)`), reading a
+2. Which of the additions are wanted, now that the targets are there: a key as PEM (`Key.pem(Algorithm.RS256, text)`), reading a
    token without verifying it, and the thumbprint of a key (RFC 7638). The names are mine.
-6. `rsa: Set<Algorithm>` lets one RSA key verify two algorithms when the caller gives two, and RFC 8725, 3.1 says "each key MUST be
+3. `rsa: Set<Algorithm>` lets one RSA key verify two algorithms when the caller gives two, and RFC 8725, 3.1 says "each key MUST be
    used with exactly one algorithm". `rsa: Algorithm = Algorithm.RS256` would hold it.
 4. `Jwks(issuer)` hands the document on as text, so it is parsed twice for each read. The other way is a public constructor of
    `JsonObject`.

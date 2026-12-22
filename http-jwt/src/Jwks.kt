@@ -32,6 +32,7 @@ fun Jwks(
     rsa: Set<Algorithm> = setOf(Algorithm.RS256),
     refresh: Duration = 1.hours,
     retry: Duration = 1.minutes,
+    attempts: Int = 10,
     timeout: Duration = 10.seconds,
     clock: Clock = Clock.System,
 ): Jwks {
@@ -39,5 +40,5 @@ fun Jwks(
     val keySet = json or Format(MediaType("application/jwk-set+json"), Json)
     val fetch: suspend () -> JsonObject = Endpoint(GET, path, ok(keySet<JsonObject>().limit(DOCUMENT_LIMIT))).client(issuer)
     // The client has read the document as JSON, with its limit. `Jwks` takes it as text, and reads it once more.
-    return Jwks(rsa, refresh, retry, timeout, clock) { fetch().toString() }
+    return Jwks(rsa, refresh, retry, attempts, timeout, clock) { fetch().toString() }
 }
