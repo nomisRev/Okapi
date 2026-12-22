@@ -9,6 +9,7 @@ import http.Method.PUT
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.bytestring.decodeToString
 
 // The cases follow the order of the rules of Go's CrossOriginProtection.Check (src/net/http/csrf.go).
 class CrossOriginTest {
@@ -71,5 +72,34 @@ class CrossOriginTest {
         assertEquals(Status.Forbidden, excused.status(request(POST, HeaderName.SecFetchSite to "cross-site", HeaderName.Origin to "https://evil.example.com")))
         assertEquals(Status.Forbidden, excused.status(request(POST, HeaderName.SecFetchSite to "cross-site", path = ["oauth"])))
         assertEquals(3, reached)
+    }
+
+    @Test
+    fun `an empty Sec-Fetch-Site or Origin is as none`() = runTest {
+        assertEquals(Status.Ok, protected.status(request(POST, HeaderName.SecFetchSite to "")))
+        assertEquals(Status.Ok, protected.status(request(POST, HeaderName.SecFetchSite to "", HeaderName.Origin to "https://api.example.com")))
+        assertEquals(Status.Ok, protected.status(request(POST, HeaderName.Origin to "")))
+        assertEquals(Status.Forbidden, protected.status(request(POST, HeaderName.SecFetchSite to "", HeaderName.Origin to "https://evil.example.com")))
+    }
+
+    @Test
+    fun `a refusal says why and is not sniffed`() = runTest {
+        val response = protected(request(POST, HeaderName.SecFetchSite to "cross-site"))
+        assertEquals("nosniff", response.headers[HeaderName.XContentTypeOptions])
+        assertEquals("A cross-origin request, as Sec-Fetch-Site says.", (response.body as Content.Bytes).bytes.decodeToString())
+    }
+
+    @Test
+    fun `an origin that cors lets write is trusted as well or its writes are refused`() = runTest {
+        val app = Origin("https://app.example.com")
+        val write = request(PUT, HeaderName.SecFetchSite to "same-site", HeaderName.Origin to app.toString())
+        // Configured apart, as Go and Django keep them: the preflight passes and the PUT is refused, with cors outside so
+        // that the page can read the refusal.
+        val apart = handler.with(cors(origins = [app], methods = [PUT]), crossOriginProtection())
+        val refused = apart(write)
+        assertEquals(Status.Forbidden, refused.status)
+        assertEquals(app.toString(), refused.headers[HeaderName.AccessControlAllowOrigin])
+        assertEquals(Status.Ok, handler.with(cors(origins = [app], methods = [PUT]), crossOriginProtection(trusted = [app])).status(write))
+        assertEquals(1, reached)
     }
 }

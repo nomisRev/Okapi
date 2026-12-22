@@ -10,13 +10,13 @@ import java.util.concurrent.TimeUnit
  * on macOS, or as `google-chrome`, `chromium` or `chromium-browser` on the `PATH`; without it a test fails, and says so.
  */
 internal object Chrome {
-    /** The lines that the page at [url] wrote, after Chrome ran it. */
-    fun run(url: String): List<String> {
+    /** The lines that the page at [url] wrote, after Chrome ran it with [flags] too. */
+    fun run(url: String, vararg flags: String): List<String> {
         val profile = Files.createTempDirectory("cors-chrome").toFile()
         try {
             val process = ProcessBuilder(
                 chromeBinary(), "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-                "--user-data-dir=${profile.absolutePath}", "--virtual-time-budget=10000", "--dump-dom", url,
+                "--user-data-dir=${profile.absolutePath}", "--virtual-time-budget=10000", "--dump-dom", *flags, url,
             ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
             val dom = process.inputStream.bufferedReader().readText()
             check(process.waitFor(30, TimeUnit.SECONDS)) { "Chrome did not end." }

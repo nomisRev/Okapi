@@ -16,7 +16,7 @@ value class Method(val name: String) {
         require(valid(name)) { "`$name` is not a method: a method is a token (RFC 9110, 9.1)." }
     }
 
-    /** A request of this method asks only to read (RFC 9110, 9.2.1): `GET`, `HEAD`, `OPTIONS`, `TRACE` and `QUERY`. */
+    /** A request of this method asks only to read: `GET`, `HEAD`, `OPTIONS`, `TRACE` (RFC 9110, 9.2.1) and `QUERY` (RFC 10008, 2). */
     val safe: Boolean
         get() = this == GET || this == HEAD || this == OPTIONS || this == TRACE || this == QUERY
 

@@ -29,6 +29,7 @@ object HeaderName {
     const val TransferEncoding: String = "Transfer-Encoding"
     const val Vary: String = "Vary"
     const val WwwAuthenticate: String = "WWW-Authenticate"
+    const val XContentTypeOptions: String = "X-Content-Type-Options"
 
     // Where a browser's request comes from (Fetch Metadata Request Headers, W3C, 2.3).
     const val SecFetchSite: String = "Sec-Fetch-Site"

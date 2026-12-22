@@ -6,9 +6,10 @@
 [`CrossOriginBrowserTest`](../http-netty/test/CrossOriginBrowserTest.kt).
 
 ```kotlin
+val app = Origin("https://app.example.com")
 routes(api).with(
-    crossOriginProtection(trusted = [Origin("https://idp.example.com")], exempt = [callback]),
-    cors(origins = [Origin("https://app.example.com")], methods = [PUT], headers = [HeaderName.Authorization, HeaderName.ContentType]),
+    cors(origins = [app], methods = [PUT], headers = [HeaderName.Authorization, HeaderName.ContentType]),
+    crossOriginProtection(trusted = [app], exempt = [callback]),
 )
 ```
 
@@ -51,4 +52,36 @@ A refused request goes through when its `Origin` is in `trusted`, or when it is 
 - **No token.** Spring Security's default is a token per session (`CsrfFilter`), which needs a session; typed-http has none yet.
   Go's rules need no state, and every current browser sends `Sec-Fetch-Site`. A token can come with sessions, after cookies.
 - **`trusted` is a set of `Origin`**, so only `http` and `https`, as in `cors` (issue 36, "Not built, on purpose").
-- **The order with `cors`**: either. A preflight is an `OPTIONS`, which is safe, so `crossOriginProtection` never refuses one.
+- **`cors` origins are not trusted on their own.** An origin whose pages may write through `cors` is in `trusted` as well, or its
+  `PUT` passes the preflight and is then refused (Chrome sends `same-site` or `cross-site` for it). Go and Django keep the two
+  apart the same way (django-cors-headers, "CSRF Integration": "The way to do that is with its CSRF_TRUSTED_ORIGINS setting").
+  Taking every `cors` origin as trusted would need the two middlewares to know of each other.
+- **`cors` goes outside**, so that a refusal carries its headers and the page can read why; the other way round the page sees
+  only a network error. A preflight is an `OPTIONS`, which is safe, so `crossOriginProtection` never refuses one.
+- **An unknown `Sec-Fetch-Site` value is refused**, as Go, Rails and Echo do, where Fetch Metadata, 2.3, says to ignore it.
+  In docs/standards.md under "Departures".
+- **The refusal says `X-Content-Type-Options: nosniff`**, as Go's `http.Error`, and no `Vary: Sec-Fetch-Site`: it is never
+  the answer to a safe request, so no cache keeps it.
+
+## Plain http
+
+Browsers send `Sec-Fetch-Site` only to a potentially trustworthy URL (Fetch Metadata, 3): `https`, `localhost` and loopback.
+On plain `http` of another host the `Origin` rule decides, and a form of the server's own page under
+`Referrer-Policy: no-referrer` says `Origin: null` (Fetch, 3.2) and is refused, as in Go. `CrossOriginBrowserTest` checks it
+with `--host-resolver-rules`. A proxy that rewrites `Host` makes the same rule refuse the server's own pages, in Go as here.
+
+## Differences from Go
+
+Found by an independent review that sent 3442 requests to Go 1.27.1's `CrossOriginProtection` and to this one on Netty. No
+current browser sends any of them: it never puts a default port in `Host` and always sends an `Origin` in the form of Fetch, 3.2.
+
+| Request | Go | here | Why |
+|---|---|---|---|
+| `TRACE`, `QUERY` | refused | through | safe by RFC 9110, 9.2.1, and RFC 10008, 2 (decided) |
+| `Origin` of a scheme other than http or https, or not an origin (`capacitor://h`, `https://h/path`), with the host of `Host` | through | refused | `Origin` is parsed (`originOrNull`); Go compares the host of `url.Parse` |
+| `Origin` or `Host` with a default port, or in capitals (`HTTPS://H.TEST`, `h.test:80`) | compares the text | compares the parsed origin | `Origin.authority` drops the default port of its own scheme; as `trusted` |
+| HTTP/1.0 without `Host`, `Origin: null` | through | refused | Go compares two empty hosts |
+| HTTP/2 without `:authority` and `host`, or with the two different | uses `:authority` | the engine refuses it | Netty answers 400 or resets the stream |
+
+An empty `Sec-Fetch-Site` or `Origin` is as none, as in Go.
+

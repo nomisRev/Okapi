@@ -10,7 +10,7 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | Behaviour | Standard | Where |
 |---|---|---|
 | A method is any token, and the registry is open | RFC 9110, 9.1 and 5.6.2 | `http/src/Method.kt` |
-| Safe and idempotent methods | RFC 9110, 9.2.1 and 9.2.2 | `http/src/Method.kt` |
+| Safe and idempotent methods; `QUERY` is safe | RFC 9110, 9.2.1 and 9.2.2; RFC 10008, 2 | `http/src/Method.kt` |
 | A `HEAD` is answered by the route of `GET` | RFC 9110, 9.1 | `http/src/Readings.kt` |
 | A status is any number from 100 to 599 | RFC 9110, 15 | `http/src/Status.kt` |
 | 1xx, 204 and 304 have no body | RFC 9110, 6.4.1 | `Status.bodiless` |
@@ -73,7 +73,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 
 | Behaviour | Standard | Where |
 |---|---|---|
-| A request that is not safe goes through when `Sec-Fetch-Site` is `same-origin` or `none`, and is refused with 403 for any other value | Fetch Metadata, 2.3; RFC 9110, 9.2.1 | `crossOriginProtection` in `http/src/CrossOrigin.kt` |
+| A request that is not safe goes through when `Sec-Fetch-Site` is `same-origin` or `none`, and is refused with 403 for any other value (a departure, below) | Fetch Metadata, 2.3; RFC 9110, 9.2.1; RFC 10008, 2 | `crossOriginProtection` in `http/src/CrossOrigin.kt` |
 | Without `Sec-Fetch-Site`, one with no `Origin` or an `Origin` of the request's host and port goes through, and any other is refused with 403: Go's rule, as browsers since 2023 send `Sec-Fetch-Site` | Fetch, 3.2 (when `Origin` is sent) | `crossOriginProtection` in `http/src/CrossOrigin.kt` |
 
 ## Paths and queries (RFC 3986)
@@ -189,6 +189,7 @@ What a standard allows and the library does not do. Each is pinned by a test, so
 |---|---|---|
 | The Netty client sends a body with `GET` or `HEAD` when the caller gives one | RFC 9110, 9.3.1 and 9.3.2: a client SHOULD NOT | There are APIs that ask for one, such as the search of Elasticsearch, and the clients of http4k, Ktor, Spring, Go and .NET can send it. `http-netty/src/Client.kt` |
 | `iso-8859-1` is ISO-8859-1, not windows-1252 | WHATWG Encoding reads it as windows-1252 | As http4s, Spring and Ktor read it. The two differ in 0x80–0x9F only. `http/src/Charset.kt` |
+| A `Sec-Fetch-Site` value that the standard does not define refuses a request that is not safe | Fetch Metadata, 2.3: a server SHOULD ignore an invalid value | As Go's `CrossOriginProtection` and Rails refuse it: an unknown value is not proof of the same origin. `http/src/CrossOrigin.kt` |
 | A token without `exp` is refused unless `requireExpiry = false` | RFC 7519 makes every claim optional | A token that never expires is rarely meant. `kmp-jwt/src/Jwt.kt` |
 | A token whose `iat` is later than now, by more than the leeway, is refused | RFC 7519, 4.1.6 says what `iat` is and asks for no check | Simon: "iat in future needs to be refused", as go-jose and jwx do (issue 8). `kmp-jwt/src/Jwt.kt` |
 | An Ed25519 key signs as `EdDSA`, and its JWK says that `alg` | RFC 9864, 4.1.2 deprecates `EdDSA`, and 4.4: its replacement, `Ed25519`, "SHOULD be utilized in new deployments" | `jsonwebtoken` of Rust and `golang-jwt` know `EdDSA` and no `Ed25519`, so a token that says the new name is refused by them. Both names are read. `kmp-jwt/src/Keys.kt` |

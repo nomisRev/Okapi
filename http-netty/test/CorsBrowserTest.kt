@@ -34,7 +34,8 @@ class CorsBrowserTest {
             resourceScope {
                 val reached = ConcurrentLinkedQueue<String>()
                 val api: HttpHandler = { request ->
-                    reached += "${request.method.name} /${request.path.joinToString("/")}"
+                    // Chrome may ask for a favicon in time or not; it is no request of the page.
+                    if (request.path != ["favicon.ico"]) reached += "${request.method.name} /${request.path.joinToString("/")}"
                     when (request.path.lastOrNull()) {
                         "self" -> Response(Status.Ok, [HeaderName.ContentType to "text/html"], Content.Bytes(own.encodeToByteString()))
                         "denied" -> Response(Status.Unauthorized, [HeaderName.WwwAuthenticate to "Bearer"], Content.Bytes("no".encodeToByteString()))
