@@ -106,6 +106,15 @@ On the Netty server and client. What Netty does by itself has no row. The tests 
 | The algorithms, and the least sizes of HMAC secrets and RSA keys | RFC 7518, 3.2 and 3.3; RFC 8037 | `http-jwt/src/Keys.kt` |
 | A key of a JWKS that is of no use is left out | RFC 7517, 5 | `http-jwt/src/Keys.kt` |
 
+## Multipart design experiment
+
+These checks run in the [isolated prototype](../experiments/forms/README.md) only.
+
+| Behaviour | Standard | Where |
+|---|---|---|
+| Files under the same name arrive as separate sections in order | RFC 7578, 4.3 and 5.2 | `experiments/forms/Sections.kt`, `experiments/forms/Counts.kt` |
+| Both a list of files and repeated streamed files describe an array of binary items under one property | [OpenAPI 3.2, 4.15.4.5](https://spec.openapis.org/oas/v3.2.0.html#example-multipart-form-with-multiple-files) | `experiments/forms/Counts.kt` |
+
 ## Limitations
 
 What a standard allows and the library does not do. Each is pinned by a test, so a change to it is a decision.

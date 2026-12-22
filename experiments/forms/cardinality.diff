@@ -1,0 +1,42 @@
+--- a/http/src/Part.kt
++++ b/http/src/Part.kt
+@@ -111,2 +111,3 @@
+     val fields: List<Doc> = emptyList(),
++    val field: FieldShape? = null,
+ )
+@@ -135,2 +136,3 @@
+     internal var files: Map<String, List<Upload>> = emptyMap()
++    internal var finishMultipart: (suspend () -> Unit)? = null
+
+@@ -241,3 +243,6 @@
+
+-internal fun List<Doc>.notRequired() = map { Doc(it.location, it.name, it.type, false, it.mediaTypes, it.limit, it.streamed) }
++internal fun List<Doc>.notRequired() = map {
++    if (it.field != null) it.withCount(Occurrences.Optional)
++    else Doc(it.location, it.name, it.type, false, it.mediaTypes, it.limit, it.streamed)
++}
+
+@@ -249,3 +254,4 @@
+ ) : Part<A, W> {
+-    override val docs: List<Doc> get() = listOf(Doc(location, name, scalar.type, true))
++    private fun shape(count: Occurrences) = if (location == In.Field) FieldShape(scalar.kind(), count) else null
++    override val docs: List<Doc> get() = listOf(Doc(location, name, scalar.type, true, field = shape(Occurrences.One)))
+
+@@ -278,3 +284,3 @@
+     fun list(): Part<List<A>, W> = PartOf(
+-        listOf(Doc(location, name, "list of ${scalar.type}", false)),
++        listOf(Doc(location, name, "list of ${scalar.type}", false, field = shape(Occurrences.repeated()))),
+         { message ->
+--- a/http/src/Readings.kt
++++ b/http/src/Readings.kt
+@@ -43,3 +43,9 @@
+ internal fun <E, O> Endpoint<*, E, O>.route(operation: Operation = this, handler: suspend Raise<E>.(Incoming) -> O): Route = Route(operation) { request ->
+-    match(request)?.let { message -> answer(request.accept) { handler(message) } }
++    match(request)?.let { message ->
++        answer(request.accept) {
++            val result = handler(message)
++            message.finishMultipart?.invoke()
++            result
++        }
++    }
+ }

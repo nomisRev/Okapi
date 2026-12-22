@@ -10,7 +10,8 @@ import kotlin.uuid.Uuid
 data class Upload(val filename: String?, val mediaType: MediaType?, val bytes: ByteString)
 
 class FileField internal constructor(private val name: String) : Part<Upload, InMultipart> {
-    override val docs = listOf(Doc(In.Field, name, "file", true))
+    private val doc = Doc(In.Field, name, "file", true, field = FieldShape(FieldKind.File, Occurrences.One))
+    override val docs = listOf(doc)
 
     override fun read(message: Incoming): Upload {
         val files = message.files[name].orEmpty()
@@ -21,11 +22,17 @@ class FileField internal constructor(private val name: String) : Part<Upload, In
         message.files = message.files + (name to listOf(value))
     }
 
-    fun list(): Part<List<Upload>, InMultipart> = PartOf(
-        listOf(Doc(In.Field, name, "files", false)),
+    fun optional(): Part<Upload?, InMultipart> = PartOf(
+        listOf(doc.withCount(Occurrences.Optional)),
+        { message -> orElse({ null }) { read(message) } },
+        { value, out -> if (value != null) write(value, out) },
+    )
+
+    fun list(min: Int = 0, max: Int? = null): Part<List<Upload>, InMultipart> = PartOf<List<Upload>, InMultipart>(
+        listOf(doc),
         { it.files[name].orEmpty() },
         { files, out -> out.files = out.files + (name to files) },
-    )
+    ).bounded(Occurrences.repeated(min, max))
 }
 
 // A file on the wire can come before the first text field.
@@ -34,6 +41,12 @@ data class Section(val name: String, val filename: String?, val mediaType: Media
 }
 
 fun multipartStream(): Part<Multipart<Section>, InRequest> = streamSections(emptyList(), { it }, { it })
+
+private inline fun <T> Incoming.readField(read: () -> T): T = try {
+    read()
+} catch (e: Rejected) {
+    throw refused(e.problems)
+}
 
 @OptIn(ExperimentalAtomicApi::class)
 internal fun <A : Any> streamSections(
@@ -46,25 +59,52 @@ internal fun <A : Any> streamSections(
         accepting(input.headers, listOf(MediaType.Multipart.FormData))
         val boundary = boundary(input.headers[CONTENT_TYPE]?.let { MediaType(it) })
         val started = AtomicBoolean(false)
-        val incoming = sections(input, boundary).onStart {
+        var completed = false
+        var failure: Throwable? = null
+        val counts = Counts(fields)
+        val incoming = sections(input, boundary).mapNotNull { section ->
+            input.readField {
+                counts.accept(section.name)
+                decode(section)
+            }
+        }.onCompletion { cause ->
+            if (cause == null) input.readField { counts.finish() }
+        }.onCompletion { cause ->
+            failure = cause
+            completed = true
+        }.onStart {
             check(started.compareAndSet(false, true)) { "Read incoming multipart only once" }
         }
-        Multipart(incoming.mapNotNull { section ->
-            try {
-                decode(section)
-            } catch (e: Rejected) {
-                throw input.refused(e.problems)
-            }
-        })
+        // A handler may ignore the input. Verify the contract before encoding a success.
+        if (fields.isNotEmpty()) input.finishMultipart = {
+            if (!started.load()) incoming.collect()
+            check(completed) { "Finish reading multipart inside the handler" }
+            failure?.let { throw it }
+        }
+        Multipart(incoming)
     },
     { parts, out ->
+        // Preflight known cases without opening a single file. A producer is checked as it sends.
+        val prepared = parts.known?.let { values ->
+            val counts = Counts(fields)
+            values.map { encode(it).also { part -> counts.accept(part.name) } }.also { counts.finish() }
+        }
         val boundary = begin(out)
         out.body = Content(flow {
-            parts.forEachPart { value ->
-                val part = encode(value)
+            suspend fun send(part: Section) {
                 emit(header(boundary, part.name, part.filename, part.mediaType))
                 emitAll(part.bytes)
                 emit(crlf)
+            }
+            if (prepared != null) for (part in prepared) send(part)
+            else {
+                val counts = Counts(fields)
+                parts.forEachPart { value ->
+                    val part = encode(value)
+                    counts.accept(part.name)
+                    send(part)
+                }
+                counts.finish()
             }
             emit(close(boundary))
         })
@@ -111,7 +151,7 @@ internal fun readSections(bytes: ByteString, type: MediaType?, docs: List<Doc>):
     val decoder = Decoder(boundary(type))
     val text = QueryParameters.Builder()
     val files = mutableMapOf<String, MutableList<Upload>>()
-    val names = docs.filter { it.type == "file" || it.type == "files" }.map { it.name }
+    val names = docs.associateBy { it.name }
     var data = ByteStringBuilder()
     lateinit var head: Start
     try {
@@ -120,9 +160,12 @@ internal fun readSections(bytes: ByteString, type: MediaType?, docs: List<Doc>):
             is Data -> data.append(frame.bytes)
             End -> {
                 val value = data.toByteString()
-                if (head.name in names) {
+                if (names[head.name]?.field?.kind == FieldKind.File) {
                     files.getOrPut(head.name) { mutableListOf() }.add(Upload(head.filename, head.type, value))
-                } else if (head.filename == null) text.add(head.name, value.decodeText(head.type?.parameter("charset")))
+                } else if (head.name in names) {
+                    if (head.filename != null) throw Rejected(listOf(Problem(In.Field, head.name, false, "expected text")))
+                    text.add(head.name, value.decodeText(head.type?.parameter("charset")))
+                }
                 data = ByteStringBuilder()
             }
         }

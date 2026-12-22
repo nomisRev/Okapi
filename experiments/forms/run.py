@@ -19,13 +19,15 @@ with tempfile.TemporaryDirectory(prefix="typed-http-forms-") as directory:
         shutil.copytree(repo / name, root / name, ignore=shutil.ignore_patterns("build", ".kotlin"))
     run(root, "patch", "-p1", "-i", str(here / "parts.diff"))
     run(root, "patch", "-p1", "-i", str(here / "sections.diff"))
-    for name in ("Form.kt", "Multipart.kt", "Decoder.kt", "Sections.kt"):
+    run(root, "patch", "-p1", "-i", str(here / "cardinality.diff"))
+    for name in ("Form.kt", "Multipart.kt", "Decoder.kt", "Sections.kt", "Cardinality.kt"):
         shutil.copy2(here / name, root / "http/src")
     (root / "project.yaml").write_text("modules: [http, http-ksp, probe]\n")
     (root / "probe/src").mkdir(parents=True)
     shutil.copy2(here / "probe.yaml", root / "probe/module.yaml")
     shutil.copy2(here / "Main.kt", root / "probe/src")
     shutil.copy2(here / "Typed.kt", root / "probe/src")
+    shutil.copy2(here / "Counts.kt", root / "probe/src")
     run(root, "./kotlin", "build", "-m", "http")
     run(root, "node", str(here / "fixtures.mjs"), "write")
     run(root, "./kotlin", "run", "-m", "probe", "--", directory)

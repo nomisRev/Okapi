@@ -11,14 +11,21 @@ python3 experiments/forms/run.py
 ```
 
 [The runner](run.py) creates a temporary Kotlin project with copies of `http` and `http-ksp`.
-It applies [the location type changes](parts.diff) and [the extra Cases overload](sections.diff)
-only there. It builds the library with [forms](Form.kt), [multipart framing](Multipart.kt) and
+It applies [the location type changes](parts.diff), [the extra Cases overload](sections.diff)
+and [field metadata and completion checks](cardinality.diff) only there.
+It builds the library with [forms](Form.kt), [multipart framing](Multipart.kt) and
 [section codecs](Sections.kt), then runs an in-memory JVM application with KSP.
 It compiles [invalid declarations](Misuse.kt) and checks that every example fails.
 The temporary project is removed when the runner exits.
 
 ## Typed streaming on 2026-12-22
 
+- [Two endpoints for the same wire contract](Counts.kt) compare a record with `Int?` and
+  `List<Upload>` against individual typed events. Both accept one title, an optional integer
+  and one to three files. Both produce the same OpenAPI object schema in the probe.
+- [Occurrence bounds](Cardinality.kt) are checked on both read and write. The tests cover
+  missing and empty values, duplicates, exceeded bounds, an unread request, a swallowed
+  rejection, and the difference between preflight checks and a lazy producer.
 - The patched library compiled on JVM, Wasm and macOS. The JVM client and server used the
   same body alone and inside a generated record with a path capture and a query parameter.
 - Node read the Kotlin client's file, title, integer and second file in order. The handler
@@ -51,6 +58,7 @@ The [decoder](Decoder.kt) is for local fixtures. It accepts a subset of disposit
 buffers, and has no separate limits for streamed headers, sections or total length. It does not
 cover every MIME delimiter suffix, charset convention, escaping ambiguity or boundary collision.
 The bounded writer groups text before files. The temporary field adapter uses a private query builder,
-file maps and display strings for file kinds. The streaming guard covers sequential collection only.
+and file maps. The schema check covers the multipart object only. The streaming guard covers
+sequential collection only.
 Do not use the probe for untrusted traffic. No live engine, browser, resource-use benchmark or FIR
 diagnostic suite ran against this prototype. The design issues list what remains before shipping.

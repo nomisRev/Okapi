@@ -15,9 +15,9 @@ sealed interface UploadPart {
 }
 
 val uploads = multipartStream(Cases.UploadPart(
-    title = Section.text("title"),
-    copies = Section.text("copies", Scalar.int),
-    attachment = Section.file("file"),
+    title = Section.string("title"),
+    copies = Section.int("copies").optional(),
+    attachment = Section.file("file").repeated(min = 1, max = 3),
 ))
 
 val upload = Endpoint(POST, "uploads", ok(text())) { uploads }
@@ -33,9 +33,9 @@ suspend fun checkTyped(dir: File, node: Request, example: Submission) {
     val body = uploadFiles.input.docs.single { it.location == In.Body }
     check(body.streamed && body.fields.map { it.name to it.type } ==
         listOf("title" to "string", "copies" to "integer", "file" to "file"))
-    check(body.fields.none { it.required } && body.fields.last().streamed)
+    check(body.fields.map { it.required } == listOf(true, false, true) && body.fields.last().streamed)
     check(runCatching {
-        Cases.UploadPart(Section.text("x"), Section.text("copies", Scalar.int), Section.file("x"))
+        Cases.UploadPart(Section.string("x"), Section("copies", Scalar.int), Section.file("x"))
     }.exceptionOrNull() is IllegalArgumentException)
 
     fun attachment(file: Upload) = UploadPart.Attachment(FilePart(file.filename, file.mediaType, flowOf(file.bytes)))
@@ -74,7 +74,7 @@ suspend fun checkTyped(dir: File, node: Request, example: Submission) {
 
     fun raw(name: String, text: String) = Section(name, null, null, flowOf(text.encodeToByteString()))
     suspend fun send(vararg sections: Section) = app(transfer.encode(Multipart(*sections)).copy(path = listOf("uploads")))
-    check(send(raw("extra", "ignored"), raw("file", "abc"), raw("copies", "3")).body.decodeToString() == "(null:3)x3")
+    check(send(raw("extra", "ignored"), raw("file", "abc"), raw("copies", "3"), raw("title", "")).body.decodeToString() == "(null:3)x3[]")
     check(send(raw("copies", "many")).status == Status.BadRequest)
     check(send(raw("title", "x".repeat(1_048_577))).status == Status.ContentTooLarge)
 
@@ -86,13 +86,14 @@ suspend fun checkTyped(dir: File, node: Request, example: Submission) {
     }
     val count = upload.client(HttpClient(routes(upload.server { incoming ->
         incoming.fold(0) { total, part ->
-            check(part is UploadPart.Attachment)
+            if (part !is UploadPart.Attachment) return@fold total
             part.file.bytes.fold(total) { n, chunk ->
                 gate.complete(Unit)
                 n + chunk.size
             }
         }.toString()
     })))
-    check(count(Multipart(UploadPart.Attachment(FilePart(null, null, slow)))) == "4099")
+    check(count(Multipart(UploadPart.Attachment(FilePart(null, null, slow)), UploadPart.Title("end"))) == "4099")
     println("Typed multipart passed KSP, path and query, metadata, ordering, scalar errors, file lifetime and incremental reads.")
+    checkCounts()
 }

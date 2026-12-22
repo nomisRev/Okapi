@@ -41,9 +41,9 @@ val id = send(Submission("Report", listOf(Upload("chart.png", MediaType.Image.Pn
 
 The limit is an example, applied to the complete encoded body including headers and delimiters.
 Keep the existing one MiB default for reads. The sender does not get a size guarantee from a read limit.
-Use `Field.file("file")` for exactly one, `.list()` for zero or more in arrival order. Consider
-`.optional()` for zero or one in the implementation. A zero-byte file can be present. Do not equate
-an absent field, a zero-byte named file and the browser's empty filename without an explicit decision.
+Use `Field.file("file")` for exactly one, `.optional()` for zero or one and `.list()` for
+zero or more in arrival order. The probe counts a section with an empty filename as present and
+preserves the empty filename. The application can decide whether to accept it as an upload.
 
 A declared file can have no filename. Use the field declaration to decode it. An explicit file sent
 under a declared text name needs a diagnostic rather than silent conversion to text. Keep original
@@ -65,9 +65,9 @@ sealed interface UploadPart {
 }
 
 val uploads = multipartStream(Cases.UploadPart(
-    title = Section.text("title"),
-    copies = Section.text("copies", Scalar.int),
-    attachment = Section.file("file"),
+    title = Section.string("title"),
+    copies = Section.int("copies").optional(),
+    attachment = Section.file("file").repeated(min = 1, max = 3),
 ))
 
 val upload = Endpoint(POST, "uploads", ok(text())) { uploads }
@@ -115,9 +115,78 @@ val route = upload.server { parts ->
 }
 ```
 
-The example keeps the last title and count. A handler can instead count occurrences and validate
-at the end. A late invalid count can arrive after a file has been written. Stage files when the
-whole request must succeed before publishing them.
+The accumulator starts with a nullable title because a file can arrive first. A successful fold
+guarantees one title and one to three files. The application chooses a default of one copy in
+the initial state. Keeping `copies: Int? = null` preserves the distinction between omission and
+an explicit one. A late error can follow a successful file write. Stage files and publish them
+after the fold succeeds when partial writes are unacceptable.
+
+### One wire contract, two Kotlin shapes
+
+The [comparison](../experiments/forms/Counts.kt) also describes the very same POST as a record.
+Choose one representation for a route. The experiment runs them on separate handlers.
+
+```kotlin
+@Parts
+data class UploadForm(val title: String, val copies: Int?, val files: List<Upload>)
+
+val uploadForm = Endpoint(POST, "uploads", ok(text())) {
+    multipart(Parts.UploadForm(
+        title = Field.string("title"),
+        copies = Field.int("copies").optional(),
+        files = Field.file("file").list(min = 1, max = 3),
+    ))
+}
+```
+
+| Wire occurrences per name | Bounded field | Complete record | Streamed section | Handler sees |
+|---|---|---|---|---|
+| Exactly one | `Field.string("title")` | `String` | `Section.string("title")` | One `Title(String)` |
+| Zero or one | `Field.int("copies").optional()` | `Int?` | `Section.int("copies").optional()` | Zero or one `Copies(Int)` |
+| Zero or more | `Field.file("file").list()` | `List<Upload>` | `Section.file("file").repeated()` | One `Attachment(FilePart)` per file |
+| One to three | `.list(min = 1, max = 3)` | Checked `List<Upload>` | `.repeated(min = 1, max = 3)` | One to three separate attachments |
+
+These are rules for every scalar and file field. The bare declaration means exactly one, as for
+query parameters. Both repetition functions default to `min = 0, max = null` (unbounded). The
+minimum is nonnegative, a finite maximum must be positive and at least the minimum. Equal
+positive bounds express an exact count. `.list(max = 1)` still yields a list. A second cardinality
+modifier fails compilation. Bounds are endpoint values, so invalid ranges fail at construction.
+Use `Section("price", moneyScalar)` for a custom conversion of one value.
+
+An omitted optional field decodes to `null` in the record and produces no callback in the stream.
+The bounded client omits `null` and empty lists. The streaming client emits zero cases for either.
+An empty string or zero-byte file counts once. An empty integer field fails parsing. Repeated
+names preserve duplicates and per-name order. A record also loses the ordering between names.
+There is no wire distinction between an absent list and zero occurrences, so `List<T>?` would
+introduce an ambiguity. An optional list element would need a separate value encoding for null.
+The API supplies neither a sentinel nor a synthetic end-of-stream case. A scalar codec explicitly
+encoding a collection inside one text value is a different contract from repeating the name.
+
+### When counts are checked
+
+Each message gets its own [counters](../experiments/forms/Cardinality.kt). Count declared names
+independently, including files skipped by the handler. Unknown names are drained and ignored by
+both typed readers. The raw reader exposes them. Resource limits also apply to unknown input.
+
+| Point | Result |
+|---|---|
+| Record read or write | Check all fields before calling the handler or sending the request. The Kotlin type alone cannot enforce the bounds on a list. |
+| Stream receives a header | Check the upper bound before decoding or delivering the excess section. The fourth file never reaches storage. |
+| Stream ends normally | After valid closing framing, report all unmet minima together in declaration order. `fold` and `forEachPart` return only after validation. |
+| Handler returns success without reading | Consume and validate the typed stream before encoding the success, discarding file bytes. A caught read failure still prevents success. |
+| Handler raises a domain error, throws or is cancelled | Preserve the original outcome. Do not read another section to check minima. Leave cleanup to the engine. |
+| Client constructs `Multipart(a, b, …)` | Check known cases during `encode`, before opening any file flow. |
+| Client constructs `Multipart(flow { … })` | Check each emitted case before its header and check minima before writing the closing delimiter. Stop the write on failure. Earlier bytes may already have left the process. |
+
+The [route hook](../experiments/forms/cardinality.diff) runs only on successful return. A handler
+that needs validated input before a side effect must finish the fold first. Only the typed streaming
+body installs the hook. An unread raw stream still follows the engine lifecycle.
+
+Report a bad count as a field problem with the wire name, bound and observed count. `missing`
+means the count is zero. A count of one against a minimum of two is insufficient but present.
+The server uses the ordinary `malformed` path or 400. A byte limit remains 413. The client
+raises `Rejected` locally. Truncation, transport errors and cancellation do not masquerade as
+missing fields. Streaming validation can reject a request after some callbacks have run.
 
 ### How the mapping works
 
@@ -136,20 +205,38 @@ the Kotlin shape. All wire names and conversions live in the call. For instance,
 On read the library looks up the codec by name. On write generated code selects the codec with
 an exhaustive `when`. No reflection, handwritten getters or discriminator field. A missing case
 or mismatched codec fails compilation. Duplicate declared names are ambiguous and fail when the
-endpoint is built. Repeated incoming names produce separate values. The probe skips undeclared
+endpoint is built. Allowed repeated names produce separate values. The probe skips undeclared
 names like the bounded form. Use raw sections when the application needs to see every name.
 
 The extra overload is limited to direct data subclasses with one accessible constructor property.
 A multi-property case would need its own codec or a single payload type wrapping those properties.
 Before shipping, check overload diagnostics and generated code size for existing status-only sums.
 
-**What OpenAPI can learn.** The probe checks one streamed body with three nested field docs.
-Each known name may occur zero or more times. Describe the request by wire name, with repeated
-values under each property. The Kotlin sealed type dispatches individual occurrences. Modeling the
-whole body as a choice between title, copies and file would lose requests that contain all three.
-A schema of properties also loses interleaving. State any order requirements separately. The probe
-uses display types. [Issue 4](4-openapi.md) still needs structural schemas and explicit multiplicity
-before generating a document. Handler defaults and checks inside a fold cannot be inferred.
+### OpenAPI
+
+Both representations carry one body doc with a field kind and occurrence bounds per child.
+The [schema test](../experiments/forms/Counts.kt) projects both into the same object under
+`requestBody.content["multipart/form-data"].schema`. The body itself is required. A positive
+minimum puts the wire name in `required`. Optional properties allow omission. Their values keep
+the original type. Repeated fields are arrays with the declared bounds. The empty item schema
+for a file follows [OpenAPI 3.2, 4.15.4.5](https://spec.openapis.org/oas/v3.2.0.html#example-multipart-form-with-multiple-files).
+
+```json
+{
+  "type": "object",
+  "required": ["title", "file"],
+  "properties": {
+    "title": { "type": "string" },
+    "copies": { "type": "integer" },
+    "file": { "type": "array", "items": {}, "minItems": 1, "maxItems": 3 }
+  }
+}
+```
+
+The sealed choice concerns one occurrence. A request can contain all three properties at once.
+The object schema omits interleaving and handler defaults. Keep additional properties open to
+match ignored names. The experiment treats custom scalars as text and projects this fragment only.
+[Issue 4](4-openapi.md) covers the complete document and richer schemas.
 
 ### Sequential access and dynamic names
 
@@ -225,7 +312,7 @@ the common small form a typed record while keeping a sequential path available.
    bounded. Decide limits for header bytes, part count, text sizes, individual files and total bytes
    with concrete workloads. Apply counters even to skipped input. Avoid buffering a whole streamed
    upload or building a queue of unread sections. Add standards rows alongside the shipped code.
-3. Ship the bounded record first if its API is accepted. Verify browser and native client bytes,
+3. Verify both views against the same requests. Check browser and native client bytes,
    Unicode metadata, optional and repeated files, unknown fields, wrong part kind, empty forms,
    truncation and exact limits. Compare a typed client with a plain HTML file input.
 4. Before shipping streaming, test early exit, partial reads, failed storage, cancellation, slow
