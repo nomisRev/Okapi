@@ -1,0 +1,65 @@
+package http.java
+
+import arrow.fx.coroutines.resourceScope
+import http.HttpClient
+import http.HttpHandler
+import http.Response
+import http.Scheme
+import http.Status
+import http.engine.SocketContract
+import http.engine.TestCertificates
+import http.netty.nettyServer
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import kotlin.coroutines.CoroutineContext
+
+/** An [SSLContext] that trusts [TestCertificates.authority]. */
+internal fun trusting(): SSLContext {
+    val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+        load(null, null)
+        setCertificateEntry("ca", CertificateFactory.getInstance("X.509").generateCertificate(TestCertificates.authority.byteInputStream()))
+    }
+    val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
+    return SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }
+}
+
+/** All that an engine does, with the JDK's client against Netty's server, without TLS: HTTP/1.1. */
+class JavaEngineTest : SocketContract() {
+    override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A = resourceScope {
+        val server = nettyServer(handler, host = "127.0.0.1", context = context)
+        block(javaClient("http://127.0.0.1:${server.port}"))
+    }
+
+    override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A = resourceScope {
+        val port = resourceScope { nettyServer({ Response(Status.NoContent) }, host = "127.0.0.1").port }
+        block(javaClient("http://127.0.0.1:$port"))
+    }
+
+    /** The JDK's client hands a response over when its request is all sent. */
+    override fun `a request goes on as its response is read`() = Unit
+
+    /** Over HTTP/1.1 the JDK's client writes a head as US-ASCII: a character above U+007F goes out as `?` (H3 in docs/engines.md). */
+    override fun `a header value of Latin-1 arrives as it was sent`() = Unit
+
+    override val tabsBecomeSpaces = true
+}
+
+/** The same over TLS, where the JDK's client and Netty's server agree on HTTP/2. */
+class JavaHttp2Test : SocketContract() {
+    override val scheme: Scheme = Scheme.Https
+
+    override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A = resourceScope {
+        val server = nettyServer(handler, host = "127.0.0.1", context = context, tls = TestCertificates.localhost)
+        block(javaClient("https://127.0.0.1:${server.port}") { sslContext(trusting()) })
+    }
+
+    override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A = resourceScope {
+        val port = resourceScope { nettyServer({ Response(Status.NoContent) }, host = "127.0.0.1").port }
+        block(javaClient("https://127.0.0.1:$port") { sslContext(trusting()) })
+    }
+
+    /** The JDK's client hands a response over when its request is all sent, over HTTP/2 too. */
+    override fun `a request goes on as its response is read`() = Unit
+}

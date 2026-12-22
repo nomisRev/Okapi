@@ -224,13 +224,19 @@ abstract class EngineContract {
         }
     }
 
+    /** A client that reads a tab in a header value as a space: the JDK's over HTTP/1.1 (H3 in docs/engines.md). */
+    protected open val tabsBecomeSpaces: Boolean = false
+
     @Test
     fun `a response with awkward parts arrives as it was sent`() = live {
         served({ request -> awkwardResponses[request.path.single().toInt()] }) { http ->
             for ((i, sent) in awkwardResponses.withIndex()) {
                 val response = http(Request(GET, ["$i"]))
                 assertEquals(sent.status, response.status, "the status of $sent")
-                sent.headers.forEach { name, value -> assertEquals(listOf(value), response.headers.all(name), "$name of $sent") }
+                sent.headers.forEach { name, value ->
+                    val arrives = if (tabsBecomeSpaces) value.replace('\t', ' ') else value
+                    assertEquals(listOf(arrives), response.headers.all(name), "$name of $sent")
+                }
                 assertEquals(sent.body.toByteString(), response.body.toByteString(), "the body of $sent")
             }
         }
@@ -506,9 +512,11 @@ abstract class EngineContract {
     @Test
     fun `a streamed body is collected once`() = live {
         served({ request ->
+            // A request that arrived with its head may be handed over whole too (B1): a client that writes it in one piece.
+            val whole = request.body !is Content.Stream
             request.body.chunks().collect { }
             val again = runCatching { request.body.chunks().collect { } }.exceptionOrNull()
-            Response(Status.Ok, body = Content(flowOf("${again is IllegalStateException}".encodeToByteString())))
+            Response(Status.Ok, body = Content(flowOf("${whole || again is IllegalStateException}".encodeToByteString())))
         }) { http ->
             http.exchange(Request(POST, ["x"], body = Content(flowOf("a body".encodeToByteString())))) { response ->
                 val streamed = response.body is Content.Stream
@@ -758,7 +766,7 @@ abstract class EngineContract {
     }
 
     @Test
-    fun `a header value of Latin-1 arrives as it was sent`() = live {
+    open fun `a header value of Latin-1 arrives as it was sent`() = live {
         // Each character from U+0080 to U+00FF is one byte on the wire, as every runtime writes and reads it. A body goes
         // with the response: Node's `flushHeaders()` wrote the head as UTF-8, so `é` went out as C3 A9 (H3).
         val sent: Headers = ["X-Latin" to "café ÿ\u00A0x", "X-High" to "\u0080\u009F"]

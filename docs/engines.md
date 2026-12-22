@@ -204,7 +204,8 @@ resourceScope {
 
 **C1. A client engine is a resource too, where it owns connections.** `nettyClient` owns its connections and
 closes them when its scope ends. `fetchClient` owns nothing, because the runtime owns the connections, and so it
-is made without a scope.
+is made without a scope. `javaClient` is either: built from a block, it owns the JDK's client and closes it with its
+scope; given a JDK client, it leaves the closing to whoever made it.
 
 **C2. A call is structured: everything it starts ends before it returns.** Sending the request is a coroutine that
 the response holds: it ends when the request is all sent, or is given up (C3), when the collection of its stream ends before the response does, or
@@ -369,7 +370,9 @@ comma is the engine's: Netty keeps two pairs, and a JavaScript runtime joins the
 runtime writes a character from U+0000 to U+00FF as one byte and reads a byte back as one character. Node's
 `flushHeaders()` writes the head as UTF-8, so `nodeServer` sends it with an empty `Uint8Array` instead. What a runtime
 does with spaces at the ends of a value, a control character or a character above U+00FF is its own:
-`issues/18-header-value-ends-and-non-ascii.md` has what each one does.
+`issues/18-header-value-ends-and-non-ascii.md` has what each one does. The JDK's client over HTTP/1.1 is the exception:
+it writes a head as US-ASCII, so a character above U+007F goes out as `?` (`Http1Request`), and it reads a tab in a
+value as a space (`Http1HeaderParser`). Over HTTP/2 it does neither.
 
 **H4. A header that cannot be sent is refused, and never makes another header.** `Headers` keeps a name and a value as
 they are given, and does not look for a CR, an LF or a NUL. The runtime does, whatever `http` does: a client's call fails

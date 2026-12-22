@@ -12,6 +12,7 @@ modules:
   - http-engine-tests
   - http-fetch
   - http-fetch-live
+  - http-java
   - http-jwt
   - http-ksp
   - http-netty
