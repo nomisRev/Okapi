@@ -30,7 +30,10 @@ object HeaderName {
     const val Vary: String = "Vary"
     const val WwwAuthenticate: String = "WWW-Authenticate"
 
-    // The CORS protocol (Fetch standard, 3.3.3 and 3.3.4).
+    // Where a browser's request comes from (Fetch Metadata Request Headers, W3C, 2.3).
+    const val SecFetchSite: String = "Sec-Fetch-Site"
+
+    // The CORS protocol (Fetch standard, 3.3.2 to 3.3.4).
     const val AccessControlAllowCredentials: String = "Access-Control-Allow-Credentials"
     const val AccessControlAllowHeaders: String = "Access-Control-Allow-Headers"
     const val AccessControlAllowMethods: String = "Access-Control-Allow-Methods"
