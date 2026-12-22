@@ -1,12 +1,12 @@
 # 23. HTTP/2
 
-**The server of Netty is built** (2026-12-21), **and its client** (2026-12-22), with two clients that delegate: `http-java` and `http-okhttp`. Next is
-the Node server. HTTP/3 is later. Simon on 2026-12-21: "super critical".
+**The server of Netty is built** (2026-12-21), **and its client** (2026-12-22), with two clients that delegate: `http-java` and `http-okhttp`,
+**and the Node server** (2026-12-22). HTTP/3 is next. Simon on 2026-12-21: "super critical".
 
 ## Where it stands
 
 `nettyServer` and `nettyClient` speak HTTP/2 with TLS, and without it when `h2c = true`. `javaClient` and `okHttpClient` speak what the JDK's
-client and OkHttp speak, HTTP/2 included. The Node server speaks HTTP/1.1 only. Deno, and `fetch` where its runtime does it, speak HTTP/2 already.
+client and OkHttp speak, HTTP/2 included. `nodeServer` speaks HTTP/2 with TLS, and HTTP/1.1 only without it. Deno, and `fetch` where its runtime does it, speak HTTP/2 already.
 
 ## What others do
 
@@ -205,3 +205,19 @@ What came up on the way, each in its own commit:
   types and not their base. A line over its limit stays an `IllegalArgumentException`: it is internal, and turned into a refusal of the body.
 - **A 304 says no `Content-Length`** (RFC 9110, 8.6 and 15.4.5): the Netty server said `0` for every 304 of a typed endpoint. OkHttp read a body
   after such a 304 over HTTP/1.1, as Ktor's client did until 3.6.3 (KTOR-9936): `upstream-issues/okhttp/README.md`, not filed.
+
+## The Node server (2026-12-22)
+
+Simon: "this sounds to just 'wrap' and follow node defaults which is what we want". With TLS `nodeServer` is a server of `node:http2` with
+`allowHTTP1`, which hands a connection of HTTP/1.1 to `node:http`; `http2 = false` makes it one of `node:https` again. Without TLS it speaks
+HTTP/1.1 only: Node's server of HTTP/2 without TLS takes no other version, so h2c would turn away every client of HTTP/1.1.
+
+- **Node's limits.** Read in Node 22.22's source: under `allowHTTP1` the server tracks slow connections of HTTP/1.1, but takes `headersTimeout`,
+  `requestTimeout` and `connectionsCheckingInterval` from its properties and not from its options, and has no `keepAliveTimeout`, so an idle
+  connection was never closed. `nodeServer` sets them from `options`, and `keepAliveTimeout` to `node:http`'s 5 s. Over HTTP/2 Node has none of
+  them; the idle `timeout` of a session is off, as Node has it. A probe that first seemed to show the limits gone was too short, and set them as options.
+- **What the listener does differently for a stream:** no pseudo-headers among the fields, `:authority` for the host, a body when the `HEADERS`
+  do not end the stream, no `Connection`, and a response that fails after its head resets its stream with `INTERNAL_ERROR`: with `NO_ERROR`, the
+  client took a short body for a whole one. A server that stops closes its sessions with `GOAWAY`.
+- **Tests.** Node's `fetch` speaks HTTP/1.1 only, so the live suite has a `fetch` of its own over `node:http2`, and runs the whole socket contract
+  with it as well, full duplex included. A test holds a client of HTTP/1.1 over TLS to Node's limits: a 408, the close between requests, and its 5 s.

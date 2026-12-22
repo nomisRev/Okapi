@@ -33,9 +33,11 @@ private fun import(module: String): Promise<JsAny?> = js("import(module)")
  * This is the way between the two. The body of the request is read when the handler asks, and what the handler leaves of it is dropped.
  * The body of the response is written when the connection takes it. A connection that ends aborts the signal of the request.
  */
-private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?, options: JsAny?, configure: (JsAny) -> Unit): Promise<JsAny?> = js(
+private fun listen(http: JsAny, h2: Boolean, handler: (JsAny, String?, Int, String?, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?, options: JsAny?, configure: (JsAny) -> Unit): Promise<JsAny?> = js(
     """new Promise((resolve, reject) => {
         const listener = async (req, res) => {
+            // A request of HTTP/2 is a stream of its connection: it says its host in `:authority`, and a `Connection` is not its to say.
+            const v2 = req.httpVersionMajor === 2;
             const controller = new AbortController();
             res.on('close', () => controller.abort());
             // What the handler leaves of the body of a request is dropped, so that the connection can go on. A megabyte of it, and no more.
@@ -58,7 +60,7 @@ private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?, String?)
                 const absolute = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?]*)(.*)$/.exec(target);
                 if (absolute === null) {
                     res.statusCode = 400;
-                    res.setHeader('Connection', 'close');
+                    if (!v2) res.setHeader('Connection', 'close');
                     res.end();
                     return;
                 }
@@ -68,9 +70,11 @@ private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?, String?)
             }
             try {
                 const headers = [];
-                for (let i = 0; i < req.rawHeaders.length; i += 2) headers.push([req.rawHeaders[i], req.rawHeaders[i + 1]]);
-                const bodied = req.method !== 'GET' && req.method !== 'HEAD'
-                    && (req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0);
+                // The pseudo-headers of HTTP/2 are not fields of the request (RFC 9113, 8.3).
+                for (let i = 0; i < req.rawHeaders.length; i += 2) if (!req.rawHeaders[i].startsWith(':')) headers.push([req.rawHeaders[i], req.rawHeaders[i + 1]]);
+                // A request of HTTP/2 has a body when its HEADERS do not end its stream, whatever it says of a length (RFC 9113, 8.1).
+                const bodied = req.method !== 'GET' && req.method !== 'HEAD' && (v2 ? !req.stream.endAfterHeaders
+                    : req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0);
                 const body = !bodied ? undefined : new ReadableStream({
                     start(c) {
                         req.on('data', (chunk) => { req.pause(); c.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)); });
@@ -81,15 +85,17 @@ private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?, String?)
                     pull() { if (!dropping) req.resume(); },
                     cancel() { drop(); },
                 }, { highWaterMark: 0 });
-                const request = new Request('http://' + (authority ?? req.headers.host ?? 'localhost') + target, { method: req.method, headers, signal: controller.signal, body, duplex: 'half' });
+                const named = authority ?? (v2 ? req.authority : undefined);
+                const request = new Request('http://' + (named ?? req.headers.host ?? 'localhost') + target, { method: req.method, headers, signal: controller.signal, body, duplex: 'half' });
                 // Node answers a request of HTTP/1.1 that names no host by itself. One that names two, it lets in with the first.
                 const hosts = headers.filter(([name]) => name.toLowerCase() === 'host');
                 if (hosts.length > 1) throw new TypeError('The request names more than one host');
-                const response = await handler(request, req.socket.remoteAddress ?? null, req.socket.remotePort ?? 0, authority ?? (hosts.length === 1 ? hosts[0][1] : null), scheme);
+                const response = await handler(request, req.socket.remoteAddress ?? null, req.socket.remotePort ?? 0, named ?? (hosts.length === 1 ? hosts[0][1] : null), scheme);
                 res.statusCode = response.status;
                 for (const [name, value] of response.headers) res.appendHeader(name, value);
                 // A response that is written while the server stops says so, and Node closes its connection after it (S2).
-                if (server.stopping) res.setHeader('Connection', 'close');
+                // A connection of HTTP/2 says it with a GOAWAY, when the server begins to stop.
+                if (server.stopping && !v2) res.setHeader('Connection', 'close');
                 if (req.method === 'HEAD' || response.body === null) { res.end(); return; }
                 // The head goes out before the first chunk: a client of events waits for it. Not with `flushHeaders()`:
                 // Node joins the head to the empty string that it sends and writes both as UTF-8, so `é` would go out as
@@ -111,13 +117,36 @@ private fun listen(http: JsAny, handler: (JsAny, String?, Int, String?, String?)
                 res.end();
             } catch (e) {
                 // A response that has begun cannot say that it failed. A connection that ends before the body does says it.
-                if (res.headersSent) res.destroy(); else { res.statusCode = e instanceof TypeError ? 400 : 500; res.end(); }
+                // Over HTTP/2 the stream is reset with INTERNAL_ERROR: one that ends with NO_ERROR would be a response that is whole (RFC 9113, 8.1).
+                if (res.headersSent) { if (v2) res.stream.close(2); else res.destroy(); } else { res.statusCode = e instanceof TypeError ? 400 : 500; res.end(); }
             } finally {
                 drop();
             }
         };
-        // `http` is `node:https` when there is a certificate, and its server takes it first.
-        const server = http.createServer(cert === null ? { ...options } : { ...options, cert, key }, listener);
+        // `http` is `node:https` when there is a certificate, and its server takes it first. It is `node:http2` for both versions over TLS,
+        // and then its server hands a connection of HTTP/1.1 to `node:http`, as `allowHTTP1` says.
+        const server = cert === null ? http.createServer({ ...options }, listener)
+            : h2 ? http.createSecureServer({ allowHTTP1: true, ...options, cert, key }, listener)
+            : http.createServer({ ...options, cert, key }, listener);
+        if (h2) {
+            // Node takes the limits of HTTP/1.1 on such a server from its properties, and not from its options, and it has no keepAliveTimeout:
+            // they are those of `node:http`, and what the options say.
+            const given = options ?? {};
+            server.keepAliveTimeout = given.keepAliveTimeout ?? 5000;
+            for (const name of ['headersTimeout', 'requestTimeout', 'connectionsCheckingInterval']) if (given[name] !== undefined) server[name] = given[name];
+            // The connections, so that they can be closed: a session of HTTP/2, or a socket of HTTP/1.1.
+            server.sessions = new Set();
+            server.on('session', (session) => {
+                server.sessions.add(session);
+                session.on('close', () => server.sessions.delete(session));
+                if (server.stopping) session.close();
+            });
+            server.sockets = new Set();
+            server.on('secureConnection', (socket) => {
+                server.sockets.add(socket);
+                socket.on('close', () => server.sockets.delete(socket));
+            });
+        }
         configure(server);
         server.once('error', reject);
         server.listen(port, host, () => resolve(server));
@@ -145,9 +174,14 @@ private fun portOf(server: JsAny): Int = js("server.address().port")
  * No new connection is taken, and the ones that wait for a request are closed. A response that is written from now on
  * closes its connection. The answer is kept when every connection has closed.
  */
-private fun stopListening(server: JsAny): Promise<JsAny?> = js("new Promise((resolve) => { server.stopping = true; server.close(() => resolve(null)); })")
+private fun stopListening(server: JsAny): Promise<JsAny?> = js(
+    // A session of HTTP/2 is closed with a GOAWAY: the streams that it has go on, and no other is taken (RFC 9113, 6.8).
+    "new Promise((resolve) => { server.stopping = true; for (const session of server.sessions ?? []) session.close(); server.close(() => resolve(null)); })",
+)
 
-private fun closeConnections(server: JsAny): Unit = js("void server.closeAllConnections()")
+private fun closeConnections(server: JsAny): Unit = js(
+    "void (server.sessions ? (server.sessions.forEach((session) => session.destroy()), server.sockets.forEach((socket) => socket.destroy())) : server.closeAllConnections())",
+)
 
 /**
  * Serves [handler] on Node, until the scope ends: the function of [fetchHandler] behind the server of `node:http`.
@@ -157,7 +191,9 @@ private fun closeConnections(server: JsAny): Unit = js("void server.closeAllConn
  *
  * Here [http.connection] knows the peer, and [http.Request.origin] is the host that the request named.
  * The request is still one that the runtime read first: see [fetchHandler] for what that takes away.
- * With [tls] the server is one of `node:https`: it speaks only `https`, as the [Certificate] says it is.
+ * With [tls] the server speaks only `https`, as the [Certificate] says it is, and HTTP/2 with a client that offers it with ALPN, besides
+ * HTTP/1.1: it is one of `node:http2` with `allowHTTP1`, and one of `node:https` with `http2 = false`. Without TLS it speaks HTTP/1.1 only:
+ * Node's server of HTTP/2 without TLS (h2c) speaks nothing else.
  *
  * ### A client that takes long
  *
@@ -170,6 +206,8 @@ private fun closeConnections(server: JsAny): Unit = js("void server.closeAllConn
  * | `keepAliveTimeout`: between two requests | 5 seconds on Node 22; 65 in the alpha of Node 27 | the connection is closed |
  *
  * Node looks every 30 seconds (`connectionsCheckingInterval`), so a 408 can be that much later. It has no limit for a client that does not read its response.
+ * They hold for HTTP/1.1 over TLS too, where Node's server of HTTP/2 hands it to `node:http`: this function gives them to that server as Node reads
+ * them there, from its properties. Over HTTP/2 Node has none of them. Its `timeout` (or `setTimeout`) closes a session without traffic, and is off.
  *
  * For uploads that take longer than 5 minutes, give both: `js("({ requestTimeout: 0, headersTimeout: 60000 })")`.
  * `requestTimeout: 0` alone turns the limit of the head off too.
@@ -178,7 +216,8 @@ private fun closeConnections(server: JsAny): Unit = js("void server.closeAllConn
  * waits for a slow handler, or for the next event of a stream that is quiet. Leave it off, as it is by default.
  *
  * @param port `null` for any port that is free: [Server.port] says which.
- * @param options what `http.createServer` takes, or `https.createServer` with [tls], as Node documents it. Node reads it, and not this library:
+ * @param http2 whether a server with [tls] speaks HTTP/2 too, with a client that offers it.
+ * @param options what `http.createServer` takes, or `http2.createSecureServer` with [tls] (`https.createServer` with `http2 = false`), as Node documents it. Node reads it, and not this library:
  *   a name that Node does not know does nothing, and nobody says so. With [tls] its `cert` and `key` are those of [tls], over yours.
  * @param configure called once with the `http.Server`, before it listens, for what is not an option: `maxConnections`, or an event.
  *   A listener of `request` that is added here is called besides the one of this function, for the same request: it must not answer.
@@ -191,6 +230,7 @@ suspend fun nodeServer(
     context: CoroutineContext = EmptyCoroutineContext,
     grace: Duration = 5.seconds,
     tls: Certificate? = null,
+    http2: Boolean = true,
     options: JsAny? = null,
     configure: (JsAny) -> Unit = {},
 ): Server {
@@ -198,9 +238,10 @@ suspend fun nodeServer(
     val exchanges = SupervisorJob()
     val scope = CoroutineScope(exchanges + context)
     val server = resources.install({
-        val http = import(if (tls != null) "node:https" else "node:http").await()!!
+        val h2 = tls != null && http2
+        val http = import(if (h2) "node:http2" else if (tls != null) "node:https" else "node:http").await()!!
         val listener = { request: JsAny, address: String?, from: Int, authority: String?, said: String? -> named(scope, handler, request, peer(address, from), authority, scheme, said) }
-        listen(http, listener, port?.number ?: 0, host, tls?.chain, tls?.privateKey, options, configure).await()!!
+        listen(http, h2, listener, port?.number ?: 0, host, tls?.chain, tls?.privateKey, options, configure).await()!!
     }) { server, _ ->
         val closed = stopListening(server)
         // Until every connection has closed, each after the response it was in, and every exchange has ended. An exchange

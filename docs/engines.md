@@ -457,8 +457,8 @@ its documentation.
 | A client that takes long | closed after 75 s in which it does nothing (`idleTimeout`); no limit for a head that goes on, unless `headersTimeout` is given (section 8.4) | Node's: `408` after 60 s for a head and after **5 minutes for a whole request, an upload that goes on included**; 5 s between two requests; none for a response that is not read | no limit, and Deno has no option for one: use a proxy | the platform's |
 | Configured with | `bootstrap`, `ssl`, `http2`, `decoder`, `pipeline`: Netty's types | `options` and `configure`: those of `http.createServer`, and the server | `options`: those of `Deno.serve` | the platform's |
 | Client certificates | `ssl = { trustManager(ca).clientAuth(…) }` | `options` with `ca` and `requestCert`, not tested here | no | the platform's |
-| HTTP/2 | with TLS, for a client that offers it (`http2 = null`: not); without TLS with `h2c = true` | no | with TLS, for a client that offers it | the platform's |
-| TLS | `tls = Certificate(…)`, PEM; the origin says `https` | `tls = Certificate(…)`, a server of `node:https`, HTTP/1.1 | `tls = Certificate(…)`; HTTP/2 with a client that offers it, and its origin is read from `:authority` | the platform's |
+| HTTP/2 | with TLS, for a client that offers it (`http2 = null`: not); without TLS with `h2c = true` | with TLS, for a client that offers it (`http2 = false`: not); never without TLS, where Node's server of HTTP/2 speaks nothing else | with TLS, for a client that offers it | the platform's |
+| TLS | `tls = Certificate(…)`, PEM; the origin says `https` | `tls = Certificate(…)`, a server of `node:http2` with `allowHTTP1`, or of `node:https` with `http2 = false`; its origin is read from `:authority` | `tls = Certificate(…)`; HTTP/2 with a client that offers it, and its origin is read from `:authority` | the platform's |
 
 ### 8.2 Clients
 
@@ -649,7 +649,7 @@ Node and Deno through `http-fetch-live`.
 
 - A limit on the Netty client's pool, and a retry of a request that was sent on a connection the server had just
   closed.
-- HTTP/2 in the Netty client and the Node server, and HTTP/3 (issue 23).
+- HTTP/3 (issue 23).
 - `ctx.waitUntil` and the other lifecycle hooks of a Workers-style platform.
 - A native engine, and the Kronos engine.
 - Reading `Forwarded` and `X-Forwarded-*` as a middleware (R2).

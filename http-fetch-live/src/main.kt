@@ -9,6 +9,7 @@ import http.HttpHandler
 import http.Method.GET
 import http.Request
 import http.Response
+import http.Scheme
 import http.Status
 import http.engine.EndpointsContract
 import http.engine.SocketContract
@@ -92,6 +93,103 @@ private class Tls : TlsContract() {
                 trustOnNode(null)
             }
         }
+}
+
+/**
+ * A `fetch` over `node:http2`, for the tests: Node's own speaks HTTP/1.1 only. One session to [origin], which trusts the CA of the tests;
+ * it fails a request when the server does not speak HTTP/2. It is full duplex: the response is handed over while the request is sent.
+ */
+private fun http2Fetch(origin: String, ca: String): JsAny = js(
+    """(() => {
+        const http2 = process.getBuiltinModule('node:http2');
+        // A session for each origin: a request can say where it goes.
+        const sessions = new Map();
+        const connected = (to) => {
+            let session = sessions.get(to);
+            if (session === undefined || session.closed || session.destroyed) {
+                session = http2.connect(to, { ca });
+                session.on('error', () => {});
+                sessions.set(to, session);
+            }
+            return session;
+        };
+        const fetch = (url, init) => new Promise((resolve, reject) => {
+            const target = new URL(url);
+            const headers = { ':method': init.method, ':path': target.pathname + target.search, ':authority': target.host };
+            const given = Array.isArray(init.headers) ? init.headers : [...new Headers(init.headers)];
+            for (const [name, value] of given) {
+                const key = name.toLowerCase();
+                headers[key] = headers[key] === undefined ? value : [].concat(headers[key], value);
+            }
+            const body = init.body ?? null;
+            let stream;
+            try { stream = connected(target.origin).request(headers, { endStream: body === null }); } catch (e) { reject(new TypeError(e.message)); return; }
+            let answered = false;
+            const abort = () => { stream.close(http2.constants.NGHTTP2_CANCEL); if (!answered) reject(new DOMException('aborted', 'AbortError')); };
+            if (init.signal) { if (init.signal.aborted) { abort(); return; } init.signal.addEventListener('abort', abort); }
+            stream.on('error', (e) => { if (!answered) reject(new TypeError(e.message)); });
+            stream.on('close', () => { if (!answered) reject(new TypeError('The stream closed before its response: ' + stream.rstCode)); });
+            if (body instanceof Uint8Array) stream.end(body);
+            else if (body !== null) (async () => {
+                const reader = body.getReader();
+                try {
+                    for (;;) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        if (!stream.write(value)) await new Promise((drained) => stream.once('drain', drained));
+                    }
+                    stream.end();
+                } catch (e) { stream.close(http2.constants.NGHTTP2_CANCEL); }
+            })();
+            stream.on('response', (fields) => {
+                answered = true;
+                const status = fields[':status'];
+                const pairs = [];
+                for (const [name, value] of Object.entries(fields)) if (!name.startsWith(':')) for (const one of [].concat(value)) pairs.push([name, String(one)]);
+                const none = init.method === 'HEAD' || status === 204 || status === 205 || status === 304;
+                const readable = none ? null : new ReadableStream({
+                    start(c) {
+                        let left = false;
+                        stream.on('data', (chunk) => { if (left) return; stream.pause(); c.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)); });
+                        // Whole only when the stream closes without an error: Node ends a stream that is reset too.
+                        stream.on('close', () => {
+                            if (left) return;
+                            try { if (stream.rstCode === 0) c.close(); else c.error(new TypeError('The stream was reset: ' + stream.rstCode)); } catch (e) { }
+                        });
+                        stream.pause();
+                        this.leave = () => { left = true; stream.close(http2.constants.NGHTTP2_CANCEL); };
+                    },
+                    pull() { stream.resume(); },
+                    cancel() { this.leave(); },
+                }, { highWaterMark: 0 });
+                if (none) stream.resume();
+                resolve(new Response(readable, { status, headers: pairs }));
+            });
+        });
+        return { fetch, close: () => { for (const session of sessions.values()) session.close(); } };
+    })()""",
+)
+
+private fun closeFetch(fetch: JsAny): Unit = js("fetch.close()")
+
+/** All that an engine does, with Node's server over HTTP/2: TLS, a client that offers only `h2`, and a server that offers `http/1.1` too. */
+private class Http2 : SocketContract() {
+    override val scheme: Scheme = Scheme.Https
+    override val methods = super.methods.filter { knownToNode(it.name) }
+
+    override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A = resourceScope {
+        val server = nodeServer(handler, host = "127.0.0.1", context = context, tls = TestCertificates.localhost)
+        val origin = "https://127.0.0.1:${server.port}"
+        val fetch = install({ http2Fetch(origin, TestCertificates.authority) }) { fetch, _ -> closeFetch(fetch) }
+        block(fetchClient(origin, fetch))
+    }
+
+    override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A = resourceScope {
+        val port = resourceScope { nodeServer({ Response(Status.NoContent) }, host = "127.0.0.1", tls = TestCertificates.localhost).port }
+        val origin = "https://127.0.0.1:$port"
+        val fetch = install({ http2Fetch(origin, TestCertificates.authority) }) { fetch, _ -> closeFetch(fetch) }
+        block(fetchClient(origin, fetch))
+    }
 }
 
 private class Endpoints : EndpointsContract() {
@@ -232,11 +330,104 @@ private fun takesTheOptionsOfTheRuntime(): TestResult = runTest {
     }
 }
 
+/**
+ * Writes [text] to a connection of TLS to [port] that offers only HTTP/1.1, and reads until the server closes it. The answer is what was read,
+ * a space, and how many milliseconds after the write the connection closed.
+ */
+private fun rawTls(port: Int, text: String): Promise<JsString> = js(
+    """new Promise((resolve) => {
+        const tls = process.getBuiltinModule('node:tls');
+        let read = '';
+        let wrote = 0;
+        const socket = tls.connect({ host: '127.0.0.1', port, rejectUnauthorized: false, ALPNProtocols: ['http/1.1'] }, () => { socket.write(text); wrote = Date.now(); });
+        socket.on('data', (chunk) => read += chunk);
+        socket.on('close', () => resolve(read + ' ' + (Date.now() - wrote)));
+        socket.on('error', () => {});
+    })""",
+)
+
+private fun idleFor(milliseconds: Int): JsAny = js("({ keepAliveTimeout: milliseconds })")
+
+/**
+ * Node's server of HTTP/2 hands a client of HTTP/1.1 over TLS to `node:http`, and takes its limits from its properties: they are given there, the
+ * one between requests included, which it does not have by itself.
+ */
+private fun holdsAClientOfHttp1OverTlsToTheLimitsOfNode(): TestResult = runTest {
+    withContext(Dispatchers.Default) {
+        resourceScope {
+            val handler: HttpHandler = { Response(Status.Ok, body = Content("ok")) }
+            val slow = nodeServer(handler, host = "127.0.0.1", tls = TestCertificates.localhost, options = impatient()).port.number
+            val half = rawTls(slow, "GET /x HTTP/1.1\r\nHost: x\r\n").await<JsString>().toString()
+            check(half.startsWith("HTTP/1.1 408")) { half }
+            val idle = nodeServer(handler, host = "127.0.0.1", tls = TestCertificates.localhost, options = idleFor(300)).port.number
+            val after = rawTls(idle, "GET /x HTTP/1.1\r\nHost: x\r\n\r\n").await<JsString>().toString()
+            check(after.startsWith("HTTP/1.1 200") && after.substringAfterLast(' ').toInt() < 3000) { after }
+            var kept: JsAny? = null
+            nodeServer(handler, host = "127.0.0.1", tls = TestCertificates.localhost, configure = { kept = it })
+            check(keepAliveOf(kept!!) == 5000) { "${keepAliveOf(kept!!)}" }
+        }
+    }
+}
+
+private fun keepAliveOf(server: JsAny): Int = js("server.keepAliveTimeout")
+
 /** There is no page here, so a client without an origin has none. */
 private fun refusesWithoutAnOrigin(): TestResult = runTest {
     val refused = runCatching { fetchClient()(Request(GET, listOf("x"))) }.exceptionOrNull()
     check(refused is IllegalArgumentException && "origin" in refused.message!!) { "$refused" }
 }
+
+/** The tests of [SocketContract] with [e], each named with [prefix]. */
+private fun contract(e: SocketContract, prefix: String): List<Pair<String, () -> TestResult>> = listOf(
+        "a request arrives as it was sent" to e::`a request arrives as it was sent`,
+        "a request with awkward parts arrives as it was sent" to e::`a request with awkward parts arrives as it was sent`,
+        "a response arrives as it was sent" to e::`a response arrives as it was sent`,
+        "a response with awkward parts arrives as it was sent" to e::`a response with awkward parts arrives as it was sent`,
+        "every method arrives and a response to HEAD has no body" to e::`every method arrives and a response to HEAD has no body`,
+        "a body of megabytes arrives whole in both directions" to e::`a body of megabytes arrives whole in both directions`,
+        "a stream arrives in its order in both directions" to e::`a stream arrives in its order in both directions`,
+        "a body arrives whole however it is cut in both directions" to e::`a body arrives whole however it is cut in both directions`,
+        "a stream is sent as it is produced" to e::`a stream is sent as it is produced`,
+        "a reader that waits holds the writer back" to e::`a reader that waits holds the writer back`,
+        "a client that goes away cancels the handler" to e::`a client that goes away cancels the handler`,
+        "a client that goes away while its body is unread cancels the handler" to e::`a client that goes away while its body is unread cancels the handler`,
+        "a stream of a response that is not as long as it says ends the response" to e::`a stream of a response that is not as long as it says ends the response`,
+        "a stream of a request that is not as long as it says fails the call" to e::`a stream of a request that is not as long as it says fails the call`,
+        "an empty body on a GET or a HEAD is no body" to e::`an empty body on a GET or a HEAD is no body`,
+        "a response of 205 has no content whatever the handler answered" to e::`a response of 205 has no content whatever the handler answered`,
+        "a handler that answers 1xx is answered with 500" to e::`a handler that answers 1xx is answered with 500`,
+        "a request body that is collected after its response was sent fails" to e::`a request body that is collected after its response was sent fails`,
+        "a handler runs on the dispatcher in the context of its server" to e::`a handler runs on the dispatcher in the context of its server`,
+        "a context that a handler sets covers its call and not the stream of its response" to e::`a context that a handler sets covers its call and not the stream of its response`,
+        "a handler that times out by itself is answered with 500" to e::`a handler that times out by itself is answered with 500`,
+        "a body of at most 64 KiB whose length is said arrives whole" to e::`a body of at most 64 KiB whose length is said arrives whole`,
+        "a streamed body is collected once" to e::`a streamed body is collected once`,
+        "a response of 204 or 304 has no body whatever the handler answered" to e::`a response of 204 or 304 has no body whatever the handler answered`,
+        "a stream that its reader leaves is stopped" to e::`a stream that its reader leaves is stopped`,
+        "a stream that its block does not read is given back when the block ends" to e::`a stream that its block does not read is given back when the block ends`,
+        "a stream that is carried out of its block is over" to e::`a stream that is carried out of its block is over`,
+        "a block that is cancelled gives its stream back" to e::`a block that is cancelled gives its stream back`,
+        "a response that is asked for whole is read to its end" to e::`a response that is asked for whole is read to its end`,
+        "a streamed response that is let go of is given back at once" to e::`a streamed response that is let go of is given back at once`,
+        "the stream of a response is collected in the coroutine that called the handler" to e::`the stream of a response is collected in the coroutine that called the handler`,
+        "a handler that fails is answered with 500 and the server goes on" to e::`a handler that fails is answered with 500 and the server goes on`,
+        "a stream that fails ends the response and the client is told" to e::`a stream that fails ends the response and the client is told`,
+        "the headers of the framing are the engine's" to e::`the headers of the framing are the engine's`,
+        "a header that is sent twice arrives with both of its values" to e::`a header that is sent twice arrives with both of its values`,
+        "a CR or an LF or a NUL in a header never makes another header" to e::`a CR or an LF or a NUL in a header never makes another header`,
+        "a header value of Latin-1 arrives as it was sent" to e::`a header value of Latin-1 arrives as it was sent`,
+        "requests at the same time are each answered" to e::`requests at the same time are each answered`,
+        "a handler is told where its request was sent" to e::`a handler is told where its request was sent`,
+        "a handler can ask who is calling" to e::`a handler can ask who is calling`,
+        "a request that says where it goes is sent there and not where its client was told" to e::`a request that says where it goes is sent there and not where its client was told`,
+        "a connection is used again for a request after the one it was opened for" to e::`a connection is used again for a request after the one it was opened for`,
+        "nobody who listens is a connection that failed" to e::`nobody who listens is a connection that failed`,
+        "a request that is sent slowly is echoed whole" to e::`a request that is sent slowly is echoed whole`,
+        "a request goes on as its response is read" to e::`a request goes on as its response is read`,
+        "a request whose stream fails before its response fails the call with its exception" to e::`a request whose stream fails before its response fails the call with its exception`,
+        "a request whose stream fails after its response began fails the response with its exception" to e::`a request whose stream fails after its response began fails the response with its exception`,
+        "the stream of a request is read in the context of its call" to e::`the stream of a request is read in the context of its call`,
+).map { (name, test) -> prefix + name to test }
 
 @OptIn(DelicateCoroutinesApi::class)
 fun main() {
@@ -244,57 +435,13 @@ fun main() {
     val endpoints = Endpoints()
     val tls = Tls()
     val tests: List<Pair<String, () -> TestResult>> = listOf(
-        "a request arrives as it was sent" to engine::`a request arrives as it was sent`,
-        "a request with awkward parts arrives as it was sent" to engine::`a request with awkward parts arrives as it was sent`,
-        "a response arrives as it was sent" to engine::`a response arrives as it was sent`,
-        "a response with awkward parts arrives as it was sent" to engine::`a response with awkward parts arrives as it was sent`,
-        "every method arrives and a response to HEAD has no body" to engine::`every method arrives and a response to HEAD has no body`,
-        "a body of megabytes arrives whole in both directions" to engine::`a body of megabytes arrives whole in both directions`,
-        "a stream arrives in its order in both directions" to engine::`a stream arrives in its order in both directions`,
-        "a body arrives whole however it is cut in both directions" to engine::`a body arrives whole however it is cut in both directions`,
-        "a stream is sent as it is produced" to engine::`a stream is sent as it is produced`,
-        "a reader that waits holds the writer back" to engine::`a reader that waits holds the writer back`,
-        "a client that goes away cancels the handler" to engine::`a client that goes away cancels the handler`,
-        "a client that goes away while its body is unread cancels the handler" to engine::`a client that goes away while its body is unread cancels the handler`,
-        "a stream of a response that is not as long as it says ends the response" to engine::`a stream of a response that is not as long as it says ends the response`,
-        "a stream of a request that is not as long as it says fails the call" to engine::`a stream of a request that is not as long as it says fails the call`,
-        "an empty body on a GET or a HEAD is no body" to engine::`an empty body on a GET or a HEAD is no body`,
-        "a response of 205 has no content whatever the handler answered" to engine::`a response of 205 has no content whatever the handler answered`,
-        "a handler that answers 1xx is answered with 500" to engine::`a handler that answers 1xx is answered with 500`,
-        "a request body that is collected after its response was sent fails" to engine::`a request body that is collected after its response was sent fails`,
-        "a handler runs on the dispatcher in the context of its server" to engine::`a handler runs on the dispatcher in the context of its server`,
-        "a context that a handler sets covers its call and not the stream of its response" to engine::`a context that a handler sets covers its call and not the stream of its response`,
-        "a handler that times out by itself is answered with 500" to engine::`a handler that times out by itself is answered with 500`,
-        "a body of at most 64 KiB whose length is said arrives whole" to engine::`a body of at most 64 KiB whose length is said arrives whole`,
-        "a streamed body is collected once" to engine::`a streamed body is collected once`,
-        "a response of 204 or 304 has no body whatever the handler answered" to engine::`a response of 204 or 304 has no body whatever the handler answered`,
-        "a stream that its reader leaves is stopped" to engine::`a stream that its reader leaves is stopped`,
-        "a stream that its block does not read is given back when the block ends" to engine::`a stream that its block does not read is given back when the block ends`,
-        "a stream that is carried out of its block is over" to engine::`a stream that is carried out of its block is over`,
-        "a block that is cancelled gives its stream back" to engine::`a block that is cancelled gives its stream back`,
-        "a response that is asked for whole is read to its end" to engine::`a response that is asked for whole is read to its end`,
-        "a streamed response that is let go of is given back at once" to engine::`a streamed response that is let go of is given back at once`,
-        "the stream of a response is collected in the coroutine that called the handler" to engine::`the stream of a response is collected in the coroutine that called the handler`,
-        "a handler that fails is answered with 500 and the server goes on" to engine::`a handler that fails is answered with 500 and the server goes on`,
-        "a stream that fails ends the response and the client is told" to engine::`a stream that fails ends the response and the client is told`,
-        "the headers of the framing are the engine's" to engine::`the headers of the framing are the engine's`,
-        "a header that is sent twice arrives with both of its values" to engine::`a header that is sent twice arrives with both of its values`,
-        "a CR or an LF or a NUL in a header never makes another header" to engine::`a CR or an LF or a NUL in a header never makes another header`,
-        "a header value of Latin-1 arrives as it was sent" to engine::`a header value of Latin-1 arrives as it was sent`,
-        "requests at the same time are each answered" to engine::`requests at the same time are each answered`,
-        "a handler is told where its request was sent" to engine::`a handler is told where its request was sent`,
-        "a handler can ask who is calling" to engine::`a handler can ask who is calling`,
-        "a request that says where it goes is sent there and not where its client was told" to engine::`a request that says where it goes is sent there and not where its client was told`,
-        "a connection is used again for a request after the one it was opened for" to engine::`a connection is used again for a request after the one it was opened for`,
-        "nobody who listens is a connection that failed" to engine::`nobody who listens is a connection that failed`,
-        "a request that is sent slowly is echoed whole" to engine::`a request that is sent slowly is echoed whole`,
-        "a request goes on as its response is read" to engine::`a request goes on as its response is read`,
-        "a request whose stream fails before its response fails the call with its exception" to engine::`a request whose stream fails before its response fails the call with its exception`,
-        "a request whose stream fails after its response began fails the response with its exception" to engine::`a request whose stream fails after its response began fails the response with its exception`,
+        *contract(engine, "").toTypedArray(),
+        *(if (deno) emptyArray() else contract(Http2(), "over HTTP/2: ").toTypedArray()),
         "a client that was given no origin refuses a request that does not say where it goes" to ::refusesWithoutAnOrigin,
         "a target in the absolute form is read with its own host and any other that is not a path is refused" to ::readsTheAbsoluteFormAndRefusesOtherTargets,
         "a request that arrives while the server stops is answered or not taken" to ::givesGraceToARequestThatArrivesWhileStopping,
         "the options of the runtime reach it" to ::takesTheOptionsOfTheRuntime,
+        *(if (deno) emptyArray() else arrayOf("a client of HTTP/1.1 over TLS is held to the limits of Node" to ::holdsAClientOfHttp1OverTlsToTheLimitsOfNode)),
         "the client of the server of a function is that function" to endpoints::`the client of the server of a function is that function`,
         "a query and a header that is a list arrive as they were given" to endpoints::`a query and a header that is a list arrive as they were given`,
         "a HEAD is answered by the route of a GET without a body and a DELETE by 405" to endpoints::`a HEAD is answered by the route of a GET without a body and a DELETE by 405`,
