@@ -27,7 +27,7 @@ metadata:
   - A `given` endpoint has no call with the client in the context.
   - The context parameter of an engine is named `resources`, and a scope that is not the nearest is named with `context(outer) { nettyClient(url) }`.
   - The checker also refuses `client(http)` for a response with a stream inside another type. He agreed to the check for the call; this one is from `PLAN.md`.
-- **`kmp-jwt`** (2026-12-22, issue 26): the name `JwksOrThrow` and its `IllegalStateException`; `algorithms` after `type` in `Jwt.verifier`; `Jwks(issuer)` handing the document on as text; tvOS and watchOS left out of the platforms; `KeysUnavailable` still a `JwtProblem`; no way in for a `Jwks` that starts without keys; `rsa: Set<Algorithm>` left as it is.
+- **`kmp-jwt`** (2026-12-22, issue 26): `algorithms` after `type` in `Jwt.verifier`; `Jwks(issuer)` handing the document on as text; tvOS and watchOS left out of the platforms; `rsa: Set<Algorithm>` left as it is; and where `Jwks` is not `JwkProvider` though he said "model it after JwkProvider": the document gets old after `refresh`, a made-up `kid` costs one read every `retry` and no exception, a read has a `timeout`, a caller whose key is known does not wait.
 - **Not answered by him**: my claim that the slot of a secured endpoint is told apart by who gives it and who takes it (a client once, a server before the handler), not by what it holds.
 
 **Why:** he decides the design, and a choice of mine passed off as his would skip that.

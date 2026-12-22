@@ -87,7 +87,7 @@ class RequestDispatcher : CoroutineDispatcher() {
 }
 ```
 
-- `Jwks` in `http-jwt` guards its fetch of the keys with a shared `Mutex`, so it should fail the same way when requests meet there. **Not tested.**
+- `Jwks` in `kmp-jwt` guards its fetch of the keys with a shared `Mutex`, so it should fail the same way when requests meet there. **Not tested.**
 - The fix belongs in `http-fetch`, since `fetchHandler` has the problem without this module too.
 - Not tested: the request that started the shared work ends or is cancelled before the work is done. The work was its I/O, so the
   others may then fail or hang.
@@ -316,7 +316,18 @@ The module needs these, which are `private` or `internal` today. The patch makes
 1. A deployment to Cloudflare itself. Everything here is workerd on a laptop: one location, and local copies of KV, D1, R2 and the queue.
 2. Does `env` become another object when only a binding or a secret changes?
 3. The request that started shared work ends first (see "Fix first").
-4. `Jwks` of `http-jwt` in a Worker, with many requests at once.
+4. `Jwks` of `kmp-jwt` in a Worker, with many requests at once. Simon on 2026-12-22, when the lock was kept for servers
+   ([issue 26](26-jwt-without-http.md)): "think of something else for Cloudflare (& co)". What there is to choose from, none of it
+   run:
+   - **The cache of Cloudflare holds the document.** A `fetch` with `cf: { cacheTtl: 3600 }` "forces Cloudflare to cache the
+     response for this request, regardless of what headers are seen on the response" (Workers documentation, Request, read on
+     2026-12-22). Each request then reads the document for itself and the data center answers most of them, so nothing of ours is
+     shared and nothing waits. The pages do not say that requests that miss at the same moment become one request, nor that it
+     holds for a host outside the zone of the Worker. The cache is of one data center. `fetchClient` has no way to give `cf` yet.
+   - **The isolate keeps the keys, and not the read that is under way**, as `jose` does there. A request that finds no keys, or
+     old ones, reads for itself and writes what it read. Keys in a global are data; what fails is a wait for another request.
+   - **No read in a request.** A Cron Trigger reads the document into KV and a request takes it from there with `Key.jwks(text)`,
+     or the document is a variable of the deployment, for an issuer whose keys change by hand.
 5. A `Boolean` and a `Long` in D1.
 6. A stream of unknown length into R2.
 7. Who writes `worker.mjs`: a page of the documentation, a template, or the toolchain.

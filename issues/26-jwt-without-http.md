@@ -1,8 +1,9 @@
 # 26. A JWT library without HTTP: `kmp-jwt` under `http-jwt`
 
-**Status (2026-12-22): split and built for 14 platforms; the verifier names its algorithms and reads UTF-8 strictly; `Jwks(issuer)`
-reads the keys before it returns and raises when it cannot, and `JwksOrThrow(issuer)` throws.**
-Open: which additions are wanted, and the list under "Still open". See
+**Status (2026-12-22): split and built for 14 platforms; the verifier names its algorithms and reads UTF-8 strictly. `Jwks(issuer)`
+reads the keys in the first request that needs them, behind a `Mutex`, as Auth0's `JwkProvider` does: a read at the start was
+built and taken back the same day.**
+Open: what a Worker gets in the place of the lock, which additions are wanted, and the list under "Still open". See
 [Simon's answers](#simons-answers-and-what-is-built) at the end. The sections before it are the comparison as it was written, before
 anything was moved.
 
@@ -213,10 +214,13 @@ the four additions; `algorithms` on the verifier. His answers, the same day:
   is my choice: the callers that give `issuers` by position still compile.
 - **Bytes that are not UTF-8**, the defect of the table above: repaired on the same principle, without asking.
 - **The first read of the keys:** "I was thinking about making this `suspend`, Jwks(issuer, background). So a user should explicitly do
-  `async { Jwks }` if they want to run it async, that also removes the `background` parameter." Built: see below.
+  `async { Jwks }` if they want to run it async, that also removes the `background` parameter." Built, and taken back the same
+  day for the lazy read of `JwkProvider`: see below.
 - "What?" to the second question and "What additions?" to the fourth: both were asked in one line without code, and are asked again.
 
 ### The first read, as a `suspend` function
+
+**Taken back the same day**, see "Lazy after all" below. This section is what was built, in `9c88b19`.
 
 ```kotlin
 fun main() = serverApp {
@@ -261,8 +265,8 @@ Simon asked how `JwkProvider` does this, and whether `axum-jwks` was reviewed. R
 
 | | Auth0 `JwkProvider`, as Ktor uses it | `axum-jwks` | Here |
 |---|---|---|---|
-| The first read | In the first request with a token: `JwkProviderBuilder(…).build()` does no I/O | In the constructor: `Jwks::from_oidc_url(…).await` | In `Jwks(issuer)` |
-| When it fails | That request: Ktor throws an `IOException` out of the authentication, a 500 unless the application handles it. The next request tries again | `Err(JwksError)`. The example ends the program with `.unwrap()` | Raised, or thrown by `JwksOrThrow` |
+| The first read | In the first request with a token: `JwkProviderBuilder(…).build()` does no I/O | In the constructor: `Jwks::from_oidc_url(…).await` | In the first request with a token: `Jwks(issuer)` reads nothing |
+| When it fails | That request: Ktor throws an `IOException` out of the authentication, a 500 unless the application handles it. The next request tries again | `Err(JwksError)`. The example ends the program with `.unwrap()` | That request and those of the next `retry` are refused with `KeysUnavailable`, which the application answers. Then it is tried again |
 | A later read | Only for a `kid` that is not in the document it has. The document itself never gets old; the cache of 5 keys for 10 hours is refilled from it | **None.** The keys are a `HashMap` that nothing writes to | After `refresh`, and for a `kid` that is new |
 | A rotated key | Found | Refused until the process starts again | Found |
 | A key that the issuer took out | Believed until a `kid` that is not known makes it read again, and then until its cache entry is 10 hours old | Believed until the process starts again | Not believed after `refresh` |
@@ -270,30 +274,51 @@ Simon asked how `JwkProvider` does this, and whether `axum-jwks` was reviewed. R
 | Made-up `kid`s | A bucket of 10 reads that refills with 1 a minute, and then `RateLimitReachedException`, which Ktor throws on as the same `IOException` | No read | One read every `retry`, and `UnknownKey` meanwhile |
 | A read that hangs | No timeout unless `timeouts(connect, read)` is called | What `reqwest` does | `timeout`, 10 seconds |
 
-`axum-jwks` is the first row of what is here and nothing else: it also takes RSA keys only, and a set with a key that has no `kid`
-fails as a whole. `JwkProvider` is the opposite: lazy, with locks that block a thread.
+`axum-jwks` reads once and nothing else: it also takes RSA keys only, and a set with a key that has no `kid` fails as a whole.
+`JwkProvider` is the opposite: lazy, with locks that block a thread. The column "Here" is the tree after the section below.
+
+### Lazy after all, as `JwkProvider`
+
+Simon, after this table: "Okay, maybe we should model it after JwkProvider after all and think of something else for Cloudflare
+(& co). There doesnt' seem to be a 'right' solution to avoid Mutex, or weirdness."
+
+So `Jwks(issuer)` and `Jwks { fetch }` are functions that read nothing again: `9c88b19` is reverted, and `JwksOrThrow` with it. The
+first token that arrives reads the document, the callers of that moment wait for that one read at the `Mutex`, and when it fails
+they are refused with `JwtProblem.KeysUnavailable`, which the application answers as it likes: 503 in `SecuredTest`.
+
+What is `JwkProvider`'s is the first read in a request, and one lock that the callers of a read wait at. What is not, and was here
+before this day:
+
+| | `JwkProvider` | Here | Why |
+|---|---|---|---|
+| The lock | Blocks a thread | Suspends, and a caller whose key is known does not wait for a read of old keys | Coroutines |
+| The age of the document | None | `refresh`, an hour | A key that the issuer took out is not believed for longer |
+| Made-up `kid`s | 10 reads, then an exception that Ktor throws on | One read every `retry`, and `UnknownKey` meanwhile | The answer stays a 401 |
+| A read that hangs | No timeout unless one is set | `timeout`, 10 seconds | The callers of that moment wait for it |
+
+Gone with the revert: a way to read the keys at the start, and a start that fails while the issuer is down. `JwkProvider` has
+neither.
 
 ### What a later read does to the callers of that moment
 
-The reads after the first one happen in a request, as today, since no coroutine of ours runs between requests:
+Every read happens in a request, since no coroutine of ours runs between requests:
 
 | The read | Who reads | The other callers of that moment |
 |---|---|---|
 | The keys are older than `refresh` | The first caller that notices (`mutex.tryLock()`) | Go on with the keys that are known, without waiting |
 | A `kid` that is not known, at most every `retry` | The first caller that has it (`mutex.withLock`) | Those with such a `kid` wait for that one read |
-| No document was ever read | The same | Wait. With a first read at the start, only after that one failed |
+| No document was ever read | The same | Wait |
 
 The second and third rows are what cannot run on a Worker, where a request cannot wait for what another request started
 ([issue 9](9-workers-env-and-ctx.md)): there each caller would read for itself, as `jose` does on Cloudflare. On a server that costs one
 request to the issuer for each caller of that moment, at a rotation and for each burst of made-up `kid`s once a minute, where the lock
-makes it one. So the lock stays for servers, and the Worker edge of [issue 22](22-http-cloudflare.md) asks for a `Jwks` without it.
-That is my reading, and nothing is built for it.
+makes it one. The lock stays, and for a Worker Simon asks to "think of something else": what there is to choose from is under the
+open questions of [issue 22](22-http-cloudflare.md), and nothing is built for it.
 
 ### Still open
 
-1. `JwksOrThrow` is my name for his "orThrow alternative", and `IllegalStateException` my choice of what it throws.
-   `KeysUnavailable` is still a `JwtProblem`, which a verification no longer raises: it could become a type of its own. And whether a
-   `Jwks` that starts without keys gets a way in again, for an API that is to start while its issuer is down.
+1. What a Worker gets in the place of the lock ([issue 22](22-http-cloudflare.md), open question 4). And whether a server gets a
+   way to read the keys at its start again, as a call of its own next to the lazy read and not as the constructor.
 2. Which of the additions are wanted, now that the targets are there: a key as PEM (`Key.pem(Algorithm.RS256, text)`), reading a
    token without verifying it, and the thumbprint of a key (RFC 7638). The names are mine.
 3. `rsa: Set<Algorithm>` lets one RSA key verify two algorithms when the caller gives two, and RFC 8725, 3.1 says "each key MUST be
