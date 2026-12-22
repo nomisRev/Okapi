@@ -1,0 +1,13 @@
+product:
+  type: kmp/lib
+  platforms: [jvm, wasmJs, macosArm64]
+
+dependencies:
+  - io.arrow-kt:arrow-core:2.3.0
+
+test-dependencies:
+  - ../http
+
+settings:
+  kotlin:
+    version: 2.5.0
