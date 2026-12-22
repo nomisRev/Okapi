@@ -1,6 +1,9 @@
 package http.okhttp
 
+import java.util.concurrent.atomic.AtomicBoolean
 import arrow.fx.coroutines.ResourceScope
+import http.LengthMismatch
+import http.StreamConsumed
 import http.ConnectionFailed
 import http.Content
 import http.Headers
@@ -148,7 +151,10 @@ fun okHttpClient(
         val headers = Headers.Builder()
         for ((name, value) in answer.headers) headers.add(name, value)
         val length = answer.body.contentLength().takeIf { it >= 0 }
+        // A stream is collected once (B2 in docs/engines.md).
+        val collected = AtomicBoolean()
         val chunks = flow {
+            if (!collected.compareAndSet(false, true)) throw StreamConsumed()
             answer.use { response ->
                 val source = response.body.source()
                 val buffer = ByteArray(16 * 1024)
@@ -197,26 +203,30 @@ private class Streamed(private val content: Content.Stream, private val duplex: 
     /** Writes the stream to the sink of a duplex request, and closes the sink at its end. A stream that fails cancels [call]. */
     suspend fun write(blocking: CoroutineContext, call: Call, broke: (Throwable) -> Unit) {
         val length = content.length
+        // What fails while OkHttp writes is OkHttp's. What fails otherwise is the stream's, an IOException of its own included.
+        var writing = false
         try {
             val out = sink.await()
             var sent = 0L
             content.chunks.collect { chunk ->
                 sent += chunk.size
-                check(length == null || sent <= length) { "The stream of the request is longer than the $length bytes that it said." }
+                if (length != null && sent > length) throw LengthMismatch("request", length, sent)
                 if (chunk.size > 0) withContext(blocking) {
+                    writing = true
                     out.write(chunk.toByteArray())
                     out.flush()
+                    writing = false
                 }
             }
-            check(length == null || sent == length) { "The stream of the request is $sent bytes, and not the $length that it said." }
+            if (length != null && sent != length) throw LengthMismatch("request", length, sent)
+            writing = true
             withContext(blocking) { out.close() }
         } catch (e: CancellationException) {
             call.cancel()
             throw e
-        } catch (e: IOException) {
-            // OkHttp's: the call fails with it, as the response does.
-            throw e
         } catch (e: Throwable) {
+            // OkHttp's, from a write: the call fails with it, as the response does.
+            if (writing) throw e
             broke(e)
             call.cancel()
             throw e
@@ -229,11 +239,11 @@ private class Streamed(private val content: Content.Stream, private val duplex: 
             var sent = 0L
             content.chunks.collect { chunk ->
                 sent += chunk.size
-                // A length is a promise, which fails the call with an IllegalStateException (B3 in docs/engines.md).
-                check(length == null || sent <= length) { "The stream of the request is longer than the $length bytes that it said." }
+                // A length is a promise, which fails the call with a LengthMismatch (B3 in docs/engines.md).
+                if (length != null && sent > length) throw LengthMismatch("request", length, sent)
                 if (chunk.size > 0) chunks.send(chunk)
             }
-            check(length == null || sent == length) { "The stream of the request is $sent bytes, and not the $length that it said." }
+            if (length != null && sent != length) throw LengthMismatch("request", length, sent)
             chunks.close()
         } catch (e: CancellationException) {
             chunks.cancel(e)

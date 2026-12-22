@@ -1,6 +1,7 @@
 package http.netty
 
 import arrow.fx.coroutines.ResourceScope
+import http.LengthMismatch
 import http.ConnectionFailed
 import http.Content
 import http.HttpClient
@@ -222,7 +223,8 @@ private class Client(
                 again = false
             } catch (e: Throwable) {
                 connection.channel.close()
-                throw if (e is IOException || e is CodecException) ConnectionFailed("The request to $origin failed: ${e.message ?: e}", e) else e
+                // A failure of ours, or of the stream of the request, is not wrapped: only what Netty says of the network.
+                throw if (e is IOException && e !is ConnectionFailed && e !is LengthMismatch || e is CodecException) ConnectionFailed("The request to $origin failed: ${e.message ?: e}", e) else e
             }
         }
     }
@@ -465,12 +467,12 @@ private class ClientConnection(
                     body.chunks.collect { chunk ->
                         if (chunk.size > 0) {
                             written += chunk.size
-                            check(length == null || written <= length) { "The stream of the request is longer than the $length bytes it said." }
+                            if (length != null && written > length) throw LengthMismatch("request", length, written)
                             channel.writeAndFlush(DefaultHttpContent(chunk.asByteBuf())).wrote()
                             exchange.moved = System.nanoTime()
                         }
                     }
-                    check(length == null || written == length) { "The stream of the request ended after $written of the $length bytes it said." }
+                    if (length != null && written != length) throw LengthMismatch("request", length, written)
                     channel.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT).whenSent(exchange).wrote()
                 }
                 else -> {

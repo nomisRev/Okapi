@@ -62,12 +62,6 @@ class Connection(val address: String, val port: Port) : AbstractCoroutineContext
  */
 suspend fun connection(): Connection? = currentCoroutineContext()[Connection]
 
-/**
- * The network failed: nothing listens, the connection was lost, or a response did not arrive whole.
- * A response with a status is never this, whatever the status.
- */
-class ConnectionFailed(message: String, cause: Throwable? = null) : Exception(message, cause)
-
 private val FRAMING: List<String> = ["Content-Length", "Transfer-Encoding", "Connection", "Keep-Alive", "Host"]
 
 /**

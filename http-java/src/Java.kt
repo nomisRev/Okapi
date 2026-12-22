@@ -1,6 +1,10 @@
 package http.java
 
+import kotlinx.coroutines.flow.onStart
+import java.util.concurrent.atomic.AtomicBoolean
 import arrow.fx.coroutines.ResourceScope
+import http.LengthMismatch
+import http.StreamConsumed
 import http.ConnectionFailed
 import http.Content
 import http.Headers
@@ -84,16 +88,16 @@ fun javaClient(client: JavaHttpClient, origin: String? = null, request: HttpRequ
             is Content.Bytes -> if (body.bytes.size == 0) BodyPublishers.noBody() else BodyPublishers.ofByteArray(body.bytes.toByteArray())
             is Content.Stream -> {
                 val length = body.length
-                // A length is a promise, which fails the call with an IllegalStateException (B3 in docs/engines.md). The JDK's client checks it
+                // A length is a promise, which fails the call with a LengthMismatch (B3 in docs/engines.md). The JDK's client checks it
                 // too, with an IOException that would say the network failed.
                 val chunks = flow {
                     var sent = 0L
                     body.chunks.collect { chunk ->
                         sent += chunk.size
-                        check(length == null || sent <= length) { "The stream of the request is longer than the $length bytes that it said." }
+                        if (length != null && sent > length) throw LengthMismatch("request", length, sent)
                         if (chunk.size > 0) emit(ByteBuffer.wrap(chunk.toByteArray()))
                     }
-                    check(length == null || sent == length) { "The stream of the request is $sent bytes, and not the $length that it said." }
+                    if (length != null && sent != length) throw LengthMismatch("request", length, sent)
                     // Read in the caller's context, and not on the JDK's thread that asks for the next chunk: what Unconfined would do.
                 }.catch { broken = it; throw it }.asPublisher(currentCoroutineContext().minusKey(Job))
                 // The JDK's client takes no length of 0 for a publisher.
@@ -110,7 +114,9 @@ fun javaClient(client: JavaHttpClient, origin: String? = null, request: HttpRequ
         val headers = Headers.Builder()
         for ((name, values) in answer.headers().map()) if (!name.startsWith(":")) for (value in values) headers.add(name, value)
         val length = answer.headers().firstValueAsLong("content-length").let { if (it.isPresent) it.asLong else null }
-        val chunks = answer.body().asFlow().map { buffers ->
+        // A stream is collected once (B2 in docs/engines.md): the JDK refuses a second subscriber too, with an IllegalStateException of its own.
+        val collected = AtomicBoolean()
+        val chunks = answer.body().asFlow().onStart { if (!collected.compareAndSet(false, true)) throw StreamConsumed() }.map { buffers ->
             val all = ByteArray(buffers.sumOf { it.remaining() })
             var at = 0
             for (buffer in buffers) buffer.remaining().let { buffer.get(all, at, it); at += it }

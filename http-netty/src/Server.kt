@@ -1,6 +1,8 @@
 package http.netty
 
 import arrow.fx.coroutines.ResourceScope
+import http.LengthMismatch
+import http.StreamOver
 import http.Certificate
 import http.Connection
 import http.Port
@@ -742,14 +744,14 @@ internal class ServerConnection(
             body.chunks.collect { chunk ->
                 if (chunk.size > 0) {
                     written += chunk.size
-                    check(length == null || written <= length) { "The stream of the response is longer than the $length bytes it said." }
+                    if (length != null && written > length) throw LengthMismatch("response", length, written)
                     // The next chunk is asked for when this one is on the connection: a slow client is a slow stream.
                     exchange.writing = true
                     send(chunk).sent()
                     exchange.writing = false
                 }
             }
-            check(length == null || written == length) { "The stream of the response ended after $written of the $length bytes it said." }
+            if (length != null && written != length) throw LengthMismatch("response", length, written)
             exchange.written = true
             channel.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT).sent()
         } else {
@@ -811,7 +813,7 @@ internal class ServerConnection(
         if (over) return
         exchange.answered = true
         moved()
-        exchange.body?.drop(IllegalStateException(ANSWERED))
+        exchange.body?.drop(StreamOver(ANSWERED))
         when {
             // A stream ends by itself when both sides are done.
             stream && exchange.received -> over = true
@@ -868,7 +870,7 @@ internal class ServerConnection(
             // A stream of HTTP/2 ends as the last of its response is sent, and `finished` comes after that.
             val sent = stream && exchange.written
             if (sent) {
-                exchange.body?.drop(IllegalStateException(ANSWERED))
+                exchange.body?.drop(StreamOver(ANSWERED))
             } else {
                 exchange.body?.end(ConnectionFailed("The connection ended before the request did"))
                 exchange.job?.cancel(CancellationException("The client is gone"))

@@ -2,6 +2,8 @@
 
 package http.fetch
 
+import http.LengthMismatch
+import http.StreamOver
 import http.Connection
 import http.ConnectionFailed
 import http.Content
@@ -182,14 +184,14 @@ private class Leaving(val stream: JsAny, private val controller: JsAny, private 
             chunks.collect { chunk ->
                 if (chunk.size > 0) {
                     written += chunk.size
-                    check(length == null || written <= length) { "The stream of the $what is longer than the $length bytes it said." }
+                    if (length != null && written > length) throw LengthMismatch(what, length, written)
                     // The next chunk is made when the reader waits for it: a slow reader is a slow stream.
                     wanted.receive()
                     // A reader that left while this chunk was made wants no more of it.
                     if (!enqueue(controller, chunk.toJs())) throw CancellationException("The reader of the stream left")
                 }
             }
-            check(length == null || written == length) { "The stream of the $what ended after $written of the $length bytes it said." }
+            if (length != null && written != length) throw LengthMismatch(what, length, written)
             close(controller)
         } catch (e: Throwable) {
             // A body that ends before its end is one that failed: its reader is told, and does not take it for a whole one.
@@ -263,9 +265,9 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
                     // One for the exchange: a second collection is refused by it (B2).
                     val arriving = Arriving(ahead)
                     Content.Stream(length, flow {
-                        check(!answered) { over }
+                        if (answered) throw StreamOver(over)
                         try {
-                            arriving.chunks.collect { check(!answered) { over }; emit(it) }
+                            arriving.chunks.collect { if (answered) throw StreamOver(over); emit(it) }
                         } catch (e: ConnectionFailed) {
                             throw gone(e)
                         }

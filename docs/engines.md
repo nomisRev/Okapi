@@ -170,7 +170,7 @@ thread, on the JVM).
 | The handler answers with a 1xx, which is never a final response (RFC 9110, 15.2). | `500`. | An `IllegalStateException`. |
 | The handler answers with a header that its runtime refuses to send: on Netty, a value that starts with a space or a tab, or holds a control character or DEL (H4). | `500`. | The runtime's exception: an `IllegalArgumentException` on Netty. |
 | The stream of the response throws after the head was sent. | A body that ends too soon: the connection is closed, and a client of this library fails with `ConnectionFailed`. The status was sent and cannot be taken back. | The exception. |
-| The stream of the response says a `length` and produces more or fewer bytes. | The same as a stream that throws. | An `IllegalStateException`. |
+| The stream of the response says a `length` and produces more or fewer bytes. | The same as a stream that throws. | A `LengthMismatch`. |
 | Writing to the connection fails. | Nothing: it is gone. | Nothing. The exchange is cancelled (S9). |
 
 **S12. A typed route never reaches S11 for an error that its endpoint declares.** `raise(error)` in a handler is a
@@ -263,7 +263,14 @@ sees a client that went away (S9). The connection is not used again.
 | A request of `GET` or `HEAD` has a body, on `fetch` only: it cannot send one. | `IllegalArgumentException`, before anything is sent |
 | The path has a segment `.` or `..`, on `fetch` only: a URL removes them. | `IllegalArgumentException`, before anything is sent |
 | A header of the request cannot be sent (H4). | `IllegalArgumentException`, before anything is sent |
-| The stream of the request throws, or lies about its `length`. | That exception. The connection is closed. |
+| The stream of the request throws. | That exception. The connection is closed. |
+| The stream of the request lies about its `length`. | `LengthMismatch`. The connection is closed. |
+
+The failures are in two families. An `IOException` (`kotlinx.io.IOException`, which is `java.io.IOException` on the JVM) is
+the network's or the peer's, and the same call can go well when it is made again: `ConnectionFailed` and `LengthMismatch`. An `IllegalStateException` is a mistake in the code that called,
+and the same call fails again: `StreamConsumed` (B2), `StreamOver` (4.4, B6), and the engine's refusals before anything
+is sent. A `LengthMismatch` is not a `ConnectionFailed`: a stream is collected once, so a middleware that retries a
+`ConnectionFailed` cannot send it again.
 
 `ConnectionFailed` is the one failure of a network. A status is never a failure of the engine: `500` is a
 `Response`. The typed client adds its own two on top: `UnexpectedStatus` for a status that the endpoint does not
@@ -302,7 +309,7 @@ every engine, and in memory.
   by throwing or by being cancelled:
   - a stream that nobody began to collect is given up as `discard()` does (B7), so the engine closes its connection;
   - a collection that is still going on, in a coroutine that the block started and did not wait for, is cancelled.
-    Its collector fails with an `IllegalStateException` that says that the block is over;
+    Its collector fails with a `StreamOver` that says that the block is over;
   - a stream that is collected later fails with the same exception, and touches no connection.
 - The same holds for every response that a **middleware** got and did not hand on, as a retry does: it belongs to
   the call, and it is given up when the call ends. A middleware that wants the connection back sooner calls
@@ -335,11 +342,11 @@ otherwise.** Today that is: `Content-Length` says at most 64 KiB (both engines),
 with the head (Netty). Code must not depend on which one it gets: `toByteString()`, `decodeToString()` and every
 typed part read both.
 
-**B2. A streamed body is collected once.** A second collection fails with an `IllegalStateException`. A body that
+**B2. A streamed body is collected once.** A second collection fails with a `StreamConsumed`. A body that
 has to be read twice is read whole first.
 
 **B3. `length` is a promise.** A stream that says a length is sent with `Content-Length`, and the engine checks the
-promise (S11, C4). A stream without one is sent in chunks, or ends where the connection ends for HTTP/1.0.
+promise (S11, C4): one that produces more or fewer bytes fails with a `LengthMismatch`. A stream without one is sent in chunks, or ends where the connection ends for HTTP/1.0.
 
 **B4. Backpressure is end to end.** The producer of a stream is asked for the next chunk when the one before it is
 with the connection, and the connection is read when the collector has nothing left. A reader that waits holds the
@@ -353,7 +360,7 @@ has failed (S11).
 
 **B6. A request body lives as long as its exchange.** What the handler did not read when the response is sent is
 dropped: up to 1 MiB is read and thrown away so that the connection can go on, and past that the connection is
-closed. Collecting the request body after the response was sent fails with an `IllegalStateException`.
+closed. Collecting the request body after the response was sent fails with a `StreamOver`.
 
 **B7. `Content.discard()` gives a body up without reading it.** It begins the collection and leaves it at once, so
 the engine learns that nobody wants the rest. It does not wait for a byte, and a failure of the stream is swallowed.

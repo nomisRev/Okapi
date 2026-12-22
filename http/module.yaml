@@ -9,6 +9,8 @@ dependencies:
   - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0: exported
   # Bytes that do not change: the body of a message.
   - org.jetbrains.kotlinx:kotlinx-io-bytestring:0.9.3: exported
+  # IOException, which is java.io.IOException on the JVM: what a failure of the network or of the peer is.
+  - org.jetbrains.kotlinx:kotlinx-io-core:0.9.3: exported
 
 test-dependencies:
   - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0

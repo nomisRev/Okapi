@@ -86,7 +86,7 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
         coroutineScope {
           val collecting = coroutineContext.job
           mutex.withLock {
-            check(!over) { OVER }
+            if (over) throw StreamOver(OVER)
             stream.begun = true
             stream.collecting = collecting
           }
@@ -96,7 +96,7 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
         if (!over) throw e
         // The call ended under a collector that is not a part of it. That collector was not cancelled: it made a mistake.
         currentCoroutineContext().ensureActive()
-        error(OVER)
+        throw StreamOver(OVER)
       }
     })
     stream.guarded = guarded

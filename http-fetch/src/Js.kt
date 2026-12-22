@@ -2,6 +2,7 @@
 
 package http.fetch
 
+import http.StreamConsumed
 import http.ConnectionFailed
 import http.Headers
 import kotlin.coroutines.cancellation.CancellationException
@@ -160,7 +161,7 @@ internal class Arriving(private val stream: JsAny) {
     private var started = false
 
     val chunks: Flow<ByteString> = flow {
-        check(!started) { "A streamed body is collected once: it is the connection, and not a copy of what came over it." }
+        if (started) throw StreamConsumed()
         started = true
         val reader = readerOf(stream)
         var complete = false

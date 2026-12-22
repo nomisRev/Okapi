@@ -2,6 +2,9 @@ package http.engine
 
 import http.Connection
 import http.ConnectionFailed
+import http.LengthMismatch
+import http.StreamConsumed
+import http.StreamOver
 import http.Content
 import http.Headers
 import http.HttpClient
@@ -399,7 +402,7 @@ abstract class EngineContract {
         }, context = CoroutineExceptionHandler { _, failure -> reported.trySend(failure) }) { http ->
             for (length in ["10", "2"]) {
                 assertFailsWith<ConnectionFailed>(length) { http(Request(GET, [length])) }
-                assertTrue(reported.receive() is IllegalStateException, length)
+                assertTrue(reported.receive() is LengthMismatch, length)
             }
         }
     }
@@ -409,7 +412,7 @@ abstract class EngineContract {
         served({ request -> Response(Status.Ok, body = Content(request.body.toByteString())) }) { http ->
             for (length in [10L, 2L]) {
                 val body = Content(flowOf("abc".encodeToByteString()), length = length)
-                assertFailsWith<IllegalStateException>("$length") { http(Request(POST, ["x"], body = body)) }
+                assertFailsWith<LengthMismatch>("$length") { http(Request(POST, ["x"], body = body)) }
             }
         }
     }
@@ -461,7 +464,7 @@ abstract class EngineContract {
             delay(200.milliseconds)
             val left = kept.await()
             // One that arrived with its head may be handed over whole (B1), and bytes stay what they are.
-            if (left is Content.Stream) assertFailsWith<IllegalStateException> { left.toByteString() }
+            if (left is Content.Stream) assertFailsWith<StreamOver> { left.toByteString() }
         }
     }
 
@@ -525,13 +528,13 @@ abstract class EngineContract {
             val whole = request.body !is Content.Stream
             request.body.chunks().collect { }
             val again = runCatching { request.body.chunks().collect { } }.exceptionOrNull()
-            Response(Status.Ok, body = Content(flowOf("${whole || again is IllegalStateException}".encodeToByteString())))
+            Response(Status.Ok, body = Content(flowOf("${whole || again is StreamConsumed}".encodeToByteString())))
         }) { http ->
             http.exchange(Request(POST, ["x"], body = Content(flowOf("a body".encodeToByteString())))) { response ->
                 val streamed = response.body is Content.Stream
                 assertEquals("true", response.body.chunks().let { Content(it) }.decodeToString())
                 // A body that arrived with its head may be handed over whole (B1), and that one is read as often as it is asked.
-                if (streamed) assertFailsWith<IllegalStateException> { response.body.chunks().collect { } }
+                if (streamed) assertFailsWith<StreamConsumed> { response.body.chunks().collect { } }
             }
         }
     }
@@ -603,7 +606,7 @@ abstract class EngineContract {
             val carried = http.exchange(Request(GET, listOf("ticks"))) { response -> response.body }
             // It holds no connection out here, and reading it says where the mistake is.
             stopped.await()
-            val failure = assertFailsWith<IllegalStateException> { carried.toByteString() }
+            val failure = assertFailsWith<StreamOver> { carried.toByteString() }
             assertEquals("This stream was given to a block, and that block is over. The stream of a response is read inside its block.", failure.message)
         }
     }

@@ -1,6 +1,7 @@
 package http.netty
 
 import java.util.concurrent.RejectedExecutionException
+import http.StreamConsumed
 import http.Content
 import http.Headers
 import io.netty.buffer.ByteBuf
@@ -112,7 +113,7 @@ internal class Inbound(
     }
 
     val chunks: Flow<ByteString> = flow {
-        check(collected.compareAndSet(false, true)) { "A streamed body is collected once: it is the connection, and not a copy of what came over it." }
+        if (!collected.compareAndSet(false, true)) throw StreamConsumed()
         var complete = false
         try {
             while (true) {

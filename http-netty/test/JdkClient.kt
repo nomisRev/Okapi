@@ -1,6 +1,10 @@
 package http.netty
 
 import http.ConnectionFailed
+import http.LengthMismatch
+import http.StreamConsumed
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.onStart
 import http.Content
 import http.Headers
 import http.HttpClient
@@ -72,10 +76,10 @@ fun jdkClient(port: Int): HttpClient {
                     var sent = 0L
                     body.chunks.collect { chunk ->
                         sent += chunk.size
-                        check(length == null || sent <= length) { "The stream of the request is longer than it said" }
+                        if (length != null && sent > length) throw LengthMismatch("request", length, sent)
                         if (chunk.size > 0) emit(ByteBuffer.wrap(chunk.toByteArray()))
                     }
-                    check(length == null || sent == length) { "The stream of the request is shorter than it said" }
+                    if (length != null && sent != length) throw LengthMismatch("request", length, sent)
                 }.catch { broken = it; throw it }.asPublisher(currentCoroutineContext().minusKey(Job))
                 if (length == null || length == 0L) BodyPublishers.fromPublisher(checked) else BodyPublishers.fromPublisher(checked, length)
             }
@@ -90,7 +94,8 @@ fun jdkClient(port: Int): HttpClient {
         val headers = Headers.Builder()
         for ((name, values) in answer.headers().map()) for (value in values) headers.add(name, value)
         val length = answer.headers().firstValueAsLong("content-length").let { if (it.isPresent) it.asLong else null }
-        val chunks = answer.body().asFlow().map { buffers ->
+        val collected = AtomicBoolean()
+        val chunks = answer.body().asFlow().onStart { if (!collected.compareAndSet(false, true)) throw StreamConsumed() }.map { buffers ->
             ByteString(ByteArray(buffers.sumOf { it.remaining() }).also { all -> var at = 0; for (b in buffers) { val n = b.remaining(); b.get(all, at, n); at += n } })
         }.catch { e -> throw if (e is IOException) failed(e) else e }
         val body = Content(chunks, length)
