@@ -82,3 +82,8 @@ The code shows each of these, and this note keeps who decided and why. All are f
   - The client over HTTP/2, "Yes" to all four (2026-12-22): on by default over TLS with ALPN; `http2 = { }` and `h2c = true` as on the server;
     one connection for an origin, and another only when its streams run out; a window of 512 KiB for a stream, as the server's.
   - The window of a stream is 512 KiB and not Netty's 64: "Sure", after a comparison and a measurement. That of the connection is what Netty makes of it.
+  - Client engines delegate (2026-12-22): "I am currently in favor of just delegating, and not building extra logic around it unless really
+    necessary." He was surprised at the pool around Netty after learning that Spring, Ktor and http4k all hand it to a client library. The Netty
+    client stays, because it comes with the server's one dependency: "This gives netty servers a client implementation out-of-the-box without
+    extra dependencies." Forgetting idle origins, as Go does, was not built. Next: an engine for the JDK's `HttpClient` in `http-java`, and one
+    for the most used JVM client library, "but its all just delegating".
