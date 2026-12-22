@@ -10,6 +10,7 @@ import arrow.core.raise.recover
 sealed interface Operation {
     val method: Method
     val path: Path<*>
+    val documentation: Documentation
 
     /** The operation as documentation: no request and no value is needed for it. */
     fun describe(): String
@@ -40,6 +41,7 @@ private class Described<I, E, O>(
     override val output: Output<O>,
     override val errors: Output<E>,
     override val input: Part<I, InRequest>,
+    override val documentation: Documentation = Documentation(),
 ) : Endpoint<I, E, O> {
     private val name: String get() = "$method $path"
 
@@ -85,7 +87,23 @@ private class Described<I, E, O>(
     override fun toString(): String = name
 }
 
-/** The request path, with its captures, when [request] is for this endpoint. */
+/** Human-readable details shared by the client, server and document generator. */
+data class Documentation(
+    val summary: String? = null,
+    val description: String? = null,
+    val tags: List<String> = [],
+    val id: String? = null,
+    val deprecated: Boolean = false,
+)
+
+fun <I, E, O> Endpoint<I, E, O>.documented(
+    summary: String? = documentation.summary,
+    description: String? = documentation.description,
+    tags: List<String> = documentation.tags,
+    id: String? = documentation.id,
+    deprecated: Boolean = documentation.deprecated,
+): Endpoint<I, E, O> = Described(method, path, output, errors, input, Documentation(summary, description, tags, id, deprecated))
+
 /** A status that says that the request did not succeed: 4xx or 5xx. */
 private val Status.failed: Boolean get() = kind == Status.Kind.ClientError || kind == Status.Kind.ServerError
 

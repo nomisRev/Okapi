@@ -24,12 +24,16 @@ internal class Streamed<A>(
     private val mediaType: MediaType,
     private val encode: (Flow<A>) -> Flow<ByteString>,
     private val decode: (Flow<ByteString>) -> Flow<A>,
+    private val schema: Schema = Schema.Binary,
+    private val eventDataType: MediaType? = null,
 ) : Part<Flow<A>, Anywhere> {
     init {
         mediaType.declared()
     }
 
-    override val docs: List<Doc> get() = listOf(Doc(In.Body, "body", mediaType.text, true, listOf(mediaType), streamed = true))
+    override val docs: List<Doc> get() = listOf(
+        Doc(In.Body, "body", mediaType.text, true, listOf(mediaType), streamed = true, schema = schema, eventDataType = eventDataType),
+    )
 
     /** No body is the stream without an element. */
     override fun read(message: Incoming): Flow<A> {
@@ -76,7 +80,9 @@ class FramedStream<A> internal constructor(
     mediaType: MediaType,
     encode: (Flow<A>) -> Flow<ByteString>,
     decode: (Flow<ByteString>) -> Flow<A>,
-) : Part<Flow<A>, Anywhere> by Streamed(mediaType, encode, decode) {
+    schema: Schema,
+    eventDataType: MediaType? = null,
+) : Part<Flow<A>, Anywhere> by Streamed(mediaType, encode, decode, schema, eventDataType) {
     /** Check the maximum and the predicate before forwarding each value. Only a normal end checks the minimum. */
     fun items(
         min: Int = 0,
@@ -106,7 +112,7 @@ private fun <A> Part<Flow<A>, Anywhere>.validating(
 ): Part<Flow<A>, Anywhere> {
     val doc = docs.single()
     return PartOf(
-        listOf(Doc(In.Body, "body", doc.type, true, doc.mediaTypes, streamed = true, constraints = constraints)),
+        listOf(doc.copy(constraints = constraints)),
         { message -> check(read(message), message.refused) },
         { value, out -> write(check(value, ::Rejected), out) },
     )
@@ -192,6 +198,7 @@ fun <A> TextFormat.lines(serializer: KSerializer<A>, mediaType: MediaType = Medi
         }
     },
     { chunks -> chunks.splitLines().mapNotBlank { text.decodeFromString(serializer, it) } },
+    text.schema(serializer),
 )
 
 /**
@@ -208,6 +215,8 @@ fun <A> TextFormat.events(serializer: KSerializer<A>): FramedStream<A> = FramedS
         }
     },
     { chunks -> chunks.splitEvents().map { text.decodeFromString(serializer, it) } },
+    text.schema(serializer),
+    eventDataType = codecs.single().mediaType,
 )
 
 private fun <A> Flow<String>.mapNotBlank(transform: (String) -> A): Flow<A> = flow { collect { if (it.isNotBlank()) emit(transform(it)) } }

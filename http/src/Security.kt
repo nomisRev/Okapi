@@ -42,10 +42,18 @@ sealed class Security<C, out K : Security.Kind> {
     sealed interface OptionalScoped : Scoped
 
     /** The scheme that this security is made of. A scheme is its own. */
-    internal abstract val scheme: Security<*, *>
+    abstract val scheme: Security<*, *>
 
     /** What it reads of a request: the scheme first, and then each part in the order in which it was added. */
     internal abstract val docs: List<Doc>
+
+    /** Extra inputs alongside the credential, in declaration order. */
+    val parameters: List<Doc> get() = docs.drop(scheme.docs.size)
+
+    /** Whether a missing credential is refused before verification. */
+    val required: Boolean get() = docs.first().required
+
+    val hasChallenge: Boolean get() = challenge != null
 
     /**
      * What a request has for this security, or [NoCredential] when a credential that must be there is not.
@@ -114,7 +122,7 @@ private fun Incoming.authorization(scheme: String): Any {
     return credential
 }
 
-private data object Bearer : Security<String, Security.Required>() {
+data object Bearer : Security<String, Security.Required>() {
     override val scheme: Security<*, *> get() = this
     override val docs: List<Doc> get() = listOf(Doc(In.Header, AUTHORIZATION, "bearer token", true))
     override val challenge: String get() = "Bearer"
@@ -154,7 +162,7 @@ data class BasicCredentials(val user: String, val password: String) {
     override fun toString(): String = "BasicCredentials(user=$user, password=***)"
 }
 
-private data class Basic(val realm: String) : Security<BasicCredentials, Security.Required>() {
+data class Basic(val realm: String) : Security<BasicCredentials, Security.Required>() {
     override val scheme: Security<*, *> get() = this
     override val docs: List<Doc> get() = listOf(Doc(In.Header, AUTHORIZATION, "basic credentials", true))
     override val challenge: String get() = "Basic realm=\"${realm.replace("\\", "\\\\").replace("\"", "\\\"")}\", charset=\"UTF-8\""
@@ -183,7 +191,7 @@ private data class Basic(val realm: String) : Security<BasicCredentials, Securit
     }
 }
 
-private class ApiKey<C>(private val key: Parameter<C, InRequest>) : Security<C, Security.Required>() {
+class ApiKey<C> internal constructor(val key: Parameter<C, InRequest>) : Security<C, Security.Required>() {
     override val scheme: Security<*, *> get() = this
     override val docs: List<Doc> get() = key.docs
     override val challenge: String? get() = null
@@ -389,6 +397,7 @@ class Secured<C, I, E, O> internal constructor(
 ) : Operation {
     override val method: Method get() = endpoint.method
     override val path: Path<*> get() = endpoint.path
+    override val documentation: Documentation get() = endpoint.documentation
 
     init {
         (security.docs + endpoint.input.docs).requireDistinct("$endpoint: the security and the input together: the request")
@@ -413,6 +422,14 @@ class Secured<C, I, E, O> internal constructor(
 
     override fun toString(): String = endpoint.toString()
 }
+
+fun <C, I, E, O> Secured<C, I, E, O>.documented(
+    summary: String? = documentation.summary,
+    description: String? = documentation.description,
+    tags: List<String> = documentation.tags,
+    id: String? = documentation.id,
+    deprecated: Boolean = documentation.deprecated,
+): Secured<C, I, E, O> = Secured(security, scopes, endpoint.documented(summary, description, tags, id, deprecated))
 
 fun <C, I, E, O> Endpoint<I, E, O>.secured(security: Security<C, Security.Kind>): Secured<C, I, E, O> = Secured(security, emptySet(), this)
 

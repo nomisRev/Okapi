@@ -33,7 +33,7 @@ data class Section(val name: String, val filename: String?, val mediaType: Media
         operator fun <A : Any> invoke(name: String, scalar: Scalar<A>, limit: Long = Body.DEFAULT_LIMIT): SingleSection<A> {
             require(limit > 0) { "A limit of $limit bytes leaves no text to read." }
             return object : SingleSection<A>(
-                Doc(In.Field, name, scalar.type, true, limit = limit, constraints = scalar.constraints),
+                Doc(In.Field, name, scalar.type, true, limit = limit, constraints = scalar.constraints, schema = scalar.schema),
                 { section -> scalar.parse(In.Field, name, section.text(limit)) },
                 { value ->
                     val text = checked(In.Field, name) { scalar.render(value) }
@@ -81,10 +81,7 @@ abstract class SingleSection<A> internal constructor(
     fun occurs(min: Int = 0, max: Int? = null): SectionCodec<A> {
         require(max == null || max > 0) { "A section must allow at least one occurrence." }
         val count = Repetition(min, max, distinct = false)
-        val field = Doc(
-            In.Field, doc.name, doc.type, min > 0, limit = doc.limit, streamed = doc.streamed,
-            constraints = doc.constraints, occurrences = count.takeUnless { max == 1 }, file = doc.file,
-        )
+        val field = doc.copy(required = min > 0, occurrences = count.takeUnless { max == 1 })
         return SectionCodec(field, decode, encode)
     }
 }

@@ -6,7 +6,7 @@ import kotlinx.coroutines.withContext
 
 // What an endpoint answers: one case, or one case for each subclass of a sealed type.
 
-class CaseDoc(val status: Status, val docs: List<Doc>)
+class CaseDoc(val status: Status, val docs: List<Doc>, val description: String? = null)
 
 class UnexpectedStatus(val status: Status) : Exception("The response has the undeclared status $status${status.reason?.let { " ($it)" } ?: ""}")
 
@@ -26,6 +26,9 @@ sealed class Output<O> {
     /** The value that answers a request that cannot be read, when [malformed] said which. */
     internal open val unreadable: ((List<Problem>) -> O)? get() = null
 
+    /** Whether the declared cases also answer unreadable requests. */
+    val handlesMalformed: Boolean get() = unreadable != null
+
     internal val statuses: Set<Status> get() = cases.mapTo(LinkedHashSet()) { it.status }
 
     internal suspend fun decode(response: Response): O {
@@ -40,7 +43,7 @@ sealed class Output<O> {
 }
 
 /** One response: a status, and the part that carries the value. Alone it is the whole [Output]. */
-class Case<A> internal constructor(val status: Status, internal val part: Part<A, Anywhere>) : Output<A>() {
+class Case<A> internal constructor(val status: Status, internal val part: Part<A, Anywhere>, internal val description: String? = null) : Output<A>() {
     init {
         part.docs.requireDistinct("The response $status")
         // An engine drops the body of such a response, and a client then reads the real one as `body: missing`.
@@ -50,7 +53,9 @@ class Case<A> internal constructor(val status: Status, internal val part: Part<A
         }
     }
 
-    override val cases: List<CaseDoc> get() = [CaseDoc(status, part.docs)]
+    override val cases: List<CaseDoc> get() = [CaseDoc(status, part.docs, description)]
+
+    fun description(text: String): Case<A> = Case(status, part, text)
 
     // A client reads all of a body that is read whole. Only the body itself can say that this is too much.
     private val whole: Long? = part.docs.firstOrNull { it.location == In.Body && !it.streamed }?.let { it.limit ?: Long.MAX_VALUE }
@@ -122,7 +127,7 @@ fun <A> ok(part: Part<A, InRequest>): Case<A> = throw UnsupportedOperationExcept
 fun <A> created(part: Part<A, InRequest>): Case<A> = throw UnsupportedOperationException()
 
 /** The same response, carrying another type. */
-fun <A, B> Case<A>.transform(to: (A) -> B, from: (B) -> A): Case<B> = Case(status, part.transform(to, from))
+fun <A, B> Case<A>.transform(to: (A) -> B, from: (B) -> A): Case<B> = Case(status, part.transform(to, from), description)
 
 @Deprecated("A response is read and written, so $BOTH_DIRECTIONS", level = DeprecationLevel.ERROR)
 fun <A, B> Case<A>.map(to: (A) -> B): Case<B> = throw UnsupportedOperationException()

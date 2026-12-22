@@ -24,6 +24,7 @@ internal class Wire<A>(
     val encode: (A) -> ByteString,
     val decode: (said: MediaType?, ByteString) -> A,
     val reads: MediaType = mediaType,
+    val schema: Schema = Schema.Any,
 )
 
 /**
@@ -97,14 +98,17 @@ class Body<A> internal constructor(
     private val prior: List<Constraint> = emptyList(),
     private val rules: List<Rule<A>> = emptyList(),
     private val payloadSize: ByteSize? = null,
+    private val description: String? = null,
 ) : Part<A, Anywhere>, Validatable<A, Body<A>> {
     private val valueConstraints: List<Constraint> = prior + rules.constraints()
     private val constraints: List<Constraint> = if (payloadSize == null) valueConstraints else valueConstraints + payloadSize
 
-    override fun validate(rule: Rule<A>): Body<A> = Body(wires, limit, prior, rules + rule, payloadSize)
+    override fun validate(rule: Rule<A>): Body<A> = Body(wires, limit, prior, rules + rule, payloadSize, description)
 
     internal fun withByteSize(size: ByteSize): Body<A> =
-        Body(wires, limit, prior, rules, payloadSize?.intersect(size) ?: size)
+        Body(wires, limit, prior, rules, payloadSize?.intersect(size) ?: size, description)
+
+    fun description(text: String): Body<A> = Body(wires, limit, prior, rules, payloadSize, text)
 
     /** A body of your own: one media type, and the bytes of a value. [decode] may throw [IllegalArgumentException]. */
     constructor(mediaType: MediaType, encode: (A) -> ByteString, decode: (ByteString) -> A) :
@@ -114,8 +118,12 @@ class Body<A> internal constructor(
     val mediaTypes: List<MediaType> = wires.map { it.mediaType.declared() }
 
     private val reads: List<MediaType> = wires.map { it.reads }
+    private val mediaSchemas = if (wires.size == 1) emptyMap() else wires.associate { it.mediaType to it.schema }
 
-    override val docs: List<Doc> get() = listOf(Doc(In.Body, "body", mediaTypes.joinToString(" | "), true, mediaTypes, limit, constraints = constraints))
+    override val docs: List<Doc> get() = listOf(
+        Doc(In.Body, "body", mediaTypes.joinToString(" | "), true, mediaTypes, limit,
+            constraints = constraints, schema = wires.first().schema, description = description, mediaSchemas = mediaSchemas),
+    )
 
     override fun read(message: Incoming): A {
         val bytes = when (val body = message.body) {
@@ -150,14 +158,14 @@ class Body<A> internal constructor(
      */
     fun limit(bytes: Long): Body<A> {
         require(bytes > 0) { "A limit of $bytes bytes leaves no body to read." }
-        return Body(wires, bytes, prior, rules, payloadSize)
+        return Body(wires, bytes, prior, rules, payloadSize, description)
     }
 
     /** The same body, seen as another type. It is still a body, so it can be [optional]. */
     fun <B> transform(to: (A) -> B, from: (B) -> A): Body<B> =
         Body(wires.map { wire ->
-            Wire(wire.mediaType, { wire.encode(rules.check(from(it))) }, { said, bytes -> to(rules.check(wire.decode(said, bytes))) }, wire.reads)
-        }, limit, valueConstraints, payloadSize = payloadSize)
+            Wire(wire.mediaType, { wire.encode(rules.check(from(it))) }, { said, bytes -> to(rules.check(wire.decode(said, bytes))) }, wire.reads, wire.schema)
+        }, limit, valueConstraints, payloadSize = payloadSize, description = description)
 
     companion object {
         /** What a server reads of a body that does not say its [limit]: one mebibyte. */
@@ -172,12 +180,25 @@ fun <A : Any> Body<A>.optional(): Part<A?, Anywhere> =
 /** An absent body gives null. A present body must still decode successfully. */
 fun <A : Any> Body<A>.nullable(): Part<A?, Anywhere> = optional()
 
+internal fun SerialFormat.schema(serializer: KSerializer<*>): Schema.Described =
+    Schema.Described(serializer.descriptor, (this as? Json)?.configuration?.classDiscriminator ?: "type")
+
 @PublishedApi
 internal class Codec(val mediaType: MediaType, val format: SerialFormat) {
     fun <A> wire(serializer: KSerializer<A>): Wire<A> = when (format) {
         // Text is read in the charset that the message says, as [text] reads it: `charset=utf-16` is a 415, and not UTF-8 that fails as a 400.
-        is StringFormat -> Wire(mediaType, { format.encodeToString(serializer, it).encodeToByteString() }, { said, bytes -> format.decodeFromString(serializer, bytes.decodeText(said?.parameter("charset"))) })
-        is BinaryFormat -> Wire(mediaType, { ByteString(format.encodeToByteArray(serializer, it)) }, { _, bytes -> format.decodeFromByteArray(serializer, bytes.toByteArray()) })
+        is StringFormat -> Wire(
+            mediaType,
+            { format.encodeToString(serializer, it).encodeToByteString() },
+            { said, bytes -> format.decodeFromString(serializer, bytes.decodeText(said?.parameter("charset"))) },
+            schema = format.schema(serializer),
+        )
+        is BinaryFormat -> Wire(
+            mediaType,
+            { ByteString(format.encodeToByteArray(serializer, it)) },
+            { _, bytes -> format.decodeFromByteArray(serializer, bytes.toByteArray()) },
+            schema = format.schema(serializer),
+        )
         else -> error("A format writes text or bytes.")
     }
 }
@@ -226,7 +247,7 @@ fun text(mediaType: MediaType = MediaType.Text.Plain): Body<String> {
     val charset = mediaType.parameter("charset")
     require(charset == null || utf8(charset)) { "text() writes UTF-8, and $mediaType says $charset." }
     val written = if (charset == null && mediaType.type == "text") MediaType("$mediaType; charset=utf-8") else mediaType
-    val wire = Wire(written, { it.encodeToByteString() }, { said, bytes -> bytes.decodeText(said?.parameter("charset")) }, mediaType.without("charset"))
+    val wire = Wire(written, { it.encodeToByteString() }, { said, bytes -> bytes.decodeText(said?.parameter("charset")) }, mediaType.without("charset"), Schema.Primitive(Schema.Type.String))
     return Body(listOf(wire), null)
 }
 
@@ -234,4 +255,5 @@ fun text(mediaType: MediaType = MediaType.Text.Plain): Body<String> {
 internal val Utf8Text: MediaType = text().mediaTypes.single()
 
 /** Bytes as they are: `ok(bytes(MediaType.Image.Png))`. They are read whole: a file of any size is a [stream]. */
-fun bytes(mediaType: MediaType = MediaType.Application.OctetStream): Body<ByteString> = Body(mediaType, { it }, { it })
+fun bytes(mediaType: MediaType = MediaType.Application.OctetStream): Body<ByteString> =
+    Body(listOf(Wire(mediaType, { it }, { _, bytes -> bytes }, schema = Schema.Binary)), null)

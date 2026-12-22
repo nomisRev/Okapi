@@ -20,6 +20,7 @@ class Scalar<A> internal constructor(
     private val prior: List<Constraint> = emptyList(),
     private val rules: List<Rule<A>> = emptyList(),
     original: Scalar<*>? = null,
+    val schema: Schema = original?.schema ?: Schema.Primitive(Schema.Type.String),
 ) : Validatable<A, Scalar<A>> {
     // Rules and transforms narrow the values, but the router still orders captures by their wire type.
     internal val original: Scalar<*> = original ?: this
@@ -29,6 +30,9 @@ class Scalar<A> internal constructor(
     internal val constraints = prior + rules.constraints()
 
     override fun validate(rule: Rule<A>): Scalar<A> = Scalar(type, parser, renderer, fast, prior, rules + rule, original)
+
+    constructor(type: String, schema: Schema, parse: (String) -> A, render: (A) -> String) :
+        this(type, parse, render, null, schema = schema)
 
     constructor(type: String, parse: (String) -> A, render: (A) -> String) : this(type, parse, render, null)
 
@@ -51,28 +55,28 @@ class Scalar<A> internal constructor(
     /** The types of the standard library that fit in one string. The message of a value that does not parse is the same on every platform. */
     companion object {
         val string: Scalar<String> = Scalar("string", { it }, { it }, { it })
-        val boolean: Scalar<Boolean> = of("boolean", "a boolean") { it.toBooleanStrictOrNull() }
+        val boolean: Scalar<Boolean> = of("boolean", "a boolean", Schema.Primitive(Schema.Type.Boolean)) { it.toBooleanStrictOrNull() }
         val char: Scalar<Char> = of("character", "one character") { it.singleOrNull() }
 
-        val byte: Scalar<Byte> = of("byte", "a byte") { it.toByteOrNull() }
-        val short: Scalar<Short> = of("short", "a short") { it.toShortOrNull() }
-        val int: Scalar<Int> = of("integer", "an integer") { it.toIntOrNull() }
-        val long: Scalar<Long> = of("long", "a long") { it.toLongOrNull() }
-        val ubyte: Scalar<UByte> = of("unsigned byte", "an unsigned byte") { it.toUByteOrNull() }
-        val ushort: Scalar<UShort> = of("unsigned short", "an unsigned short") { it.toUShortOrNull() }
-        val uint: Scalar<UInt> = of("unsigned integer", "an unsigned integer") { it.toUIntOrNull() }
-        val ulong: Scalar<ULong> = of("unsigned long", "an unsigned long") { it.toULongOrNull() }
-        val float: Scalar<Float> = of("float", "a float") { it.toFloatOrNull() }
-        val double: Scalar<Double> = of("double", "a double") { it.toDoubleOrNull() }
+        val byte: Scalar<Byte> = of("byte", "a byte", Schema.Primitive(Schema.Type.Integer)) { it.toByteOrNull() }
+        val short: Scalar<Short> = of("short", "a short", Schema.Primitive(Schema.Type.Integer)) { it.toShortOrNull() }
+        val int: Scalar<Int> = of("integer", "an integer", Schema.Primitive(Schema.Type.Integer, "int32")) { it.toIntOrNull() }
+        val long: Scalar<Long> = of("long", "a long", Schema.Primitive(Schema.Type.Integer, "int64")) { it.toLongOrNull() }
+        val ubyte: Scalar<UByte> = of("unsigned byte", "an unsigned byte", Schema.Primitive(Schema.Type.Integer, unsigned = true)) { it.toUByteOrNull() }
+        val ushort: Scalar<UShort> = of("unsigned short", "an unsigned short", Schema.Primitive(Schema.Type.Integer, unsigned = true)) { it.toUShortOrNull() }
+        val uint: Scalar<UInt> = of("unsigned integer", "an unsigned integer", Schema.Primitive(Schema.Type.Integer, unsigned = true)) { it.toUIntOrNull() }
+        val ulong: Scalar<ULong> = of("unsigned long", "an unsigned long", Schema.Primitive(Schema.Type.Integer, unsigned = true)) { it.toULongOrNull() }
+        val float: Scalar<Float> = of("float", "a float", Schema.Primitive(Schema.Type.Number, "float")) { it.toFloatOrNull() }
+        val double: Scalar<Double> = of("double", "a double", Schema.Primitive(Schema.Type.Number, "double")) { it.toDoubleOrNull() }
 
         /**
          * `123e4567-e89b-12d3-a456-426614174000`, in either case: a UUID is written in lowercase and read in any (RFC 9562, 4).
          * The 32 digits without dashes are not its text, and are refused.
          */
-        val uuid: Scalar<Uuid> = of("uuid", "a UUID") { Uuid.parseHexDashOrNull(it) }
+        val uuid: Scalar<Uuid> = of("uuid", "a UUID", Schema.Primitive(Schema.Type.String, "uuid")) { Uuid.parseHexDashOrNull(it) }
 
         /** ISO 8601: `2026-12-19T10:15:30Z` */
-        val instant: Scalar<Instant> = of("instant", "an instant") { Instant.parseOrNull(it) }
+        val instant: Scalar<Instant> = of("instant", "an instant", Schema.Primitive(Schema.Type.String, "date-time")) { Instant.parseOrNull(it) }
 
         /** ISO 8601: `PT1H30M` */
         val duration: Scalar<Duration> = Scalar(
@@ -80,6 +84,7 @@ class Scalar<A> internal constructor(
             { Duration.parseIsoStringOrNull(it) ?: throw IllegalArgumentException("\"$it\" is not a duration") },
             { it.toIsoString() },
             { Duration.parseIsoStringOrNull(it) ?: Refused },
+            schema = Schema.Primitive(Schema.Type.String, "duration"),
         )
 
         /** An enum, by the name of its entry: `Scalar.enum<Sort>()`. */
@@ -90,17 +95,18 @@ class Scalar<A> internal constructor(
             { text -> entries.firstOrNull { it.name == text } ?: throw IllegalArgumentException("\"$text\" is not one of ${entries.joinToString { it.name }}") },
             { it.name },
             { text -> entries.firstOrNull { it.name == text } ?: Refused },
+            schema = Schema.Enumeration(entries.map { it.name }),
         )
 
-        private fun <A : Any> of(type: String, what: String, parse: (String) -> A?): Scalar<A> =
-            Scalar(type, { parse(it) ?: throw IllegalArgumentException("\"$it\" is not $what") }, { it.toString() }, { parse(it) ?: Refused })
+        private fun <A : Any> of(type: String, what: String, schema: Schema = Schema.Primitive(Schema.Type.String), parse: (String) -> A?): Scalar<A> =
+            Scalar(type, { parse(it) ?: throw IllegalArgumentException("\"$it\" is not $what") }, { it.toString() }, { parse(it) ?: Refused }, schema = schema)
     }
 }
 
 enum class In { Path, Query, Header, Body, Field }
 
 /** What a part says about itself, for documentation and for the checks made when an endpoint is created. */
-class Doc(
+data class Doc(
     val location: In,
     val name: String,
     val type: String,
@@ -119,6 +125,14 @@ class Doc(
     val fields: List<Doc> = emptyList(),
     /** Whether this field carries a file, even when the sender omits its filename. */
     val file: Boolean = false,
+    val schema: Schema = if (file) Schema.Binary else Schema.Any,
+    val description: String? = null,
+    /** Rendered as it would appear on the wire. */
+    val default: String? = null,
+    /** Alternate formats may have a different descriptor or discriminator. */
+    val mediaSchemas: Map<MediaType, Schema> = emptyMap(),
+    /** The format inside the data field of a server-sent event. */
+    val eventDataType: MediaType? = null,
 )
 
 /**
@@ -267,7 +281,7 @@ internal fun members(line: String): List<String> {
 }
 
 internal fun List<Doc>.notRequired() = map {
-    Doc(it.location, it.name, it.type, false, it.mediaTypes, it.limit, it.streamed, it.constraints, it.occurrences, it.fields, it.file)
+    it.copy(required = false)
 }
 
 /** One named string in a query, a header or a form. It can be [nullable], have a [default], or come more than once as a [list]. */
@@ -275,10 +289,15 @@ class Parameter<A, out W : Place> internal constructor(
     private val location: In,
     val name: String,
     internal val scalar: Scalar<A>,
+    private val description: String? = null,
 ) : Part<A, W>, Validatable<A, Parameter<A, W>> {
-    override fun validate(rule: Rule<A>): Parameter<A, W> = Parameter(location, name, scalar.validate(rule))
+    override fun validate(rule: Rule<A>): Parameter<A, W> = Parameter(location, name, scalar.validate(rule), description)
 
-    override val docs: List<Doc> get() = listOf(Doc(location, name, scalar.type, true, constraints = scalar.constraints))
+    fun description(text: String): Parameter<A, W> = Parameter(location, name, scalar, text)
+
+    override val docs: List<Doc> get() = listOf(
+        Doc(location, name, scalar.type, true, constraints = scalar.constraints, schema = scalar.schema, description = description),
+    )
 
     private fun values(message: Incoming): List<String> =
         if (location == In.Header) message.headers.all(name) else message.query.all(name)
@@ -330,7 +349,10 @@ class Parameter<A, out W : Place> internal constructor(
         }
 
         val checkHeaders = location == In.Header && (count.min > 0 || count.max != null || scalar.constraints.isNotEmpty())
-        val doc = Doc(location, name, "list of ${scalar.type}", count.min > 0, constraints = scalar.constraints, occurrences = count)
+        val doc = docs.single().copy(
+            type = "list of ${scalar.type}", required = count.min > 0, occurrences = count,
+            schema = Schema.Array(scalar.schema, count.distinct),
+        )
         return PartOf(
             listOf(doc),
             { message -> decode(listed(message)) },
@@ -351,7 +373,7 @@ class Parameter<A, out W : Place> internal constructor(
     }
 
     /** The same parameter, seen as another type. It is still a parameter, so it can be [optional] or have a [default]. */
-    fun <B> transform(to: (A) -> B, from: (B) -> A): Parameter<B, W> = Parameter(location, name, scalar.transform(to, from))
+    fun <B> transform(to: (A) -> B, from: (B) -> A): Parameter<B, W> = Parameter(location, name, scalar.transform(to, from), description)
 }
 
 /** A query, headers or a form, with a function for each scalar of the standard library. */
@@ -396,8 +418,8 @@ fun <A : Any, W : Place> Parameter<A, W>.nullable(): Part<A?, W> = optional()
 
 /** Absent is [value], and [value] is not sent. Check a constrained default once at declaration. */
 fun <A, W : Place> Parameter<A, W>.default(value: A): Part<A, W> {
-    if (scalar.constraints.isNotEmpty()) scalar.render(value).let { Unit }
-    return PartOf(docs.notRequired(), { orElse({ value }) { read(it) } }, { it, out -> if (it != value) write(it, out) })
+    val doc = docs.single().copy(required = false, default = scalar.render(value))
+    return PartOf(listOf(doc), { orElse({ value }) { read(it) } }, { it, out -> if (it != value) write(it, out) })
 }
 
 // The two below are never called: a wrong use resolves to them, and their message is what the compiler then says.

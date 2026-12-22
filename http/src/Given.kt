@@ -7,6 +7,14 @@ import kotlinx.coroutines.flow.Flow
 // A part that every request of an API has, and that is no credential: a version in a header, a region in the query.
 // It is said once, for every endpoint that has it: `fun <I, E, O> Endpoint<I, E, O>.versioned() = given(version)`.
 
+fun <G, I, E, O> Given<G, I, E, O>.documented(
+    summary: String? = documentation.summary,
+    description: String? = documentation.description,
+    tags: List<String> = documentation.tags,
+    id: String? = documentation.id,
+    deprecated: Boolean = documentation.deprecated,
+): Given<G, I, E, O> = Given(part, endpoint.documented(summary, description, tags, id, deprecated))
+
 /**
  * An [endpoint] that is given a [part] with every request. A client gives the [G] once, and not with every call,
  * and the handler of the server gets it as it is, before the input.
@@ -17,6 +25,7 @@ import kotlinx.coroutines.flow.Flow
 class Given<G, I, E, O> internal constructor(val part: Part<G, InRequest>, val endpoint: Endpoint<I, E, O>) : Operation {
     override val method: Method get() = endpoint.method
     override val path: Path<*> get() = endpoint.path
+    override val documentation: Documentation get() = endpoint.documentation
 
     init {
         // What the compiler cannot see is checked here, once, when the value is created.

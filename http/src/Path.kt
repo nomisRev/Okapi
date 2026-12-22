@@ -11,8 +11,10 @@ import kotlin.uuid.Uuid
  * A segment of a path that is a value: `Path.int("id")`. With a scalar of your own it is `Capture("id", scalar)`.
  * It is not a part: the endpoint turns it into one for the block that builds the input.
  */
-class Capture<A>(val name: String, internal val scalar: Scalar<A>) : Validatable<A, Capture<A>> {
-    override fun validate(rule: Rule<A>): Capture<A> = Capture(name, scalar.validate(rule))
+class Capture<A>(val name: String, internal val scalar: Scalar<A>, private val description: String? = null) : Validatable<A, Capture<A>> {
+    override fun validate(rule: Rule<A>): Capture<A> = Capture(name, scalar.validate(rule), description)
+
+    fun description(text: String): Capture<A> = Capture(name, scalar, text)
 
     operator fun div(next: String): Path1<A> = Path1(listOf<Any>(this) + words(next), this)
 
@@ -22,13 +24,13 @@ class Capture<A>(val name: String, internal val scalar: Scalar<A>) : Validatable
      * The same segment, seen as another type: `Path.string("owner").transform(::Owner, Owner::value)`.
      * Two captures of two types cannot be taken for each other. A segment that [to] refuses is another path.
      */
-    fun <B> transform(to: (A) -> B, from: (B) -> A): Capture<B> = Capture(name, scalar.transform(to, from))
+    fun <B> transform(to: (A) -> B, from: (B) -> A): Capture<B> = Capture(name, scalar.transform(to, from), description)
 
     @Deprecated("A capture is read and written, so $BOTH_DIRECTIONS", level = DeprecationLevel.ERROR)
     fun <B> map(to: (A) -> B): Capture<B> = throw UnsupportedOperationException()
 
     internal fun part(): Part<A, InRequest> = PartOf(
-        listOf(Doc(In.Path, name, scalar.type, true, constraints = scalar.constraints)),
+        listOf(Doc(In.Path, name, scalar.type, true, constraints = scalar.constraints, schema = scalar.schema, description = description)),
         { message ->
             // A capture that a router matched was parsed then: its value is kept, and not parsed again.
             val captures = message.captures
