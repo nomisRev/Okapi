@@ -66,6 +66,8 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | A preflight is an `OPTIONS` with `Origin` and `Access-Control-Request-Method`; any other `OPTIONS` goes to the routes | Fetch, 3.3.2 | `cors` in `http/src/Cors.kt` |
 | A preflight is answered with an ok status (204), and refused with 403 and none of the headers | Fetch, 3.3.3 and 4.8 | `cors` in `http/src/Cors.kt` |
 | `GET`, `HEAD` and `POST` need no allowed method; every other method, and every header that a page sets, `Authorization` included, is listed by name | Fetch, 2.2.1, 2.2.2 and 4.8 | `cors` in `http/src/Cors.kt` |
+| A request of an origin that is not allowed is answered with 403 and none of the headers, and reaches no route | Fetch, 3.3.3 | `cors` in `http/src/Cors.kt` |
+| A request of the server's own origin is no CORS request, though it says `Origin` | Fetch, 3.2 | `cors` in `http/src/Cors.kt` |
 | The origin is named as the request says it, never as `*`, so credentials can be allowed with it | Fetch, 3.3.5 | `cors` in `http/src/Cors.kt` |
 | An answer that depends on `Origin` says `Vary: Origin`, on every response, those without `Origin` included | Fetch, "CORS protocol and HTTP caches"; RFC 9110, 12.5.5 | `varied` in `http/src/Cors.kt` |
 | `Origin: null` is no allowed origin | Fetch, 3.2 | `cors` in `http/src/Cors.kt` |

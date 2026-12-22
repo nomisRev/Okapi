@@ -104,12 +104,34 @@ class CorsTest {
     }
 
     @Test
-    fun `a response to another origin or to no origin is served as it is and varies on Origin`() = runTest {
-        for (headers in listOf(Headers.Empty, [HeaderName.Origin to "https://evil.example.com"])) {
-            val response = server(Request(GET, ["users"], headers = headers))
+    fun `a request of another origin is refused before any route`() = runTest {
+        for (origin in listOf("https://evil.example.com", "null", "http://app.example.com")) {
+            val response = server(Request(Method.POST, ["users"], headers = [HeaderName.Origin to origin]))
+            assertEquals(Status.Forbidden, response.status, origin)
+            assertEquals(Headers.of(HeaderName.Vary to HeaderName.Origin), response.headers)
+        }
+        assertEquals(0, reached)
+    }
+
+    @Test
+    fun `a request without an origin or of the server's own is served as it is and varies on Origin`() = runTest {
+        val own = "https://api.example.com"
+        for (request in listOf(
+            Request(GET, ["users"]),
+            Request(Method.POST, ["users"], headers = [HeaderName.Origin to own], origin = Origin(own)),
+        )) {
+            val response = server(request)
             assertEquals(Status.Ok, response.status)
             assertEquals(Headers.of("X-Total" to "3", HeaderName.Vary to HeaderName.Origin), response.headers)
         }
+        assertEquals(2, reached)
+    }
+
+    @Test
+    fun `a server that does not know its own origin takes every Origin for another`() = runTest {
+        val response = server(Request(GET, ["users"], headers = [HeaderName.Origin to "https://api.example.com"]))
+        assertEquals(Status.Forbidden, response.status)
+        assertEquals(0, reached)
     }
 
     @Test
@@ -124,6 +146,6 @@ class CorsTest {
     fun `origins can be a rule`() = runTest {
         val ruled = handler.with(cors { it.secure && it.host.endsWith(".example.com") })
         assertEquals("https://a.example.com", ruled(Request(GET, [], headers = [HeaderName.Origin to "https://a.example.com"])).headers[HeaderName.AccessControlAllowOrigin])
-        assertNull(ruled(Request(GET, [], headers = [HeaderName.Origin to "http://a.example.com"])).headers[HeaderName.AccessControlAllowOrigin])
+        assertEquals(Status.Forbidden, ruled(Request(GET, [], headers = [HeaderName.Origin to "http://a.example.com"])).status)
     }
 }

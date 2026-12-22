@@ -29,8 +29,14 @@ import kotlin.time.Duration
  * is answered with 403 and none of them, which the browser reports as a refusal. An `OPTIONS` without
  * `Access-Control-Request-Method` is no preflight, and goes to the routes like any request.
  *
- * Any other request goes to the routes, and is answered as they answer it, whatever its origin: the server does not refuse it,
- * the browser does, when the response does not name the page's origin. A response to an origin of [origins] names it in
+ * Any other request with an origin that is not of [origins] is answered with 403, and reaches no route: a browser sends a form's
+ * `POST` from another site without a preflight, and its refusal to show the answer to the page would come after the handler ran.
+ * The Fetch standard allows this answer (3.3.3), and Ktor and Spring give it. A request from the server's own origin, which a
+ * browser sends with `Origin` too, is no cross-origin request and goes to the routes: the server's origin is [Request.origin], what
+ * `Host` says, so behind a proxy that changes `Host` or the scheme the origin of the pages is put in [origins]. A request without
+ * `Origin` does not come from a page in a browser, and goes to the routes as it is.
+ *
+ * A response to an origin of [origins] names it in
  * `Access-Control-Allow-Origin`, with `Access-Control-Allow-Credentials` when [credentials] is true and the names of
  * [exposed], which a page reads only when they are listed. That is so for every status, a 401 or a 500 that a handler
  * answers included. A handler that throws has no response, and the engine's 500 is not given these headers.
@@ -84,7 +90,7 @@ fun cors(
         requested.all { field -> field.split(',').all { name -> name.trim().let { it.isEmpty() || it.lowercase() in allowedHeaders } } }
 
     return { next ->
-        { request ->
+        cors@{ request ->
             val origin = request.headers[ORIGIN]
             val method = request.headers[AccessControlRequestMethod]
             if (origin != null && method != null && request.method == Method.OPTIONS) {
@@ -94,11 +100,12 @@ fun cors(
                     Response(Status.Forbidden, [Vary to "$ORIGIN, $AccessControlRequestMethod, $AccessControlRequestHeaders"])
                 }
             } else {
+                val crossing = origin != null && (request.origin == null || originOrNull(origin) != request.origin)
+                if (crossing && !allowsOrigin(origin)) return@cors Response(Status.Forbidden, [Vary to ORIGIN])
                 val response = next(request)
                 when {
                     AccessControlAllowOrigin in response.headers -> response
-                    origin != null && allowsOrigin(origin) ->
-                        response.copy(headers = varied(response.headers) + (AccessControlAllowOrigin to origin) + actual)
+                    crossing -> response.copy(headers = varied(response.headers) + (AccessControlAllowOrigin to origin) + actual)
                     else -> response.copy(headers = varied(response.headers))
                 }
             }

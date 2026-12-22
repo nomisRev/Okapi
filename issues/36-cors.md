@@ -29,7 +29,7 @@ and the CORS protocol of the Fetch standard.
 | Allowed preflight | 204 | 200 | 200 | 200 | 204 | 204 | 200 |
 | Refused preflight | 403, no headers | 403 | 200, no headers | 403 | 204, no headers | 204, no headers | 200, no `ACAO` |
 | Method and headers checked | yes | yes | no | yes | yes | no | no |
-| Refused actual request | served, no headers | 403 | served | 403 | served | served | served |
+| Refused actual request | 403, reaches no route | 403 | served | 403 | served | served | served |
 | `Access-Control-Allow-Origin` | the origin, echoed | `*` or echoed | `*` or echoed | `*` or echoed | `*` or echoed | `*` or echoed | `*`, fixed or echoed |
 | `*` with credentials | cannot happen | echoes | echoes | run-time error | sends both (broken) | configuration error | panics |
 | `Vary: Origin` | every response | every response | when echoed | every response, with ACRM and ACRH | every response | when echoed from a list | worked out from the configuration |
@@ -43,8 +43,14 @@ ACRM is `Access-Control-Request-Method`, ACRH `Access-Control-Request-Headers`.
   `OPTIONS` reaches the routes, which answer 405 with `Allow`, or an `OPTIONS` route of the application.
 - **A refused preflight gets 403**, as in Ktor and Spring, and not an ok status without the headers. The browser fails either
   way; a 403 says it in a server's log.
-- **An actual request of another origin is served**, without the headers, as rs/cors, ASP.NET, http4k and tower-http do:
-  the browser keeps the page from reading it. Refusing it with 403, as Ktor and Spring do, is stricter than the standard asks.
+- **An actual request of another origin gets 403 and reaches no route**, as in Ktor and Spring. Simon chose it (2026-12-22)
+  over serving it without the headers, as rs/cors, ASP.NET, http4k and tower-http do. A browser sends a form's `POST` of another
+  site without a preflight, and when it is served the handler runs, though the page cannot read the answer. The Fetch standard
+  allows the 403 (3.3.3: "the 403 status can be used, coupled with omitting the relevant headers"); no RFC says either way.
+- **A request of the server's own origin is no cross-origin request**: a browser sends `Origin` on a same-origin `POST`, which
+  would otherwise be refused. The server's origin is `Request.origin`, from `Host`, as Spring compares it (`CorsUtils.isCorsRequest`)
+  and as Ktor's `allowSameOrigin`, on by default, does. Behind a proxy that changes `Host` or the scheme, the pages' origin goes in
+  `origins`.
 - **The origin is always echoed, never `*`.** One behaviour, which works with credentials, so `*` with credentials cannot be
   configured. The price is `Vary: Origin` on every response, which the standard asks for whenever the origin is echoed.
 - **No wildcard** for origins, methods or headers. A rule `(Origin) -> Boolean` covers patterns. `Access-Control-Allow-Headers: *`
@@ -53,7 +59,10 @@ ACRM is `Access-Control-Request-Method`, ACRH `Access-Control-Request-Headers`.
 - **A response that says `Access-Control-Allow-Origin` itself is left alone**, as in Spring.
 - **A handler that throws gets no headers**: the engine's 500 is made after the middleware. http4k and tower-http are the same.
 
-## Not built
+## Not built, on purpose
 
-- **Private Network Access** (`Access-Control-Allow-Private-Network`), which Spring, rs/cors and tower-http support.
-- **A `null` origin.** A sandboxed page or a file sends `Origin: null`, which is no `Origin`, so it is never allowed.
+- **Private Network Access** (`Access-Control-Allow-Private-Network`), which Spring, rs/cors and tower-http support. Chrome
+  put it on hold and replaced it with a permission prompt, Local Network Access, launched in Chrome 142; its guidance says not
+  to rely on the preflight headers (https://developer.chrome.com/blog/local-network-access).
+- **A `null` origin.** A sandboxed page or a file sends `Origin: null`, which is no `Origin`, so it is never allowed. Any site can
+  make a sandboxed frame, so allowing `null` allows every site.

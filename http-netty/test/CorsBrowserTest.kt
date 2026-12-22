@@ -40,6 +40,7 @@ class CorsBrowserTest {
                 val api: HttpHandler = { request ->
                     reached += "${request.method.name} /${request.path.joinToString("/")}"
                     when (request.path.lastOrNull()) {
+                        "self" -> Response(Status.Ok, [HeaderName.ContentType to "text/html"], Content.Bytes(own.encodeToByteString()))
                         "denied" -> Response(Status.Unauthorized, [HeaderName.WwwAuthenticate to "Bearer"], Content.Bytes("no".encodeToByteString()))
                         else -> Response(Status.Ok, ["X-Total" to "3", "X-Hidden" to "4"], Content.Bytes("ok".encodeToByteString()))
                     }
@@ -65,17 +66,29 @@ class CorsBrowserTest {
                         "header failed",
                         "other failed",
                         "other-put failed",
+                        "other-post failed",
                     ),
                     read,
                 )
-                // A refused preflight reaches no handler; a refused GET does, as the server does not refuse it: the browser does.
-                assertEquals(
-                    setOf("GET /a/users", "GET /a/denied", "PUT /a/users", "PUT /a/credentialed", "GET /other/users"),
-                    reached.toSet(),
-                )
+                // A refused preflight reaches no handler, and neither does a refused request: a form's POST is sent without a preflight.
+                assertEquals(setOf("GET /a/users", "GET /a/denied", "PUT /a/users", "PUT /a/credentialed"), reached.toSet())
+
+                // A page of the API's own origin is no cross-origin page: its POST, which says `Origin`, is served by routes
+                // whose cors allows no origin of this server.
+                reached.clear()
+                assertEquals(listOf("own 200 ok"), withContext(Dispatchers.IO) { chrome("http://127.0.0.1:$apiPort/other/self") })
+                assertEquals(setOf("GET /other/self", "POST /other/users"), reached.toSet())
             }
         }
     }
+
+    private val own = """
+        <html><body><pre id="out">waiting</pre><script>
+        fetch('/other/users', { method: 'POST', body: 'x' })
+          .then(async r => 'own ' + r.status + ' ' + await r.text(), () => 'own failed')
+          .then(line => { document.getElementById('out').textContent = line; });
+        </script></body></html>
+    """.trimIndent()
 
     private fun page(apiPort: Int): String = """
         <html><body><pre id="out">waiting</pre><script>
@@ -96,6 +109,7 @@ class CorsBrowserTest {
           call('header', '/a/users', { method: 'PUT', headers: { 'X-Other': '1' } }),
           call('other', '/other/users'),
           call('other-put', '/other/users', { method: 'PUT' }),
+          call('other-post', '/other/users', { method: 'POST', body: 'x' }),
         ]).then(lines => { document.getElementById('out').textContent = lines.join('\n'); });
         </script></body></html>
     """.trimIndent()
