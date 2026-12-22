@@ -51,6 +51,7 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 - [ ] **OpenAPI from the endpoints** ([issue 4](issues/4-openapi.md), large). It documents a 401 for every operation whose security needs a credential: the route answers one even when the errors have no such case.
 - [ ] **Server-rendered HTML with Compose** ([issue 20](issues/20-compose-html.md)). A shared HTML body and an optional JVM renderer. Start with a page, a typed 404 and links between pages. Forms and Wasm hydration can follow independently.
 - [ ] **`http-oauth`**: the flows of OAuth 2, on form bodies. 1,005 APIs (40%) declare OAuth 2. Of the 1,287 flows that they declare, 894 are implicit, 343 authorization code, 41 client credentials and 9 password. The implicit flow is deprecated (RFC 9700), so authorization code with PKCE and client credentials come first.
+- [ ] **A JWT library without HTTP: `kmp-jwt` under `http-jwt`** ([issue 26](issues/26-jwt-without-http.md)). A proposal that waits for an answer. One function of `http-jwt` uses `http`. The issue compares what is here with five other libraries and with the RFCs, and holds one defect to repair: bytes that are not UTF-8 are accepted.
 - [ ] **CORS as a middleware.** The `fetch` client in a browser needs it on a server of another origin.
 - [ ] **Compression as a middleware** (`Content-Encoding`).
 - [ ] **XML as a format.** 33 APIs (1.3%) have an operation that takes only XML, and 6,721 operations (8.2% of those with a response body) can answer in it.
