@@ -101,10 +101,12 @@ Each is checked before anything is changed, and changed only with a standard or 
 5. One place for each duplicated job, under the tests of 1 to 4.
 6. Layer 5, and tests for what survives.
 
+## Decided (Simon, 2026-12-22)
+
+- **A generator of our own**, not kotest-property: "Kotest dependency sadly brings in a lot".
+- **PIT by hand on the JVM**, not in `./kotlin test`.
+
 ## Choices, to review
 
-- **A generator of our own** (a seeded `Random` and a few combinators, about 100 lines in a test folder) rather than
-  kotest-property: no dependency, and it runs on every target we build. To check before choosing kotest instead: that its
-  property module runs on wasmJs and macosArm64 with Kotlin 2.5.
 - **The WPT files are converted, not read at run time**, because Wasm and native tests read no files today.
-- **PIT runs on the JVM only**, by hand or in a script, not in `./kotlin test`: it takes minutes.
+- **Jazzer** (coverage-guided fuzzing on the JVM) by hand next to PIT, its findings kept as cases of layer 2.
