@@ -54,12 +54,16 @@ class Http2ClientTest {
 
     /** A handler that answers when [count] requests are in, so that they are all open at once, and tells from which ports they came. */
     private class AllAtOnce(private val count: Int) {
-        val ports: MutableSet<Port> = ConcurrentHashMap.newKeySet()
+        /** For each port, the requests that came from it and waited for the others. */
+        val waited = ConcurrentHashMap<Port, java.util.concurrent.atomic.AtomicInteger>()
+        val ports: Set<Port> get() = waited.keys
         private val arrived = java.util.concurrent.atomic.AtomicInteger()
         private val all = CompletableDeferred<Unit>()
         val handler: HttpHandler = { request ->
-            ports += connection()!!.port
+            val port = connection()!!.port
+            waited.computeIfAbsent(port) { java.util.concurrent.atomic.AtomicInteger() }
             if (request.path != ["first"]) {
+                waited.getValue(port).incrementAndGet()
                 if (arrived.incrementAndGet() == count) all.complete(Unit)
                 all.await()
             }
@@ -77,6 +81,8 @@ class Http2ClientTest {
         resourceScope {
             val server = nettyServer(all.handler, host = "127.0.0.1", tls = TestCertificates.localhost)
             val http = nettyClient("https://127.0.0.1:${server.port}", trust = [TestCertificates.authority])
+            // Requests at once to an origin without a connection make one each.
+            http(Request(GET, ["first"]))
             assertEquals(List(20) { "ok" }, calls(http, 20))
         }
         assertEquals(1, all.ports.size)
@@ -92,7 +98,11 @@ class Http2ClientTest {
             http(Request(GET, ["first"]))
             calls(http, 8)
         }
-        assertEquals(2, all.ports.size)
+        // The three that the first connection has no stream for make a connection each, unless one of them is made in time for the others.
+        val carried = all.waited.values.map { it.get() }
+        assertEquals(8, carried.sum())
+        assertEquals(5, carried.max())
+        kotlin.test.assertTrue(all.ports.size in 2..4, "${all.ports.size} connections")
     }
 
     @Test
@@ -208,25 +218,6 @@ class Http2ClientTest {
                 assertEquals("The stream ended with REFUSED_STREAM before the response began", failure.message)
             }
             assertEquals(2, seen.get())
-        }
-    }
-
-    @Test
-    fun `requests that wait for the first connection to an origin fail with it`() = live {
-        // A socket that closes each connection that it accepts, before the handshake of TLS: the connect fails, and the attempts are counted.
-        val socket = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
-        val accepted = AtomicInteger()
-        val acceptor = Thread { runCatching { while (true) socket.accept().use { accepted.incrementAndGet() } } }.apply { isDaemon = true; start() }
-        try {
-            resourceScope {
-                val http = nettyClient("https://127.0.0.1:${socket.localPort}", trust = [TestCertificates.authority])
-                val failures = kotlinx.coroutines.coroutineScope { List(20) { async { runCatching { http(Request(GET, ["x"])) }.exceptionOrNull() } }.awaitAll() }
-                assertEquals(List(20) { true }, failures.map { it is ConnectionFailed })
-            }
-            assertEquals(1, accepted.get())
-        } finally {
-            socket.close()
-            acceptor.join()
         }
     }
 }

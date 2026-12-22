@@ -207,10 +207,6 @@ private class Client(
     /** For each origin the connections of HTTP/2, which take a request whenever they have a stream to spare. */
     private val shared = ConcurrentHashMap<Origin, ConcurrentLinkedDeque<Http2ClientConnection>>()
 
-    /** Whether an origin spoke HTTP/2 when it was last asked over TLS. Until that is known, one connection to it is made at a time. */
-    private val speaks = ConcurrentHashMap<Origin, Boolean>()
-    private val connecting = ConcurrentHashMap<Origin, CompletableDeferred<Unit>>()
-
     suspend fun exchange(request: Request): Response {
         val origin = request.origin ?: default
         requireNotNull(origin) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or nettyClient(\"http://…\")." }
@@ -234,32 +230,15 @@ private class Client(
     private suspend fun connection(origin: Origin): ClientConnection {
         val waiting = idle.computeIfAbsent(origin) { ConcurrentLinkedDeque() }
         val multiplexed = shared.computeIfAbsent(origin) { ConcurrentLinkedDeque() }
+        multiplexed.removeIf { it.gone }
+        for (connection in multiplexed) if (connection.reserve()) return connection.open()
         while (true) {
-            multiplexed.removeIf { it.gone }
-            for (connection in multiplexed) if (connection.reserve()) return connection.open()
-            while (true) {
-                val connection = waiting.pollFirst() ?: break
-                if (connection.channel.isActive) return connection
-            }
-            // A connection of HTTP/2 serves all the requests of its origin, so the requests that come while it is made wait for it.
-            if (http2 == null || !(origin.secure || h2c) || speaks[origin] == false) return connect(origin, waiting, multiplexed)
-            val mine = CompletableDeferred<Unit>()
-            val other = connecting.putIfAbsent(origin, mine)
-            if (other != null) {
-                // The connection that they waited for failed: so do they, or a host that is down would make each wait for a timeout of its own.
-                other.await()
-                continue
-            }
-            try {
-                return connect(origin, waiting, multiplexed).also { mine.complete(Unit) }
-            } catch (e: Throwable) {
-                // A request that was cancelled says nothing of the origin: the next tries again.
-                if (e is CancellationException) mine.complete(Unit) else mine.completeExceptionally(e)
-                throw e
-            } finally {
-                connecting.remove(origin, mine)
-            }
+            val connection = waiting.pollFirst() ?: break
+            if (connection.channel.isActive) return connection
         }
+        // Requests at once to an origin without a connection make one each, as OkHttp and the JDK do: the version is known after the handshake.
+        // Over HTTP/2 each connection is kept, and takes the requests that come after.
+        return connect(origin, waiting, multiplexed)
     }
 
     private suspend fun connect(origin: Origin, waiting: ConcurrentLinkedDeque<ClientConnection>, multiplexed: ConcurrentLinkedDeque<Http2ClientConnection>): ClientConnection {
@@ -336,7 +315,6 @@ private class Client(
             channel.close()
             throw e
         }
-        if (origin.secure && http2 != null) speaks[origin] = multiplexing != null
         val multiplexes = multiplexing ?: return checkNotNull(connection) { "The channel to $origin was connected without being initialised." }
         multiplexed.addFirst(multiplexes)
         check(multiplexes.reserve()) { "A new connection of HTTP/2 to $origin has no stream to spare." }

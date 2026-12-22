@@ -152,8 +152,8 @@ another only when its streams run out; a window of 512 KiB for a stream.
   is served by the `ClientConnection` of HTTP/1.1, which has one exchange then, as `ServerConnection` does on the server.
 - The pool: for an origin the connections of HTTP/2 that have a stream to spare are used first. The server's `SETTINGS_MAX_CONCURRENT_STREAMS` says
   how many; until it is known, 100 (RFC 9113, 6.5.2). A `GOAWAY` takes a connection out of the pool, and its streams go on.
-- Until an origin has said over TLS which version it speaks, one connection to it is made at a time: twenty requests at once would otherwise make
-  twenty connections to a server that takes them all on one. An origin of HTTP/1.1 is then connected to at once again.
+- Requests at once to an origin without a connection make one each, as OkHttp and the JDK do. Simon on 2026-12-22, after the comparison below:
+  "Remove it, and lets just do clean wrapping". A wait for the first connection was built, and taken out.
 - Push is turned off (`SETTINGS_ENABLE_PUSH` 0, RFC 9113, 8.4).
 - Tests: the shared contract over TLS (`NettyClientHttp2Test`) and h2c (`NettyClientH2cTest`), and `Http2ClientTest` for the connections.
 
@@ -173,10 +173,10 @@ Read in their sources on 2026-12-22 (Go master and x/net, OkHttp, the JDK, curl,
 | Armeria | wait for one | yes, an LRU of 65,536 | waits for SETTINGS | new connection |
 | Vert.x 5 | wait for one | no | waits for SETTINGS | queue, 1 connection |
 | gRPC-Java | wait for one | no HTTP/1.1 | waits for SETTINGS | buffer on the one connection |
-| **typed-http** | wait for one | yes, updated on every connect over TLS | 100 | new connection |
+| **typed-http** | a connection each, all kept | no | 100 | new connection |
 
-Go hands the failure of the first connection to those that waited for it, and so does this client: without that, twenty requests to a host that is
-down would wait for twenty connects one after the other.
+Go hands the failure of the first connection to those that waited for it: without that, twenty requests to a host that is down would wait for
+twenty connects one after the other.
 
 A request that the server did not process is sent once more, on another stream or connection (RFC 9113, 8.7): one refused with `REFUSED_STREAM`,
 one after the last stream of a `GOAWAY`, and one whose head was never written. A body that is a stream is sent again only if none of it went. Once:
