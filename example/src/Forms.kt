@@ -35,17 +35,19 @@ object Forms {
         Parts.SaveDraft(id, Query.boolean("preview").default(false), draft)
     }
 
+    private val uploadLimits = MultipartLimits(maxParts = 8, maxHeaderBytes = 4096)
+
     val submission = multipart(Parts.Submission(
         title = Field("title", title),
         copies = Field("copies", copies).nullable(),
         files = Field.file("file").byteSize(max = 8_000_000).list(min = 1, max = 3),
-    )).limit(25_000_000)
+    ), limits = uploadLimits).limit(25_000_000)
 
     private val uploads = multipartStream(Cases.UploadPart(
         title = Section("title", title),
         copies = Section("copies", copies).maybe(),
         attachment = Section.file("file").byteSize(max = 8_000_000).occurs(min = 1, max = 3),
-    )).limit(25_000_000)
+    ), limits = uploadLimits).limit(25_000_000)
 
     val uploadFiles = Endpoint(POST, "projects" / Path.int("id").min(1) / "files", ok(text())) { id ->
         Parts.ProjectUpload(id, Query.boolean("preview").default(false), uploads)

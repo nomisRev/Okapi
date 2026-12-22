@@ -6,8 +6,8 @@ import kotlinx.io.bytestring.*
 data class Upload(val filename: String?, val mediaType: MediaType?, val bytes: ByteString)
 
 /** A bounded multipart/form-data request. For one file at a time use [multipartStream]. */
-fun <A> multipart(fields: Part<A, InMultipart>): FormBody<A> =
-    FormBody(fields, MediaType.Multipart.FormData, ::readSections, ::writeSections)
+fun <A> multipart(fields: Part<A, InMultipart>, limits: MultipartLimits = MultipartLimits()): FormBody<A> =
+    FormBody(fields, MediaType.Multipart.FormData, limits::readSections, limits::writeSections)
 
 class FileField internal constructor(
     private val name: String,
@@ -66,14 +66,14 @@ class FileField internal constructor(
     }
 }
 
-private fun writeSections(fields: Outgoing, out: Outgoing, docs: List<Doc>) {
+private fun MultipartLimits.writeSections(fields: Outgoing, out: Outgoing, docs: List<Doc>) {
     val boundary = newBoundary()
     val builder = ByteStringBuilder()
     val crlf = "\r\n".encodeToByteString()
-    var count = 0
+    var count = 0L
     fun put(name: String, data: ByteString, filename: String? = null, type: MediaType? = null) {
-        checkMultipartCount(++count)
-        builder.append(multipartHeader(boundary, name, filename, type))
+        checkCount(++count)
+        builder.append(header(boundary, name, filename, type))
         builder.append(data)
         builder.append(crlf)
     }
@@ -92,8 +92,8 @@ private fun writeSections(fields: Outgoing, out: Outgoing, docs: List<Doc>) {
     out.body = Content(builder.toByteString())
 }
 
-private fun readSections(bytes: ByteString, type: MediaType?, docs: List<Doc>): Incoming {
-    val decoder = MultipartDecoder(multipartBoundary(type))
+private fun MultipartLimits.readSections(bytes: ByteString, type: MediaType?, docs: List<Doc>): Incoming {
+    val decoder = MultipartDecoder(multipartBoundary(type), this)
     val text = QueryParameters.Builder()
     val files = mutableMapOf<String, MutableList<Upload>>()
     val names = docs.associateBy { it.name }

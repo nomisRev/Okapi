@@ -23,16 +23,18 @@ class Multipart<out A> private constructor(private val parts: Flow<A>, internal 
 }
 
 /** Every section, with the name, metadata and bytes supplied by the sender. */
-fun multipartStream(): MultipartStream<Section> = MultipartStream(emptyMap(), { it }, { it })
+fun multipartStream(limits: MultipartLimits = MultipartLimits()): MultipartStream<Section> =
+    MultipartStream(emptyMap(), { it }, { it }, limits)
 
 /** RFC 7578, 5.2. Deliver every declared occurrence in arrival order, skipping unknown names. */
-fun <A : Any> multipartStream(cases: SectionCases<A>): MultipartStream<A> =
-    MultipartStream(cases.byName, { cases.byName[it.name]?.decode?.invoke(it) }, cases.encode)
+fun <A : Any> multipartStream(cases: SectionCases<A>, limits: MultipartLimits = MultipartLimits()): MultipartStream<A> =
+    MultipartStream(cases.byName, { cases.byName[it.name]?.decode?.invoke(it) }, cases.encode, limits)
 
 class MultipartStream<A : Any> internal constructor(
     private val fields: Map<String, SectionReader<*>>,
     private val decode: suspend (Section) -> A?,
     private val encode: (A) -> Section,
+    private val limits: MultipartLimits,
     private val limit: Long? = null,
 ) : Part<Multipart<A>, InRequest> {
     private val type = MediaType.Multipart.FormData
@@ -43,12 +45,12 @@ class MultipartStream<A : Any> internal constructor(
     /** Bound the entire incoming message, including unknown sections, without buffering it. */
     fun limit(bytes: Long): MultipartStream<A> {
         require(bytes > 0) { "A limit of $bytes bytes leaves no body to read." }
-        return MultipartStream(fields, decode, encode, bytes)
+        return MultipartStream(fields, decode, encode, limits, bytes)
     }
 
-    override fun read(message: Incoming): Multipart<A> = message.readMultipart(fields, decode, limit)
+    override fun read(message: Incoming): Multipart<A> = message.readMultipart(fields, decode, limits, limit)
 
-    override fun write(value: Multipart<A>, message: Outgoing) = message.writeMultipart(value, fields, encode)
+    override fun write(value: Multipart<A>, message: Outgoing) = message.writeMultipart(value, fields, encode, limits)
 }
 
 /** Per message. Check maxima before dispatch and minima only after a normal end. */
@@ -69,17 +71,17 @@ private class Counts(private val fields: Map<String, SectionReader<*>>) {
 }
 
 private fun <A> Outgoing.writeMultipart(
-    parts: Multipart<A>, fields: Map<String, SectionReader<*>>, encode: (A) -> Section,
+    parts: Multipart<A>, fields: Map<String, SectionReader<*>>, encode: (A) -> Section, limits: MultipartLimits,
 ) {
     val boundary = newBoundary()
     // Validate known cases and their headers before opening a file or starting the request.
     val prepared = parts.known?.let { values ->
-        checkMultipartCount(values.size)
+        limits.checkCount(values.size.toLong())
         val counts = Counts(fields)
         values.map { value ->
             val part = encode(value)
             counts.accept(part.name)
-            multipartHeader(boundary, part.name, part.filename, part.mediaType) to part
+            limits.header(boundary, part.name, part.filename, part.mediaType) to part
         }.also { counts.finish() }
     }
     headers.add(CONTENT_TYPE, "multipart/form-data; boundary=$boundary")
@@ -101,12 +103,12 @@ private fun <A> Outgoing.writeMultipart(
             for ((header, part) in prepared) send(header, part)
         } else {
             val counts = Counts(fields)
-            var n = 0
+            var n = 0L
             parts.forEachPart { value ->
-                checkMultipartCount(++n)
+                limits.checkCount(++n)
                 val part = encode(value)
                 counts.accept(part.name)
-                send(multipartHeader(boundary, part.name, part.filename, part.mediaType), part)
+                send(limits.header(boundary, part.name, part.filename, part.mediaType), part)
             }
             counts.finish()
         }
@@ -121,7 +123,7 @@ private inline fun <A> Incoming.decoding(block: () -> A): A = try {
 }
 
 private fun <A : Any> Incoming.readMultipart(
-    fields: Map<String, SectionReader<*>>, decode: suspend (Section) -> A?, limit: Long?,
+    fields: Map<String, SectionReader<*>>, decode: suspend (Section) -> A?, limits: MultipartLimits, limit: Long?,
 ): Multipart<A> {
     val boundary = multipartBoundary(headers[CONTENT_TYPE]?.let(MediaType::parseOrNull))
     val started = AtomicBoolean(false)
@@ -133,7 +135,7 @@ private fun <A : Any> Incoming.readMultipart(
             // A rendezvous hands the same forward-only stream from the outer loop to a file
             // collector and back. Only map decoder errors. Preserve transport and handler failures.
             val frames = flow<Frame> {
-                val parser = MultipartDecoder(boundary)
+                val parser = MultipartDecoder(boundary, limits)
                 var remaining = limit ?: Long.MAX_VALUE
                 // Emit each frame immediately. A later malformed header in the same chunk must
                 // not suppress callbacks for the earlier, complete sections.

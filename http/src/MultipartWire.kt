@@ -9,18 +9,12 @@ internal class Start(val name: String, val filename: String?, val type: MediaTyp
 internal class Data(val bytes: ByteString) : Frame
 internal object End : Frame
 
-internal const val MAX_MULTIPART_PARTS = 1024
-private const val MAX_PADDING = 1024
 private const val CR = '\r'.code.toByte()
 private const val LF = '\n'.code.toByte()
 private const val DASH = '-'.code.toByte()
 
 internal fun badMultipart(reason: String, status: Status = Status.BadRequest): Nothing =
     throw Rejected(listOf(Problem(In.Body, "body", false, reason, status)))
-
-internal fun checkMultipartCount(n: Int) {
-    if (n > MAX_MULTIPART_PARTS) badMultipart("more than $MAX_MULTIPART_PARTS multipart sections", Status.ContentTooLarge)
-}
 
 // RFC 7578, 4.1 and RFC 2046, 5.1.1. The value is case-sensitive even when quoted.
 internal fun multipartBoundary(type: MediaType?): String {
@@ -44,16 +38,23 @@ internal fun multipartClose(boundary: String): ByteString = "--$boundary--\r\n".
  * RFC 2046, 5.1.1. Only a possible delimiter or the headers of one part outlive a chunk.
  * The CRLF before a delimiter belongs to it. A mismatch returns all those bytes to the file.
  */
-internal class MultipartDecoder(boundary: String) {
+internal class MultipartDecoder(boundary: String, private val limits: MultipartLimits) {
     internal enum class State { Preamble, Headers, Body, Done }
     internal enum class Match { Partial, Miss, Complete }
 
     private val marker = "\r\n--$boundary".encodeToByteArray()
-    private val pending = ByteArray(MAX_MULTIPART_HEADERS)
+    // Headers and padded delimiters use this space at different times. A small header limit
+    // must still allow a complete delimiter, and a high limit need not be allocated up front.
+    private var pending = ByteArray(1024)
     private var state = State.Preamble
-    private var count = 0
+    private var count = 0L
     // At the start of the message the CRLF is implicit.
     private var used = 2
+
+    private fun append(byte: Byte) {
+        if (used == pending.size) pending = pending.copyOf(minOf(used * 2L, Int.MAX_VALUE.toLong()).toInt())
+        pending[used++] = byte
+    }
 
     // Let the reader consume each section before looking at later headers in the same chunk.
     internal inline fun feed(chunk: ByteString, emit: (Frame) -> Unit) {
@@ -64,8 +65,8 @@ internal class MultipartDecoder(boundary: String) {
             when (state) {
                 State.Done -> return // epilogue
                 State.Headers -> {
-                    if (used == pending.size) multipartHeadersTooLarge()
-                    pending[used++] = byte
+                    if (used == limits.maxHeaderBytes) limits.headersTooLarge()
+                    append(byte)
                     if (used >= 4 && byte == LF && pending[used - 2] == CR && pending[used - 3] == LF && pending[used - 4] == CR) {
                         emit(multipartStart(pending, used - 4))
                         state = State.Body
@@ -94,7 +95,7 @@ internal class MultipartDecoder(boundary: String) {
                             carried = 0
                             if (closing()) state = State.Done
                             else {
-                                checkMultipartCount(++count)
+                                limits.checkCount(++count)
                                 state = State.Headers
                             }
                             used = 0
@@ -112,7 +113,7 @@ internal class MultipartDecoder(boundary: String) {
 
     private fun match(byte: Byte): Match {
         val index = used
-        pending[used++] = byte
+        append(byte)
         if (index < marker.size) return if (byte == marker[index]) Match.Partial else Match.Miss
         if (index == marker.size && byte == DASH) return Match.Partial
         if (index == marker.size + 1 && pending[marker.size] == DASH) {
@@ -122,7 +123,9 @@ internal class MultipartDecoder(boundary: String) {
         if (byte == CR) return Match.Partial
         if (byte != ' '.code.toByte() && byte != '\t'.code.toByte()) return Match.Miss
         val padding = used - marker.size - if (closing()) 2 else 0
-        if (padding > MAX_PADDING) badMultipart("multipart delimiter padding exceeds $MAX_PADDING bytes", Status.ContentTooLarge)
+        if (padding > limits.maxPaddingBytes) {
+            badMultipart("multipart delimiter padding exceeds ${limits.maxPaddingBytes} bytes", Status.ContentTooLarge)
+        }
         return Match.Partial
     }
 

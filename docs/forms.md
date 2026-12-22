@@ -131,9 +131,31 @@ runtime that supports streaming requests for large files.
 Malformed fields and framing default to 400, an unsupported media type or charset
 to 415, and excessive bytes or section counts to 413. An endpoint can map these
 problems through `malformed`. A declared occurrence maximum gives a field error (400).
-The reader and writer allow up to 1,024 sections and 16 KiB of headers per section.
-The reader limits delimiter padding to 1 KiB and each typed text part to 1 MiB by
-default. Set `Section.string("title", limit = 4096)` to change the latter.
+
+## Configure multipart limits
+
+Pass one immutable [`MultipartLimits`](../http/src/MultipartLimits.kt) value to any
+number of endpoint bodies. Use `copy` to change a setting for a single endpoint.
+
+```kotlin
+val limits = MultipartLimits(maxParts = 50, maxHeaderBytes = 8 * 1024)
+val bounded = multipart(fields, limits = limits)
+val typed = multipartStream(cases, limits = limits)
+val raw = multipartStream(limits = limits.copy(maxParts = null))
+```
+
+| Setting | Default | Scope |
+|---|---:|---|
+| `maxParts` | 1,024 | All sections in one request, including repeated and unknown names. Use `null` to disable this count. |
+| `maxHeaderBytes` | 16 KiB | One section's encoded headers, including the final empty line |
+| `maxPaddingBytes` | 1 KiB | Spaces and tabs after each incoming delimiter. Zero disallows padding. |
+
+These limits are inclusive. Readers and writers both check section counts and headers.
+The writer never adds delimiter padding. A count limit on the whole request leaves
+the individual field rules such as `.occurs(1, 3)` in force.
+
+Each typed text part has a separate default read limit of 1 MiB.
+Set `Section.string("title", limit = 4096)` to change it.
 Use `multipartStream(cases).limit(25_000_000)` or `multipartStream().limit(25_000_000)`
 to cap the entire incoming body, including framing and unknown sections. This limit
 is opt-in. A raw stream with a limit is also drained before returning success.

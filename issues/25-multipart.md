@@ -274,6 +274,10 @@ the common small form a typed record while keeping a sequential path available.
 
 ## HTTP and MIME rules
 
+- [MultipartLimits](../docs/forms.md#configure-multipart-limits) configures section counts,
+  header bytes and delimiter padding per body. The defaults are application policy. The same
+  limits can be shared by the client and server, bounded and streaming. Keep the aggregate
+  read limit and per-field validation independent of these settings.
 - The endpoint declares `multipart/form-data`. Generate a fresh boundary on each write, once for
   both the header and the body. Parse the actual request's media type with [MediaType](../http/src/MediaType.kt).
   Preserve case and accept quoted boundaries. The [fixed media type of Streamed](../http/src/Stream.kt)

@@ -4,13 +4,14 @@ import kotlinx.io.bytestring.*
 import kotlin.test.*
 
 class MultipartWireTest {
+    private val defaults = MultipartLimits()
     private val first = "--Ab\r\nContent-Disposition: form-data; name=q\r\n\r\n"
     private val last = "\r\n--Ab--"
 
     private fun MultipartDecoder.feed(chunk: ByteString): List<Frame> = buildList { feed(chunk) { add(it) } }
 
     private fun read(vararg chunks: ByteString): List<Frame> = buildList {
-        val decoder = MultipartDecoder("Ab")
+        val decoder = MultipartDecoder("Ab", defaults)
         chunks.forEach { addAll(decoder.feed(it)) }
         addAll(decoder.finish())
     }
@@ -73,7 +74,7 @@ class MultipartWireTest {
         assertTrue(read(multipartClose("Ab")).isEmpty())
         assertTrue(read("--Ab--".encodeToByteString()).isEmpty())
         assertSame(End, read((first + last + " \t").encodeToByteString()).last())
-        val decoder = MultipartDecoder("Ab")
+        val decoder = MultipartDecoder("Ab", defaults)
         assertIs<Start>(decoder.feed(first.encodeToByteString()).single())
         val block = ByteString(ByteArray(64 * 1024) { 12 })
         repeat(64) { assertSame(block, assertIs<Data>(decoder.feed(block).single()).bytes) }
@@ -85,15 +86,15 @@ class MultipartWireTest {
     fun `names cannot inject headers and the client quotes Unicode metadata`() {
         val name = "a\";\r\nX: y"
         val filename = "文\\file\n"
-        val header = multipartHeader("Ab", name, filename, MediaType.Application.OctetStream)
+        val header = defaults.header("Ab", name, filename, MediaType.Application.OctetStream)
         assertEquals("--Ab\r\nContent-Disposition: form-data; name=\"a%22;%0D%0AX: y\"; filename=\"文\\\\file%0A\"\r\n" +
             "Content-Type: application/octet-stream\r\n\r\n", header.decodeToString())
         val start = assertIs<Start>(read(header, last.encodeToByteString()).first())
         assertEquals(name, start.name)
         assertEquals(filename, start.filename)
-        val empty = read(multipartHeader("Ab", "", "", null), last.encodeToByteString())
+        val empty = read(defaults.header("Ab", "", "", null), last.encodeToByteString())
         assertEquals("", assertIs<Start>(empty.first()).filename)
-        refuse { multipartHeader("Ab", "a\u0000b", null, null) }
+        refuse { defaults.header("Ab", "a\u0000b", null, null) }
     }
 
     @Test
@@ -115,7 +116,7 @@ class MultipartWireTest {
     fun `a later malformed header cannot hide an earlier section in the same chunk`() {
         val wire = (first + "first\r\n--Ab\r\nBad header\r\n\r\n").encodeToByteString()
         val frames = mutableListOf<Frame>()
-        refuse { MultipartDecoder("Ab").feed(wire) { frames.add(it) } }
+        refuse { MultipartDecoder("Ab", defaults).feed(wire) { frames.add(it) } }
         assertEquals("q", assertIs<Start>(frames[0]).name)
         assertEquals("first", assertIs<Data>(frames[1]).bytes.decodeToString())
         assertSame(End, frames[2])
@@ -123,14 +124,14 @@ class MultipartWireTest {
 
     @Test
     fun `headers and padding and section count have inclusive limits`() {
-        val fill = "x".repeat(MAX_MULTIPART_HEADERS - (first.length - "--Ab\r\n".length))
+        val fill = "x".repeat(16 * 1024 - (first.length - "--Ab\r\n".length))
         read((first.replace("name=q", "name=$fill" + "q") + last).encodeToByteString())
-        refuse(Status.ContentTooLarge) { read(("--Ab\r\n" + "x".repeat(MAX_MULTIPART_HEADERS + 1)).encodeToByteString()) }
-        refuse(Status.ContentTooLarge) { multipartHeader("Ab", "文".repeat(MAX_MULTIPART_HEADERS / 2), null, null) }
+        refuse(Status.ContentTooLarge) { read(("--Ab\r\n" + "x".repeat(16 * 1024 + 1)).encodeToByteString()) }
+        refuse(Status.ContentTooLarge) { defaults.header("Ab", "文".repeat(8192), null, null) }
         val padded = "--Ab--" + " ".repeat(1024)
         read(padded.encodeToByteString())
         refuse(Status.ContentTooLarge) { read("$padded ".encodeToByteString()) }
-        val many = (first + "\r\n").repeat(MAX_MULTIPART_PARTS)
+        val many = (first + "\r\n").repeat(1024)
         read((many + "--Ab--").encodeToByteString())
         refuse(Status.ContentTooLarge) { read((many + first + last).encodeToByteString()) }
     }

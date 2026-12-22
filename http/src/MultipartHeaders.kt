@@ -3,12 +3,6 @@ package http
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.encodeToByteString
 
-// Per section, including the empty line. Also bounds the size of a header waiting for its first CRLF.
-internal const val MAX_MULTIPART_HEADERS = 16 * 1024
-
-internal fun multipartHeadersTooLarge(): Nothing =
-    badMultipart("multipart section headers exceed $MAX_MULTIPART_HEADERS bytes", Status.ContentTooLarge)
-
 private fun Char.isControl(): Boolean = this < ' ' && this != '\t' || this == '\u007f'
 
 // HTML, 4.10.22.8. A MIME quoted pair also protects a literal backslash.
@@ -31,9 +25,9 @@ private fun unescape(value: String): String =
     value.replace("%0D", "\r").replace("%0A", "\n").replace("%22", "\"")
 
 // RFC 7578, 4.2–4.4. Filenames are optional even for files. Never emit filename*.
-internal fun multipartHeader(boundary: String, name: String, filename: String?, type: MediaType?): ByteString {
-    if (name.length > MAX_MULTIPART_HEADERS || (filename?.length ?: 0) > MAX_MULTIPART_HEADERS ||
-        (type?.text?.length ?: 0) > MAX_MULTIPART_HEADERS) multipartHeadersTooLarge()
+internal fun MultipartLimits.header(boundary: String, name: String, filename: String?, type: MediaType?): ByteString {
+    if (name.length > maxHeaderBytes || (filename?.length ?: 0) > maxHeaderBytes ||
+        (type?.text?.length ?: 0) > maxHeaderBytes) headersTooLarge()
     val result = buildString {
         append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=")
         quoted(name)
@@ -44,7 +38,7 @@ internal fun multipartHeader(boundary: String, name: String, filename: String?, 
         if (type != null) append("\r\nContent-Type: ").append(type.text)
         append("\r\n\r\n")
     }.encodeToByteString()
-    if (result.size - boundary.length - 4 > MAX_MULTIPART_HEADERS) multipartHeadersTooLarge()
+    if (result.size - boundary.length - 4 > maxHeaderBytes) headersTooLarge()
     return result
 }
 
