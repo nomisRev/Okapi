@@ -1,6 +1,7 @@
 # 41. A test plan for the text of URLs, origins and headers
 
-**Status (2026-12-22): plan for review.** Nothing is built yet. The inventory below was made by reading every `src` folder.
+**Status (2026-12-22): step 1 built.** [`WptTest`](../http/test/WptTest.kt) and [`RfcTextTest`](../http/test/RfcTextTest.kt)
+run on every platform; the rest is planned. The inventory below was made by reading every `src` folder.
 
 Every request that reaches a server goes through a few functions that read text: `requestOrNull`, `unescaped` and
 `originOrNull`. Every client call goes through `target()`/`escaped`. Today they are tested through about 40 hand-picked
@@ -15,7 +16,7 @@ into the same `Request`.
 | Percent-encoding | `escaped`, `unescaped`, `hex` (http/src/Engine.kt:77-136) | through `target()` and `requestOrNull` only; no `%00`, control characters, raw non-ASCII, lone surrogates |
 | Request target | `requestOrNull`, `Request.target()` (Engine.kt:138-180) | ~25 examples; no `#`, raw space, `//x`, absolute form with odd authorities |
 | Paths | `words`, `Path.match`/`matches`, `render`, `template` (Path.kt) | examples; capture names and literal words are never validated |
-| Origins | `Origin`, `validHost`, `originOrNull` (Message.kt:106-180), `Scheme.of`, `Port.valid` | ~12 cases; `validHost` takes `.`, `a..b`, `:::`, `999.1.1.1` |
+| Origins | `Origin`, `validHost`, `originOrNull` (Message.kt:106-180), `Scheme.of`, `Port.valid` | ~12 cases; brackets are not checked against the grammar of IPv6 |
 | Header text | `members`, `normalise` (MediaType.kt), `preferred`/`weight` (Format.kt), `Authorization` reading, `Basic.read` | examples |
 | Engines | Netty's `Host`, Node's own absolute-form regex (http-fetch/src/Servers.kt:56-69), Deno and Workers through WHATWG `URL`, the three clients that build `origin + target()` (Java, OkHttp, fetch) | the engine contracts, from our own client only |
 
@@ -82,8 +83,8 @@ three; this makes it every operator.
 Each is checked before anything is changed, and changed only with a standard or a real defect behind it
 (`.agents/memory/strictness-needs-a-standard.md`), or left to the engine if it already refuses it (docs/engines.md):
 
-- `validHost` takes hosts that RFC 3986, 3.2.2, does not (`a..b`, `:::`, `999.1.1.1`), and does not canonicalise IPv6, so
-  `[::1]` and `[0:0:0:0:0:0:0:1]` are two origins.
+- `validHost` takes in brackets what is not an IPv6address of RFC 3986, 3.2.2 (`[:::]`, `[0::0::0]`, `[::1.2.]`): found in step 1.
+  `a..b`, `-x` and `999.1.1.1` are not defects: each is a `reg-name` of RFC 3986, 3.2.2; only DNS is stricter.
 - `requestOrNull` takes `#`, a space and control characters, which are not `pchar` (RFC 3986, 3.3); whether Netty already
   refuses them decides whether we must.
 - Netty may hand a raw UTF-8 target over as Latin-1 characters, which `unescaped` would read as other text (unverified).
@@ -92,9 +93,36 @@ Each is checked before anything is changed, and changed only with a standard or 
 - `cors` compares the parsed origin and echoes the header as it came; harmless for a browser, which sends the serialised form.
 - A capture name or a literal word may hold `/`, `{`, `?` or a space, which `template` writes as it is.
 
+## Step 1: what it found
+
+`scripts/wpt-url.py` turns web-platform-tests at commit `470579a5ef711257b81a5f9893810274db40dc39` (BSD-3, its notice is in
+the generated file) into `http/test/WptData.kt`: 497 URLs of `http` and `https`, 87 hosts of `toascii.json` and 35 queries of
+`urlencoded-parser.any.js`. For a target, the script also writes what Python's `unquote_to_bytes` and a strict UTF-8
+decoder make of it. To update: download the three files of a newer commit and run the script again.
+
+- **Targets: no difference.** Every path and query that WHATWG writes reads as its decoded form, ~280 cases.
+- **Queries**: the only differences are WHATWG's keeping of `%` that is no escape and its U+FFFD for bytes that are not UTF-8;
+  a target is read in one spelling only (issue 12), so these are unreadable here.
+- **Hosts**: every difference is one of nine, each in `WptTest` with its reason, and a new one fails the test, as does a
+  difference that no case shows any more:
+
+| Difference | Why |
+|---|---|
+| userinfo is refused | not in `Host` (RFC 9110, 7.2), must not be sent (RFC 9110, 4.2.4) |
+| a host not in ASCII is refused | names are read in the DNS form only (`xn--…`); WHATWG applies IDNA |
+| an escape in a host is refused | RFC 3986, 3.2.2 allows it; no client sends it in `Host`. **To review** |
+| `!$&'()*+;=` and the like are refused | DNS letters only; a `,` is two `Host` joined. RFC 3986 allows them. **To review** |
+| `0x7f.1`, `1.2.3.4.5`, `foo.09` are names | RFC 3986, 3.2.2: what is not an IPv4address is a reg-name; WHATWG reads them as IPv4 or refuses them |
+| IPv6 is kept as written | WHATWG writes RFC 5952's form, so `[0:0::1]` and `[::1]` are two origins here. **To review** |
+| port 0 is refused | no request goes to port 0 |
+| **defect**: a port of more than five digits is refused | RFC 3986, 3.2.3 allows leading zeros: `h:000080` |
+| **defect**: brackets are not checked | `[:::]`, `[0:1:2:3:4:5:6:7:8]`, `[::1.2.]` are taken |
+
+Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a path, an empty port) each failed the new tests.
+
 ## Order
 
-1. The script that turns the WPT and RFC tables into Kotlin, and layer 1 for percent-encoding, targets and origins.
+1. ~~The script that turns the WPT and RFC tables into Kotlin, and layer 1 for percent-encoding, targets and origins.~~ Done.
 2. Layer 2, with the generator.
 3. Fix what 1 and 2 found, one commit each, with the standard cited.
 4. Layer 4, the raw-bytes contract, then layer 3.
@@ -105,8 +133,10 @@ Each is checked before anything is changed, and changed only with a standard or 
 
 - **A generator of our own**, not kotest-property: "Kotest dependency sadly brings in a lot".
 - **PIT by hand on the JVM**, not in `./kotlin test`.
+- **Jazzer by hand on the JVM** next to PIT: it finds inputs, PIT finds missing tests; what Jazzer finds becomes a case that
+  every platform runs.
 
 ## Choices, to review
 
 - **The WPT files are converted, not read at run time**, because Wasm and native tests read no files today.
-- **Jazzer** (coverage-guided fuzzing on the JVM) by hand next to PIT, its findings kept as cases of layer 2.
+- **The three marked "To review"** in the table of step 1.
