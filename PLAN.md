@@ -1,6 +1,6 @@
 # Plan
 
-What is built next, in two tracks: the core gets stronger, and the feature set grows. Each track is in the order the work should happen.
+The core, server applications and features each have a track. The items in each track are in the order the work should happen.
 
 How to track:
 
@@ -44,6 +44,16 @@ Every later item reads headers and media types, so the three type changes come f
 
 What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) under "Not built": a limit on the pool of the Netty client, `Forwarded` as a middleware, and the lifecycle hooks of a Workers-style platform.
 
+## Server applications
+
+- [ ] **Functional configuration** ([issue 28](issues/28-kmp-config.md)). Common Kotlin, optional document readers and HTTP types under `kmp-config/`.
+- [ ] **Check and explain configuration before startup** ([issue 29](issues/29-config-commands.md)).
+- [ ] **Server startup and shutdown** ([issue 30](issues/30-server-app.md)). Acquire resources in order and release them in reverse.
+- [ ] **Request IDs and structured logging** ([issue 31](issues/31-request-logging.md)).
+- [ ] **Liveness and readiness routes** ([issue 32](issues/32-health.md)).
+- [ ] **Request metrics** ([issue 33](issues/33-metrics.md)).
+- [ ] **Netty and Node distributions** ([issue 34](issues/34-server-distributions.md)). Run an application with one dependency.
+
 ## Features
 
 - [x] **Value validation and field counts** ([issue 27](issues/27-validation.md)). [Rules](docs/validation.md) apply on read and write. `Doc.constraints` and `Doc.occurrences` keep value rules and field counts separate for the OpenAPI schema work.
@@ -51,16 +61,16 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 - [ ] **Multipart forms and file uploads** ([issue 25](issues/25-multipart.md)). 115 APIs (4.5%) have an operation that takes only an upload.
 - [ ] **OpenAPI from the endpoints** ([issue 4](issues/4-openapi.md), large). [`http-openapi`](http-openapi/src/OpenApi.kt) writes paths, methods and declared responses. Next are parameter schemas. Automatic responses, including the 401 for a missing credential, follow later.
 - [x] **Server-rendered HTML with Compose** ([issue 20](issues/20-compose-html.md)). A shared HTML body and an optional JVM renderer. [Run the example](docs/compose-html.md) for a profile, a typed 404 and links to search results. Forms and Wasm hydration can follow independently.
-- [ ] **`http-oauth`**: the flows of OAuth 2, on form bodies. 1,005 APIs (40%) declare OAuth 2. Of the 1,287 flows that they declare, 894 are implicit, 343 authorization code, 41 client credentials and 9 password. The implicit flow is deprecated (RFC 9700), so authorization code with PKCE and client credentials come first.
+- [ ] **`http-oauth`** ([issue 35](issues/35-oauth.md)) implements OAuth 2 flows on form bodies. 1,005 APIs (40%) declare OAuth 2. Of the 1,287 flows that they declare, 894 are implicit, 343 authorization code, 41 client credentials and 9 password. The implicit flow is deprecated (RFC 9700), so authorization code with PKCE and client credentials come first.
 - [ ] **A JWT library without HTTP: `kmp-jwt` under `http-jwt`** ([issue 26](issues/26-jwt-without-http.md)). Split: `kmp-jwt` is the package `io.github.nomisrev.jwt`, built for 14 platforms, and `http-jwt` keeps `Jwks(issuer: HttpClient)`. The verifier names its algorithms (RFC 8725, 3.1) and refuses bytes that are not UTF-8. `Jwks(issuer)` reads the keys in the first request that needs them, behind a `Mutex`, as Auth0's `JwkProvider`; a read at the start was built and taken back. An independent review against the RFCs and the libraries of Rust, Go and Elixir is in [26-jwt-review.md](issues/26-jwt-review.md). Open: a text that is not JSON is read where RFC 7515, 10.12 has it refused, what holds a read back after one that failed, what a Worker gets in the place of the lock (issue 22), and which additions (PEM, reading without verifying, thumbprint) are wanted. The issue compares what is here with five other libraries and with the RFCs.
-- [ ] **CORS as a middleware.** The `fetch` client in a browser needs it on a server of another origin.
+- [ ] **CORS as a middleware** ([issue 36](issues/36-cors.md)). The `fetch` client in a browser needs it on a server of another origin.
 - [ ] **Compression as a middleware** (`Content-Encoding`).
 - [ ] **XML as a format.** 33 APIs (1.3%) have an operation that takes only XML, and 6,721 operations (8.2% of those with a response body) can answer in it.
 - [ ] **Cookies.** No operation in the corpus has a cookie parameter, and 4 APIs take an API key from a cookie. They belong with sessions for browsers.
 - [ ] **WebSockets.**
 - [ ] **Static files.**
 - [ ] **AsyncAPI.**
-- [ ] **Redoc and Swagger UI**, on the OpenAPI document.
+- [ ] **Redoc and Swagger UI** on the OpenAPI document ([issue 37](issues/37-interactive-docs.md)).
 
 ## Parked
 
