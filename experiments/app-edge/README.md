@@ -54,4 +54,8 @@ Kotlin 2.5.0, Arrow 2.3.0, SuspendApp 2.3.0, OpenTelemetry for Java 1.69.1, on t
 - The span of a request ends when the handler returns. A body that is a stream is sent after that.
 - OpenTelemetry for Kotlin Multiplatform (`io.opentelemetry.kotlin`) has no artifact for macOS or for Wasm on Maven Central,
   and its coroutine context is for the JVM and Android. So the sketch is on the Java API.
+  On 2026-12-22 the three functions of [`Tracing.kt`](Tracing.kt) were written on its API, version 0.12.0, in a scratch project,
+  and ran on the JVM over the Java SDK (`compat`): one trace, and `traceparent` is sent. They import its API, kotlinx.coroutines
+  and `http`, and nothing of the JVM: `startSpan` takes its parent, and the parent travels in a plain element of the coroutine
+  context. Not compiled for another target. Its tracing is `@ExperimentalApi`: without the opt-in, a `Tracer` in a signature is a warning.
 - Not compiled for Wasm or macOS. Workers are not in it: their edge is in issue 9.
