@@ -845,6 +845,18 @@ abstract class SocketContract : EngineContract() {
     open val scheme: Scheme = Scheme.Http
 
     @Test
+    fun `a server refuses a job in its context`() = live {
+        // S5: a server ends where its scope ends. A job in its context would be the parent of its exchanges: cancelling it would end them without
+        // the grace of S2, the server would not wait for them as it stops, and one handler that fails would cancel it for all (S4).
+        val refused = assertFailsWith<IllegalArgumentException> { served({ Response(Status.Ok) }, context = Job()) { } }
+        assertTrue("minusKey(Job)" in refused.message.orEmpty(), refused.message)
+        // What is not a job is taken: the name of a coroutine, as its dispatcher and its handler of exceptions are.
+        served({ Response(Status.Ok, body = Content(currentCoroutineContext()[CoroutineName]?.name ?: "none")) }, context = CoroutineName("api")) { http ->
+            assertEquals("api", http(Request(GET, ["x"])).body.decodeToString())
+        }
+    }
+
+    @Test
     fun `a handler can ask who is calling`() = live {
         val seen = CompletableDeferred<Pair<Connection?, Origin?>>()
         served({ request ->

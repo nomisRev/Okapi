@@ -104,6 +104,10 @@ not stop the server.
 **S5. The exchanges are not children of the coroutine that started the server.** The link between the two is the
 finalizer of the resource (S2). So a handler that fails cannot cancel the code that started the server, and
 cancelling that code reaches the handlers through `stop(grace)`: they get their grace period first.
+A `Job` in the `context` of a server would be the parent of its exchanges in place of that supervisor, and undo this: cancelling it ends them
+without their grace, `stop` does not wait for them, and one handler that fails cancels it and with it every exchange after (S4). So a server
+refuses one when it starts, with an `IllegalArgumentException`, as `flowOn` does. `fetchHandler` is the other case: it has no resource, it is
+given a scope, and its exchanges end with that scope.
 
 **S6. On one connection of HTTP/1.1, exchanges run one after another, in the order of the requests.** A client that sends its
 next request before it has read the response (pipelining) is made to wait: the next handler is called when the
@@ -117,7 +121,7 @@ In HTTP/2 an exchange is a stream, and the streams of a connection run concurren
 1. the supervisor of the exchanges,
 2. the dispatcher of the engine: on Netty the event loop of the connection,
 3. `Connection`, when the engine knows the peer (section 8),
-4. the `context` that the server was given.
+4. the `context` that the server was given, which has no `Job` (S5).
 
 On Netty a handler that blocks holds up every connection of its event loop, and in HTTP/2 the other requests of its client. Put the
 call that blocks in `withContext(Dispatchers.IO) { … }`: only that request pays for a dispatch. `nettyServer(handler, context = Dispatchers.IO)` does it for
@@ -596,7 +600,7 @@ Node and Deno through `http-fetch-live`.
 | S2 | NS `a server that stops lets the exchange it is in end`, `a request whose body arrives while the server stops is answered`, `a request that waits behind one answered while the server stops is not taken`, `an exchange that outlasts the grace of a stopping server is cancelled`; `http-fetch-live` `a request that arrives while the server stops is answered or not taken` |
 | S3 | EC `the stream of a response is collected in the coroutine that called the handler` |
 | S4 | EC `a handler that fails is answered with 500 and the server goes on`; FE `a handler that fails ends neither the other exchanges nor the scope it was given` |
-| S5 | NS `cancelling the code that started a server reaches its handlers only after grace` |
+| S5 | NS `cancelling the code that started a server reaches its handlers only after grace`; SC `a server refuses a job in its context` |
 | S6 | NS `requests that do not wait for their responses are answered in their order`, `a thousand requests in one write are a thousand responses`; EC `requests at the same time are each answered`. HTTP/2: `EngineContract` and `SocketContract` in `NettyHttp2Test`, with the client of the JDK, and `http-netty/test/Http2Test.kt`, frame by frame |
 | S7 | EC `a handler that fails is answered with 500 and the server goes on` (the handler of exceptions in `context`), `a handler runs on the dispatcher in the context of its server` |
 | S8 | EC `a context that a handler sets covers its call and not the stream of its response` |

@@ -105,7 +105,8 @@ private const val PIECE = 16 * 1024
  * It runs on the thread of its connection, so a handler that blocks holds up the other connections of that thread.
  * Put the call that blocks in `withContext(Dispatchers.IO) { … }`, and that request pays for it alone. A dispatcher in [context] does it for
  * every handler, and costs every request a dispatch. A [kotlinx.coroutines.CoroutineExceptionHandler] in [context]
- * is told what a handler failed with: the client is told 500.
+ * is told what a handler failed with: the client is told 500. A [Job] in [context] is refused: the exchanges are the server's own,
+ * so that they end where the scope ends and not before.
  *
  * A client that goes away cancels its exchange. Where the scope ends, the server takes no new connection,
  * waits [grace] for the exchanges it is in, and cancels the ones that are left.
@@ -205,6 +206,9 @@ suspend fun nettyServer(
     require(idleTimeout.isPositive()) { "idleTimeout is $idleTimeout. It is more than zero, and Duration.INFINITE for none." }
     require(ssl == null || tls != null) { "ssl configures the TLS of a server that has a certificate: give tls = Certificate(…) too." }
     require(!h2c || (tls == null && http2 != null)) { "h2c is HTTP/2 without TLS: it goes with neither tls = Certificate(…) nor http2 = null." }
+    // As `flowOn` refuses one. It would be the parent of the exchanges in place of the server's supervisor: cancelling it ends them without their grace,
+    // `stop` does not wait for them, and one handler that fails cancels it and with it every exchange after.
+    require(context[Job] == null) { "context has a Job. A server ends where its scope ends, and its exchanges get their grace first: give the context without it, context.minusKey(Job)." }
     // A chain or a key that Netty cannot read fails here, before anything listens.
     val secure = tls?.let { SslContextBuilder.forServer(it.chain.byteInputStream(), it.privateKey.byteInputStream()).apply {
         if (http2 != null) applicationProtocolConfig(BOTH_VERSIONS)

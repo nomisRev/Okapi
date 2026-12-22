@@ -427,6 +427,7 @@ private fun contract(e: SocketContract, prefix: String): List<Pair<String, () ->
         "a request whose stream fails before its response fails the call with its exception" to e::`a request whose stream fails before its response fails the call with its exception`,
         "a request whose stream fails after its response began fails the response with its exception" to e::`a request whose stream fails after its response began fails the response with its exception`,
         "the stream of a request is read in the context of its call" to e::`the stream of a request is read in the context of its call`,
+        "a server refuses a job in its context" to e::`a server refuses a job in its context`,
 ).map { (name, test) -> prefix + name to test }
 
 @OptIn(DelicateCoroutinesApi::class)

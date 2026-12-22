@@ -188,6 +188,7 @@ private fun closeConnections(server: JsAny): Unit = js(
  *
  * An exchange is one coroutine, as it is for [fetchHandler]. A client that goes away cancels it.
  * Where the scope ends, the server takes no new connection, waits [grace] for the exchanges it is in, and cancels the ones that are left.
+ * A [Job] in [context] is refused: the exchanges are the server's own, so that they end where the scope ends and not before.
  *
  * Here [http.connection] knows the peer, and [http.Request.origin] is the host that the request named.
  * The request is still one that the runtime read first: see [fetchHandler] for what that takes away.
@@ -234,6 +235,7 @@ suspend fun nodeServer(
     options: JsAny? = null,
     configure: (JsAny) -> Unit = {},
 ): Server {
+    require(context[Job] == null) { JOB_IN_CONTEXT }
     val scheme = if (tls != null) Scheme.Https else Scheme.Http
     val exchanges = SupervisorJob()
     val scope = CoroutineScope(exchanges + context)
@@ -279,6 +281,7 @@ private fun shutdown(server: JsAny): Promise<JsAny?> = js("server.shutdown()")
 /**
  * Serves [handler] on Deno, until the scope ends: `Deno.serve` takes the function of [fetchHandler] as it is.
  * Where the scope ends, the exchanges that are left after [grace] are cancelled.
+ * A [Job] in [context] is refused: the exchanges are the server's own, so that they end where the scope ends and not before.
  *
  * Here [http.connection] knows the peer, and [http.Request.origin] is the host that the request named:
  * Deno lets in a request of HTTP/1.1 that names none, and that one has no origin.
@@ -301,6 +304,7 @@ suspend fun denoServer(
     tls: Certificate? = null,
     options: JsAny? = null,
 ): Server {
+    require(context[Job] == null) { JOB_IN_CONTEXT }
     val scheme = if (tls != null) Scheme.Https else Scheme.Http
     val exchanges = SupervisorJob()
     val scope = CoroutineScope(exchanges + context)
@@ -314,6 +318,13 @@ suspend fun denoServer(
     }
     return Server(Port(denoPortOf(server)))
 }
+
+/**
+ * As `flowOn` refuses one. A job in the context of a server would be the parent of its exchanges in place of the server's supervisor: cancelling it
+ * ends them without their grace, the server does not wait for them as it stops, and one handler that fails cancels it and with it every exchange after.
+ */
+private const val JOB_IN_CONTEXT =
+    "context has a Job. A server ends where its scope ends, and its exchanges get their grace first: give the context without it, context.minusKey(Job)."
 
 /** Waits for the children of this job, the ones that begin while it waits included. */
 private suspend fun Job.joinChildren() {
