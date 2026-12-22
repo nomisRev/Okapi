@@ -2,7 +2,25 @@
 # The cryptography is cryptography-kotlin's, and no type of it is in the API of this module.
 product:
   type: kmp/lib
-  platforms: [jvm, macosArm64, wasmJs]
+  # Every platform that cryptography-kotlin 0.6.0 has a provider for and that Kotlin Toolchain 0.15.0 can test or
+  # skip. Left out: tvOS and watchOS, which compile, and whose test programs the toolchain starts on the Mac itself
+  # (`upstream-issues/kotlin-toolchain`); `wasmWasi`, which has no provider; `android`, which uses what `jvm` builds.
+  # The tests run on the JVM, in Chrome, on macOS and in the iOS simulator. The other platforms are compiled.
+  platforms:
+    - jvm
+    - js
+    - wasmJs
+    - macosArm64
+    - iosArm64
+    - iosSimulatorArm64
+    - iosX64
+    - linuxX64
+    - linuxArm64
+    - mingwX64
+    - androidNativeArm32
+    - androidNativeArm64
+    - androidNativeX64
+    - androidNativeX86
 
 dependencies:
   # Why a token is refused is raised.
