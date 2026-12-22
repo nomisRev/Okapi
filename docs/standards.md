@@ -129,7 +129,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | An API has a title and version and may list server URLs | [OpenAPI 3.2, 4.1, 4.2 and 4.5](https://spec.openapis.org/oas/v3.2.0.html#openapi-object) | `http-openapi/src/OpenApi.kt` |
 | Each path template is unique. Literal braces are escaped and captures are required path parameters | [OpenAPI 3.2, 4.8.2 and 4.12.2](https://spec.openapis.org/oas/v3.2.0.html#path-templating) | `http/src/Path.kt`, `http-openapi/src/OpenApi.kt` |
 | `QUERY` uses `query`. Methods without a fixed field keep their spelling under `additionalOperations` | [OpenAPI 3.2, 4.9.1](https://spec.openapis.org/oas/v3.2.0.html#path-item-object) | `http-openapi/src/OpenApi.kt` |
-| Each declared status has a response keyed by its code, with the reason as its description | [OpenAPI 3.2, 4.16 and 4.17](https://spec.openapis.org/oas/v3.2.0.html#responses-object) | `http-openapi/src/OpenApi.kt` |
+| A Responses Object needs at least one response code. Each declared status has a response keyed by its code, with the reason as its description | [OpenAPI 3.2, 4.16 and 4.17](https://spec.openapis.org/oas/v3.2.0.html#responses-object) | `http-openapi/src/OpenApi.kt` |
 
 ## Validation
 

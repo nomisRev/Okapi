@@ -90,9 +90,11 @@ private fun operation(endpoint: Endpoint<*, *, *>): JsonObject = buildJsonObject
             putJsonObject("schema") {}
         }
     }
-    // OpenAPI 3.2, 4.16 and 4.17. Each declared status has its own response.
+    // OpenAPI 3.2, 4.16 and 4.17. A Responses Object must contain at least one response code.
+    val cases = endpoint.output.cases + endpoint.errors.cases
+    require(cases.isNotEmpty()) { "OpenAPI needs at least one response for $endpoint." }
     putJsonObject("responses") {
-        for (case in endpoint.output.cases + endpoint.errors.cases) {
+        for (case in cases) {
             putJsonObject(case.status.code.toString()) { put("description", case.status.reason.orEmpty()) }
         }
     }

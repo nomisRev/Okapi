@@ -1,9 +1,9 @@
 # 4. OpenAPI from the endpoints
 
 **Step 1 is implemented.** [The generator](../http-openapi/src/OpenApi.kt) groups operations
-by path and writes their declared statuses. [The golden test](../http-openapi/test/OpenApiTest.kt)
-covers two operations on one path. Each capture has a required path parameter with an empty
-schema. Typed parameters come next. Automatic responses and security are still open.
+by path and writes their declared statuses. Each capture has a required path parameter with an
+empty schema. The [example document](../example/testResources/openapi.json) shows what is emitted.
+Typed parameters come next. Automatic responses and security are still open.
 
 ## Problem
 
@@ -103,7 +103,7 @@ fun openApiJson(info: ApiInfo, operations: List<Operation>, servers: List<Origin
 - **Paths:** operations with the same template are one path item.
 - **Parameters:** each `Doc` in `Path`, `Query` or `Header` becomes `{name, in, required, schema, description}`. A capture is always `required: true`.
 - **The request body:** the body's `Doc` becomes `requestBody.content[mediaType].schema`, and `required` is that of the doc. A body in more than one media type (`json or cbor`) has one entry for each, with the same schema.
-- **Responses:** each `CaseDoc` becomes `responses[code]`. Its header docs go in `headers`, and its body doc goes in `content`. The description is the case's own, else `status.reason`, else `""`: OpenAPI requires one.
+- **Responses:** each `CaseDoc` becomes `responses[code]`. Its header docs go in `headers`, and its body doc goes in `content`. We always write a description, using the case's own, else `status.reason`, else `""`. [OpenAPI 3.2, 4.17](https://spec.openapis.org/oas/v3.2.0.html#response-object) makes the description optional.
   - **What the library answers by itself:** a request that cannot be read gets a `400 text/plain`, unless `malformed` makes it one of the errors. A body that is too large gets a 413, and one of another media type a 415. These go in the document when the errors do not declare them.
   - **A `Secured` operation:** it gets a `401` unless one is declared, with `WWW-Authenticate` when the scheme has a challenge.
 - **Security:** the distinct schemes go in `components.securitySchemes`. `Security` already has `equals`, so two endpoints with the same scheme share one entry. The names are `bearer`, `basic`, `apiKey_<name>` and `oauth2`. The types:
@@ -157,9 +157,55 @@ Each step is green before the next one starts.
 
 ## Verification
 
-- `http-openapi/test/OpenApiTest.kt` has a test for each step of the order. Each compares the document with an expected `JsonObject`, or with a golden file in `test/resources`.
-  It covers paging with defaults, a list parameter, the sealed `ApiError` (`oneOf` with a discriminator), a type that contains itself, `json or cbor`, a stream of events with `itemSchema`, a `QUERY` endpoint once #1 is done, bearer, oauth2 with scopes, and two operations with the same id.
-- `example/test/ApiTest.kt` compares the document of the example API with `example/test/resources/openapi.json`. That file is written once, read by a person, and then kept.
-- The golden file is checked once with `npx @redocly/cli lint example/test/resources/openapi.json`, against the rules of OpenAPI 3.2 (check that the Redocly version used reads 3.2). It is not a dependency of the tests.
-- `./kotlin build` on every platform: JVM, macosArm64 and wasmJs. Test names have no comma, because Kotlin/Native refuses one (see `PLAN.md`).
-- By hand: paste the golden file into a viewer that reads 3.2, and check that every endpoint, schema and security scheme is there.
+### What the current tests check
+
+Run `tack test http-openapi` and `tack test example OpenApiTest` while editing. Run `./kotlin test` before committing.
+
+- [OpenApiTest](../http-openapi/test/OpenApiTest.kt) compares a complete two-operation document
+  and exercises metadata, server priority and both JSON entry points.
+- [PathTest](../http-openapi/test/PathTest.kt) checks literal escaping against known bytes and
+  an expanded template against the client's request target. The path supplies the template,
+  while the input record supplies the parameters in its own order. A query field named `id`
+  must never stand in for `{id}`. The nine-capture case uses a path from the API Guru corpus.
+  The DSL captures whole segments only. A string such as `files/{id}.json` is literal.
+- [OperationTest](../http-openapi/test/OperationTest.kt) gives each method and path combination
+  a different status so that swapping two operations fails. It checks every code from 100 to
+  599 against `Status.reason` and independently pins representative descriptions. Both success
+  and error cases count. An empty `oneOf` is possible through `@GeneratedApi` even though KSP
+  refuses a sealed type with no subclasses. An empty Responses Object is invalid.
+- [The example test](../example/test/OpenApiTest.kt) reads the same routes as the server, including
+  generated records and sums. Review changes to the fixture against the route definitions.
+  A declared 401 can appear on an unsecured operation because it shares `apiError`. Conversely,
+  the generator unwraps `Secured` and `Given` to read their endpoints, so a client cannot yet infer
+  credentials or extra inputs from this document.
+
+### Independent check when the fixture changes
+
+Run from the root with `uv` and `curl`. This keeps the ordinary test suite offline.
+
+```sh
+mkdir -p build
+curl -sSfL https://spec.openapis.org/oas/3.2/schema/2026-11-12 -o build/openapi-3.2-schema.json
+uv run --no-project --with jsonschema==4.25.1 python - <<'PY'
+import json
+import jsonschema
+
+document = json.load(open("example/testResources/openapi.json"))
+schema = json.load(open("build/openapi-3.2-schema.json"))
+jsonschema.validate(document, schema)
+PY
+```
+
+The [published schema](https://spec.openapis.org/oas/#schema-iterations) catches an empty
+`responses` object. It accepts a parameter named `other` on `/users/{id}`. That correspondence
+needs a separate test. The schema also leaves Schema Objects unchecked.
+
+### As the next steps land
+
+Add a focused test and review the example diff at each step. For parameters, compare paging
+defaults, repeated fields and constraints with encoded requests. For bodies, use the base
+schema and check actual encoded values against the emitted schemas, including sealed errors,
+recursion, nullability, multiple media types and streamed items. For automatic responses and
+security, send malformed and unauthenticated requests to the in-memory server and compare the
+status and challenge with the document. Cover bearer and OAuth scopes separately. For metadata,
+check operation ID collisions. Check the resulting document in a viewer that supports 3.2.

@@ -2,7 +2,6 @@ package http.openapi
 
 import http.Endpoint
 import http.Header
-import http.Method
 import http.Method.*
 import http.Origin
 import http.Path
@@ -16,10 +15,12 @@ import http.ok
 import http.secured
 import http.text
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 
 class OpenApiTest {
     private val info = ApiInfo("Users", "1")
@@ -63,40 +64,34 @@ class OpenApiTest {
     }
 
     @Test
-    fun `QUERY has its own field and additional methods keep their spelling`() {
-        val methods = listOf(GET, PUT, POST, DELETE, OPTIONS, HEAD, PATCH, TRACE, QUERY, CONNECT, Method("PURGE"), Method("get"))
-        val document = openApi(info, methods.map { Endpoint(it, "/", case(Status(299))) })
-        val root = document.getValue("paths").jsonObject.getValue("/").jsonObject
-        val response = Json.parseToJsonElement("""{"responses":{"299":{"description":""}}}""")
-        val fixed = setOf("get", "put", "post", "delete", "options", "head", "patch", "trace", "query")
-        assertEquals(fixed + "additionalOperations", root.keys)
-        for (field in fixed) assertEquals(response, root[field])
-        val extra = root.getValue("additionalOperations").jsonObject
-        assertEquals(setOf("CONNECT", "PURGE", "get"), extra.keys)
-        for (operation in extra.values) assertEquals(response, operation)
+    fun `an empty API still has paths and omits optional fields`() {
+        val expected = Json.parseToJsonElement("""{"openapi":"3.2.0","info":{"title":"Users","version":"1"},"paths":{}}""")
+        assertEquals(expected, openApi(info, []))
     }
 
     @Test
-    fun `literal braces are escaped and capture braces are preserved`() {
-        val literal = Endpoint(GET, "café/{id}", noContent())
-        val capture = Endpoint(GET, "café" / Path.int("id"), noContent())
-        val paths = openApi(info, [literal, capture]).getValue("paths").jsonObject
-        assertEquals(setOf("/caf%C3%A9/%7Bid%7D", "/caf%C3%A9/{id}"), paths.keys)
+    fun `an empty description is explicit and server URLs keep their priority`() {
+        val servers = listOf(Origin("https://Z.example:443/"), Origin("http://[::1]:8080"), Origin("http://a.example:80"))
+        val document = openApi(ApiInfo("Users", "2", ""), [], servers)
+        assertEquals(Json.parseToJsonElement("""{"title":"Users","version":"2","description":""}"""), document["info"])
+        val urls = """[{"url":"https://z.example"},{"url":"http://[::1]:8080"},{"url":"http://a.example"}]"""
+        assertEquals(Json.parseToJsonElement(urls), document["servers"])
     }
 
     @Test
-    fun `two operations cannot take the same method and path or differ only by a capture name`() {
-        val read = Endpoint(GET, "users" / Path.int("id"), noContent())
-        val byName = Endpoint(DELETE, "users" / Path.string("name"), noContent())
-        assertFailsWith<IllegalArgumentException> { openApi(info, [read, read]) }
-        assertFailsWith<IllegalArgumentException> { openApi(info, [read, byName]) }
-    }
-
-    @Test
-    fun `a capture needs a name without braces in OpenAPI`() {
-        for (name in listOf("", "a{b", "a}b")) {
-            val read = Endpoint(GET, "users" / Path.int(name), noContent())
-            assertFailsWith<IllegalArgumentException> { openApi(info, [read]) }
-        }
+    fun `pretty and compact JSON preserve user text and the same document`() {
+        val api = ApiInfo("A \"directory\"", "v1\\2", "First line\n\tCafé 🐝")
+        val read = Endpoint(GET, "users", noContent())
+        val pretty = openApiJson(api, [read])
+        val compact = openApiJson(api, [read], json = Json)
+        assertContains(pretty, '\n')
+        assertFalse('\n' in compact)
+        val expected = openApi(api, [read])
+        assertEquals(expected, Json.parseToJsonElement(pretty))
+        assertEquals(expected, Json.parseToJsonElement(compact))
+        val fields = expected.getValue("info").jsonObject
+        assertEquals(JsonPrimitive(api.title), fields["title"])
+        assertEquals(JsonPrimitive(api.version), fields["version"])
+        assertEquals(JsonPrimitive(api.description), fields["description"])
     }
 }
