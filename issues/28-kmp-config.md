@@ -1,11 +1,12 @@
 # 28. Configuration in common Kotlin
 
-Promote the [experiment](../experiments/config/README.md) to a library under `kmp-config/`.
-A command line tool and a server should be able to share the whole description. No HTTP
-dependency in the core or the format adapters. Keep the adapters independently selectable.
+**Implemented in [kmp-config](../kmp-config/README.md)** from the [experiment](../experiments/config/README.md).
+A command line tool and a server can share the description. Only the HTTP adapter depends on HTTP.
+The three format adapters can be used independently.
 
 ```kotlin
 data class Database(val host: String, val port: Port, val user: String, val password: Secret)
+data class Settings(val primary: Database, val replica: Database)
 val database = config(
     string("HOST").required(),
     port("PORT").default(Port(5432)),
@@ -29,5 +30,9 @@ val settings = config(database.prefixed("PRIMARY"), database.prefixed("REPLICA")
 - Use the JVM, Wasm/JS and macOS test suites. [Startup commands](29-config-commands.md)
   consume the same descriptions as an application.
 
-Open for later examples are conditional settings, reload, remote secret stores and
-generation of larger constructor overloads. A client can fetch a snapshot before startup today.
+The suite covers 17 common cases on JVM, Wasm/JS and macOS Arm64 plus three JVM file and
+process cases. A Wasm program also read a test variable on Node and Deno. With permission
+withheld on Deno, the same program received `Problem.Unreadable` despite a default.
+
+Constructor overloads cover two to four inputs. Larger records currently use composition.
+Conditional settings, reload and remote secret stores remain open for later examples.

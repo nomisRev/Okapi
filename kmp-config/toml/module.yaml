@@ -1,0 +1,12 @@
+product:
+  type: kmp/lib
+  platforms: [jvm, macosArm64, wasmJs]
+
+dependencies:
+  - ../core: exported
+  - dev.eav.tomlkt:tomlkt:0.6.1
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-XXLanguage:+CompanionBlocks"]

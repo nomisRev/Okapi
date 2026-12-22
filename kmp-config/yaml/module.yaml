@@ -1,0 +1,12 @@
+product:
+  type: kmp/lib
+  platforms: [jvm, macosArm64, wasmJs]
+
+dependencies:
+  - ../core: exported
+  - com.charleskorn.kaml:kaml:0.102.0
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-XXLanguage:+CompanionBlocks"]

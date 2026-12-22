@@ -21,4 +21,9 @@ modules:
   - http-netty
   - http-okhttp
   - http-openapi
+  - kmp-config/core
+  - kmp-config/http-config
+  - kmp-config/json
+  - kmp-config/toml
+  - kmp-config/yaml
   - kmp-jwt

@@ -138,6 +138,14 @@ These checks run in the [isolated prototype](../experiments/forms/README.md) onl
 | Files under the same name arrive as separate sections in order | RFC 7578, 4.3 and 5.2 | `experiments/forms/Sections.kt`, `experiments/forms/Counts.kt` |
 | Both a list of files and repeated streamed files describe an array of binary items under one property | [OpenAPI 3.2, 4.15.4.5](https://spec.openapis.org/oas/v3.2.0.html#example-multipart-form-with-multiple-files) | `experiments/forms/Counts.kt` |
 
+## Configuration documents
+
+| Behaviour | Standard | Where |
+|---|---|---|
+| Preserve object keys and ordered array items | [RFC 8259, 4 and 5](https://www.rfc-editor.org/rfc/rfc8259#section-4) | `kmp-config/json/src/Json.kt` |
+| Distinguish mappings, sequences and scalars | [YAML 1.2.2, 3.2.1.1](https://yaml.org/spec/1.2.2/#3211-nodes) | `kmp-config/yaml/src/Yaml.kt` |
+| Preserve tables and array items | [TOML 1.0, Array and Table](https://toml.io/en/v1.0.0#array) | `kmp-config/toml/src/Toml.kt` |
+
 ## Limitations
 
 What a standard allows and the library does not do. Each is pinned by a test, so a change to it is a decision.
