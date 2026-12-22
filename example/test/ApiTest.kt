@@ -32,7 +32,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.ByteString
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -45,8 +44,8 @@ class ApiTest {
 
     private fun json(status: Status, body: String, vararg headers: Pair<String, String>) = Response(status, Headers.of(*headers) + asJson, Content(body))
 
-    /** The API where no access token is sent: its issuer is one that nobody has a token of. */
-    private suspend fun app(): HttpHandler = app(HttpClient(Issuer(SigningKey.generate(Algorithm.ES256, kid = "nobody")).http))
+    /** The API where no access token is sent: its issuer is never asked for its keys. */
+    private fun app(): HttpHandler = app(issuer = HttpClient { Response(Status.ServiceUnavailable) })
 
     @Test
     fun `every kind of endpoint round trips`() = runTest {
@@ -152,8 +151,8 @@ class ApiTest {
         // A token of another issuer, signed with a key of the same name.
         val another = Issuer(SigningKey.generate(Algorithm.ES256, kid = "2026-12"))
         assertEquals(Status.Unauthorized, server(purge.encode(2, another.token("ci", "audit:write"))).status)
-        // An API whose issuer cannot be asked for its keys does not start.
-        assertFailsWith<IllegalStateException> { app(HttpClient { Response(Status.ServiceUnavailable) }) }
+        // While the issuer cannot be asked for its keys, no token is let in.
+        assertEquals(Status.Unauthorized, app().invoke(purge.encode(2, issuer.token("ci", "audit:write"))).status)
         assertEquals(
             listOf("DELETE /audit/users/{id}/events", "  security: oauth2 (audit:write)"),
             purge.describe().lines().take(2),

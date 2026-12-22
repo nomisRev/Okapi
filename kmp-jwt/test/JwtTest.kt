@@ -178,16 +178,13 @@ class JwtTest {
         // The same for a payload that is not claims.
         val payload: Either<JwtProblem, ByteArray> = either { Key.jwk(Rfc7515.A4_KEY).payload(Rfc7515.A4_TOKEN, algorithms = setOf(Algorithm.ES256)) }
         assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("ES512")), payload)
-        // A token of another algorithm is refused before a key is looked for: the keys of the issuer are not read again for its `kid`.
+        // A token of another algorithm is refused before a key is looked for: the keys of the issuer are not read for it.
         var reads = 0
-        val clock = Now(then.instant)
-        val remote = JwksOrThrow(clock = clock) { reads++; """{"keys":[${with(Rfc7515.A3_KEY, "kid" to "a")}]}""" }
-        clock.instant += 2.minutes
-        val unknown = "${part("""{"alg":"HS256","kid":"b"}""")}.${Rfc7515.A1_TOKEN.substringAfter('.')}"
-        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("HS256")), Jwt.verifier<Joe>(remote, algorithms = setOf(Algorithm.ES256), clock = clock).read(unknown))
+        val remote = Jwt.verifier<Joe>(Jwks(clock = then) { reads++; """{"keys":[${Rfc7515.A3_KEY}]}""" }, algorithms = setOf(Algorithm.ES256), clock = then)
+        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("HS256")), remote.read(Rfc7515.A1_TOKEN))
+        assertEquals(0, reads)
+        assertEquals(Either.Right(joe), remote.read(Rfc7515.A3_TOKEN))
         assertEquals(1, reads)
-        assertEquals(Either.Left(JwtProblem.UnknownKey("b")), Jwt.verifier<Joe>(remote, clock = clock).read(unknown))
-        assertEquals(2, reads)
 
         // An algorithm is one of the list, in the letters of the list.
         val rest = Rfc7515.A1_TOKEN.substringAfter('.')

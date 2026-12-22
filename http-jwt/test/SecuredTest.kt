@@ -35,7 +35,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -46,11 +45,11 @@ class SecuredTest {
         val scopes: Set<String> get() = scope.split(' ').filterTo(mutableSetOf()) { it.isNotEmpty() }
     }
 
-    private enum class Refusal { Unauthorized, Forbidden }
+    private enum class Refusal { Unauthorized, Forbidden, Unavailable }
 
     @OptIn(GeneratedApi::class)
     private val refusal: Output<Refusal> =
-        oneOf(listOf(only(case(Status.Unauthorized), Refusal.Unauthorized), only(case(Status.Forbidden), Refusal.Forbidden))) { it.ordinal }
+        oneOf(listOf(only(case(Status.Unauthorized), Refusal.Unauthorized), only(case(Status.Forbidden), Refusal.Forbidden), only(case(Status.ServiceUnavailable), Refusal.Unavailable))) { it.ordinal }
 
     private val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
     private val me = Endpoint(GET, "me", ok(json<String>()), refusal).secured(oauth, "profile")
@@ -66,11 +65,13 @@ class SecuredTest {
         val served = routes(Endpoint(GET, ".well-known/jwks.json", ok(json<JsonObject>())).server { jwkSet(*published.toTypedArray()) })
         val issuer: HttpHandler = { request -> requests++; if (down) Response(Status.ServiceUnavailable) else served(request) }
 
-        // The keys of the issuer are read before the API takes a request.
-        suspend fun api(): HttpHandler {
-            val tokens = Jwt.verifier<Access>(JwksOrThrow(HttpClient(issuer), clock = clock), issuers = setOf("https://id.example.com"), audiences = setOf("api"), type = "at+jwt", clock = clock)
+        fun api(): HttpHandler {
+            val tokens = Jwt.verifier<Access>(Jwks(HttpClient(issuer), clock = clock), issuers = setOf("https://id.example.com"), audiences = setOf("api"), type = "at+jwt", clock = clock)
             val authentication = Authentication(oauth, unauthenticated = { Refusal.Unauthorized }) { token, scopes ->
-                val access = withError({ _: JwtProblem -> Refusal.Unauthorized }) { tokens.verify(token) }
+                // That the keys cannot be read says nothing about the caller.
+                val access = withError({ problem: JwtProblem -> if (problem is JwtProblem.KeysUnavailable) Refusal.Unavailable else Refusal.Unauthorized }) {
+                    tokens.verify(token)
+                }
                 ensure(access.scopes.containsAll(scopes)) { Refusal.Forbidden }
                 access.sub
             }
@@ -109,10 +110,12 @@ class SecuredTest {
         assertEquals(Either.Right("ada"), call(token("profile", key = before)))
         assertEquals(2, requests)
 
-        // An API does not start while its issuer is down: it would have no keys to let anyone in with.
+        // An API that starts while its issuer is down does not say that its callers are not let in.
         down = true
-        val failed = assertFailsWith<IllegalStateException> { api() }
-        assertEquals(true, failed.message?.startsWith("The keys cannot be read: The response has the undeclared status 503"), failed.message)
+        val started = api()
+        val whoAmI = me.client(HttpClient(started)) { token("profile") }
+        val unavailable: Either<Refusal, String> = either { whoAmI() }
+        assertEquals(Either.Left(Refusal.Unavailable), unavailable)
         // And the API that has the keys goes on with them.
         assertEquals(Either.Right("ada"), call(token("profile")))
     }

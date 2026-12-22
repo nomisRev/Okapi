@@ -11,7 +11,7 @@ import example.Saved.Updated
 import http.Authentication
 import http.HttpClient
 import http.HttpHandler
-import http.jwt.JwksOrThrow
+import http.jwt.Jwks
 import http.routes
 import http.server
 import io.github.nomisrev.jwt.Jwt
@@ -23,16 +23,12 @@ class Admin(val name: String)
 
 class Grant(val client: String, val scopes: Set<String>)
 
-/**
- * [issuer] is the HTTP client for the host of the issuer of the access tokens. Its keys are read here, before a request is
- * taken: an API that cannot read them does not start.
- */
-suspend fun app(issuer: HttpClient): HttpHandler {
+/** [issuer] is the HTTP client for the host of the issuer of the access tokens. */
+fun app(issuer: HttpClient): HttpHandler {
     val db = sortedMapOf(1 to User(1, "Ada"), 2 to User(2, "Grace"), 3 to User(3, "Edsger"))
     val admins = mapOf("s3cret" to Admin("root"))
-    // The keys of the issuer are read now, and again when a token names a key that is new. `Jwks(issuer)` raises why they
-    // cannot be read, where that is not the end of the program.
-    val access = Jwt.verifier<Access>(JwksOrThrow(issuer), issuers = setOf(ISSUER), audiences = setOf(AUDIENCE), type = "at+jwt")
+    // The keys of the issuer are asked for when the first token arrives, and again when a token names a key that is new.
+    val access = Jwt.verifier<Access>(Jwks(issuer), issuers = setOf(ISSUER), audiences = setOf(AUDIENCE), type = "at+jwt")
 
     // How a credential is verified is written once for its scheme. A request without one never comes here: it is answered 401.
     val sessions = Authentication(bearer) { token -> admins[token] ?: raise(Unauthorized) }
