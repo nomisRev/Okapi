@@ -39,7 +39,7 @@ async function refresh() {
     publish.disabled = !prints.some(print => print.ready)
     gallery.replaceChildren(...prints.map(print => {
       const link = document.createElement('a')
-      link.textContent = print.title + (print.ready ? ' ↓' : ' · queued')
+      link.textContent = print.title + (print.ready ? ' ↓' : ' · pending')
       if (print.ready) {
         link.href = '/art/' + print.id
         link.download = 'afterglow-' + print.id + '.svg'
@@ -68,9 +68,12 @@ form.onsubmit = async event => {
     const response = await request('/prints', {
       method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(draft()),
     })
-    lastId = (await response.json()).id
+    const print = await response.json()
+    lastId = print.id
     pollUntil = Date.now() + 30000
-    status.value = 'Print ' + lastId + ' is in the queue.'
+    status.value = print.deferred
+      ? 'Print ' + lastId + ' saved. The daily job will retry delivery.'
+      : 'Print ' + lastId + ' is in the queue.'
     await refresh()
   } catch (error) {
     status.value = error.message

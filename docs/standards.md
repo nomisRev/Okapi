@@ -5,6 +5,13 @@ so `RFC 9110, 15.5.1` finds both. A behaviour that departs from a standard on pu
 
 A new behaviour that a standard decides gets its citation in the code and a row here, in the same commit.
 
+## Afterglow example
+
+| Behaviour | Standard | Where |
+|---|---|---|
+| An order saved for asynchronous processing returns 202, including when delivery is deferred | RFC 9110, 15.3.3 | `example-press/src/Worker.kt` |
+| Preview and order titles must contain valid XML characters for SVG | [XML 1.0, 2.2](https://www.w3.org/TR/xml/#charsets) | `example-press/src/Worker.kt` |
+
 ## Messages (RFC 9110, RFC 9112)
 
 | Behaviour | Standard | Where |

@@ -7,9 +7,9 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 // The workerd process owns its own store and port. Never use a developer's .wrangler/state.
-async function serve(app, test) {
+async function serve(app, test, entry = []) {
   const state = await mkdtemp(join(tmpdir(), 'worker-'))
-  const child = spawn('npx', ['--yes', process.argv[2], 'dev', '--local',
+  const child = spawn('npx', ['--yes', process.argv[2], 'dev', ...entry, '--local',
     '--ip', '127.0.0.1', '--port', '0', '--inspector-port', '0', '--persist-to', state], {
     cwd: new URL('../' + app + '/', import.meta.url),
     env: { ...process.env, WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' },
@@ -140,27 +140,42 @@ await serve('http-cloudflare-live', async (request, url) => {
   assert.equal(await request('/hello'), 'Hello')
 })
 
+async function waitForPrint(request, id) {
+  const until = Date.now() + 15000
+  while (true) {
+    const rows = JSON.parse(await request('/prints'))
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].id, id)
+    if (rows[0].ready === 1) return request('/art/' + id)
+    assert.ok(Date.now() < until, 'Print was never delivered')
+    await sleep(200)
+  }
+}
+
 await serve('example-press', async request => {
   assert.match(await request('/'), /Afterglow/)
   await request('/sheet', 404)
   await request('/art/1', 404)
   await request('/prints', 400, 'POST', { title: '', palette: 0 })
   await request('/prints', 400, 'POST', { title: 'Unknown', palette: 5 })
-  const title = 'Sand & <sea>'
+  for (const title of ['Bad\uFFFE', 'Bad\uFFFF', 'Bad\u0001']) {
+    const draft = { title, palette: 1 }
+    await request('/preview?' + new URLSearchParams(draft), 400)
+    await request('/prints', 400, 'POST', draft)
+  }
+  // JSON can carry a lone surrogate. URLSearchParams would replace it before sending.
+  for (const title of ['Bad\uD800', 'Bad\uDFFF']) {
+    await request('/prints', 400, 'POST', { title, palette: 1 })
+  }
+  assert.deepEqual(JSON.parse(await request('/prints')), [])
+  const title = 'Sand & <sea> 🌊'
   const proof = await request('/preview?' + new URLSearchParams({ title, palette: 1 }))
-  assert.ok(proof.includes('Sand &amp; &lt;sea&gt;'))
+  assert.ok(proof.includes('Sand &amp; &lt;sea&gt; 🌊'))
   const print = JSON.parse(await request('/prints', 202, 'POST', { title, palette: 1 }))
   assert.equal(print.ready, 0)
-  const until = Date.now() + 15000
-  while (true) {
-    const [row] = JSON.parse(await request('/prints'))
-    assert.equal(row.id, print.id)
-    if (row.ready === 1) break
-    assert.ok(Date.now() < until, 'Print was never delivered')
-    await sleep(200)
-  }
-  const svg = await request('/art/' + print.id)
-  assert.ok(svg.includes('Sand &amp; &lt;sea&gt;'))
+  assert.ok(!print.deferred)
+  const svg = await waitForPrint(request, print.id)
+  assert.ok(svg.includes('Sand &amp; &lt;sea&gt; 🌊'))
   assert.ok(!svg.includes('PROOF'))
   await request('/cdn-cgi/local/scheduled?cron=0+18+*+*+*')
   const sheet = await request('/sheet')
@@ -168,3 +183,14 @@ await serve('example-press', async request => {
   await request('/sheet', 204, 'POST')
   assert.equal(await request('/sheet'), sheet)
 })
+
+await serve('example-press', async request => {
+  const draft = { title: 'One order', palette: 0 }
+  const print = JSON.parse(await request('/prints', 202, 'POST', draft))
+  assert.equal(print.deferred, true)
+  assert.equal(print.ready, 0)
+  await request('/art/' + print.id, 404)
+  await request('/cdn-cgi/local/scheduled?cron=0+18+*+*+*')
+  assert.ok((await waitForPrint(request, print.id)).includes(draft.title))
+  console.log('Scheduled recovery after a failed queue send passed')
+}, ['../http-cloudflare-live/deferred.mjs', '--config', 'wrangler.toml'])

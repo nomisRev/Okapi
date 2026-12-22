@@ -4,6 +4,7 @@ import http.*
 import http.Method.GET
 import http.Method.POST
 import http.cloudflare.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 
 external interface Env : JsAny {
@@ -16,7 +17,10 @@ external interface Env : JsAny {
 data class Draft(val title: String, val palette: Int)
 
 @Serializable
-data class Print(val id: Int, val title: String, val palette: Int, val ready: Int)
+data class Print(
+    val id: Int, val title: String, val palette: Int, val ready: Int,
+    val deferred: Boolean = false,
+)
 
 private val preview = Endpoint(GET, "preview", ok(text(MediaType.Image.Svg)), case(Status.BadRequest)) {
     Parts.Pair(Query.string("title"), Query.int("palette"))
@@ -29,8 +33,17 @@ private val art = Endpoint(GET, "art" / Path.int("id"), ok(stream(MediaType.Imag
 private val sheet = Endpoint(GET, "sheet", ok(stream(MediaType.Image.Svg)), case(Status.NotFound))
 private val publish = Endpoint(POST, "sheet", noContent())
 
-private fun valid(title: String, palette: Int) =
-    title.isNotBlank() && title.length <= 24 && title.none { it.isISOControl() } && palette in palettes.indices
+private fun valid(title: String, palette: Int): Boolean {
+    if (palette !in palettes.indices || title.length > 24 || title.isBlank()) return false
+    // XML 1.0, 2.2. The studio also excludes control characters from single-line titles.
+    var i = 0
+    while (i < title.length) {
+        val c = title[i++]
+        if (c.isISOControl() || c == '\uFFFE' || c == '\uFFFF' || c.isLowSurrogate()) return false
+        if (c.isHighSurrogate() && title.getOrNull(i++)?.isLowSurrogate() != true) return false
+    }
+    return true
+}
 
 // Self-contained local demo. In a deployed app use migrations.
 private suspend fun D1Database.init() {
@@ -75,8 +88,15 @@ fun worker() = workerApp<Env> { env ->
             val print = db.query<Print>(
                 "INSERT INTO prints (title, palette) VALUES (?, ?) RETURNING *", title, palette
             ).single()
-            env.PRINTS.send(print.id, json<Int>())
-            print
+            // RFC 9110, 15.3.3. D1 has accepted the order. The daily job can retry its delivery.
+            try {
+                env.PRINTS.send(print.id, json<Int>())
+                print
+            } catch (failure: Throwable) {
+                if (failure is CancellationException) throw failure
+                println("Deferring print ${print.id} until the scheduled retry. $failure")
+                print.copy(deferred = true)
+            }
         },
         gallery.server {
             db.init()
