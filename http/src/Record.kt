@@ -59,7 +59,7 @@ internal fun List<Doc>.requireDistinct(what: String) {
     }
 }
 
-private class Record<T, W : InRequest>(val parts: List<Part<*, W>>, val take: (T) -> Array<Any?>, val build: (Array<Any?>) -> T) :
+private class Record<T, W : Place>(val parts: List<Part<*, W>>, val take: (T) -> Array<Any?>, val build: (Array<Any?>) -> T) :
     Part<T, W> {
     override val docs: List<Doc> = parts.flatMap { it.docs }
 
@@ -94,7 +94,7 @@ private class Record<T, W : InRequest>(val parts: List<Part<*, W>>, val take: (T
  * It can travel where all of its parts can.
  */
 @GeneratedApi
-fun <T, W : InRequest> record(
+fun <T, W : Place> record(
     type: String,
     names: List<String>,
     parts: List<Part<*, W>>,
@@ -114,11 +114,11 @@ fun <T, W : InRequest> record(
 // Tuples are classes too. Their constructors over parts come with the library.
 
 @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
-fun <A, B, W : InRequest> Parts.Companion.Pair(first: Part<A, W>, second: Part<B, W>): Part<Pair<A, B>, W> =
+fun <A, B, W : Place> Parts.Companion.Pair(first: Part<A, W>, second: Part<B, W>): Part<Pair<A, B>, W> =
     Record(listOf(first, second), { arrayOf(it.first, it.second) }) { kotlin.Pair(it[0] as A, it[1] as B) }
 
 @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
-fun <A, B, C, W : InRequest> Parts.Companion.Triple(first: Part<A, W>, second: Part<B, W>, third: Part<C, W>): Part<Triple<A, B, C>, W> =
+fun <A, B, C, W : Place> Parts.Companion.Triple(first: Part<A, W>, second: Part<B, W>, third: Part<C, W>): Part<Triple<A, B, C>, W> =
     Record(listOf(first, second, third), { arrayOf(it.first, it.second, it.third) }) {
         kotlin.Triple(it[0] as A, it[1] as B, it[2] as C)
     }
@@ -126,7 +126,7 @@ fun <A, B, C, W : InRequest> Parts.Companion.Triple(first: Part<A, W>, second: P
 // Past three it is a tuple of Arrow, up to nine. A class with names reads better: `@Parts` on it gives `Parts.TheClass(…)`.
 
 @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
-fun <A, B, C, D, W : InRequest> Parts.Companion.Tuple4(
+fun <A, B, C, D, W : Place> Parts.Companion.Tuple4(
     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>,
 ): Part<Tuple4<A, B, C, D>, W> =
     Record(listOf(first, second, third, fourth), { arrayOf(it.first, it.second, it.third, it.fourth) }) {
@@ -134,7 +134,7 @@ fun <A, B, C, D, W : InRequest> Parts.Companion.Tuple4(
     }
 
 @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
-fun <A, B, C, D, E, W : InRequest> Parts.Companion.Tuple5(
+fun <A, B, C, D, E, W : Place> Parts.Companion.Tuple5(
     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>,
 ): Part<Tuple5<A, B, C, D, E>, W> =
     Record(listOf(first, second, third, fourth, fifth), { arrayOf(it.first, it.second, it.third, it.fourth, it.fifth) }) {
@@ -142,7 +142,7 @@ fun <A, B, C, D, E, W : InRequest> Parts.Companion.Tuple5(
     }
 
 @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
-fun <A, B, C, D, E, F, W : InRequest> Parts.Companion.Tuple6(
+fun <A, B, C, D, E, F, W : Place> Parts.Companion.Tuple6(
     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>, sixth: Part<F, W>,
 ): Part<Tuple6<A, B, C, D, E, F>, W> =
     Record(listOf(first, second, third, fourth, fifth, sixth), { arrayOf(it.first, it.second, it.third, it.fourth, it.fifth, it.sixth) }) {
@@ -150,7 +150,7 @@ fun <A, B, C, D, E, F, W : InRequest> Parts.Companion.Tuple6(
     }
 
 @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
-fun <A, B, C, D, E, F, G, W : InRequest> Parts.Companion.Tuple7(
+fun <A, B, C, D, E, F, G, W : Place> Parts.Companion.Tuple7(
     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>, sixth: Part<F, W>, seventh: Part<G, W>,
 ): Part<Tuple7<A, B, C, D, E, F, G>, W> =
     Record(listOf(first, second, third, fourth, fifth, sixth, seventh), { arrayOf(it.first, it.second, it.third, it.fourth, it.fifth, it.sixth, it.seventh) }) {
@@ -158,7 +158,7 @@ fun <A, B, C, D, E, F, G, W : InRequest> Parts.Companion.Tuple7(
     }
 
 @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
-fun <A, B, C, D, E, F, G, H, W : InRequest> Parts.Companion.Tuple8(
+fun <A, B, C, D, E, F, G, H, W : Place> Parts.Companion.Tuple8(
     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>, sixth: Part<F, W>, seventh: Part<G, W>, eighth: Part<H, W>,
 ): Part<Tuple8<A, B, C, D, E, F, G, H>, W> =
     Record(listOf(first, second, third, fourth, fifth, sixth, seventh, eighth), { arrayOf(it.first, it.second, it.third, it.fourth, it.fifth, it.sixth, it.seventh, it.eighth) }) {
@@ -166,7 +166,7 @@ fun <A, B, C, D, E, F, G, H, W : InRequest> Parts.Companion.Tuple8(
     }
 
 @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
-fun <A, B, C, D, E, F, G, H, I, W : InRequest> Parts.Companion.Tuple9(
+fun <A, B, C, D, E, F, G, H, I, W : Place> Parts.Companion.Tuple9(
     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>, sixth: Part<F, W>, seventh: Part<G, W>, eighth: Part<H, W>, ninth: Part<I, W>,
 ): Part<Tuple9<A, B, C, D, E, F, G, H, I>, W> =
     Record(listOf(first, second, third, fourth, fifth, sixth, seventh, eighth, ninth), { arrayOf(it.first, it.second, it.third, it.fourth, it.fifth, it.sixth, it.seventh, it.eighth, it.ninth) }) {

@@ -103,7 +103,7 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
         val build = types.withIndex().joinToString { (index, type) -> "it[$index] as $type" }
         write(type, "PartsOf", listOf("http.record", "$name as Record"), "UNCHECKED_CAST") {
             "@http.PartsConstructor\n" +
-                "${visibility}fun <W : http.InRequest> ${receiver}.${type.simpleName.asString()}($signature): http.Part<$name, W> =\n" +
+                "${visibility}fun <W : http.Place> ${receiver}.${type.simpleName.asString()}($signature): http.Part<$name, W> =\n" +
                 "    record(\"${nested(type)}\", listOf(${parameters.joinToString { "\"${it.name!!.asString()}\"" }}), " +
                 "listOf(${names.joinToString()}), { arrayOf(${names.joinToString { "it.$it" }}) }) { Record($build) }\n"
         }
@@ -140,6 +140,28 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
                 "    oneOf(listOf($cases)) {\n        when (it) {\n$branches\n        }\n    }\n"
         }
         subclasses.forEach { record(it, asked = false) }
+        // A single property supplies both the section payload type and its getter.
+        val properties = subclasses.map { subclass ->
+            if (Modifier.DATA !in subclass.modifiers) return
+            val constructor = subclass.primaryConstructor?.takeIf(::visible) ?: return
+            val property = constructor.parameters.singleOrNull() ?: return
+            if (subclass.getAllProperties().none { it.simpleName == property.name && visible(it) }) return
+            property
+        }
+        val codecs = parameters.indices.joinToString { i ->
+            "${parameters[i]}: http.SectionCodec<${properties[i].type.resolve().render()}>"
+        }
+        val readers = parameters.indices.joinToString { i -> "${parameters[i]}.readAs(::Variant$i)" }
+        val subject = generateSequence("subject") { it + "_" }.first { it !in parameters }
+        val writers = parameters.indices.joinToString("\n") { i ->
+            val property = quoted(properties[i].name!!.asString())
+            "            is Variant$i -> ${parameters[i]}.write($subject.$property)"
+        }
+        val variants = names.mapIndexed { i, case -> "$case as Variant$i" }
+        write(type, "SectionsOf", listOf("http.SectionCases") + variants) {
+            "${visibility}fun http.Cases.Companion.${type.simpleName.asString()}($codecs): http.SectionCases<$name> =\n" +
+                "    SectionCases<$name>(listOf($readers)) { $subject ->\n        when ($subject) {\n$writers\n        }\n    }\n"
+        }
     }
 
     /**

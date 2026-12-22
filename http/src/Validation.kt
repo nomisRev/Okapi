@@ -35,12 +35,16 @@ data class Repetition(val min: Int, val max: Int?, val distinct: Boolean) {
     init { validCount(min, max) }
 
     internal fun check(location: In, name: String, size: Int) {
+        problem(location, name, size)?.let { throw Rejected(listOf(it)) }
+    }
+
+    internal fun problem(location: In, name: String, size: Int): Problem? {
         val reason = when {
             size < min -> "expected at least $min, received $size"
             max != null && size > max -> "expected at most $max, received $size"
-            else -> return
+            else -> return null
         }
-        throw Rejected(listOf(Problem(location, name, size == 0, reason)))
+        return Problem(location, name, size == 0, reason)
     }
 }
 

@@ -8,7 +8,7 @@ import kotlin.uuid.Uuid
 // Layer 1: a part is one piece of a message, read and written by the same value.
 // A part is spelled as the place it sits in, the type, and the name: `Query.int("page")`.
 
-/** A value that fits in one string: a segment of a path, a query value, a header value. */
+/** A value that fits in one string, in a path, a query, a header or a form. */
 class Scalar<A> internal constructor(
     val type: String,
     private val parser: (String) -> A,
@@ -97,7 +97,7 @@ class Scalar<A> internal constructor(
     }
 }
 
-enum class In { Path, Query, Header, Body }
+enum class In { Path, Query, Header, Body, Field }
 
 /** What a part says about itself, for documentation and for the checks made when an endpoint is created. */
 class Doc(
@@ -107,14 +107,18 @@ class Doc(
     val required: Boolean,
     /** Of a body: the media types that it can be in, the preferred one first. */
     val mediaTypes: List<MediaType> = emptyList(),
-    /** Of a body that is read whole: the most bytes that are read of it, when the body says so itself. */
+    /** The explicit read ceiling in bytes for this body or text section. */
     val limit: Long? = null,
     /** Of a body: it is read as it arrives, and not whole. */
     val streamed: Boolean = false,
     /** Of the value itself. For a repeated name, these apply to each member. */
     val constraints: List<Constraint> = emptyList(),
-    /** Only for a parameter read as a list or set. */
+    /** For a repeated parameter or a multipart section. */
     val occurrences: Repetition? = null,
+    /** The fields of a form body, in declaration order. */
+    val fields: List<Doc> = emptyList(),
+    /** Whether this field carries a file, even when the sender omits its filename. */
+    val file: Boolean = false,
 )
 
 /**
@@ -140,6 +144,10 @@ class Incoming internal constructor(
 ) {
     constructor(captures: Map<String, String>, query: QueryParameters, headers: Headers, body: Content) : this(captures, query, headers, body, ::Rejected)
 
+    // Only a multipart form's inner message holds files. Its text fields travel in its own query.
+    internal var files: Map<String, List<Upload>> = emptyMap()
+    internal var finishMultipart: (suspend () -> Unit)? = null
+
     internal fun with(body: Content): Incoming = Incoming(captures, query, headers, body, refused)
 }
 
@@ -152,12 +160,21 @@ class Outgoing(val accept: List<String> = emptyList()) {
     val query: QueryParameters.Builder = QueryParameters.Builder()
     val headers: Headers.Builder = Headers.Builder()
     var body: Content = Content.Empty
+    internal var files: Map<String, List<Upload>> = emptyMap()
 }
 
-/** Where a part can travel. A part for [Anywhere] can be used where a part for a request is asked. */
-sealed interface InRequest
+/** A part travels in a message or inside a form. Records can be built in either place. */
+sealed interface Place
+
+sealed interface InRequest : Place
 
 sealed interface Anywhere : InRequest
+
+/** A multipart field, either text or a file. */
+sealed interface InMultipart : Place
+
+/** A text field can go in either a URL-encoded form or a multipart form. */
+sealed interface InForm : InMultipart
 
 /**
  * A piece of a message that carries an [A]. [W] says where it can travel:
@@ -167,7 +184,7 @@ sealed interface Anywhere : InRequest
  * directions. In a record, `Parts.TheClass(…)`, each part reads its own piece of the message, and none depends
  * on the value of another: every problem of a message is reported, and the documentation needs no request.
  */
-interface Part<A, out W : InRequest> {
+interface Part<A, out W : Place> {
     val docs: List<Doc>
 
     /** Throws [Rejected] when the message does not hold an [A]. */
@@ -176,7 +193,7 @@ interface Part<A, out W : InRequest> {
     fun write(value: A, message: Outgoing)
 }
 
-internal class PartOf<A, W : InRequest>(
+internal class PartOf<A, W : Place>(
     override val docs: List<Doc>,
     private val reader: (Incoming) -> A,
     private val writer: (A, Outgoing) -> Unit,
@@ -250,11 +267,11 @@ internal fun members(line: String): List<String> {
 }
 
 internal fun List<Doc>.notRequired() = map {
-    Doc(it.location, it.name, it.type, false, it.mediaTypes, it.limit, it.streamed, it.constraints, it.occurrences)
+    Doc(it.location, it.name, it.type, false, it.mediaTypes, it.limit, it.streamed, it.constraints, it.occurrences, it.fields, it.file)
 }
 
-/** A query parameter or a header: one named string. It can be [optional], have a [default], or come more than once as a [list]. */
-class Parameter<A, out W : InRequest> internal constructor(
+/** One named string in a query, a header or a form. It can be [nullable], have a [default], or come more than once as a [list]. */
+class Parameter<A, out W : Place> internal constructor(
     private val location: In,
     val name: String,
     internal val scalar: Scalar<A>,
@@ -264,15 +281,15 @@ class Parameter<A, out W : InRequest> internal constructor(
     override val docs: List<Doc> get() = listOf(Doc(location, name, scalar.type, true, constraints = scalar.constraints))
 
     private fun values(message: Incoming): List<String> =
-        if (location == In.Query) message.query.all(name) else message.headers.all(name)
+        if (location == In.Header) message.headers.all(name) else message.query.all(name)
 
     // A header that comes more than once can arrive as one, with its values after each other and a comma between them:
-    // a proxy may do that, and `fetch` always does. So the values of a list are cut there. A query is never joined.
-    private fun listed(message: Incoming): List<String> = if (location == In.Query) values(message) else values(message).flatMap(::members)
+    // a proxy may do that, and `fetch` always does. A query or a form keeps its values separate.
+    private fun listed(message: Incoming): List<String> = if (location == In.Header) values(message).flatMap(::members) else values(message)
 
     private fun add(value: A, message: Outgoing) {
         val raw = checked(location, name) { scalar.render(value) }
-        if (location == In.Query) message.query.add(name, raw) else message.headers.add(name, raw)
+        if (location == In.Header) message.headers.add(name, raw) else message.query.add(name, raw)
     }
 
     override fun read(message: Incoming): A {
@@ -337,8 +354,8 @@ class Parameter<A, out W : InRequest> internal constructor(
     fun <B> transform(to: (A) -> B, from: (B) -> A): Parameter<B, W> = Parameter(location, name, scalar.transform(to, from))
 }
 
-/** A place whose values have a name: the query, the headers. It has a function for each scalar of the standard library. */
-sealed class Parameters<out W : InRequest>(private val location: In) {
+/** A query, headers or a form, with a function for each scalar of the standard library. */
+sealed class Parameters<out W : Place>(private val location: In) {
     /** With a scalar of your own: `Query("since", myDate)`. */
     operator fun <A> invoke(name: String, scalar: Scalar<A>): Parameter<A, W> = Parameter(location, name, scalar)
 
@@ -371,14 +388,14 @@ object Header : Parameters<Anywhere>(In.Header)
 // and not on a part that is already optional.
 
 /** Absent is `null`, and `null` is not sent. */
-fun <A : Any, W : InRequest> Parameter<A, W>.optional(): Part<A?, W> =
+fun <A : Any, W : Place> Parameter<A, W>.optional(): Part<A?, W> =
     PartOf(docs.notRequired(), { orElse({ null }) { read(it) } }, { value, out -> if (value != null) write(value, out) })
 
 /** Absence gives null. An invalid or duplicate value is still an error. */
-fun <A : Any, W : InRequest> Parameter<A, W>.nullable(): Part<A?, W> = optional()
+fun <A : Any, W : Place> Parameter<A, W>.nullable(): Part<A?, W> = optional()
 
 /** Absent is [value], and [value] is not sent. Check a constrained default once at declaration. */
-fun <A, W : InRequest> Parameter<A, W>.default(value: A): Part<A, W> {
+fun <A, W : Place> Parameter<A, W>.default(value: A): Part<A, W> {
     if (scalar.constraints.isNotEmpty()) scalar.render(value).let { Unit }
     return PartOf(docs.notRequired(), { orElse({ value }) { read(it) } }, { it, out -> if (it != value) write(it, out) })
 }
@@ -386,16 +403,16 @@ fun <A, W : InRequest> Parameter<A, W>.default(value: A): Part<A, W> {
 // The two below are never called: a wrong use resolves to them, and their message is what the compiler then says.
 
 @Deprecated(
-    "Only a query parameter, a header or a body can be optional. A capture of the path is never absent, and neither is a record or a part that is optional already.",
+    "Only a query parameter, a header, a field or a body can be optional. A capture of the path is never absent, and neither is a record or a part that is optional already.",
     level = DeprecationLevel.ERROR,
 )
-fun <A, W : InRequest> Part<A, W>.optional(): Part<A?, W> = throw UnsupportedOperationException()
+fun <A, W : Place> Part<A, W>.optional(): Part<A?, W> = throw UnsupportedOperationException()
 
 @Deprecated(
-    "Only a query parameter or a header can have a default, and it comes in place of optional().",
+    "Only a query parameter, a header or a text field can have a default, and it comes in place of optional().",
     level = DeprecationLevel.ERROR,
 )
-fun <A, W : InRequest> Part<A, W>.default(value: A): Part<A, W> = throw UnsupportedOperationException()
+fun <A, W : Place> Part<A, W>.default(value: A): Part<A, W> = throw UnsupportedOperationException()
 
 /**
  * The same part, seen as another type: `Query.string("owner").transform(::Owner, Owner::value)`.
@@ -405,7 +422,7 @@ fun <A, W : InRequest> Part<A, W>.default(value: A): Part<A, W> = throw Unsuppor
  * [to] may throw [IllegalArgumentException] to refuse a value, and the message is then malformed.
  * What is written is read back when `to(from(b)) == b`.
  */
-fun <A, B, W : InRequest> Part<A, W>.transform(to: (A) -> B, from: (B) -> A): Part<B, W> = PartOf(
+fun <A, B, W : Place> Part<A, W>.transform(to: (A) -> B, from: (B) -> A): Part<B, W> = PartOf(
     docs,
     { message ->
         val value = read(message)
@@ -423,7 +440,7 @@ internal const val BOTH_DIRECTIONS = "its type changes in both directions: trans
 
 /** Never called: `map` resolves to it, and its message is what the compiler then says. */
 @Deprecated("A part reads and writes, so $BOTH_DIRECTIONS", level = DeprecationLevel.ERROR)
-fun <A, B, W : InRequest> Part<A, W>.map(to: (A) -> B): Part<B, W> = throw UnsupportedOperationException()
+fun <A, B, W : Place> Part<A, W>.map(to: (A) -> B): Part<B, W> = throw UnsupportedOperationException()
 
 /** A part that is not on the wire. */
 internal fun <A> constant(value: A): Part<A, Anywhere> = PartOf(emptyList(), { value }, { _, _ -> })

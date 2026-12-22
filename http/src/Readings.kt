@@ -41,7 +41,14 @@ internal fun <A> Part<A, InRequest>.receiver(): suspend (Incoming) -> A {
 }
 
 internal fun <E, O> Endpoint<*, E, O>.route(operation: Operation = this, handler: suspend Raise<E>.(Incoming) -> O): Route = Route(operation) { request ->
-    match(request)?.let { message -> answer(request.accept) { handler(message) } }
+    match(request)?.let { message ->
+        answer(request.accept) {
+            val result = handler(message)
+            // A successful handler may have ignored a constrained multipart body or caught a read failure.
+            message.finishMultipart?.invoke()
+            result
+        }
+    }
 }
 
 /** The response for what [block] gives or raises. A request that it could not read is answered as the errors say. */

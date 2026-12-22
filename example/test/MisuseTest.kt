@@ -145,17 +145,48 @@ class MisuseTest {
 
         // ───────────── parts ─────────────
 
-        wrong("an optional capture", "Only a query parameter, a header or a body can be optional.") {
+        wrong("an optional capture", "Only a query parameter, a header, a field or a body can be optional.") {
             """val x = Endpoint(GET, "users" / Path.int("id"), ok(json<User>())) { id -> id.optional() }"""
         }
-        wrong("optional twice", "Only a query parameter, a header or a body can be optional.") {
+        wrong("optional twice", "Only a query parameter, a header, a field or a body can be optional.") {
             """val x = Query.int("page").optional().optional()"""
         }
-        wrong("a default on what is already optional", "Only a query parameter or a header can have a default, and it comes in place of optional().") {
+        wrong("a default on what is already optional", "Only a query parameter, a header or a text field can have a default, and it comes in place of optional().") {
             """val x = Query.int("page").optional().default(1)"""
         }
         wrong("a default of another type", "actual type is 'String', but 'Int' was expected") {
             """val x: Part<Int, InRequest> = Query.int("page").default("1")"""
+        }
+
+        wrong("a file in a URL encoded form", "InForm") {
+            """val x = form(Field.file("scan"))"""
+        }
+        wrong("a query parameter inside a form", "InForm") {
+            """val x = form(Query.string("title"))"""
+        }
+        wrong("a field outside a form", "InRequest") {
+            """val x: Part<String, InRequest> = Field.string("title")"""
+        }
+        wrong("a header inside multipart", "InMultipart") {
+            """val x = multipart(Parts.Pair(Field.file("scan"), Header.string("X-Name")))"""
+        }
+        wrong("an absent section never delivers null", "SectionCodec<Int?>") {
+            """val x: SectionCodec<Int?> = Section.int("copies").maybe()"""
+        }
+        wrong("a repeated section delivers one file at a time", "SectionCodec<List<FilePart>>") {
+            """val x: SectionCodec<List<FilePart>> = Section.file("file").occurs(1, 3)"""
+        }
+        wrong("maybe belongs only to sections", "unresolved reference 'maybe'") {
+            """val x = Field.file("file").maybe()"""
+        }
+        wrong("a nullable file cannot also be repeated", "list") {
+            """val x = Field.file("file").nullable().list()"""
+        }
+        wrong("a case requires its declared scalar", "none of the following candidates is applicable") {
+            """val x = Cases.UploadPart(Section.string("title"), Section.string("copies"), Section.file("file"))"""
+        }
+        wrong("sections cannot escape their callback through Flow operators", "none of the following candidates is applicable") {
+            """val x = Forms.uploadFiles.server { it.parts.toList().toString() }"""
         }
 
         right("constraints preserve the part until absence or repetition is chosen") {
@@ -223,7 +254,7 @@ class MisuseTest {
         wrong("the lines of two formats together", "none of the following candidates is applicable") {
             """val x = ok((json or json).lines<User>())"""
         }
-        wrong("an optional stream", "Only a query parameter, a header or a body can be optional.") {
+        wrong("an optional stream", "Only a query parameter, a header, a field or a body can be optional.") {
             """val x = Endpoint(POST, "load", ok(json<Int>())) { json.lines<NewUser>().optional() }"""
         }
         wrong("a body as text where a message has it as content", "actual type is 'String', but 'Content' was expected") {

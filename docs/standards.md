@@ -155,13 +155,16 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | String lengths count Unicode code points and regular expressions match substrings unless explicitly anchored | [JSON Schema Validation 2020-12, 6.3.1–6.3.3](https://json-schema.org/draft/2020-12/json-schema-validation#section-6.3) | `http/src/Validation.kt`, `http/test/ValidationTest.kt` |
 | A request above the declared byte maximum gets 413 | RFC 9110, 15.5.14 | `ByteSize` in `http/src/Validation.kt`, `http/test/ValidationTest.kt` |
 
-## Forms design experiment
-
-These checks run in the [isolated prototype](../experiments/forms/README.md) only.
+## Forms
 
 | Behaviour | Standard | Where |
 |---|---|---|
-| Files under the same name arrive as separate sections in order | RFC 7578, 4.3 and 5.2 | `experiments/forms/Sections.kt`, `experiments/forms/Counts.kt` |
+| Split on `&` and the first `=`, translate `+` to space, percent-decode and read UTF-8 | [WHATWG URL, 5.1](https://url.spec.whatwg.org/#urlencoded-parsing) | `http/src/Form.kt` |
+| Encode UTF-8 with `+` for space and `%2B` for a literal plus | [WHATWG URL, 5.2](https://url.spec.whatwg.org/#urlencoded-serializing) | `http/src/Form.kt` |
+| The multipart boundary is case sensitive. Delimiters include the preceding CRLF. The closing delimiter can end at EOF | RFC 7578, 4.1 and RFC 2046, 5.1.1 | `http/src/MultipartWire.kt` |
+| Read a form-data disposition with a name and optional filename, unfold header lines, parse quoted parameters and ignore unrelated fields | RFC 7578, 4.2 and 4.8, RFC 5322, 2.2.3, RFC 2183, 2 and RFC 2045, 5.1 | `http/src/MultipartHeaders.kt` |
+| Escape CR, LF and quotes in multipart parameters | [HTML, 4.10.22.8](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#multipart-form-data) | `http/src/MultipartHeaders.kt` |
+| Files under the same name arrive as separate sections in order. A text part can specify its own charset | RFC 7578, 4.3–4.5 and 5.2 | `http/src/MultipartBody.kt`, `http/src/Sections.kt`, `http/src/MultipartStream.kt` |
 | Both a list of files and repeated streamed files describe an array of binary items under one property | [OpenAPI 3.2, 4.15.4.5](https://spec.openapis.org/oas/v3.2.0.html#example-multipart-form-with-multiple-files) | `experiments/forms/Counts.kt` |
 
 ## Configuration documents
@@ -187,6 +190,9 @@ What a standard allows and the library does not do. Each is pinned by a test, so
 
 | Behaviour | Standard | Why |
 |---|---|---|
+| An empty multipart form may consist of just the closing delimiter. A matching prefix with an invalid delimiter suffix stays in the file | RFC 2046, 5.1.1 | Forms with all controls omitted can be empty. Preserving an incomplete delimiter avoids losing binary data. |
+| Parameter backslashes are quoted. Text line endings are preserved. The reader decodes literal `%22`, `%0D` and `%0A` in names and filenames | HTML, 4.10.22.8 and RFC 7578, 2 | Preserve values across the MIME quoted-string parser and read browser escapes. These three literal sequences are ambiguous. |
+| A missing file media type stays absent. Each text part defaults to UTF-8. A `_charset_` field is ordinary data and nested `multipart/mixed` files are not expanded | RFC 7578, 4.3–4.6 | Preserve the sender's metadata and interpret each part as it arrives, even if a charset field follows it. |
 | The Netty client sends a body with `GET` or `HEAD` when the caller gives one | RFC 9110, 9.3.1 and 9.3.2: a client SHOULD NOT | There are APIs that ask for one, such as the search of Elasticsearch, and the clients of http4k, Ktor, Spring, Go and .NET can send it. `http-netty/src/Client.kt` |
 | `iso-8859-1` is ISO-8859-1, not windows-1252 | WHATWG Encoding reads it as windows-1252 | As http4s, Spring and Ktor read it. The two differ in 0x80–0x9F only. `http/src/Charset.kt` |
 | A `Sec-Fetch-Site` value that the standard does not define refuses a request that is not safe | Fetch Metadata, 2.3: a server SHOULD ignore an invalid value | As Go's `CrossOriginProtection` and Rails refuse it: an unknown value is not proof of the same origin. `http/src/CrossOrigin.kt` |
