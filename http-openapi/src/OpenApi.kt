@@ -9,7 +9,9 @@ import http.Operation
 import http.Origin
 import http.Secured
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -19,9 +21,9 @@ import kotlinx.serialization.json.putJsonObject
 class ApiInfo(val title: String, val version: String, val description: String? = null)
 
 /**
- * The paths, methods and declared response statuses of [operations] as an OpenAPI 3.2 document.
- * Captures have an unconstrained schema. Bodies, other parameters, security and automatic responses
- * are not described yet.
+ * Describe the parameters, bodies, responses and security of [operations] in OpenAPI 3.2.
+ * Duplicate method/path pairs, equivalent templates with different capture names and duplicate
+ * operation IDs are rejected when the document is built.
  */
 fun openApi(info: ApiInfo, operations: List<Operation>, servers: List<Origin> = []): JsonObject = buildJsonObject {
     // OpenAPI 3.2, 4.1, 4.2 and 4.5.
@@ -34,15 +36,22 @@ fun openApi(info: ApiInfo, operations: List<Operation>, servers: List<Origin> = 
     if (servers.isNotEmpty()) putJsonArray("servers") {
         for (server in servers) addJsonObject { put("url", server.toString()) }
     }
+    val document = Document()
     putJsonObject("paths") {
         // OpenAPI 3.2, 4.8.2.1. /pets/{name} and /pets/{id} cannot be separate paths.
         val shapes = mutableMapOf<String, String>()
-        for ((template, endpoints) in operations.map { it.endpoint }.groupBy { it.path.template }) {
+        for ((template, endpoints) in operations.groupBy { it.path.template }) {
             val shape = capture.replace(template, "{}")
             val previous = shapes.put(shape, template)
             require(previous == null) { "OpenAPI treats $previous and $template as the same path. Give their captures the same names." }
-            put(template, pathItem(template, endpoints))
+            put(template, document.pathItem(template, endpoints))
         }
+    }
+    val schemas = document.schemas.components
+    val schemes = document.security.components()
+    if (schemas.isNotEmpty() || schemes.isNotEmpty()) putJsonObject("components") {
+        if (schemas.isNotEmpty()) put("schemas", JsonObject(schemas))
+        if (schemes.isNotEmpty()) put("securitySchemes", schemes)
     }
 }
 
@@ -65,7 +74,13 @@ private val Operation.endpoint: Endpoint<*, *, *>
 // OpenAPI 3.2, 4.9.1. Additional methods keep their exact spelling, even "get" alongside GET.
 private val fixed: Set<Method> = [GET, PUT, POST, DELETE, OPTIONS, HEAD, PATCH, TRACE, QUERY]
 
-private fun pathItem(template: String, endpoints: List<Endpoint<*, *, *>>): JsonObject = buildJsonObject {
+private class Document {
+    val schemas = JsonSchemas()
+    val security = SecuritySchemes()
+    val ids = mutableMapOf<String, Operation>()
+}
+
+private fun Document.pathItem(template: String, endpoints: List<Operation>): JsonObject = buildJsonObject {
     val methods = mutableSetOf<Method>()
     val additional = mutableMapOf<String, JsonObject>()
     for (endpoint in endpoints) {
@@ -77,25 +92,51 @@ private fun pathItem(template: String, endpoints: List<Endpoint<*, *, *>>): Json
     if (additional.isNotEmpty()) put("additionalOperations", JsonObject(additional))
 }
 
-private fun operation(endpoint: Endpoint<*, *, *>): JsonObject = buildJsonObject {
+// Extension methods are case-sensitive. Keep get and Get distinct from the fixed GET.
+private val separators = Regex("[^a-zA-Z0-9]+")
+private fun Operation.defaultId(): String {
+    val verb = if (method.name == method.name.uppercase()) method.name.lowercase() else "additional_" + method.name
+    return verb + path.template.split(separators).joinToString("") { it.replaceFirstChar(Char::uppercaseChar) }
+}
+
+private fun Document.operation(operation: Operation): JsonObject = buildJsonObject {
+    val endpoint = operation.endpoint
+    // OpenAPI 3.2, 4.10.1. Operation identifiers must be unique throughout the document.
+    val metadata = operation.documentation
+    val id = metadata.id ?: operation.defaultId()
+    val previous = ids.put(id, operation)
+    require(previous == null) { "Duplicate OpenAPI operationId '$id' for $previous and $operation. Set documented(id = …)." }
+    put("operationId", id)
+    metadata.summary?.let { put("summary", it) }
+    metadata.description?.let { put("description", it) }
+    if (metadata.tags.isNotEmpty()) put("tags", JsonArray(metadata.tags.map { JsonPrimitive(it) }))
+    if (metadata.deprecated) put("deprecated", true)
     // Each template expression must have a required path parameter (OpenAPI 3.2, 4.8.2 and 4.12.2).
-    val captures = endpoint.input.docs.filter { it.location == In.Path }
-    if (captures.isNotEmpty()) putJsonArray("parameters") {
-        for (doc in captures) addJsonObject {
+    val secured = operation as? Secured<*, *, *, *>
+    val extra = when (operation) {
+        is Given<*, *, *, *> -> operation.part.docs
+        is Secured<*, *, *, *> -> operation.security.parameters
+        is Endpoint<*, *, *> -> emptyList()
+    }
+    if (secured != null) put("security", security.requirements(secured))
+    val inputs = endpoint.input.docs + extra
+    val parameters = inputs.filter { it.isParameter() }
+    if (parameters.isNotEmpty()) putJsonArray("parameters") {
+        for (doc in parameters) {
             val name = doc.name
-            require(name.isNotEmpty() && '{' !in name && '}' !in name) { "Invalid OpenAPI path parameter '$name' in $endpoint." }
-            put("name", name)
-            put("in", "path")
-            put("required", true)
-            putJsonObject("schema") {}
+            if (doc.location == In.Path) require(name.isNotEmpty() && '{' !in name && '}' !in name) {
+                "Invalid OpenAPI path parameter '$name' in $endpoint."
+            }
+            add(doc.parameter())
         }
     }
-    // OpenAPI 3.2, 4.16 and 4.17. A Responses Object must contain at least one response code.
-    val cases = endpoint.output.cases + endpoint.errors.cases
-    require(cases.isNotEmpty()) { "OpenAPI needs at least one response for $endpoint." }
-    putJsonObject("responses") {
-        for (case in cases) {
-            putJsonObject(case.status.code.toString()) { put("description", case.status.reason.orEmpty()) }
+    val body = inputs.firstOrNull { it.location == In.Body }
+    if (body != null) {
+        putJsonObject("requestBody") {
+            put("required", body.required)
+            body.description?.let { put("description", it) }
+            put("content", schemas.content(body))
         }
     }
+    put("responses", schemas.responses(endpoint, secured?.security, inputs))
 }

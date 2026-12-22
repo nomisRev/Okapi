@@ -51,8 +51,8 @@ class OperationTest {
             for ((i, method) in methods.withIndex()) {
                 val operation = fixed[method]?.let { item.getValue(it) } ?: additional.getValue(method.name)
                 val code = 250 + i * paths.size + j
-                val expected = Json.parseToJsonElement("""{"responses":{"$code":{"description":""}}}""")
-                assertEquals(expected, operation, "$method $path")
+                val expected = Json.parseToJsonElement("""{"$code":{"description":""}}""")
+                assertEquals(expected, operation.jsonObject["responses"], "$method $path")
             }
         }
     }

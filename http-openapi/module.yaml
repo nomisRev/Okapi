@@ -6,6 +6,10 @@ product:
 dependencies:
   - ../http: exported
 
+test-dependencies:
+  - $kotlin.serialization.cbor
+  - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
+
 settings:
   kotlin:
     version: 2.5.0

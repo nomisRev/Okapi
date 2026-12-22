@@ -29,12 +29,13 @@ class PathTest {
     // OpenAPI 3.2, 4.8.2 and 4.10.1. Check both directions, including duplicate parameters.
     private fun assertCaptures(operation: JsonObject, vararg names: String) {
         val parameters = operation.getValue("parameters").jsonArray.map { it.jsonObject }
+            .filter { it["in"] == JsonPrimitive("path") }
         val actual = parameters.map { it.getValue("name").jsonPrimitive }.sortedBy { it.content }
         assertEquals(names.sorted().map { JsonPrimitive(it) }, actual)
         for (parameter in parameters) {
             assertEquals(JsonPrimitive("path"), parameter["in"])
             assertEquals(JsonPrimitive(true), parameter["required"])
-            assertEquals(JsonObject(emptyMap()), parameter["schema"])
+            parameter.getValue("schema").jsonObject.getValue("type")
         }
     }
 

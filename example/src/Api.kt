@@ -74,12 +74,14 @@ data class SaveUser(val id: Int, val ifMatch: String? = null, val user: NewUser)
 
 object UserApi {
     // A path is a value, so the endpoints of one resource share it. The capture is declared here, and nowhere else.
-    val user = "users" / Path.int("id")
+    val user = "users" / Path.int("id").description("User ID")
 
     val list = Endpoint(GET, "users", ok(json<List<User>>())) { paging }
+        .documented(summary = "List users", tags = ["Users"], id = "listUsers")
 
     // One capture and nothing else: the capture is the input.
     val get = Endpoint(GET, user, ok(json<User>()), apiError)
+        .documented(summary = "Find a user", tags = ["Users"])
 
     val create = Endpoint(POST, "users", created(json<User>()), apiError) { json<NewUser>() }
 

@@ -37,19 +37,27 @@ class OpenApiTest {
               "openapi": "3.2.0",
               "info": {"title": "Users", "version": "1", "description": "Directory"},
               "servers": [{"url": "https://api.example.com"}, {"url": "http://localhost:8080"}],
+              "components": {"securitySchemes":{"bearer":{"type":"http","scheme":"bearer"}}},
               "paths": {
                 "/users/{id}": {
                   "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": true, "schema": {}}],
+                    "operationId": "getUsersId",
+                    "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type":"integer","format":"int32"}},
+                                   {"name":"Version","in":"header","required":true,"schema":{"type":"integer","format":"int32"}}],
                     "responses": {
-                      "200": {"description": "OK"},
-                      "404": {"description": "Not Found"}
+                      "200": {"description": "OK", "content":{"text/plain; charset=utf-8":{"schema":{"type":"string"}}}},
+                      "404": {"description": "Not Found"},
+                      "400": {"description":"Bad Request","content":{"text/plain; charset=utf-8":{"schema":{"type":"string"}}}}
                     }
                   },
                   "delete": {
-                    "parameters": [{"name": "id", "in": "path", "required": true, "schema": {}}],
+                    "operationId": "deleteUsersId",
+                    "security": [{"bearer":[]}],
+                    "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type":"integer","format":"int32"}}],
                     "responses": {
                       "204": {"description": "No Content"},
+                      "400": {"description":"Bad Request","content":{"text/plain; charset=utf-8":{"schema":{"type":"string"}}}},
+                      "401": {"description":"Unauthorized","headers":{"WWW-Authenticate":{"required":true,"schema":{"type":"string"}}}},
                       "403": {"description": "Forbidden"}
                     }
                   }
