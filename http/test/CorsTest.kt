@@ -6,7 +6,9 @@ import http.Method.OPTIONS
 import http.Method.PUT
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.test.runTest
 
@@ -104,34 +106,60 @@ class CorsTest {
     }
 
     @Test
-    fun `a request of another origin is refused before any route`() = runTest {
-        for (origin in listOf("https://evil.example.com", "null", "http://app.example.com")) {
-            val response = server(Request(Method.POST, ["users"], headers = [HeaderName.Origin to origin]))
-            assertEquals(Status.Forbidden, response.status, origin)
-            assertEquals(Headers.of(HeaderName.Vary to HeaderName.Origin), response.headers)
-        }
-        assertEquals(0, reached)
-    }
-
-    @Test
-    fun `a request without an origin or of the server's own is served as it is and varies on Origin`() = runTest {
-        val own = "https://api.example.com"
-        for (request in listOf(
-            Request(GET, ["users"]),
-            Request(Method.POST, ["users"], headers = [HeaderName.Origin to own], origin = Origin(own)),
-        )) {
-            val response = server(request)
+    fun `a request of another origin or of none is served without the headers and varies on Origin`() = runTest {
+        for (headers in listOf(Headers.Empty, [HeaderName.Origin to "https://evil.example.com"], [HeaderName.Origin to "null"])) {
+            val response = server(Request(Method.POST, ["users"], headers = headers))
             assertEquals(Status.Ok, response.status)
             assertEquals(Headers.of("X-Total" to "3", HeaderName.Vary to HeaderName.Origin), response.headers)
         }
-        assertEquals(2, reached)
+        assertEquals(3, reached)
     }
 
     @Test
-    fun `a server that does not know its own origin takes every Origin for another`() = runTest {
-        val response = server(Request(GET, ["users"], headers = [HeaderName.Origin to "https://api.example.com"]))
-        assertEquals(Status.Forbidden, response.status)
-        assertEquals(0, reached)
+    fun `a refused preflight varies on what it was asked`() = runTest {
+        assertEquals(
+            Headers.of(HeaderName.Vary to "Origin, Access-Control-Request-Method, Access-Control-Request-Headers"),
+            server(preflight(app, "PATCH")).headers,
+        )
+    }
+
+    @Test
+    fun `requested headers in more than one field are all checked`() = runTest {
+        val two = Request(
+            OPTIONS, ["users"],
+            headers = [
+                HeaderName.Origin to app, HeaderName.AccessControlRequestMethod to "PUT",
+                HeaderName.AccessControlRequestHeaders to "authorization", HeaderName.AccessControlRequestHeaders to "x-other",
+            ],
+        )
+        assertEquals(Status.Forbidden, server(two).status)
+    }
+
+    @Test
+    fun `a middleware with nothing to allow says nothing of it`() = runTest {
+        val bare = handler.with(cors(origins = [Origin(app)]))
+        val preflighted = bare(preflight(app, "GET")).headers
+        assertEquals(listOf(HeaderName.Vary, HeaderName.AccessControlAllowOrigin), (0 until preflighted.size).map(preflighted::name))
+        assertEquals(Headers.of("X-Total" to "3", HeaderName.Vary to HeaderName.Origin, HeaderName.AccessControlAllowOrigin to app), bare(Request(GET, ["users"], headers = [HeaderName.Origin to app])).headers)
+    }
+
+    @Test
+    fun `a header of the handler's own is not sent twice`() = runTest {
+        val own: HttpHandler = { Response(Status.Ok, [HeaderName.AccessControlAllowCredentials to "true", HeaderName.Vary to "*"]) }
+        val response = own.with(cors(origins = [Origin(app)], credentials = true))(Request(GET, [], headers = [HeaderName.Origin to app]))
+        assertEquals(listOf("true"), response.headers.all(HeaderName.AccessControlAllowCredentials))
+        assertEquals(listOf("*"), response.headers.all(HeaderName.Vary))
+        assertEquals(app, response.headers[HeaderName.AccessControlAllowOrigin])
+    }
+
+    @Test
+    fun `what cannot be sent is refused when the middleware is made`() {
+        for (name in listOf("*", "Authorization, X-Trace", "", "X Trace")) {
+            assertFailsWith<IllegalArgumentException>(name) { cors(origins = [Origin(app)], headers = [name]) }
+            assertFailsWith<IllegalArgumentException>(name) { cors(origins = [Origin(app)], exposed = [name]) }
+        }
+        assertFailsWith<IllegalArgumentException> { cors(origins = [Origin(app)], maxAge = (-1).minutes) }
+        assertFailsWith<IllegalArgumentException> { cors(origins = [Origin(app)], maxAge = Duration.INFINITE) }
     }
 
     @Test
@@ -139,13 +167,15 @@ class CorsTest {
         val varied = server(Request(GET, ["varied"], headers = [HeaderName.Origin to app]))
         assertEquals(listOf("Accept-Encoding, origin"), varied.headers.all(HeaderName.Vary))
         val own = server(Request(GET, ["own"], headers = [HeaderName.Origin to app]))
-        assertEquals(Headers.of(HeaderName.AccessControlAllowOrigin to "*"), own.headers)
+        assertEquals(Headers.of(HeaderName.AccessControlAllowOrigin to "*", HeaderName.Vary to HeaderName.Origin), own.headers)
     }
 
     @Test
     fun `origins can be a rule`() = runTest {
-        val ruled = handler.with(cors { it.secure && it.host.endsWith(".example.com") })
+        val ruled = handler.with(cors { it.secure && it.port == it.scheme.defaultPort && it.host.endsWith(".example.com") })
         assertEquals("https://a.example.com", ruled(Request(GET, [], headers = [HeaderName.Origin to "https://a.example.com"])).headers[HeaderName.AccessControlAllowOrigin])
-        assertEquals(Status.Forbidden, ruled(Request(GET, [], headers = [HeaderName.Origin to "http://a.example.com"])).status)
+        for (other in listOf("http://a.example.com", "https://a.example.com:8443")) {
+            assertNull(ruled(Request(GET, [], headers = [HeaderName.Origin to other])).headers[HeaderName.AccessControlAllowOrigin], other)
+        }
     }
 }
