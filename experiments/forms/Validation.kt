@@ -1,6 +1,6 @@
 package http
 
-/** The same declaration after adding one rule, so that .list(), .nullable() and .limit() stay available. */
+/** The same declaration after adding one rule, so that .list(), .maybe() and .limit() stay available. */
 interface Validatable<A, out Self> {
     fun validate(rule: Rule<A>): Self
 }
@@ -41,21 +41,31 @@ private fun finite(value: Any?): Boolean = when (value) {
     else -> true
 }
 
-fun <A : Comparable<A>, S> Validatable<A, S>.range(min: A? = null, max: A? = null): S {
-    require(min != null || max != null)
-    require(finite(min) && finite(max) && (min == null || max == null || min <= max))
+// Floating-point ranges include both signs of zero. Generic compareTo distinguishes them.
+private fun <A : Comparable<A>> atMost(a: A, b: A): Boolean = when {
+    a is Double && b is Double -> a.toDouble() <= b.toDouble()
+    a is Float && b is Float -> a.toFloat() <= b.toFloat()
+    else -> a <= b
+}
+
+private fun <A : Comparable<A>, S> Validatable<A, S>.bounds(min: A? = null, max: A? = null): S {
+    require(finite(min) && finite(max)) { "Bounds must be finite" }
+    require(min == null || max == null || atMost(min, max)) { "Empty range $min..$max" }
     val reason = when {
         min == null -> "expected at most $max"
         max == null -> "expected at least $min"
         else -> "expected $min through $max"
     }
     return validate(Rule(Constraint.Bounds(min, max), reason) {
-        finite(it) && (min == null || it >= min) && (max == null || it <= max)
+        finite(it) && (min == null || atMost(min, it)) && (max == null || atMost(it, max))
     })
 }
 
-fun <A : Comparable<A>, S> Validatable<A, S>.min(value: A): S = range(min = value)
-fun <A : Comparable<A>, S> Validatable<A, S>.max(value: A): S = range(max = value)
+fun <A : Comparable<A>, S> Validatable<A, S>.range(values: ClosedRange<A>): S =
+    bounds(values.start, values.endInclusive)
+
+fun <A : Comparable<A>, S> Validatable<A, S>.min(value: A): S = bounds(min = value)
+fun <A : Comparable<A>, S> Validatable<A, S>.max(value: A): S = bounds(max = value)
 
 // JSON Schema Validation 2020-12, 6.3.1–6.3.2. Count Unicode code points.
 private fun String.codePointsCount(): Int {
@@ -89,8 +99,8 @@ fun <A : Collection<*>, S> Validatable<A, S>.size(min: Int = 0, max: Int? = null
     })
 }
 
-fun <A : Any, W : Place> Parameter<A, W>.nullable(): Part<A?, W> = optional()
-fun <A : Any> Body<A>.nullable(): Part<A?, Anywhere> = optional()
+fun <A : Any, W : Place> Parameter<A, W>.maybe(): Part<A?, W> = optional()
+fun <A : Any> Body<A>.maybe(): Part<A?, Anywhere> = optional()
 
 internal fun Doc.withRule(rule: Rule<*>) = Doc(
     location, name, type, required, mediaTypes, limit, streamed, fields, field, constraints + rule.constraint,

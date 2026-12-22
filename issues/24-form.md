@@ -17,7 +17,7 @@ val draft = form(Parts.Draft(
     title = title,
     tags = Field.string("tag").list(),
     copies = Field.int("copies").default(1),
-    note = Field.string("note").nullable(),
+    note = Field.string("note").maybe(),
 ))
 
 val save = Endpoint(POST, "drafts", ok(text())) { draft }

@@ -13,20 +13,20 @@ Keep the three choices visible in the declaration.
 @Parts
 data class Scores(val id: Int, val scores: List<Int>, val label: String?, val note: String?)
 
-val score = Scalar.int.range(min = 0, max = 100)
+val score = Scalar.int.range(0..100)
 
 val scores = Endpoint(POST, "players" / Path.int("id").min(1) / "scores", ok(text())) { id ->
     Parts.Scores(
         id = id,
         scores = Query("score", score).list(min = 1, max = 5),
-        label = Header.string("X-Label").length(1, 8).pattern("^[A-Z]+$").nullable(),
-        note = text().length(max = 80).limit(1024).nullable(),
+        label = Header.string("X-Label").length(1, 8).pattern("^[A-Z]+$").maybe(),
+        note = text().length(max = 80).limit(1024).maybe(),
     )
 }
 ```
 
 [This endpoint runs](../experiments/forms/Values.kt). The same score declaration can be written
-`Query.int("score").range(0, 100).list(1, 5)`. A single score of 101 fails the value check.
+`Query.int("score").range(0..100).list(1, 5)`. A single score of 101 fails the value check.
 Six scores of 50 fail the count check. An absent label gives `null`. A present empty label fails
 the length check. The note has separate limits on decoded characters and incoming bytes.
 
@@ -35,11 +35,11 @@ the length check. The note has separate limits on decoded characters and incomin
 | Declaration | Kotlin value | Meaning |
 |---|---|---|
 | `Field.int("n")` | `Int` | Exactly one value |
-| `Field.int("n").nullable()` | `Int?` | No occurrence becomes null, a null sends none |
+| `Field.int("n").maybe()` | `Int?` | Absence becomes null and a null sends nothing |
 | `Field.int("n").default(1)` | `Int` | No occurrence becomes one, one sends none |
 | `Field.int("n").list(1, 3)` | `List<Int>` | One to three occurrences, preserving duplicates and order |
 | `Field.int("n").set(1, 3)` | `Set<Int>` | One to three distinct decoded values |
-| `Section.int("n").occurs(0, 1)` | One `Int` per callback | No occurrence gives no callback |
+| `Section.int("n").maybe()` | One `Int` per callback | Absence gives no callback |
 | `Section.file("file").occurs(1, 3)` | One live `FilePart` per callback | One to three files, each consumed in its own callback |
 | `json<List<Int?>>().size(1, 3)` | `List<Int?>` | A JSON array with explicit null slots, which count towards its size |
 
@@ -50,17 +50,36 @@ fields cannot round-trip `List<Upload?>` or distinguish `null` from an empty lis
 Use named slots or an explicit manifest when position matters. For example, give each attachment
 an ID and include ordered nullable IDs in a JSON manifest.
 
-`nullable()` applies to a single value with a representable absence. Keep the existing
-`optional()` as a source-compatible alias during migration. The probe delegates to it for
-parameters and bodies. A path segment must exist. Authentication has its own optional
+`maybe()` means zero or one occurrence. On a section it delegates to `occurs(0, 1)`.
+On a parameter or body it uses the existing `optional()` implementation for compatibility.
+Keep one preferred spelling in examples. A path segment must exist. Authentication has its own optional
 security policy and remains separate. `json<Int?>()` requires a body and permits JSON null.
-`json<Int>().nullable()` permits a missing body and requires an integer in a present one.
+`json<Int>().maybe()` permits a missing body and requires an integer in a present one.
 Neither silently maps an invalid value to null.
 
 The [multipart contract](25-multipart.md) specifies completion checks, skipped files and
 client preflight. Use `occurs` only on streams. It keeps the case payload singular. A bare case
 occurs once, `occurs()` permits zero or more, and `occurs(min = 2)` has no upper bound.
 Both list and set default to empty when absent. A positive minimum rejects that result.
+
+## Inclusive ranges
+
+```kotlin
+Query.int("limit").range(1..100).maybe()
+Path.long("id").min(1L)
+Field.double("fraction").range(0.0..1.0)
+Header.int("X-Retries").max(5)
+```
+
+Give `range` one signature taking `ClosedRange<A>` of the value type. An `IntRange` fits an
+`Int` and a `LongRange` fits a `Long`. A named range can be shared across declarations.
+Use `min` or `max` for a single inclusive bound. Chaining them remains useful when the bounds
+come from different places. A second `range(min, max)` spelling adds no expressiveness.
+
+Kotlin promotes narrow integer ranges to wider types. For a byte or short, write
+`Query.byte("limit").min(1).max(100)` to keep the bounds checked against the declared type.
+The prototype refuses mismatched range types at compile time. Empty ranges fail when the
+endpoint is built. Both signs of floating-point zero compare equal at a boundary.
 
 ## Where each rule belongs
 
@@ -98,7 +117,7 @@ the memory needed to decode a body.
   Never catch cancellation or a storage failure as a validation error.
 - Check every declared rule on both read and write. The first failing rule stops that value.
   Independent record members and repeated parameters keep their existing error accumulation.
-  Invalid or duplicate present values remain errors even with `nullable` or `default`.
+  Invalid or duplicate present values remain errors even with `maybe` or `default`.
 - Check stream maxima before forwarding the offending item or chunk. Check minima only on a
   normal end. Early cancellation gives no guarantee about unread data. A late failure cannot
   undo a write. Raw streams have no stable chunk count. A framed item count uses logical values.

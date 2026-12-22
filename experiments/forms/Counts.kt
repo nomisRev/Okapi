@@ -12,7 +12,7 @@ data class UploadForm(val title: String, val copies: Int?, val files: List<Uploa
 val uploadForm = Endpoint(POST, "uploads", ok(text())) {
     multipart(Parts.UploadForm(
         title = Field.string("title").length(max = 80),
-        copies = Field.int("copies").range(1, 10).nullable(),
+        copies = Field.int("copies").range(1..10).maybe(),
         files = Field.file("file").list(min = 1, max = 3),
     ))
 }
@@ -118,7 +118,7 @@ suspend fun checkCounts() {
     }))
     check(swallowed(wire(empty)).status == Status.BadRequest)
 
-    val one = Endpoint(POST, "uploads", ok(text())) { multipart(Field.file("file").nullable()) }
+    val one = Endpoint(POST, "uploads", ok(text())) { multipart(Field.file("file").maybe()) }
     val optional = HttpClient(routes(one.server { it?.bytes?.size?.toString() ?: "absent" }))
     check(optional(wire()).body.decodeToString() == "absent")
     check(optional(wire(blank)).body.decodeToString() == "0")
@@ -128,8 +128,8 @@ suspend fun checkCounts() {
     val any = Endpoint(POST, "uploads", ok(text())) {
         multipartStream(Cases.UploadPart(
             title = Section.string("title").occurs(),
-            copies = Section.int("copies").occurs(0, 1),
-            attachment = Section.file("file").occurs(0, 1),
+            copies = Section.int("copies").maybe(),
+            attachment = Section.file("file").maybe(),
         ))
     }
     val events = HttpClient(routes(any.server { incoming ->

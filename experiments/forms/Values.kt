@@ -8,13 +8,13 @@ import kotlinx.io.bytestring.*
 @Parts
 data class Scores(val id: Int, val scores: List<Int>, val label: String?, val note: String?)
 
-val score = Scalar.int.range(min = 0, max = 100)
+val score = Scalar.int.range(0..100)
 val scores = Endpoint(POST, "players" / Path.int("id").min(1) / "scores", ok(text())) { id ->
     Parts.Scores(
         id = id,
         scores = Query("score", score).list(min = 1, max = 5),
-        label = Header.string("X-Label").length(1, 8).pattern("^[A-Z]+$").nullable(),
-        note = text().length(max = 80).limit(1024).nullable(),
+        label = Header.string("X-Label").length(1, 8).pattern("^[A-Z]+$").maybe(),
+        note = text().length(max = 80).limit(1024).maybe(),
     )
 }
 
@@ -25,7 +25,33 @@ private inline fun rejectedAt(location: In, name: String, run: () -> Any?) {
     }
 }
 
+private suspend fun checkRanges() {
+    val limit = Query.int("limit").range(1..100).maybe()
+    val page = Endpoint(POST, "page", ok(text())) { limit }
+    val app = HttpClient(routes(page.server { it?.toString() ?: "absent" }))
+    val send = page.client(app)
+    check(send(null) == "absent" && send(1) == "1" && send(100) == "100")
+    val doc = limit.docs.single()
+    check(!doc.required && doc.constraints == listOf(Constraint.Bounds(1, 100)))
+    val raw = Endpoint(POST, "page", ok(text())) { Query.int("limit").list() }
+    for (invalid in listOf(0, 101)) {
+        rejectedAt(In.Query, "limit") { page.encode(invalid) }
+        check(app(raw.encode(listOf(invalid))).status == Status.BadRequest)
+    }
+    check(app(raw.encode(listOf(1, 1))).status == Status.BadRequest)
+    check(Scalar.long.range(1L..100L).parse("100") == 100L)
+    check(Scalar.uint.range(1u..100u).parse("1") == 1u)
+    check(Scalar.byte.min(1).max(100).parse("1") == 1.toByte())
+    check(Scalar.short.min(1).max(100).parse("100") == 100.toShort())
+    check(Scalar.int.range(42..42).parse("42") == 42)
+    check(Scalar.double.range(0.0..1.0).parse("-0.0") == 0.0)
+    check(Scalar.float.min(0f).max(1f).parse("-0.0") == 0f)
+    check(runCatching { Scalar.double.range(0.0..Double.NaN) }.isFailure)
+    println("maybe and inclusive ranges passed omitted, duplicate, boundary and numeric type checks.")
+}
+
 suspend fun checkValues() {
+    checkRanges()
     val app = HttpClient(routes(scores.server { it.toString() }))
     val valid = Scores(42, listOf(0, 100), "TEAM", "ok")
     val missing = valid.copy(label = null, note = null)
@@ -50,7 +76,7 @@ suspend fun checkValues() {
     check(docs.single { it.name == "X-Label" }.constraints.size == 2)
     check(docs.single { it.location == In.Body }.limit == 1024L)
     check(runCatching { Query.int("n").min(1).default(0) }.exceptionOrNull() is IllegalArgumentException)
-    check(runCatching { Query.int("n").range(5, 1) }.exceptionOrNull() is IllegalArgumentException)
+    check(runCatching { Query.int("n").range(5..1) }.exceptionOrNull() is IllegalArgumentException)
     check(runCatching { Query.string("x").pattern("[") }.exceptionOrNull() is IllegalArgumentException)
     check(runCatching { Scalar.double.min(0.0).parse("NaN") }.isFailure)
     check(Scalar.uint.max(10u).parse("10") == 10u)
@@ -64,7 +90,7 @@ suspend fun checkValues() {
     val tags = Query.string("tag").length(1, 8).set(min = 2)
     rejectedAt(In.Query, "tag") { tags.write(setOf("tag"), Outgoing()) }
     val note = Endpoint(POST, "note", ok(text())) {
-        form(Field.string("note").length(1, 8).pattern("^a").nullable())
+        form(Field.string("note").length(1, 8).pattern("^a").maybe())
     }
     val forms = HttpClient(routes(note.server { it ?: "absent" }))
     check(note.client(forms)(null) == "absent")
@@ -89,8 +115,8 @@ suspend fun checkValues() {
     rejectedAt(In.Body, "body") { framed.encode(emptyFlow()).body.toByteString() }
     val upload = Endpoint(POST, "files", ok(text())) {
         multipartStream(Cases.UploadPart(
-            Section.string("title").occurs(0, 1),
-            Section.int("copies").occurs(0, 1),
+            Section.string("title").maybe(),
+            Section.int("copies").maybe(),
             Section.file("file").byteSize(1, 5).occurs(1, 3),
         ))
     }

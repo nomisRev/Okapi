@@ -33,7 +33,7 @@ class FileField internal constructor(private val name: String, private val size:
         message.files = message.files + (name to listOf(value))
     }
 
-    fun nullable(): Part<Upload?, InMultipart> = PartOf(
+    fun maybe(): Part<Upload?, InMultipart> = PartOf(
         listOf(doc.withCount(Occurrences.Optional)),
         { message -> orElse({ null }) { read(message) } },
         { value, out -> if (value != null) write(value, out) },

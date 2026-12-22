@@ -44,6 +44,8 @@ class SingleSection<A> internal constructor(
         { value: A -> checked(In.Field, doc.name) { encode(rule.check(value)) } },
     )
 
+    fun maybe(): SectionCodec<A> = occurs(0, 1)
+
     fun occurs(min: Int = 0, max: Int? = null): SectionCodec<A> {
         val count = when {
             min == 0 && max == 1 -> Occurrences.Optional
