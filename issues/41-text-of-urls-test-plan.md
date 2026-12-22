@@ -1,0 +1,110 @@
+# 41. A test plan for the text of URLs, origins and headers
+
+**Status (2026-12-22): plan for review.** Nothing is built yet. The inventory below was made by reading every `src` folder.
+
+Every request that reaches a server goes through a few functions that read text: `requestOrNull`, `unescaped` and
+`originOrNull`. Every client call goes through `target()`/`escaped`. Today they are tested through about 40 hand-picked
+examples (`EngineTest`, `PathTest`, `NettyServerTest`) and the round trip of the engine contracts. The goal is that each is
+checked against an oracle that we did not write, that none throws on any input, and that every engine reads the same bytes
+into the same `Request`.
+
+## What is under test
+
+| Area | Functions | Tested today |
+|---|---|---|
+| Percent-encoding | `escaped`, `unescaped`, `hex` (http/src/Engine.kt:77-136) | through `target()` and `requestOrNull` only; no `%00`, control characters, raw non-ASCII, lone surrogates |
+| Request target | `requestOrNull`, `Request.target()` (Engine.kt:138-180) | ~25 examples; no `#`, raw space, `//x`, absolute form with odd authorities |
+| Paths | `words`, `Path.match`/`matches`, `render`, `template` (Path.kt) | examples; capture names and literal words are never validated |
+| Origins | `Origin`, `validHost`, `originOrNull` (Message.kt:106-180), `Scheme.of`, `Port.valid` | ~12 cases; `validHost` takes `.`, `a..b`, `:::`, `999.1.1.1` |
+| Header text | `members`, `normalise` (MediaType.kt), `preferred`/`weight` (Format.kt), `Authorization` reading, `Basic.read` | examples |
+| Engines | Netty's `Host`, Node's own absolute-form regex (http-fetch/src/Servers.kt:56-69), Deno and Workers through WHATWG `URL`, the three clients that build `origin + target()` (Java, OkHttp, fetch) | the engine contracts, from our own client only |
+
+Duplicated jobs found: the absolute form is parsed twice (`requestOrNull` and the Node regex); comma lists are split by
+`members` and by a plain `split(',')` in `cors` (Cors.kt:96, 132); a range of `Accept` by a plain `split(';')` (Format.kt:37);
+IPv6 brackets in `Origin.authority` and `Connection.toString`; the framing headers in `http.framing`, and in private, differing
+sets in http-java (Java.kt:133) and http-okhttp (OkHttp.kt:292). A form codec lives only in `experiments/forms`.
+
+## Layer 1: oracles we did not write
+
+Test tables from the standards' own suites, turned into Kotlin test data by a script and checked in, so that they run on JVM,
+Wasm and macOS alike (Wasm and native have no test resources that we read today).
+
+- **WHATWG URL, web-platform-tests**: `url/resources/urltestdata.json` (parsing, ~900 cases), `percent-encoding.json`,
+  `url/urlencoded-parser.any.js` (the query and form rules), `toascii.json` (hosts). BSD-3 licence. We do not implement the URL
+  standard, so each case is either expected to agree, or listed as a difference with its reason (a URL with a fragment, a
+  relative reference, a `\`, which a request target never is).
+- **RFC 3986**: the grammar of section 3 as a generator of valid and invalid strings for `pchar`, `query`, `authority`,
+  `IPv6address` and `port`; the comparison rules of 6.2.2 and 6.2.3 (case of the scheme and host, `%7e` is `~`, the default
+  port) for `Origin` equality.
+- **RFC 9112, 3.2**: the four forms of a request target, each with valid and invalid examples.
+- **RFC 9110**: `token`, `#rule` lists (5.6.1, with its own examples of empty elements), quoted strings (5.6.4), `qvalue`
+  (12.4.2), `media-type` (8.3.1).
+
+## Layer 2: laws, on generated input
+
+For any input, with a seeded generator whose seed is printed on failure:
+
+1. `requestOrNull(m, r.target())` gives `r` again, for any segments and query pairs, `""`, `/`, `%`, `+`, `?`, `#`, `&`, `=`,
+   and any Unicode scalar values (not lone surrogates, which UTF-8 cannot carry: `target()` must refuse them, as it is the
+   client's input).
+2. `escaped` writes only unreserved characters and `%XX` with capitals; `unescaped(escaped(s)) == s`.
+3. No function in the table above throws for any string: it answers or gives `null`. Ten thousand random strings per run, and
+   all strings of up to four characters from a small alphabet of the troublemakers (`% / ? # [ ] : @ + . \` space, DEL, NUL, é).
+4. `Origin(o.toString()) == o`, `originOrNull(o.scheme, o.authority) == o`, and two spellings that RFC 3986, 6.2 calls equal
+   give equal origins.
+5. A path renders to a target that it matches again (`Path.matches(render(...))`), and `template` equals `target()` for the
+   same captures (today only in http-openapi).
+6. `members` of a list joined with `, ` gives the list back, for members with quotes and commas inside quotes.
+
+## Layer 3: other implementations, on the same input
+
+On the JVM, in tests only: `java.net.URI`, OkHttp's `HttpUrl` and Netty's `QueryStringDecoder` read the same targets and
+origins; on Wasm, the runtime's `URL`. Each disagreement is either a defect here or a row in a table of differences, as
+issue 39 did for Go. This is what found the port and case rows of `crossOriginProtection`.
+
+## Layer 4: every engine reads the same bytes the same way
+
+A contract in http-engine-tests that sends raw bytes over a socket, not through our client, and compares the `Request` that
+each server engine (Netty, Node, Deno; Workers where it runs) makes of it. Corpus: the layer 1 targets plus bytes no client of
+ours sends: raw UTF-8 and Latin-1 bytes in the target, `#`, a space, control characters, `/./`, `/%2e%2e/`, `\`, `//x`, an
+IDN `Host`, `Host` with a default port or capitals. Today only our own client talks to the engines, so it never sends these.
+Where an engine's runtime decides (WHATWG `URL` on JS), the difference goes into docs/engines.md, as 8.1 already does for dot
+segments.
+
+## Layer 5: how strong the tests are
+
+Mutation testing of `Engine.kt`, `Message.kt`, `Path.kt`, `MediaType.kt`, `Format.kt` and `Part.kt` on the JVM target, with
+PIT on the compiled classes, and a target of no surviving mutant that a test could kill. Earlier mutations by hand (CORS) were
+three; this makes it every operator.
+
+## Expected to fail first
+
+Each is checked before anything is changed, and changed only with a standard or a real defect behind it
+(`.agents/memory/strictness-needs-a-standard.md`), or left to the engine if it already refuses it (docs/engines.md):
+
+- `validHost` takes hosts that RFC 3986, 3.2.2, does not (`a..b`, `:::`, `999.1.1.1`), and does not canonicalise IPv6, so
+  `[::1]` and `[0:0:0:0:0:0:0:1]` are two origins.
+- `requestOrNull` takes `#`, a space and control characters, which are not `pchar` (RFC 3986, 3.3); whether Netty already
+  refuses them decides whether we must.
+- Netty may hand a raw UTF-8 target over as Latin-1 characters, which `unescaped` would read as other text (unverified).
+- `preferred` splits a range of `Accept` on every `;`, even inside a quoted parameter.
+- `cors` splits `Access-Control-Request-Headers` and `Vary` with `split(',')`, not `members`.
+- `cors` compares the parsed origin and echoes the header as it came; harmless for a browser, which sends the serialised form.
+- A capture name or a literal word may hold `/`, `{`, `?` or a space, which `template` writes as it is.
+
+## Order
+
+1. The script that turns the WPT and RFC tables into Kotlin, and layer 1 for percent-encoding, targets and origins.
+2. Layer 2, with the generator.
+3. Fix what 1 and 2 found, one commit each, with the standard cited.
+4. Layer 4, the raw-bytes contract, then layer 3.
+5. One place for each duplicated job, under the tests of 1 to 4.
+6. Layer 5, and tests for what survives.
+
+## Choices, to review
+
+- **A generator of our own** (a seeded `Random` and a few combinators, about 100 lines in a test folder) rather than
+  kotest-property: no dependency, and it runs on every target we build. To check before choosing kotest instead: that its
+  property module runs on wasmJs and macosArm64 with Kotlin 2.5.
+- **The WPT files are converted, not read at run time**, because Wasm and native tests read no files today.
+- **PIT runs on the JVM only**, by hand or in a script, not in `./kotlin test`: it takes minutes.
