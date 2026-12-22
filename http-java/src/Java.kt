@@ -21,6 +21,8 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -92,7 +94,8 @@ fun javaClient(client: JavaHttpClient, origin: String? = null, request: HttpRequ
                         if (chunk.size > 0) emit(ByteBuffer.wrap(chunk.toByteArray()))
                     }
                     check(length == null || sent == length) { "The stream of the request is $sent bytes, and not the $length that it said." }
-                }.catch { broken = it; throw it }.asPublisher()
+                    // Read in the caller's context, and not on the JDK's thread that asks for the next chunk: what Unconfined would do.
+                }.catch { broken = it; throw it }.asPublisher(currentCoroutineContext().minusKey(Job))
                 // The JDK's client takes no length of 0 for a publisher.
                 if (length == null || length == 0L) BodyPublishers.fromPublisher(chunks) else BodyPublishers.fromPublisher(chunks, length)
             }

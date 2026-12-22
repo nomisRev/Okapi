@@ -17,6 +17,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineStart
@@ -83,10 +85,11 @@ fun okHttpClient(client: OkHttpClient, origin: String? = null, request: Request.
         message.headers.forEach { name, value -> if (name.lowercase() !in FRAMING) builder.addHeader(name, value) }
         // What the stream of the request threw: the call fails with it, and not with OkHttp's IOException around it.
         var broken: Throwable? = null
+        var stream: Streamed? = null
         val body: RequestBody? = when (val content = message.body) {
             Content.Empty -> null
             is Content.Bytes -> content.bytes.toByteArray().toRequestBody()
-            is Content.Stream -> Streamed(content) { broken = it }
+            is Content.Stream -> Streamed(content).also { stream = it }
         }
         // OkHttp takes no body for GET and HEAD, and wants one for the other methods: an empty body is none, and none is an empty one.
         val bodiless = message.method == Method.GET || message.method == Method.HEAD
@@ -94,10 +97,15 @@ fun okHttpClient(client: OkHttpClient, origin: String? = null, request: Request.
         builder.method(message.method.name, sent).apply(request)
         fun failed(e: Throwable): Throwable = broken ?: ConnectionFailed("The request to $to failed: ${e.message ?: e}", e)
         val call = client.newCall(builder.build())
-        val answer = try {
-            call.executeAsync()
-        } catch (e: IOException) {
-            throw failed(e)
+        val answer = coroutineScope {
+            // The stream of the request is read here, in the caller's context, and OkHttp's thread writes what it hands over.
+            val sending = stream?.let { streamed -> launch { streamed.read { broken = it } } }
+            try {
+                call.executeAsync()
+            } catch (e: Throwable) {
+                sending?.cancel()
+                throw if (e is IOException) failed(e) else e
+            }
         }
         val headers = Headers.Builder()
         for ((name, value) in answer.headers) headers.add(name, value)
@@ -140,8 +148,34 @@ fun okHttpClient(client: OkHttpClient, origin: String? = null, request: Request.
     }
 }
 
-/** A stream of a request, written by OkHttp on its own thread, chunk by chunk as the connection takes them. */
-private class Streamed(private val content: Content.Stream, private val broke: (Throwable) -> Unit) : RequestBody() {
+/**
+ * A stream of a request. The caller's coroutine reads it with [read], and OkHttp's thread writes each chunk in [writeTo]: one chunk at a time,
+ * as the connection takes them.
+ */
+private class Streamed(private val content: Content.Stream) : RequestBody() {
+    private val chunks = Channel<ByteString>()
+
+    suspend fun read(broke: (Throwable) -> Unit) {
+        val length = content.length
+        try {
+            var sent = 0L
+            content.chunks.collect { chunk ->
+                sent += chunk.size
+                // A length is a promise, which fails the call with an IllegalStateException (B3 in docs/engines.md).
+                check(length == null || sent <= length) { "The stream of the request is longer than the $length bytes that it said." }
+                if (chunk.size > 0) chunks.send(chunk)
+            }
+            check(length == null || sent == length) { "The stream of the request is $sent bytes, and not the $length that it said." }
+            chunks.close()
+        } catch (e: CancellationException) {
+            chunks.cancel(e)
+            throw e
+        } catch (e: Throwable) {
+            broke(e)
+            chunks.close(e)
+        }
+    }
+
     override fun contentType(): MediaType? = null
 
     override fun contentLength(): Long = content.length ?: -1
@@ -149,25 +183,23 @@ private class Streamed(private val content: Content.Stream, private val broke: (
     // A stream is collected once (B2 in docs/engines.md), so OkHttp does not send it again for a redirect or a retry.
     override fun isOneShot(): Boolean = true
 
+    /** On OkHttp's thread, which waits here for each chunk: no code of the caller runs in it. */
     override fun writeTo(sink: BufferedSink) {
-        val length = content.length
         try {
             runBlocking {
-                var sent = 0L
-                content.chunks.collect { chunk ->
-                    sent += chunk.size
-                    // A length is a promise, which fails the call with an IllegalStateException (B3 in docs/engines.md).
-                    check(length == null || sent <= length) { "The stream of the request is longer than the $length bytes that it said." }
+                for (chunk in chunks) {
                     sink.write(chunk.toByteArray())
                     sink.flush()
                 }
-                check(length == null || sent == length) { "The stream of the request is $sent bytes, and not the $length that it said." }
             }
         } catch (e: IOException) {
             throw e
         } catch (e: Throwable) {
-            broke(e)
+            // What the stream threw: the call fails with it, from the caller's side.
             throw IOException(e)
+        } finally {
+            // A write that failed leaves the stream with nobody to take its chunks.
+            chunks.cancel()
         }
     }
 }

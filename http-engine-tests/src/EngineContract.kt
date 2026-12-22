@@ -488,6 +488,15 @@ abstract class EngineContract {
     }
 
     @Test
+    fun `the stream of a request is read in the context of its call`() = live {
+        // Not on a thread of the engine's: what the caller set, a dispatcher or a span or a name, holds for the code that makes its stream (B4).
+        served({ request -> Response(Status.Ok, body = Content(request.body.toByteString())) }) { http ->
+            val body = Content(flow { emit((currentCoroutineContext()[CoroutineName]?.name ?: "none").encodeToByteString()) })
+            assertEquals("caller", withContext(CoroutineName("caller")) { http(Request(POST, ["echo"], body = body)) }.body.decodeToString())
+        }
+    }
+
+    @Test
     fun `a handler that times out by itself is answered with 500`() = live {
         val reported = CompletableDeferred<Throwable>()
         served({ withTimeout(10.milliseconds) { awaitCancellation() } }, context = CoroutineExceptionHandler { _, failure -> reported.complete(failure) }) { http ->

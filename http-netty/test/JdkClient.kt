@@ -22,6 +22,8 @@ import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -74,7 +76,7 @@ fun jdkClient(port: Int): HttpClient {
                         if (chunk.size > 0) emit(ByteBuffer.wrap(chunk.toByteArray()))
                     }
                     check(length == null || sent == length) { "The stream of the request is shorter than it said" }
-                }.catch { broken = it; throw it }.asPublisher()
+                }.catch { broken = it; throw it }.asPublisher(currentCoroutineContext().minusKey(Job))
                 if (length == null || length == 0L) BodyPublishers.fromPublisher(checked) else BodyPublishers.fromPublisher(checked, length)
             }
         }
