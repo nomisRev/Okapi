@@ -1,6 +1,6 @@
 # 40. Origins said once, and paths as patterns
 
-**Status (2026-12-22): open, to design.** Two things that `cors` and `crossOriginProtection` (issues 36 and 39) showed, which
+**Status (2026-12-22): part 1 decided, part 2 open.** Two things that `cors` and `crossOriginProtection` (issues 36 and 39) showed, which
 Simon asked to design together.
 
 ## 1. An origin that `cors` lets write is said twice
@@ -25,7 +25,10 @@ What others do: every framework that was read keeps the two apart.
 | Ktor | `CORS` plugin | `CSRF` plugin: `allowOrigin`, `originMatchesHost`, `checkHeader`; no `Sec-Fetch-Site`; skips `GET`, `HEAD`, `OPTIONS`; 400 | no (CSRF.kt and CSRFConfig.kt, main, import nothing of `CORS`) |
 | Spring Security 7.2 | `CorsConfigurationSource` | `CsrfFilter`: a token only; skips `GET`, `HEAD`, `TRACE`, `OPTIONS` | no (CsrfFilter.java, main) |
 
-Options:
+**Decided (Simon, 2026-12-22): A, kept apart**, "I think we might also want it separate like spring/ktor". Each middleware
+has its own list, and the KDoc of each says that an origin `cors` lets write is in `trusted` as well.
+
+Options that were weighed:
 
 - **A. As today**: two lists. Nothing to build; the KDoc and the example say it.
 - **B. One value given to both**: `val origins = Origins(app)`, then `cors(origins, methods = [PUT])` and
