@@ -20,7 +20,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.Cbor
 
 // The four places of a middleware, each as a user writes it. `Middleware`, `with`, `around` and `response` are the library.
-// The middlewares themselves are written here: the library ships none of them yet.
+// The middlewares themselves are written here: the library ships only `cors` (CorsTest).
 
 private fun logged(log: (String) -> Unit): Middleware = { next ->
     { request -> next(request).also { log("${request.method} /${request.path.joinToString("/")} ${it.status}") } }

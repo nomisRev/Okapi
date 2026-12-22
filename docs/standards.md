@@ -59,6 +59,17 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | Node: a response that fails after its head resets its stream with `INTERNAL_ERROR`, and not with `NO_ERROR`, which would be a whole one | RFC 9113, 8.1 | `listen` in `http-fetch/src/Servers.kt` |
 | Node: a server that stops closes its sessions with `GOAWAY`, and their streams go on | RFC 9113, 6.8 | `stopListening` in `http-fetch/src/Servers.kt` |
 
+## Cross-origin requests (Fetch standard, the CORS protocol)
+
+| Behaviour | Standard | Where |
+|---|---|---|
+| A preflight is an `OPTIONS` with `Origin` and `Access-Control-Request-Method`; any other `OPTIONS` goes to the routes | Fetch, 3.3.2 | `cors` in `http/src/Cors.kt` |
+| A preflight is answered with an ok status (204), and refused with 403 and none of the headers | Fetch, 3.3.3 and 4.8 | `cors` in `http/src/Cors.kt` |
+| `GET`, `HEAD` and `POST` need no allowed method; every other method, and every header that a page sets, `Authorization` included, is listed by name | Fetch, 2.2.1, 2.2.2 and 4.8 | `cors` in `http/src/Cors.kt` |
+| The origin is named as the request says it, never as `*`, so credentials can be allowed with it | Fetch, 3.3.5 | `cors` in `http/src/Cors.kt` |
+| An answer that depends on `Origin` says `Vary: Origin`, on every response, those without `Origin` included | Fetch, "CORS protocol and HTTP caches"; RFC 9110, 12.5.5 | `varied` in `http/src/Cors.kt` |
+| `Origin: null` is no allowed origin | Fetch, 3.2 | `cors` in `http/src/Cors.kt` |
+
 ## Paths and queries (RFC 3986)
 
 | Behaviour | Standard | Where |
