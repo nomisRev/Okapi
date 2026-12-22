@@ -266,7 +266,7 @@ Simon asked how `JwkProvider` does this, and whether `axum-jwks` was reviewed. R
 | | Auth0 `JwkProvider`, as Ktor uses it | `axum-jwks` | Here |
 |---|---|---|---|
 | The first read | In the first request with a token: `JwkProviderBuilder(…).build()` does no I/O | In the constructor: `Jwks::from_oidc_url(…).await` | In the first request with a token: `Jwks(issuer)` reads nothing |
-| When it fails | That request: Ktor throws an `IOException` out of the authentication, a 500 unless the application handles it. The next request tries again | `Err(JwksError)`. The example ends the program with `.unwrap()` | That request and those of the next `retry` are refused with `KeysUnavailable`, which the application answers. Then it is tried again |
+| When it fails | That request: Ktor throws an `IOException` out of the authentication, a 500 unless the application handles it. Nothing is kept of it, so the next request tries again; each try takes one of the 10 of the bucket, which gets one back a minute | `Err(JwksError)`. The example ends the program with `.unwrap()` | That request, and those that waited for the same read, are refused with `KeysUnavailable`, which the application answers. The next request tries again |
 | A later read | Only for a `kid` that is not in the document it has. The document itself never gets old; the cache of 5 keys for 10 hours is refilled from it | **None.** The keys are a `HashMap` that nothing writes to | After `refresh`, and for a `kid` that is new |
 | A rotated key | Found | Refused until the process starts again | Found |
 | A key that the issuer took out | Believed until a `kid` that is not known makes it read again, and then until its cache entry is 10 hours old | Believed until the process starts again | Not believed after `refresh` |
@@ -286,6 +286,13 @@ So `Jwks(issuer)` and `Jwks { fetch }` are functions that read nothing again: `9
 first token that arrives reads the document, the callers of that moment wait for that one read at the `Mutex`, and when it fails
 they are refused with `JwtProblem.KeysUnavailable`, which the application answers as it likes: 503 in `SecuredTest`.
 
+Simon, on what follows a first read that fails: "In Auth0 this happens on a new request, no? In our case all request fail for a
+minute?" Both yes. `retry` held every read back for a minute, also the one after a failure with no keys at all, so one refused
+connection at the start was a minute of refused tokens. Changed: while no document was ever read, the next token asks again.
+The callers that wait for a read get its answer, also when it is a failure, so one request is under way at a time and no caller
+waits for five of them. `retry` is left for a `kid` that is not known and for old keys that cannot be read again, where there
+are keys to go on with.
+
 What is `JwkProvider`'s is the first read in a request, and one lock that the callers of a read wait at. What is not, and was here
 before this day:
 
@@ -295,6 +302,7 @@ before this day:
 | The age of the document | None | `refresh`, an hour | A key that the issuer took out is not believed for longer |
 | Made-up `kid`s | 10 reads, then an exception that Ktor throws on | One read every `retry`, and `UnknownKey` meanwhile | The answer stays a 401 |
 | A read that hangs | No timeout unless one is set | `timeout`, 10 seconds | The callers of that moment wait for it |
+| Reads while no document was ever read | 10, and one more each minute | One after the other, for as long as tokens arrive | No bucket to set. An issuer that is down or an address that is wrong is asked without a pause, and while an issuer hangs each token waits for `timeout` |
 
 Gone with the revert: a way to read the keys at the start, and a start that fails while the issuer is down. `JwkProvider` has
 neither.
@@ -307,7 +315,7 @@ Every read happens in a request, since no coroutine of ours runs between request
 |---|---|---|
 | The keys are older than `refresh` | The first caller that notices (`mutex.tryLock()`) | Go on with the keys that are known, without waiting |
 | A `kid` that is not known, at most every `retry` | The first caller that has it (`mutex.withLock`) | Those with such a `kid` wait for that one read |
-| No document was ever read | The same | Wait |
+| No document was ever read | The same | Wait, and get its answer. The next caller reads again |
 
 The second and third rows are what cannot run on a Worker, where a request cannot wait for what another request started
 ([issue 9](9-workers-env-and-ctx.md)): there each caller would read for itself, as `jose` does on Cloudflare. On a server that costs one
@@ -319,6 +327,7 @@ open questions of [issue 22](22-http-cloudflare.md), and nothing is built for it
 
 1. What a Worker gets in the place of the lock ([issue 22](22-http-cloudflare.md), open question 4). And whether a server gets a
    way to read the keys at its start again, as a call of its own next to the lazy read and not as the constructor.
+   And whether the reads without keys get a bound, as the bucket of `JwkProvider` is one: today nothing stops them.
 2. Which of the additions are wanted, now that the targets are there: a key as PEM (`Key.pem(Algorithm.RS256, text)`), reading a
    token without verifying it, and the thumbprint of a key (RFC 7638). The names are mine.
 3. `rsa: Set<Algorithm>` lets one RSA key verify two algorithms when the caller gives two, and RFC 8725, 3.1 says "each key MUST be
