@@ -180,12 +180,19 @@ class JwtTest {
         val forger = SigningKey.secret(Algorithm.HS256, Rfc7515.A2_KEY.encodeToByteArray())
         val forged = Jwt.sign(joe.copy(exp = 9999999999), forger)
         assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("HS256")), joes(rs256).read(forged))
-        // An RSA key without `alg` verifies RS256 and nothing else, unless it is said. A key that says its algorithm verifies that one.
+        // An RSA key without `alg` verifies RS256, or the one algorithm that is said for it: a key is used with one
+        // (RFC 8725, 3.1). A key that says its algorithm verifies that one.
         assertEquals(setOf(Algorithm.RS256), rs256.algorithms)
-        val ps256 = Key.jwk(Rfc7515.A2_KEY, rsa = setOf(Algorithm.PS256))
+        val ps256 = Key.jwk(Rfc7515.A2_KEY, rsa = Algorithm.PS256)
+        assertEquals(setOf(Algorithm.PS256), ps256.algorithms)
         assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), joes(ps256).read(Rfc7515.A2_TOKEN))
-        assertEquals(setOf(Algorithm.RS256, Algorithm.PS256), Key.jwk(Rfc7515.A2_KEY, rsa = setOf(Algorithm.RS256, Algorithm.PS256, Algorithm.ES256)).algorithms)
-        assertEquals(setOf(Algorithm.RS384), Key.jwk(with(Rfc7515.A2_KEY, "alg" to "RS384"), rsa = setOf(Algorithm.PS256)).algorithms)
+        assertEquals(setOf(Algorithm.RS384), Key.jwk(with(Rfc7515.A2_KEY, "alg" to "RS384"), rsa = Algorithm.PS256).algorithms)
+        for (other in listOf(Algorithm.ES256, Algorithm.HS256, Algorithm.EdDSA)) {
+            val refused = "$other is not an algorithm of an RSA key: RS256, RS384, RS512, PS256, PS384 or PS512."
+            assertEquals(refused, assertFailsWith<IllegalArgumentException> { Key.jwk(Rfc7515.A2_KEY, rsa = other) }.message)
+            assertEquals(refused, assertFailsWith<IllegalArgumentException> { Key.jwks("""{"keys":[]}""", rsa = other) }.message)
+            assertEquals(refused, assertFailsWith<IllegalArgumentException> { Jwks(rsa = other) { "" } }.message)
+        }
         assertEquals(setOf(Algorithm.ES256), es256.algorithms)
 
         // A verifier that names its algorithms takes no other, of whatever its keys verify (RFC 8725, 3.1).
@@ -194,9 +201,7 @@ class JwtTest {
         assertEquals(Either.Right(joe), asymmetric.read(Rfc7515.A2_TOKEN))
         assertEquals(Either.Right(joe), asymmetric.read(Rfc7515.A3_TOKEN))
         assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("HS256")), asymmetric.read(Rfc7515.A1_TOKEN))
-        val either = Key.jwk(Rfc7515.A2_KEY, rsa = setOf(Algorithm.RS256, Algorithm.PS256))
-        assertEquals(Either.Right(joe), Jwt.verifier<Joe>(either, algorithms = setOf(Algorithm.RS256), clock = then).read(Rfc7515.A2_TOKEN))
-        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), Jwt.verifier<Joe>(either, algorithms = setOf(Algorithm.PS256), clock = then).read(Rfc7515.A2_TOKEN))
+        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), Jwt.verifier<Joe>(several, algorithms = setOf(Algorithm.PS256), clock = then).read(Rfc7515.A2_TOKEN))
         // The algorithms of the verifier take away from those of the keys, and add none.
         assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), Jwt.verifier<Joe>(es256, algorithms = setOf(Algorithm.RS256), clock = then).read(Rfc7515.A2_TOKEN))
         // The same for a payload that is not claims.
@@ -340,7 +345,8 @@ class JwtTest {
             val token = Jwt.sign(claims, signers.first { it.algorithm == algorithm })
             assertEquals(Either.Left(JwtProblem.BadSignature), joes(SigningKey.generate(algorithm).verifyingKey).read(token), algorithm.name)
         }
-        val published = Key.jwks(jwkSet(*signers.toTypedArray()).toString(), rsa = emptySet())
+        // Each says its `alg`, so what is said for an RSA key without one is not asked.
+        val published = Key.jwks(jwkSet(*signers.toTypedArray()).toString(), rsa = Algorithm.PS512)
         assertEquals(Algorithm.entries.filter { !it.name.startsWith("HS") }.map { setOf(it) }, published.map { it.algorithms })
     }
 
@@ -408,7 +414,7 @@ class JwtTest {
         assertEquals(Algorithm.RS256, rsa.algorithm)
         assertEquals(Either.Right(joe), joes(rs256).read(Jwt.sign(joe, rsa)))
         val pss = SigningKey.jwk(Rfc7515.A2_PRIVATE, Algorithm.PS384)
-        assertEquals(Either.Right(joe), joes(Key.jwk(Rfc7515.A2_KEY, rsa = setOf(Algorithm.PS384))).read(Jwt.sign(joe, pss)))
+        assertEquals(Either.Right(joe), joes(Key.jwk(Rfc7515.A2_KEY, rsa = Algorithm.PS384)).read(Jwt.sign(joe, pss)))
         val ec = SigningKey.jwk(with(Rfc7515.A3_PRIVATE, "kid" to "a3"))
         assertEquals(Algorithm.ES256 to "a3", ec.algorithm to ec.kid)
         assertEquals(Either.Right(joe), joes(es256).read(Jwt.sign(joe, ec)))
@@ -417,12 +423,19 @@ class JwtTest {
         assertEquals("""{"kty":"EC","kid":"a3","use":"sig","alg":"ES256","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"}""", ec.jwk.toString())
         val secret = SigningKey.jwk(with(Rfc7515.A1_KEY, "alg" to "HS256"))
         assertEquals(Either.Right(joe), joes(hs256).read(Jwt.sign(joe, secret)))
+        // The secret of the example says no `alg`, which a JWK may leave out (RFC 7517, 4.4): the caller says it.
+        val named = SigningKey.jwk(Rfc7515.A1_KEY, Algorithm.HS256)
+        assertEquals(Algorithm.HS256, named.algorithm)
+        assertEquals(Either.Right(joe), joes(hs256).read(Jwt.sign(joe, named)))
 
         fun refused(block: () -> Unit): String? = assertFailsWith<IllegalArgumentException> { block() }.message
         assertEquals("This JWK is not a key that signs: it is a public key, and a key that signs has its private part.", refused { SigningKey.jwk(Rfc7515.A3_KEY) })
         assertEquals("This key does not sign with RS256: it is a key of the kind EC.", refused { SigningKey.jwk(Rfc7515.A3_PRIVATE, Algorithm.RS256) })
         assertEquals("This key does not sign with ES256: it is a key of the kind RSA.", refused { SigningKey.jwk(Rfc7515.A2_PRIVATE, Algorithm.ES256) })
         assertEquals("This key does not sign with PS256: it says RS256.", refused { SigningKey.jwk(with(Rfc7515.A2_PRIVATE, "alg" to "RS256"), Algorithm.PS256) })
+        assertEquals("This JWK is not a key that signs: a secret says its algorithm: HS256, HS384 or HS512.", refused { SigningKey.jwk(Rfc7515.A1_KEY) })
+        assertEquals("This JWK is not a key that signs: a secret says its algorithm: HS256, HS384 or HS512.", refused { SigningKey.jwk(Rfc7515.A1_KEY, Algorithm.ES256) })
+        assertEquals("This key does not sign with HS384: it says HS256.", refused { SigningKey.jwk(with(Rfc7515.A1_KEY, "alg" to "HS256"), Algorithm.HS384) })
     }
 
     @Test

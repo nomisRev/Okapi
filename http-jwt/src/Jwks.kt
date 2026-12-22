@@ -29,7 +29,7 @@ private const val DOCUMENT_LIMIT = 256L * 1024
 fun Jwks(
     issuer: HttpClient,
     path: String = ".well-known/jwks.json",
-    rsa: Set<Algorithm> = setOf(Algorithm.RS256),
+    rsa: Algorithm = Algorithm.RS256,
     refresh: Duration = 1.hours,
     retry: Duration = 1.minutes,
     attempts: Int = 10,

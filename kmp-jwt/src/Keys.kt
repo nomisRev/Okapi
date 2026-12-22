@@ -164,13 +164,23 @@ private suspend fun generator(algorithm: Algorithm, key: ByteArray): SignatureGe
     Family.EdDsa -> provider.get(EdDSA).privateKeyDecoder(EdDSA.Curve.Ed25519).decodeFromByteArray(EdDSA.PrivateKey.Format.JWK, key).signatureGenerator()
 }
 
+private val Algorithm.isRsa: Boolean get() = family == Family.RsaPkcs1 || family == Family.RsaPss
+
+internal fun requireRsa(algorithm: Algorithm) {
+    require(algorithm.isRsa) { "$algorithm is not an algorithm of an RSA key: RS256, RS384, RS512, PS256, PS384 or PS512." }
+}
+
 private fun requireSecret(algorithm: Algorithm, secret: ByteArray) {
     require(algorithm.family == Family.Hmac) { "$algorithm is not an HMAC: a secret is the key of HS256, HS384 or HS512." }
     require(secret.size >= algorithm.hashSize) { "A secret for $algorithm has ${algorithm.hashSize} bytes or more, and this one has ${secret.size}." }
 }
 
-/** The key that a JWK describes. It raises why this library has no use for one. [private] asks for the key that signs. */
-private fun Raise<String>.described(key: JsonObject, rsa: Set<Algorithm>, private: Boolean): Described {
+/**
+ * The key that a JWK describes. It raises why this library has no use for one. [private] asks for the key that signs.
+ * A key has one algorithm (RFC 8725, 3.1: "each key MUST be used with exactly one algorithm"): its `alg`, or what its kind
+ * says. The kind of an RSA key and of a secret says none: without `alg` they have [rsa] and [hmac].
+ */
+private fun Raise<String>.described(key: JsonObject, rsa: Algorithm, hmac: Algorithm?, private: Boolean): Described {
     if (key.string("use") == "enc") raise("it is a key for encryption")
     (key["key_ops"] as? JsonArray)?.let { operations ->
         val needed = if (private) "sign" else "verify"
@@ -194,7 +204,7 @@ private fun Raise<String>.described(key: JsonObject, rsa: Set<Algorithm>, privat
             if (bits < RSA_BITS) raise("it has $bits bits, and an RSA key has $RSA_BITS or more")
             if (bits > RSA_MAX_BITS) raise("it has $bits bits, and an RSA key has $RSA_MAX_BITS or fewer")
             if (bytes("e").let { it == null || it.isEmpty() }) raise("it has no exponent")
-            (declared?.let(::setOf) ?: rsa).filterTo(LinkedHashSet()) { it.family == Family.RsaPkcs1 || it.family == Family.RsaPss } to modulus.size
+            setOfNotNull((declared ?: rsa).takeIf { it.isRsa }) to modulus.size
         }
         "EC" -> {
             val algorithm = (curves[key.string("crv")] ?: raise("its curve ${key.string("crv")} is not P-256, P-384 or P-521")).first
@@ -210,7 +220,7 @@ private fun Raise<String>.described(key: JsonObject, rsa: Set<Algorithm>, privat
             if (size != ED25519_SIZE) raise("its x has $size bytes, and a key of Ed25519 has $ED25519_SIZE")
             setOf(Algorithm.EdDSA) to 2 * ED25519_SIZE
         }
-        "oct" -> (declared?.takeIf { it.family == Family.Hmac } ?: raise("a secret says its algorithm: HS256, HS384 or HS512")).let { setOf(it) to it.hashSize }
+        "oct" -> ((declared ?: hmac)?.takeIf { it.family == Family.Hmac } ?: raise("a secret says its algorithm: HS256, HS384 or HS512")).let { setOf(it) to it.hashSize }
         else -> raise("its kty $kty is not RSA, EC, OKP or oct")
     }
     if (algorithms.isEmpty() || (declared != null && declared !in algorithms)) raise("its algorithm $declared is not one of a $kty key")
@@ -268,19 +278,23 @@ class Key internal constructor(val kid: String?, internal val verifiers: Map<Alg
 
         /**
          * A public key as a JWK (RFC 7517). The curve says the algorithm of an EC key.
-         * An RSA key verifies its `alg`, and without one the algorithms of [rsa]: many issuers leave it out.
+         * An RSA key verifies its `alg`, and without one [rsa]: many issuers leave it out. It verifies no second algorithm,
+         * since a key is used with one (RFC 8725, 3.1).
          * Throws [IllegalArgumentException] for a key that this library has no use for, and says why.
          */
-        fun jwk(key: String, rsa: Set<Algorithm> = setOf(Algorithm.RS256)): Key =
-            recover({ described(parse(key), rsa, private = false).key() }) { throw IllegalArgumentException("This JWK is not a key that verifies: $it.") }
+        fun jwk(key: String, rsa: Algorithm = Algorithm.RS256): Key {
+            requireRsa(rsa)
+            return recover({ described(parse(key), rsa, hmac = null, private = false).key() }) { throw IllegalArgumentException("This JWK is not a key that verifies: $it.") }
+        }
 
         /** The keys of a JWKS document. A key that this library has no use for is left out, as RFC 7517 asks. */
-        fun jwks(document: String, rsa: Set<Algorithm> = setOf(Algorithm.RS256)): List<Key> = jwks(parse(document), rsa)
+        fun jwks(document: String, rsa: Algorithm = Algorithm.RS256): List<Key> = jwks(parse(document), rsa)
 
-        internal fun jwks(document: JsonObject, rsa: Set<Algorithm>): List<Key> {
+        internal fun jwks(document: JsonObject, rsa: Algorithm): List<Key> {
+            requireRsa(rsa)
             val keys = document["keys"] as? JsonArray ?: throw IllegalArgumentException("A JWKS document has its keys under \"keys\".")
             // A key that this library has no use for is left out: a key set holds keys for other uses too.
-            return keys.mapNotNull { key -> (key as? JsonObject)?.let { recover({ described(it, rsa, private = false).key() }) { null } } }
+            return keys.mapNotNull { key -> (key as? JsonObject)?.let { recover({ described(it, rsa, hmac = null, private = false).key() }) { null } } }
         }
     }
 }
@@ -328,12 +342,14 @@ class SigningKey internal constructor(
 
         /**
          * A private key as a JWK. It signs with [algorithm], or else with its `alg`, or else with what its kind of key
-         * says: the curve of an EC key, and RS256 for an RSA key.
+         * says: the curve of an EC key, and RS256 for an RSA key. A secret says one of the first two: `alg` is optional in a
+         * JWK (RFC 7517, 4.4), and its kind says none.
          */
         fun jwk(key: String, algorithm: Algorithm? = null): SigningKey {
             val parsed = parse(key)
-            val rsa = algorithm?.takeIf { it.family == Family.RsaPkcs1 || it.family == Family.RsaPss } ?: Algorithm.RS256
-            val described = recover({ described(parsed, setOf(rsa), private = true) }) { throw IllegalArgumentException("This JWK is not a key that signs: $it.") }
+            val rsa = algorithm?.takeIf { it.isRsa } ?: Algorithm.RS256
+            val hmac = algorithm?.takeIf { it.family == Family.Hmac }
+            val described = recover({ described(parsed, rsa, hmac, private = true) }) { throw IllegalArgumentException("This JWK is not a key that signs: $it.") }
             require(algorithm == null || algorithm in described.algorithms) {
                 "This key does not sign with $algorithm: " + (parsed.string("alg")?.let { "it says $it." } ?: "it is a key of the kind ${parsed.string("kty")}.")
             }
@@ -368,7 +384,8 @@ class SigningKey internal constructor(
                 put("alg", algorithm.name)
                 for (member in publicMembers.getValue(public.string("kty")!!)) put(member, public.getValue(member))
             }
-            val verifying = recover({ described(published, setOf(algorithm), private = false).key() }) { error("The public part of a key that signs is not a key that verifies: $it.") }
+            // It says its `alg`, so what an RSA key or a secret has without one is not asked.
+            val verifying = recover({ described(published, Algorithm.RS256, hmac = null, private = false).key() }) { error("The public part of a key that signs is not a key that verifies: $it.") }
             return SigningKey(algorithm, kid, generator, verifying, published)
         }
     }

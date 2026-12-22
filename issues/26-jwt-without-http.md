@@ -346,8 +346,9 @@ token or a token of another algorithm accepted. Its findings that were not run b
 | 5 | With keys known, a read that fails is not said to anyone, and a token of a key that was rotated in is `UnknownKey` for `retry` | Read | **Repaired** with 3: such a token reads at once, and is `KeysUnavailable` when that read failed |
 | 6 | One caller for each refresh waits for the issuer although its key is known | Is what the test says | In issue 8; the libraries that do not wait refresh in the background |
 | 7 | `Jwks(issuer)` wants 200, a JSON media type when one is said, 256 kB at most, and follows no redirect. Rust and Go do not look at the media type; `joken_jwks` wants the same two | Not run | Open: no standard binds a client |
-| 9 | One RSA key verifies two algorithms when `rsa` has two | | "Still open", 5 |
-| 10, 11 | An `oct` key in a set that was fetched is believed; an `oct` JWK has to say `alg`, which RFC 7517, 4.4 leaves optional | Not run | Open |
+| 9 | One RSA key verifies two algorithms when `rsa` has two | | **Repaired**: `rsa: Algorithm = Algorithm.RS256`, one algorithm, as RFC 8725, 3.1 has it. The change of the parameter is mine to review |
+| 10 | An `oct` key in a set that was fetched is believed | Not run | Left: no standard has a verifier drop it, and of the libraries the `jwkset` that `keyfunc` pins keeps it too. `Jwks { }` is also for keys of one's own, where a secret is at home |
+| 11 | An `oct` JWK has to say `alg`, which RFC 7517, 4.4 leaves optional, and `SigningKey.jwk(key, algorithm)` did not hear its `algorithm` for it | Yes | **Repaired** for the key that signs: `SigningKey.jwk(secret, Algorithm.HS256)`. A secret in a key set still says its `alg`: nothing else there says which one algorithm it has |
 | 12 | `EdDSA` is written though RFC 9864 deprecates it; `jsonwebtoken` and golang-jwt know no other name | | Open: a departure to declare, when it is one |
 | 8, 13 | A future `iat` and `none` are refused on purpose, and were not under "Departures" | | **Repaired** in `docs/standards.md` |
 
@@ -364,7 +365,5 @@ Corrected by the review in what this issue and issue 8 said: `jsonwebtoken` does
    way to read the keys at its start again, as a call of its own next to the lazy read and not as the constructor.
 2. Which of the additions are wanted, now that the targets are there: a key as PEM (`Key.pem(Algorithm.RS256, text)`), reading a
    token without verifying it, and the thumbprint of a key (RFC 7638). The names are mine.
-3. `rsa: Set<Algorithm>` lets one RSA key verify two algorithms when the caller gives two, and RFC 8725, 3.1 says "each key MUST be
-   used with exactly one algorithm". `rsa: Algorithm = Algorithm.RS256` would hold it.
-4. `Jwks(issuer)` hands the document on as text, so it is parsed twice for each read. The other way is a public constructor of
+3. `Jwks(issuer)` hands the document on as text, so it is parsed twice for each read. The other way is a public constructor of
    `JsonObject`.

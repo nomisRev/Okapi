@@ -38,11 +38,11 @@ import kotlin.time.Instant
  * waiting: only the caller that found the keys old waits for the request. A caller waits for it too when no document was
  * ever read, or when its `kid` is not in the keys.
  *
- * An RSA key verifies its `alg`, and without one the algorithms of [rsa].
+ * An RSA key verifies its `alg`, and without one [rsa].
  */
 class Jwks internal constructor(
     private val document: suspend () -> JsonObject,
-    private val rsa: Set<Algorithm>,
+    private val rsa: Algorithm,
     private val refresh: Duration,
     private val retry: Duration,
     private val attempts: Int,
@@ -50,6 +50,7 @@ class Jwks internal constructor(
     private val clock: Clock,
 ) : KeySource() {
     init {
+        requireRsa(rsa)
         require(attempts > 0) { "With $attempts attempts the document is never read: one or more." }
     }
 
@@ -131,7 +132,7 @@ class Jwks internal constructor(
 
 /** With a client of your own, or with keys from somewhere else: [fetch] answers the document as text. `Jwks { keysOfTheDatabase() }`. */
 fun Jwks(
-    rsa: Set<Algorithm> = setOf(Algorithm.RS256),
+    rsa: Algorithm = Algorithm.RS256,
     refresh: Duration = 1.hours,
     retry: Duration = 1.minutes,
     attempts: Int = 10,

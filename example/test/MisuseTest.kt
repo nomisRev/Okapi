@@ -818,7 +818,7 @@ class MisuseTest {
             """val x = Jwks("https://id.example.com/.well-known/jwks.json")"""
         }
         wrong("an algorithm that a token may not have", "unresolved reference 'none'") {
-            """val x = Key.jwk("{}", rsa = setOf(Algorithm.none))"""
+            """val x = Key.jwk("{}", rsa = Algorithm.none)"""
         }
         wrong("a source of keys of one's own", "anonymous object cannot extend a sealed class") {
             """val x = object : KeySource() {}"""
