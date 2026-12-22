@@ -20,7 +20,8 @@ with tempfile.TemporaryDirectory(prefix="typed-http-forms-") as directory:
     run(root, "patch", "-p1", "-i", str(here / "parts.diff"))
     run(root, "patch", "-p1", "-i", str(here / "sections.diff"))
     run(root, "patch", "-p1", "-i", str(here / "cardinality.diff"))
-    for name in ("Form.kt", "Multipart.kt", "Decoder.kt", "Sections.kt", "Cardinality.kt"):
+    run(root, "patch", "-p1", "-i", str(here / "validation.diff"))
+    for name in ("Form.kt", "Multipart.kt", "Decoder.kt", "Sections.kt", "Cardinality.kt", "Validation.kt", "StreamRules.kt"):
         shutil.copy2(here / name, root / "http/src")
     (root / "project.yaml").write_text("modules: [http, http-ksp, probe]\n")
     (root / "probe/src").mkdir(parents=True)
@@ -28,6 +29,7 @@ with tempfile.TemporaryDirectory(prefix="typed-http-forms-") as directory:
     shutil.copy2(here / "Main.kt", root / "probe/src")
     shutil.copy2(here / "Typed.kt", root / "probe/src")
     shutil.copy2(here / "Counts.kt", root / "probe/src")
+    shutil.copy2(here / "Values.kt", root / "probe/src")
     run(root, "./kotlin", "build", "-m", "http")
     run(root, "node", str(here / "fixtures.mjs"), "write")
     run(root, "./kotlin", "run", "-m", "probe", "--", directory)
@@ -40,4 +42,4 @@ with tempfile.TemporaryDirectory(prefix="typed-http-forms-") as directory:
     for number, line in enumerate(bad.read_text().splitlines(), 1):
         if line.startswith("val wrong") and (result.returncode == 0 or f"Misuse.kt:{number}:" not in result.stdout):
             raise SystemExit(result.stdout + f"\nExpected a compile error for {line}")
-    print("Compiler refused the invalid field placements and multipart case declarations.")
+    print("Compiler refused invalid placements, cases and constraint combinations.")

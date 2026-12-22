@@ -12,14 +12,14 @@ class Occurrences private constructor(val min: Int, val max: Int?, val repeated:
         fun repeated(min: Int = 0, max: Int? = null) = Occurrences(min, max, true)
     }
 
-    internal fun problem(name: String, size: Long): Problem? = when {
-        size < min -> Problem(In.Field, name, size == 0L, "expected at least $min, received $size")
-        max != null && size > max -> Problem(In.Field, name, false, "expected at most $max, received $size")
+    internal fun problem(name: String, size: Long, location: In = In.Field): Problem? = when {
+        size < min -> Problem(location, name, size == 0L, "expected at least $min, received $size")
+        max != null && size > max -> Problem(location, name, false, "expected at most $max, received $size")
         else -> null
     }
 
-    internal fun checkSize(name: String, size: Int) {
-        problem(name, size.toLong())?.let { throw Rejected(listOf(it)) }
+    internal fun checkSize(doc: Doc, size: Int) {
+        problem(doc.name, size.toLong(), doc.location)?.let { throw Rejected(listOf(it)) }
     }
 }
 
@@ -27,7 +27,7 @@ enum class FieldKind { Text, Integer, Number, Boolean, File }
 
 data class FieldShape(val kind: FieldKind, val occurrences: Occurrences)
 
-internal fun Scalar<*>.kind() = when (this) {
+internal fun Scalar<*>.kind() = when (original ?: this) {
     Scalar.boolean -> FieldKind.Boolean
     Scalar.float, Scalar.double -> FieldKind.Number
     Scalar.byte, Scalar.short, Scalar.int, Scalar.long,
@@ -37,24 +37,27 @@ internal fun Scalar<*>.kind() = when (this) {
 
 internal fun Doc.withCount(count: Occurrences) = Doc(
     location, name, type, count.min > 0, mediaTypes, limit, streamed,
-    field = requireNotNull(field).copy(occurrences = count),
+    field = requireNotNull(field).copy(occurrences = count), constraints = constraints,
 )
 
 // The wrapper checks the same bounds on both sides. A List<T> alone cannot guarantee a minimum.
-internal fun <A, W : Place> Part<List<A>, W>.bounded(count: Occurrences): Part<List<A>, W> {
+internal fun <C : Collection<*>, W : Place> Part<C, W>.bounded(count: Occurrences): Part<C, W> {
     val doc = docs.single().withCount(count)
     return PartOf(
         listOf(doc),
-        { input -> read(input).also { count.checkSize(doc.name, it.size) } },
+        { input -> read(input).also { count.checkSize(doc, it.size) } },
         { values, out ->
-            count.checkSize(doc.name, values.size)
+            count.checkSize(doc, values.size)
             write(values, out)
         },
     )
 }
 
-fun <A> Parameter<A, InForm>.list(min: Int = 0, max: Int? = null): Part<List<A>, InForm> =
+fun <A, W : Place> Parameter<A, W>.list(min: Int = 0, max: Int? = null): Part<List<A>, W> =
     list().bounded(Occurrences.repeated(min, max))
+
+fun <A, W : Place> Parameter<A, W>.set(min: Int = 0, max: Int? = null): Part<Set<A>, W> =
+    set().bounded(Occurrences.repeated(min, max))
 
 /** One instance per read or write. Unknown names have no entry and consume no counter. */
 internal class Counts(fields: List<Doc>) {

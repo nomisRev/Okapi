@@ -11,7 +11,7 @@ import kotlinx.io.bytestring.*
 data class Draft(val title: String, val tags: List<String>, val copies: Int, val note: String?)
 
 val title = Field.string("title")
-val draft = form(Parts.Draft(title, Field.string("tag").list(), Field.int("copies").default(1), Field.string("note").optional()))
+val draft = form(Parts.Draft(title, Field.string("tag").list(), Field.int("copies").default(1), Field.string("note").nullable()))
 val save = Endpoint(POST, "drafts", ok(text())) { Parts.Pair(Query.string("title"), draft) }
 
 @Parts
@@ -143,5 +143,6 @@ private suspend fun checkMultipart(dir: File) {
 fun main(args: Array<String>) = runBlocking {
     val dir = File(args.single())
     checkForm(dir)
+    checkValues()
     withTimeout(10_000) { checkMultipart(dir) }
 }

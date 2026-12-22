@@ -9,20 +9,31 @@ import kotlin.uuid.Uuid
 
 data class Upload(val filename: String?, val mediaType: MediaType?, val bytes: ByteString)
 
-class FileField internal constructor(private val name: String) : Part<Upload, InMultipart> {
-    private val doc = Doc(In.Field, name, "file", true, field = FieldShape(FieldKind.File, Occurrences.One))
+class FileField internal constructor(private val name: String, private val size: ByteSize? = null) : Part<Upload, InMultipart> {
+    private val doc = Doc(In.Field, name, "file", true, field = FieldShape(FieldKind.File, Occurrences.One),
+        constraints = listOfNotNull(size))
     override val docs = listOf(doc)
+
+    fun byteSize(min: Long = 0, max: Long? = null): FileField {
+        require(size == null)
+        return FileField(name, ByteSize(min, max))
+    }
+
+    private fun verify(file: Upload) {
+        size?.check(file.bytes.size.toLong(), true, In.Field, name, ::Rejected)
+    }
 
     override fun read(message: Incoming): Upload {
         val files = message.files[name].orEmpty()
-        return files.singleOrNull() ?: throw Rejected(listOf(Problem(In.Field, name, files.isEmpty(), "expected one file")))
+        return files.singleOrNull()?.also(::verify) ?: throw Rejected(listOf(Problem(In.Field, name, files.isEmpty(), "expected one file")))
     }
 
     override fun write(value: Upload, message: Outgoing) {
+        verify(value)
         message.files = message.files + (name to listOf(value))
     }
 
-    fun optional(): Part<Upload?, InMultipart> = PartOf(
+    fun nullable(): Part<Upload?, InMultipart> = PartOf(
         listOf(doc.withCount(Occurrences.Optional)),
         { message -> orElse({ null }) { read(message) } },
         { value, out -> if (value != null) write(value, out) },
@@ -30,8 +41,8 @@ class FileField internal constructor(private val name: String) : Part<Upload, In
 
     fun list(min: Int = 0, max: Int? = null): Part<List<Upload>, InMultipart> = PartOf<List<Upload>, InMultipart>(
         listOf(doc),
-        { it.files[name].orEmpty() },
-        { files, out -> out.files = out.files + (name to files) },
+        { it.files[name].orEmpty().onEach(::verify) },
+        { files, out -> out.files = out.files + (name to files.onEach(::verify)) },
     ).bounded(Occurrences.repeated(min, max))
 }
 
@@ -62,7 +73,7 @@ internal fun <A : Any> streamSections(
         var completed = false
         var failure: Throwable? = null
         val counts = Counts(fields)
-        val incoming = sections(input, boundary).mapNotNull { section ->
+        val incoming = sections(input, boundary, fields).mapNotNull { section ->
             input.readField {
                 counts.accept(section.name)
                 decode(section)
@@ -93,7 +104,8 @@ internal fun <A : Any> streamSections(
         out.body = Content(flow {
             suspend fun send(part: Section) {
                 emit(header(boundary, part.name, part.filename, part.mediaType))
-                emitAll(part.bytes)
+                val size = fields.firstOrNull { it.name == part.name }?.constraints?.filterIsInstance<ByteSize>()?.singleOrNull()
+                emitAll(part.bytes.measure(size, In.Field, part.name, ::Rejected))
                 emit(crlf)
             }
             if (prepared != null) for (part in prepared) send(part)
@@ -176,7 +188,7 @@ internal fun readSections(bytes: ByteString, type: MediaType?, docs: List<Doc>):
     return Incoming(emptyMap(), text.build(), Headers.Empty, Content.Empty).also { it.files = files }
 }
 
-private fun sections(input: Incoming, boundary: String): Flow<Section> = flow {
+private fun sections(input: Incoming, boundary: String, fields: List<Doc>): Flow<Section> = flow {
     coroutineScope {
         val parser = Decoder(boundary)
         val frames = flow {
@@ -192,15 +204,21 @@ private fun sections(input: Incoming, boundary: String): Flow<Section> = flow {
                 var live = true
                 var started = false
                 var ended = false
+                val size = fields.firstOrNull { it.name == head.name }?.constraints?.filterIsInstance<ByteSize>()?.singleOrNull()
+                var total = 0L
+                suspend fun next(): Frame {
+                    val frame = frames.receive()
+                    if (frame is Data) total += frame.bytes.size
+                    if (frame === End) ended = true
+                    size?.check(total, ended, In.Field, head.name, input.refused)
+                    return frame
+                }
                 val bytes = flow {
                     check(live && !started) { "Read the section once inside fold or forEachPart" }
                     started = true
                     while (true) {
-                        val frame = frames.receive()
-                        if (frame === End) {
-                            ended = true
-                            break
-                        }
+                        val frame = next()
+                        if (frame === End) break
                         emit((frame as Data).bytes)
                     }
                 }
@@ -209,7 +227,8 @@ private fun sections(input: Incoming, boundary: String): Flow<Section> = flow {
                 } finally {
                     live = false
                 }
-                if (!ended) while (frames.receive() !== End) { /* skip unread bytes */ }
+                while (!ended) next()
+                size?.check(total, true, In.Field, head.name, input.refused)
             }
         } finally {
             frames.cancel()

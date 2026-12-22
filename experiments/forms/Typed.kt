@@ -15,9 +15,9 @@ sealed interface UploadPart {
 }
 
 val uploads = multipartStream(Cases.UploadPart(
-    title = Section.string("title"),
-    copies = Section.int("copies").optional(),
-    attachment = Section.file("file").repeated(min = 1, max = 3),
+    title = Section.string("title").length(max = 80),
+    copies = Section.int("copies").range(1, 10).occurs(0, 1),
+    attachment = Section.file("file").occurs(min = 1, max = 3),
 ))
 
 val upload = Endpoint(POST, "uploads", ok(text())) { uploads }

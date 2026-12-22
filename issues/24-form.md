@@ -1,6 +1,6 @@
 # 24. URL-encoded form bodies
 
-**Design for review, 2026-12-21.** First in the feature track. The [runnable experiment](../experiments/forms/README.md)
+**Design for review, 2026-12-22.** Shares [validation](27-validation.md) with query parameters. The [runnable experiment](../experiments/forms/README.md)
 changes a temporary copy only. [Issue 25](25-multipart.md) reuses the same text fields for uploads.
 
 ## One value in the handler and the client
@@ -17,7 +17,7 @@ val draft = form(Parts.Draft(
     title = title,
     tags = Field.string("tag").list(),
     copies = Field.int("copies").default(1),
-    note = Field.string("note").optional(),
+    note = Field.string("note").nullable(),
 ))
 
 val save = Endpoint(POST, "drafts", ok(text())) { draft }

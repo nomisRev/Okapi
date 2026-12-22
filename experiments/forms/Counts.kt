@@ -11,8 +11,8 @@ data class UploadForm(val title: String, val copies: Int?, val files: List<Uploa
 
 val uploadForm = Endpoint(POST, "uploads", ok(text())) {
     multipart(Parts.UploadForm(
-        title = Field.string("title"),
-        copies = Field.int("copies").optional(),
+        title = Field.string("title").length(max = 80),
+        copies = Field.int("copies").range(1, 10).nullable(),
         files = Field.file("file").list(min = 1, max = 3),
     ))
 }
@@ -31,6 +31,18 @@ private fun Doc.schema() = buildJsonObject {
                     FieldKind.Text -> put("type", "string")
                     else -> put("type", kind.name.lowercase())
                 }
+                for (constraint in doc.constraints) when (constraint) {
+                    is Constraint.Bounds -> {
+                        (constraint.min as? Number)?.let { put("minimum", it) }
+                        (constraint.max as? Number)?.let { put("maximum", it) }
+                    }
+                    is Constraint.Length -> {
+                        if (constraint.min > 0) put("minLength", constraint.min)
+                        constraint.max?.let { put("maxLength", it) }
+                    }
+                    is Constraint.Pattern -> put("pattern", constraint.source)
+                    else -> Unit
+                }
             }
             if (!count.repeated) put(doc.name, item)
             else putJsonObject(doc.name) {
@@ -46,13 +58,13 @@ private fun Doc.schema() = buildJsonObject {
 suspend fun checkCounts() {
     val schema = Json.parseToJsonElement("""
         {"type":"object", "required":["title","file"], "properties":{
-            "title":{"type":"string"}, "copies":{"type":"integer"},
+            "title":{"type":"string","maxLength":80}, "copies":{"type":"integer","minimum":1,"maximum":10},
             "file":{"type":"array","items":{},"minItems":1,"maxItems":3}
         }}
     """)
     check(upload.input.docs.single().schema() == schema)
     check(uploadForm.input.docs.single().schema() == schema)
-    check(runCatching { Section.file("x").repeated(min = 2, max = 1) }.exceptionOrNull() is IllegalArgumentException)
+    check(runCatching { Section.file("x").occurs(min = 2, max = 1) }.exceptionOrNull() is IllegalArgumentException)
     check(runCatching { Field.string("x").list(min = -1) }.exceptionOrNull() is IllegalArgumentException)
 
     fun value(name: String, data: String) = Section(name, null, null, flowOf(data.encodeToByteString()))
@@ -90,6 +102,8 @@ suspend fun checkCounts() {
         check("title" in problems && "file" in problems)
         check(client(wire(empty, file, value("copies", ""))).status == Status.BadRequest)
         check(client(wire(empty, file, copies, copies)).status == Status.BadRequest)
+        check(client(wire(empty, file, value("copies", "11"))).status == Status.BadRequest)
+        check(client(wire(value("title", "x".repeat(81)), file)).status == Status.BadRequest)
         check(client(wire(empty, file, empty)).status == Status.BadRequest)
         delivered = 0
         check(client(wire(empty, file, file, file, file)).status == Status.BadRequest)
@@ -104,7 +118,7 @@ suspend fun checkCounts() {
     }))
     check(swallowed(wire(empty)).status == Status.BadRequest)
 
-    val one = Endpoint(POST, "uploads", ok(text())) { multipart(Field.file("file").optional()) }
+    val one = Endpoint(POST, "uploads", ok(text())) { multipart(Field.file("file").nullable()) }
     val optional = HttpClient(routes(one.server { it?.bytes?.size?.toString() ?: "absent" }))
     check(optional(wire()).body.decodeToString() == "absent")
     check(optional(wire(blank)).body.decodeToString() == "0")
@@ -113,9 +127,9 @@ suspend fun checkCounts() {
 
     val any = Endpoint(POST, "uploads", ok(text())) {
         multipartStream(Cases.UploadPart(
-            title = Section.string("title").repeated(),
-            copies = Section.int("copies").optional(),
-            attachment = Section.file("file").optional(),
+            title = Section.string("title").occurs(),
+            copies = Section.int("copies").occurs(0, 1),
+            attachment = Section.file("file").occurs(0, 1),
         ))
     }
     val events = HttpClient(routes(any.server { incoming ->

@@ -32,10 +32,26 @@ class SingleSection<A> internal constructor(
     private val doc: Doc,
     private val decode: suspend (Section) -> A,
     private val encode: (A) -> Section,
-) : SectionCodec<A>(doc, decode, encode) {
-    fun optional() = SectionCodec(doc.withCount(Occurrences.Optional), decode, encode)
-    fun repeated(min: Int = 0, max: Int? = null) =
-        SectionCodec(doc.withCount(Occurrences.repeated(min, max)), decode, encode)
+) : SectionCodec<A>(doc, decode, encode), Validatable<A, SingleSection<A>> {
+    internal fun withBytes(size: ByteSize): SingleSection<A> {
+        require(doc.constraints.none { it is ByteSize })
+        return SingleSection(doc.withConstraint(size), decode, encode)
+    }
+
+    override fun validate(rule: Rule<A>) = SingleSection(
+        doc.withRule(rule),
+        { section -> checked(In.Field, doc.name) { rule.check(decode(section)) } },
+        { value: A -> checked(In.Field, doc.name) { encode(rule.check(value)) } },
+    )
+
+    fun occurs(min: Int = 0, max: Int? = null): SectionCodec<A> {
+        val count = when {
+            min == 0 && max == 1 -> Occurrences.Optional
+            min == 1 && max == 1 -> Occurrences.One
+            else -> Occurrences.repeated(min, max)
+        }
+        return SectionCodec(doc.withCount(count), decode, encode)
+    }
 }
 
 fun Section.Companion.string(name: String, limit: Long = Body.DEFAULT_LIMIT) = invoke(name, Scalar.string, limit)
@@ -61,7 +77,8 @@ operator fun <A : Any> Section.Companion.invoke(
 ): SingleSection<A> {
     require(limit > 0)
     return SingleSection(
-        Doc(In.Field, name, scalar.type, true, limit = limit, field = FieldShape(scalar.kind(), Occurrences.One)),
+        Doc(In.Field, name, scalar.type, true, limit = limit, field = FieldShape(scalar.kind(), Occurrences.One),
+            constraints = scalar.constraints),
         { part ->
             if (part.filename != null) throw Rejected(listOf(Problem(In.Field, name, false, "expected text")))
             val bytes = try {
@@ -71,7 +88,7 @@ operator fun <A : Any> Section.Companion.invoke(
             }
             scalar.parse(In.Field, name, bytes.decodeText(part.mediaType?.parameter("charset")))
         },
-        { value -> Section(name, null, null, flowOf(scalar.render(value).encodeToByteString())) },
+        { value -> checked(In.Field, name) { Section(name, null, null, flowOf(scalar.render(value).encodeToByteString())) } },
     )
 }
 
