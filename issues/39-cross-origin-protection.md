@@ -59,7 +59,10 @@ A refused request goes through when its `Origin` is in `trusted`, or when it is 
 - **`cors` goes outside**, so that a refusal carries its headers and the page can read why; the other way round the page sees
   only a network error. A preflight is an `OPTIONS`, which is safe, so `crossOriginProtection` never refuses one.
 - **An unknown `Sec-Fetch-Site` value is refused**, as Go, Rails and Echo do, where Fetch Metadata, 2.3, says to ignore it.
-  In docs/standards.md under "Departures".
+  In docs/standards.md under "Departures". Left open by Simon: following the standard would let `Origin` decide for an
+  unknown value, as Ktor's `CSRF` decides every request (Spring and Ktor never read `Sec-Fetch-Site`). The two differ only for
+  an unknown value without `Origin`, which no browser sends, since a browser sends `Origin` with every method but `GET` and
+  `HEAD` (Fetch, 3.2). Refusing is the stricter side, so changing to it later would break no one.
 - **The refusal says `X-Content-Type-Options: nosniff`**, as Go's `http.Error`, and no `Vary: Sec-Fetch-Site`: it is never
   the answer to a safe request, so no cache keeps it.
 
