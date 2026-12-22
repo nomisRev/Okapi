@@ -1,32 +1,45 @@
 --- a/http/src/Part.kt
 +++ b/http/src/Part.kt
-@@ -111,2 +111,3 @@
+@@ -21,2 +21,3 @@
+     private val rules: List<Rule<A>> = emptyList(),
++    internal val original: Scalar<*>? = null,
+ ) : Validatable<A, Scalar<A>> {
+@@ -27,3 +28,3 @@
+
+-    override fun validate(rule: Rule<A>): Scalar<A> = Scalar(type, parser, renderer, fast, prior, rules + rule)
++    override fun validate(rule: Rule<A>): Scalar<A> = Scalar(type, parser, renderer, fast, prior, rules + rule, original ?: this)
+
+@@ -41,3 +42,3 @@
+         tryParse?.checkedParse(to),
+-        constraints,
++        constraints, original = original ?: this,
+     )
+@@ -115,2 +116,3 @@
      val fields: List<Doc> = emptyList(),
 +    val field: FieldShape? = null,
  )
-@@ -135,2 +136,3 @@
+@@ -139,2 +141,3 @@
      internal var files: Map<String, List<Upload>> = emptyMap()
 +    internal var finishMultipart: (suspend () -> Unit)? = null
 
-@@ -241,3 +243,6 @@
-
--internal fun List<Doc>.notRequired() = map { Doc(it.location, it.name, it.type, false, it.mediaTypes, it.limit, it.streamed) }
-+internal fun List<Doc>.notRequired() = map {
+@@ -256,3 +259,4 @@
+ internal fun List<Doc>.notRequired() = map {
+-    Doc(it.location, it.name, it.type, false, it.mediaTypes, it.limit, it.streamed, it.constraints, it.occurrences)
 +    if (it.field != null) it.withCount(Occurrences.Optional)
-+    else Doc(it.location, it.name, it.type, false, it.mediaTypes, it.limit, it.streamed)
-+}
++    else Doc(it.location, it.name, it.type, false, it.mediaTypes, it.limit, it.streamed, it.constraints, it.occurrences)
+ }
+@@ -267,3 +271,4 @@
 
-@@ -249,3 +254,4 @@
- ) : Part<A, W> {
--    override val docs: List<Doc> get() = listOf(Doc(location, name, scalar.type, true))
+-    override val docs: List<Doc> get() = listOf(Doc(location, name, scalar.type, true, constraints = scalar.constraints))
 +    private fun shape(count: Occurrences) = if (location == In.Field) FieldShape(scalar.kind(), count) else null
-+    override val docs: List<Doc> get() = listOf(Doc(location, name, scalar.type, true, field = shape(Occurrences.One)))
++    override val docs: List<Doc> get() = listOf(Doc(location, name, scalar.type, true, constraints = scalar.constraints, field = shape(Occurrences.One)))
 
-@@ -278,3 +284,3 @@
-     fun list(): Part<List<A>, W> = PartOf(
--        listOf(Doc(location, name, "list of ${scalar.type}", false)),
-+        listOf(Doc(location, name, "list of ${scalar.type}", false, field = shape(Occurrences.repeated()))),
-         { message ->
+@@ -304,3 +309,4 @@
+     private fun <C : Collection<A>> repeated(count: Repetition, collect: (List<A>) -> C): Part<C, W> {
+-        val doc = Doc(location, name, "list of ${scalar.type}", count.min > 0, constraints = scalar.constraints, occurrences = count)
++        val doc = Doc(location, name, "list of ${scalar.type}", count.min > 0, constraints = scalar.constraints, occurrences = count,
++            field = shape(Occurrences.repeated(count.min, count.max)))
+         return PartOf(
 --- a/http/src/Readings.kt
 +++ b/http/src/Readings.kt
 @@ -43,3 +43,9 @@

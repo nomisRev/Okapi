@@ -86,7 +86,7 @@ suspend fun checkValues() {
     check(Scalar.string.pattern("bc").parse("abcd") == "abcd")
     val seconds = Query.long("s").min(1L).max(5L).transform({ it.toString() }, String::toLong)
     rejectedAt(In.Query, "s") { seconds.write("0", Outgoing()) }
-    check(seconds.docs.single().constraints.size == 2)
+    check(seconds.docs.single().constraints == listOf(Constraint.Bounds(1L, 5L)))
     val tags = Query.string("tag").length(1, 8).set(min = 2)
     rejectedAt(In.Query, "tag") { tags.write(setOf("tag"), Outgoing()) }
     val note = Endpoint(POST, "note", ok(text())) {

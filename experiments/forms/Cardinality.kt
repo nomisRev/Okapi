@@ -53,12 +53,6 @@ internal fun <C : Collection<*>, W : Place> Part<C, W>.bounded(count: Occurrence
     )
 }
 
-fun <A, W : Place> Parameter<A, W>.list(min: Int = 0, max: Int? = null): Part<List<A>, W> =
-    list().bounded(Occurrences.repeated(min, max))
-
-fun <A, W : Place> Parameter<A, W>.set(min: Int = 0, max: Int? = null): Part<Set<A>, W> =
-    set().bounded(Occurrences.repeated(min, max))
-
 /** One instance per read or write. Unknown names have no entry and consume no counter. */
 internal class Counts(fields: List<Doc>) {
     private val bounds = fields.associate { it.name to requireNotNull(it.field).occurrences }

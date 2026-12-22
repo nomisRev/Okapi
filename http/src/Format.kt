@@ -91,7 +91,16 @@ internal fun accepting(text: String, said: MediaType?, expected: List<MediaType>
  * It can be in more than one media type, when a [Format] made it: `(json or cbor)<User>()`.
  * A message says which one it is in with `Content-Type`, and a response is written in the one that the request asks for with `Accept`.
  */
-class Body<A> internal constructor(private val wires: List<Wire<A>>, private val limit: Long?) : Part<A, Anywhere> {
+class Body<A> internal constructor(
+    private val wires: List<Wire<A>>,
+    private val limit: Long?,
+    private val prior: List<Constraint> = emptyList(),
+    private val rules: List<Rule<A>> = emptyList(),
+) : Part<A, Anywhere>, Validatable<A, Body<A>> {
+    private val constraints = prior + rules.constraints()
+
+    override fun validate(rule: Rule<A>): Body<A> = Body(wires, limit, prior, rules + rule)
+
     /** A body of your own: one media type, and the bytes of a value. [decode] may throw [IllegalArgumentException]. */
     constructor(mediaType: MediaType, encode: (A) -> ByteString, decode: (ByteString) -> A) :
         this(listOf(Wire(mediaType, encode, { _, bytes -> decode(bytes) })), null)
@@ -101,7 +110,7 @@ class Body<A> internal constructor(private val wires: List<Wire<A>>, private val
 
     private val reads: List<MediaType> = wires.map { it.reads }
 
-    override val docs: List<Doc> get() = listOf(Doc(In.Body, "body", mediaTypes.joinToString(" | "), true, mediaTypes, limit))
+    override val docs: List<Doc> get() = listOf(Doc(In.Body, "body", mediaTypes.joinToString(" | "), true, mediaTypes, limit, constraints = constraints))
 
     override fun read(message: Incoming): A {
         val bytes = when (val body = message.body) {
@@ -114,7 +123,7 @@ class Body<A> internal constructor(private val wires: List<Wire<A>>, private val
         val said = text?.let(MediaType::parseOrNull)
         val wire = if (text == null) wires.first() else wires[accepting(text, said, reads)]
         return try {
-            wire.decode(said, bytes)
+            rules.check(wire.decode(said, bytes))
         } catch (e: IllegalArgumentException) {
             throw Rejected(listOf(Problem(In.Body, "body", false, e.message ?: "invalid")))
         }
@@ -123,7 +132,7 @@ class Body<A> internal constructor(private val wires: List<Wire<A>>, private val
     override fun write(value: A, message: Outgoing) {
         val wire = wires[preferred(message.accept, mediaTypes)]
         message.headers.add(CONTENT_TYPE, wire.mediaType.text)
-        message.body = Content.Bytes(wire.encode(value))
+        message.body = Content.Bytes(checked(In.Body, "body") { wire.encode(rules.check(value)) })
     }
 
     /**
@@ -133,12 +142,14 @@ class Body<A> internal constructor(private val wires: List<Wire<A>>, private val
      */
     fun limit(bytes: Long): Body<A> {
         require(bytes > 0) { "A limit of $bytes bytes leaves no body to read." }
-        return Body(wires, bytes)
+        return Body(wires, bytes, prior, rules)
     }
 
     /** The same body, seen as another type. It is still a body, so it can be [optional]. */
     fun <B> transform(to: (A) -> B, from: (B) -> A): Body<B> =
-        Body(wires.map { wire -> Wire(wire.mediaType, { wire.encode(from(it)) }, { said, bytes -> to(wire.decode(said, bytes)) }, wire.reads) }, limit)
+        Body(wires.map { wire ->
+            Wire(wire.mediaType, { wire.encode(rules.check(from(it))) }, { said, bytes -> to(rules.check(wire.decode(said, bytes))) }, wire.reads)
+        }, limit, constraints)
 
     companion object {
         /** What a server reads of a body that does not say its [limit]: one mebibyte. */
@@ -149,6 +160,9 @@ class Body<A> internal constructor(private val wires: List<Wire<A>>, private val
 /** No body is `null`, and `null` sends no body. */
 fun <A : Any> Body<A>.optional(): Part<A?, Anywhere> =
     PartOf(docs.notRequired(), { orElse({ null }) { read(it) } }, { value, out -> if (value != null) write(value, out) })
+
+/** An absent body gives null. A present body must still decode successfully. */
+fun <A : Any> Body<A>.nullable(): Part<A?, Anywhere> = optional()
 
 @PublishedApi
 internal class Codec(val mediaType: MediaType, val format: SerialFormat) {

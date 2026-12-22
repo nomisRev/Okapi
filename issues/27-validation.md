@@ -1,7 +1,7 @@
 # 27. Value validation and field counts
 
-**Design for review, 2026-12-22.** [Run the experiment](../experiments/forms/README.md).
-The runner patches a copy of the library. Existing consumers see no API change.
+**Implemented in `http` for paths, parameters, headers, bodies and streams.** The form and
+multipart examples still run in the [isolated experiment](../experiments/forms/README.md).
 
 ## What an endpoint says
 
@@ -129,20 +129,18 @@ the memory needed to decode a body.
 
 ## Implementation and documentation
 
-[Rules](../experiments/forms/Validation.kt) carry a typed predicate and a descriptive constraint.
-[The patch](../experiments/forms/validation.diff) retains the receiver type so a validated
+[Rules](../http/src/Validation.kt) carry a typed predicate and a descriptive constraint.
+Each rule retains the receiver type so a validated
 parameter can still become a list and a validated body can still set a read limit.
-[Stream checks](../experiments/forms/StreamRules.kt) operate incrementally. Library code uses
+[Stream checks](../http/src/Stream.kt) operate incrementally. Library code uses
 the existing rejection path. No new dependency or endpoint annotation is needed.
 
-[OpenAPI](4-openapi.md) places scalar constraints on the item, counts on the property and
+When [OpenAPI](4-openapi.md) adds schemas, place scalar constraints on the item, counts on the property and
 presence in the containing object's required names. Store numeric bounds without converting
 integers to doubles. Distinguish item counts, byte counts and character counts. Do not promise
 a JSON Schema equivalent for an arbitrary Kotlin predicate, cross-field check or interleaving.
 The [schema comparison](../experiments/forms/Counts.kt) covers the multipart example only.
 
-Before production, preserve distinctness and the strongest combined bounds in exported schemas,
-reject contradictory chained rules at declaration, and restrict `items` to framed streams in
-the type system. The probe exposes that extension on any stream and checks chained rules
-individually. Check specialized compiler diagnostics, cross-platform regex behaviour and transport
-cancellation under load. The probe executes on JVM and compiles the library on all three targets.
+The library retains distinctness and combined bounds in the part documentation and rejects
+contradictory bounds at declaration. Only framed streams expose `items`. The
+[compiler tests](../example/test/MisuseTest.kt) cover both stream types.

@@ -39,9 +39,9 @@ class SingleSection<A> internal constructor(
     }
 
     override fun validate(rule: Rule<A>) = SingleSection(
-        doc.withRule(rule),
-        { section -> checked(In.Field, doc.name) { rule.check(decode(section)) } },
-        { value: A -> checked(In.Field, doc.name) { encode(rule.check(value)) } },
+        doc.withConstraint(rule.constraint),
+        { section -> checked(In.Field, doc.name) { decode(section).also(rule::check) } },
+        { value: A -> checked(In.Field, doc.name) { encode(value.also(rule::check)) } },
     )
 
     fun maybe(): SectionCodec<A> = occurs(0, 1)

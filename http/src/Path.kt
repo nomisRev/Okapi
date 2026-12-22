@@ -11,7 +11,9 @@ import kotlin.uuid.Uuid
  * A segment of a path that is a value: `Path.int("id")`. With a scalar of your own it is `Capture("id", scalar)`.
  * It is not a part: the endpoint turns it into one for the block that builds the input.
  */
-class Capture<A>(val name: String, internal val scalar: Scalar<A>) {
+class Capture<A>(val name: String, internal val scalar: Scalar<A>) : Validatable<A, Capture<A>> {
+    override fun validate(rule: Rule<A>): Capture<A> = Capture(name, scalar.validate(rule))
+
     operator fun div(next: String): Path1<A> = Path1(listOf<Any>(this) + words(next), this)
 
     operator fun <B> div(next: Capture<B>): Path2<A, B> = Path2(listOf(this, next), this, next)
@@ -26,7 +28,7 @@ class Capture<A>(val name: String, internal val scalar: Scalar<A>) {
     fun <B> map(to: (A) -> B): Capture<B> = throw UnsupportedOperationException()
 
     internal fun part(): Part<A, InRequest> = PartOf(
-        listOf(Doc(In.Path, name, scalar.type, true)),
+        listOf(Doc(In.Path, name, scalar.type, true, constraints = scalar.constraints)),
         { message ->
             // A capture that a router matched was parsed then: its value is kept, and not parsed again.
             val captures = message.captures
@@ -35,7 +37,7 @@ class Capture<A>(val name: String, internal val scalar: Scalar<A>) {
             if (parsed !== Refused) parsed as A else scalar.parse(In.Path, name, captures[name])
         },
         { value, message ->
-            val segment = scalar.render(value)
+            val segment = checked(In.Path, name) { scalar.render(value) }
             // A server reads an empty segment as no capture: `/users/` is another path than the user "".
             require(segment.isNotEmpty()) { "The capture {$name} is written as an empty segment, which is no capture." }
             message.captures[name] = segment

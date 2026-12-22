@@ -46,7 +46,7 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 
 ## Features
 
-- [ ] **Value validation and field counts** ([issue 27](issues/27-validation.md)). Apply the same rules on read and write, and expose them to OpenAPI.
+- [x] **Value validation and field counts** ([issue 27](issues/27-validation.md)). [Rules](docs/validation.md) apply on read and write. `Doc.constraints` and `Doc.occurrences` keep value rules and field counts separate for the OpenAPI schema work.
 - [ ] **URL-encoded form bodies** ([issue 24](issues/24-form.md)). 115 APIs (4.5%) have an operation that takes only a form. OAuth 2 token requests also use `application/x-www-form-urlencoded`.
 - [ ] **Multipart forms and file uploads** ([issue 25](issues/25-multipart.md)). 115 APIs (4.5%) have an operation that takes only an upload.
 - [ ] **OpenAPI from the endpoints** ([issue 4](issues/4-openapi.md), large). [`http-openapi`](http-openapi/src/OpenApi.kt) writes paths, methods and declared responses. Next are parameter schemas. Automatic responses, including the 401 for a missing credential, follow later.
@@ -97,7 +97,6 @@ The rules this plan follows:
 
 | Issue | Size | Main decision |
 |---|---|---|
-| [Validation](issues/27-validation.md) | medium | How value constraints compose with nullable fields, collections and streams |
 | [URL-encoded forms](issues/24-form.md) | medium | How typed fields form one body and share the existing record constructors |
 | [Multipart forms](issues/25-multipart.md) | large | When a handler gets a complete record and when it reads files in wire order |
 | [OpenAPI from the endpoints](issues/4-openapi.md) | large | a schema model in core, written by a new `http-openapi` module; OpenAPI 3.2 JSON, so `QUERY` has its own field; metadata with `documented(…)` on the endpoint, and the schemes become public subclasses of `Security`; no Redoc or Swagger UI yet |

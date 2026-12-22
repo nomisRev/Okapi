@@ -12,7 +12,7 @@ python3 experiments/forms/run.py
 
 [The runner](run.py) creates a temporary Kotlin project with copies of `http` and `http-ksp`.
 It applies [the location type changes](parts.diff), [the extra Cases overload](sections.diff),
-[field metadata and completion checks](cardinality.diff) and [validation](validation.diff) only there.
+and [field metadata and completion checks](cardinality.diff) only there.
 It builds the library with [forms](Form.kt), [multipart framing](Multipart.kt) and
 [section codecs](Sections.kt), then runs an in-memory JVM application with KSP.
 It compiles [invalid declarations](Misuse.kt) and checks that every example fails.
@@ -20,8 +20,8 @@ The temporary project is removed when the runner exits.
 
 ## Validation and typed streaming on 2026-12-22
 
-- [Issue 27](../../issues/27-validation.md) covers [value rules](Validation.kt) and
-  [stream rules](StreamRules.kt). The probe exercises read and write checks, defaults, transforms,
+- The probe uses the library's [validation rules](../../http/src/Validation.kt) and adds
+  [file checks](StreamRules.kt). It exercises read and write checks, defaults, transforms,
   Unicode length, route matching, counts, response values and schema metadata.
 
 - [Two endpoints for the same wire contract](Counts.kt) compare a record with `Int?` and

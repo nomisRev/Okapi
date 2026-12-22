@@ -20,8 +20,7 @@ with tempfile.TemporaryDirectory(prefix="typed-http-forms-") as directory:
     run(root, "patch", "-p1", "-i", str(here / "parts.diff"))
     run(root, "patch", "-p1", "-i", str(here / "sections.diff"))
     run(root, "patch", "-p1", "-i", str(here / "cardinality.diff"))
-    run(root, "patch", "-p1", "-i", str(here / "validation.diff"))
-    for name in ("Form.kt", "Multipart.kt", "Decoder.kt", "Sections.kt", "Cardinality.kt", "Validation.kt", "StreamRules.kt"):
+    for name in ("Form.kt", "Multipart.kt", "Decoder.kt", "Sections.kt", "Cardinality.kt", "StreamRules.kt"):
         shutil.copy2(here / name, root / "http/src")
     (root / "project.yaml").write_text("modules: [http, http-ksp, probe]\n")
     (root / "probe/src").mkdir(parents=True)

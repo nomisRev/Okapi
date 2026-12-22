@@ -51,7 +51,64 @@ internal class Streamed<A>(
  * A body as the bytes that arrive, cut where the network cut them: a file, a download, an upload.
  * `Endpoint(PUT, "files" / Path.string("name"), noContent()) { name -> Parts.Pair(name, stream(MediaType.Image.Png)) }`.
  */
-fun stream(mediaType: MediaType = MediaType.Application.OctetStream): Part<Flow<ByteString>, Anywhere> = Streamed(mediaType, { it }, { it })
+fun stream(mediaType: MediaType = MediaType.Application.OctetStream): RawStream = RawStream(mediaType)
+
+/** A network chunk has no stable size. Only the total byte count is meaningful. */
+class RawStream internal constructor(mediaType: MediaType) : Part<Flow<ByteString>, Anywhere> by Streamed(mediaType, { it }, { it }) {
+    fun byteSize(min: Long = 0, max: Long? = null): Part<Flow<ByteString>, Anywhere> {
+        val size = ByteSize(min, max)
+        return validating(size) { chunks, refused ->
+            flow {
+                var total = 0L
+                chunks.collect { chunk ->
+                    total += chunk.size
+                    size.check(total, false, refused)
+                    emit(chunk)
+                }
+                size.check(total, true, refused)
+            }
+        }
+    }
+}
+
+/** Counts logical values, whether an element spans several chunks or a chunk holds several elements. */
+class FramedStream<A> internal constructor(
+    mediaType: MediaType,
+    encode: (Flow<A>) -> Flow<ByteString>,
+    decode: (Flow<ByteString>) -> Flow<A>,
+) : Part<Flow<A>, Anywhere> by Streamed(mediaType, encode, decode) {
+    /** Check the maximum and the predicate before forwarding each value. Only a normal end checks the minimum. */
+    fun items(
+        min: Int = 0,
+        max: Int? = null,
+        reason: String = "invalid item",
+        accepts: (A) -> Boolean = { true },
+    ): Part<Flow<A>, Anywhere> = validating(Constraint.Size(min, max)) { items, refused ->
+        flow {
+            fun fail(message: String): Nothing = throw refused(listOf(Problem(In.Body, "body", false, message)))
+            var count = 0L
+            items.collect { item ->
+                count++
+                if (max != null && count > max) fail("more than $max items")
+                if (!accepts(item)) fail("item $count: $reason")
+                emit(item)
+            }
+            if (count < min) fail("fewer than $min items")
+        }
+    }
+}
+
+private fun <A> Part<Flow<A>, Anywhere>.validating(
+    constraint: Constraint,
+    check: (Flow<A>, (List<Problem>) -> Exception) -> Flow<A>,
+): Part<Flow<A>, Anywhere> {
+    val doc = docs.single()
+    return PartOf(
+        listOf(Doc(In.Body, "body", doc.type, true, doc.mediaTypes, streamed = true, constraints = listOf(constraint))),
+        { message -> check(read(message), message.refused) },
+        { value, out -> write(check(value, ::Rejected), out) },
+    )
+}
 
 private const val NEWLINE = '\n'.code.toByte()
 private const val RETURN = '\r'.code.toByte()
@@ -120,10 +177,10 @@ internal fun Flow<ByteString>.splitEvents(limit: Long = Body.DEFAULT_LIMIT): Flo
  * The values of this format as the lines of a stream: `ok(json.lines<Token>())` is a `Flow<Token>` on both sides.
  * It is `application/x-ndjson` unless [mediaType] says another name for it.
  */
-inline fun <reified A> TextFormat.lines(mediaType: MediaType = MediaType.Application.NdJson): Part<Flow<A>, Anywhere> =
+inline fun <reified A> TextFormat.lines(mediaType: MediaType = MediaType.Application.NdJson): FramedStream<A> =
     lines(text.serializersModule.serializer<A>(), mediaType)
 
-fun <A> TextFormat.lines(serializer: KSerializer<A>, mediaType: MediaType = MediaType.Application.NdJson): Part<Flow<A>, Anywhere> = Streamed(
+fun <A> TextFormat.lines(serializer: KSerializer<A>, mediaType: MediaType = MediaType.Application.NdJson): FramedStream<A> = FramedStream(
     mediaType,
     { values ->
         values.map { value ->
@@ -139,9 +196,9 @@ fun <A> TextFormat.lines(serializer: KSerializer<A>, mediaType: MediaType = Medi
  * The values of this format as server-sent events: `ok(json.events<Price>())` is a `Flow<Price>` on both sides,
  * and a browser reads it with `EventSource`. Each value is the `data` of one event.
  */
-inline fun <reified A> TextFormat.events(): Part<Flow<A>, Anywhere> = events(text.serializersModule.serializer<A>())
+inline fun <reified A> TextFormat.events(): FramedStream<A> = events(text.serializersModule.serializer<A>())
 
-fun <A> TextFormat.events(serializer: KSerializer<A>): Part<Flow<A>, Anywhere> = Streamed(
+fun <A> TextFormat.events(serializer: KSerializer<A>): FramedStream<A> = FramedStream(
     MediaType.Text.EventStream,
     { values ->
         values.map { value ->

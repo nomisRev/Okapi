@@ -158,6 +158,31 @@ class MisuseTest {
             """val x: Part<Int, InRequest> = Query.int("page").default("1")"""
         }
 
+        right("constraints preserve the part until absence or repetition is chosen") {
+            """
+            val scores: Part<List<Int>, InRequest> = Query.int("score").range(0..100).list(1, 5)
+            val label: Part<String?, Anywhere> = Header.string("X-Label").length(1, 8).pattern("abc").nullable()
+            val note = text().length(max = 80).limit(1024).nullable()
+            val lines = json.lines<Int>().items(1, 3) { it > 0 }
+            val raw = stream().byteSize(max = 1024)
+            """
+        }
+        wrong("a long range on an integer", "actual type is 'LongRange', but 'ClosedRange<Int>' was expected") {
+            """val x = Query.int("limit").range(1L..100L)"""
+        }
+        wrong("a pattern on an integer", "receiver type mismatch") {
+            """val x = Header.int("X-Retries").pattern("[0-9]")"""
+        }
+        wrong("a capture cannot be absent", "none of the following candidates is applicable") {
+            """val x = Path.int("id").nullable()"""
+        }
+        wrong("raw chunks cannot be counted as items", "unresolved reference 'items' on receiver of type 'RawStream'") {
+            """val x = stream().items(max = 3)"""
+        }
+        wrong("framed items cannot be counted as raw bytes", "receiver type mismatch", "FramedStream<Int>") {
+            """val x = json.lines<Int>().byteSize(max = 3)"""
+        }
+
         // ───────────── bodies: formats and streams ─────────────
 
         right("a format of the API, text, bytes and the three kinds of stream") {

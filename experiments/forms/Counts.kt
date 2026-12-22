@@ -32,7 +32,7 @@ private fun Doc.schema() = buildJsonObject {
                     else -> put("type", kind.name.lowercase())
                 }
                 for (constraint in doc.constraints) when (constraint) {
-                    is Constraint.Bounds -> {
+                    is Constraint.Bounds<*> -> {
                         (constraint.min as? Number)?.let { put("minimum", it) }
                         (constraint.max as? Number)?.let { put("maximum", it) }
                     }

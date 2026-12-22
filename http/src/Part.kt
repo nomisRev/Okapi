@@ -11,13 +11,22 @@ import kotlin.uuid.Uuid
 /** A value that fits in one string: a segment of a path, a query value, a header value. */
 class Scalar<A> internal constructor(
     val type: String,
-    val parse: (String) -> A,
-    val render: (A) -> String,
+    private val parser: (String) -> A,
+    private val renderer: (A) -> String,
     // [parse] without the exception: the value, or [Refused]. A router asks it of a segment that may be another path,
     // where a capture that does not parse is common and an exception records its stack. `null` for a scalar of your own:
     // then [accepts] catches. [Refused] and not `null`, since a transform can read a segment as `null`.
-    internal val tryParse: ((String) -> Any?)?,
-) {
+    private val fast: ((String) -> Any?)?,
+    private val prior: List<Constraint> = emptyList(),
+    private val rules: List<Rule<A>> = emptyList(),
+) : Validatable<A, Scalar<A>> {
+    val parse: (String) -> A = if (rules.isEmpty()) parser else { text -> rules.check(parser(text)) }
+    val render: (A) -> String = if (rules.isEmpty()) renderer else { value -> renderer(rules.check(value)) }
+    internal val tryParse = if (rules.isEmpty()) fast else fast?.let { it.checkedParse(rules::check) }
+    internal val constraints = prior + rules.constraints()
+
+    override fun validate(rule: Rule<A>): Scalar<A> = Scalar(type, parser, renderer, fast, prior, rules + rule)
+
     constructor(type: String, parse: (String) -> A, render: (A) -> String) : this(type, parse, render, null)
 
     /**
@@ -29,17 +38,8 @@ class Scalar<A> internal constructor(
         type,
         { to(parse(it)) },
         { render(from(it)) },
-        tryParse?.let { inner ->
-            { text ->
-                val value = inner(text)
-                @Suppress("UNCHECKED_CAST")
-                if (value === Refused) Refused else try {
-                    to(value as A)
-                } catch (_: IllegalArgumentException) {
-                    Refused
-                }
-            }
-        },
+        tryParse?.checkedParse(to),
+        constraints,
     )
 
     @Deprecated("A scalar is parsed and rendered, so $BOTH_DIRECTIONS", level = DeprecationLevel.ERROR)
@@ -108,6 +108,10 @@ class Doc(
     val limit: Long? = null,
     /** Of a body: it is read as it arrives, and not whole. */
     val streamed: Boolean = false,
+    /** Of the value itself. For a repeated name, these apply to each member. */
+    val constraints: List<Constraint> = emptyList(),
+    /** Only for a parameter read as a list or set. */
+    val occurrences: Repetition? = null,
 )
 
 /**
@@ -181,6 +185,16 @@ internal class PartOf<A, W : InRequest>(
 /** What [Scalar.tryParse] gives for a string that is not a value. */
 internal object Refused
 
+private fun <A, B> ((String) -> Any?).checkedParse(to: (A) -> B): (String) -> Any? = { text ->
+    val value = this(text)
+    @Suppress("UNCHECKED_CAST")
+    if (value === Refused) Refused else try {
+        to(value as A)
+    } catch (_: IllegalArgumentException) {
+        Refused
+    }
+}
+
 internal fun Scalar<*>.accepts(raw: String): Boolean {
     val tryParse = tryParse ?: return try {
         parse(raw).let { true }
@@ -232,15 +246,19 @@ internal fun members(line: String): List<String> {
     return members.map { it.trim() }.filter { it.isNotEmpty() }
 }
 
-internal fun List<Doc>.notRequired() = map { Doc(it.location, it.name, it.type, false, it.mediaTypes, it.limit, it.streamed) }
+internal fun List<Doc>.notRequired() = map {
+    Doc(it.location, it.name, it.type, false, it.mediaTypes, it.limit, it.streamed, it.constraints, it.occurrences)
+}
 
 /** A query parameter or a header: one named string. It can be [optional], have a [default], or come more than once as a [list]. */
 class Parameter<A, out W : InRequest> internal constructor(
     private val location: In,
     val name: String,
-    private val scalar: Scalar<A>,
-) : Part<A, W> {
-    override val docs: List<Doc> get() = listOf(Doc(location, name, scalar.type, true))
+    internal val scalar: Scalar<A>,
+) : Part<A, W>, Validatable<A, Parameter<A, W>> {
+    override fun validate(rule: Rule<A>): Parameter<A, W> = Parameter(location, name, scalar.validate(rule))
+
+    override val docs: List<Doc> get() = listOf(Doc(location, name, scalar.type, true, constraints = scalar.constraints))
 
     private fun values(message: Incoming): List<String> =
         if (location == In.Query) message.query.all(name) else message.headers.all(name)
@@ -250,7 +268,8 @@ class Parameter<A, out W : InRequest> internal constructor(
     private fun listed(message: Incoming): List<String> = if (location == In.Query) values(message) else values(message).flatMap(::members)
 
     private fun add(value: A, message: Outgoing) {
-        if (location == In.Query) message.query.add(name, scalar.render(value)) else message.headers.add(name, scalar.render(value))
+        val raw = checked(location, name) { scalar.render(value) }
+        if (location == In.Query) message.query.add(name, raw) else message.headers.add(name, raw)
     }
 
     override fun read(message: Incoming): A {
@@ -268,25 +287,36 @@ class Parameter<A, out W : InRequest> internal constructor(
      * A header is sent as a line for each value, and HTTP lets anyone on the way join those lines with a comma: `fetch` always does.
      * So a line is read as the values between its commas, and a value of a header with a comma in it is two, unless it is in quotes: `"a,b"`.
      */
-    fun list(): Part<List<A>, W> = PartOf(
-        listOf(Doc(location, name, "list of ${scalar.type}", false)),
-        { message ->
-            val problems = ArrayList<Problem>()
-            val read = listed(message).mapNotNull { value ->
-                try {
-                    scalar.parse(location, name, value)
-                } catch (e: Rejected) {
-                    problems += e.problems
-                    null
-                }
-            }
-            if (problems.isEmpty()) read else throw Rejected(problems)
-        },
-        { values, message -> for (value in values) add(value, message) },
-    )
+    fun list(min: Int = 0, max: Int? = null): Part<List<A>, W> =
+        repeated(Repetition(min, max, distinct = false)) { it }
 
-    /** As [list], without the order and without a value twice. */
-    fun set(): Part<Set<A>, W> = list().transform({ it.toSet() }, { it.toList() })
+    /** As [list], counting only distinct decoded values. */
+    fun set(min: Int = 0, max: Int? = null): Part<Set<A>, W> =
+        repeated(Repetition(min, max, distinct = true)) { it.toSet() }
+
+    private fun <C : Collection<A>> repeated(count: Repetition, collect: (List<A>) -> C): Part<C, W> {
+        val doc = Doc(location, name, "list of ${scalar.type}", count.min > 0, constraints = scalar.constraints, occurrences = count)
+        return PartOf(
+            listOf(doc),
+            { message ->
+                val problems = ArrayList<Problem>()
+                val values = ArrayList<A>()
+                for (raw in listed(message)) {
+                    try {
+                        values.add(scalar.parse(location, name, raw))
+                    } catch (e: Rejected) {
+                        problems += e.problems
+                    }
+                }
+                if (problems.isNotEmpty()) throw Rejected(problems)
+                collect(values).also { count.check(location, name, it.size) }
+            },
+            { values, message ->
+                count.check(location, name, values.size)
+                for (value in values) add(value, message)
+            },
+        )
+    }
 
     /** The same parameter, seen as another type. It is still a parameter, so it can be [optional] or have a [default]. */
     fun <B> transform(to: (A) -> B, from: (B) -> A): Parameter<B, W> = Parameter(location, name, scalar.transform(to, from))
@@ -329,9 +359,14 @@ object Header : Parameters<Anywhere>(In.Header)
 fun <A : Any, W : InRequest> Parameter<A, W>.optional(): Part<A?, W> =
     PartOf(docs.notRequired(), { orElse({ null }) { read(it) } }, { value, out -> if (value != null) write(value, out) })
 
-/** Absent is [value], and [value] is not sent. */
-fun <A, W : InRequest> Parameter<A, W>.default(value: A): Part<A, W> =
-    PartOf(docs.notRequired(), { orElse({ value }) { read(it) } }, { it, out -> if (it != value) write(it, out) })
+/** Absence gives null. An invalid or duplicate value is still an error. */
+fun <A : Any, W : InRequest> Parameter<A, W>.nullable(): Part<A?, W> = optional()
+
+/** Absent is [value], and [value] is not sent. Check a constrained default once at declaration. */
+fun <A, W : InRequest> Parameter<A, W>.default(value: A): Part<A, W> {
+    if (scalar.constraints.isNotEmpty()) scalar.render(value).let { Unit }
+    return PartOf(docs.notRequired(), { orElse({ value }) { read(it) } }, { it, out -> if (it != value) write(it, out) })
+}
 
 // The two below are never called: a wrong use resolves to them, and their message is what the compiler then says.
 
