@@ -1,0 +1,19 @@
+product: jvm/lib
+
+repositories:
+  - https://packages.jetbrains.team/maven/p/cmp/dev
+  - https://dl.google.com/dl/android/maven2
+
+dependencies:
+  - ../http: exported
+  - androidx.compose.runtime:runtime:1.12.0: exported
+  - org.jetbrains.compose.html.eap:html-core-eap:0.0.2+dev8: exported
+  - org.jetbrains.compose.html:kotlinx-browser-common-subset:0.0.1+dev2: exported
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-XXLanguage:+CompanionBlocks"]
+    compilerPlugins:
+      - id: androidx.compose.compiler.plugins.kotlin
+        dependency: org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.5.0

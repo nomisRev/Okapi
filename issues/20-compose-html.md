@@ -1,8 +1,9 @@
 # 20. Server-rendered HTML with Compose
 
-**Proposed, 2026-12-21.** The prototypes ran outside this repository. The first implementation should
-serve a complete HTML page and an HTML error through an ordinary typed endpoint, with no browser bundle.
-A page can later opt into Kotlin/Wasm for the parts that need interaction.
+**First milestone implemented.** [Run the example](../docs/compose-html.md) to serve a profile,
+search results and a typed HTML error over Netty. The server calls ordinary view functions.
+Only [the renderer](../http-compose-html/src/Compose.kt) and [the views](../example-compose-html/views/src/Pages.kt)
+use the Compose compiler. Forms and browser hydration remain separate work.
 
 Start with the [shared body](#the-shared-representation), [renderer](#the-jvm-renderer) and
 [build configuration](#dependencies-and-build). The [implementation checklist](#implementation-and-verification)

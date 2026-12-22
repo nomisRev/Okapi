@@ -1,5 +1,7 @@
 modules:
   - example
+  - example-compose-html/server
+  - example-compose-html/views
   - experiments/cloudflare-worker
   - experiments/coroutines
   - experiments/headers
@@ -9,6 +11,7 @@ modules:
   - experiments/routing-wasm
   - http
   - http-checker
+  - http-compose-html
   - http-engine-tests
   - http-fetch
   - http-fetch-live
