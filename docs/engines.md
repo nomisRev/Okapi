@@ -246,7 +246,8 @@ once whatever the status: `fetch` on Node closes the connection itself, and does
 
 A stream of the request that fails after the head fails the collection of the response, with its own exception, and after the whole response the call.
 Node's `fetch` sends nothing of a request, its head included, before its body has a first chunk; a browser's
-`fetch` is half duplex, and sends a stream only over HTTP/2.
+`fetch` is half duplex, and sends a stream only over HTTP/2. The JDK's client is half duplex, and so is OkHttp's
+unless `okHttpClient(duplex = true)`, which is full duplex over HTTP/2 and fails a call that is answered in HTTP/1.1.
 
 ### 4.3 Cancellation and failures
 

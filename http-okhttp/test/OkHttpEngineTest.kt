@@ -72,3 +72,20 @@ class OkHttpHttp2Test : SocketContract() {
     /** OkHttp refuses a header value outside of US-ASCII (H3 in docs/engines.md). */
     override fun `a header value of Latin-1 arrives as it was sent`() = Unit
 }
+
+/** The same with duplex: the stream of a request goes on as its response is read, which OkHttp does over HTTP/2. */
+class OkHttpDuplexTest : SocketContract() {
+    override val scheme: Scheme = Scheme.Https
+
+    override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A = resourceScope {
+        val server = nettyServer(handler, host = "127.0.0.1", context = context, tls = TestCertificates.localhost)
+        block(okHttpClient("https://127.0.0.1:${server.port}", duplex = true) { trusting(); followRedirects(false) })
+    }
+
+    override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A = resourceScope {
+        val port = resourceScope { nettyServer({ Response(Status.NoContent) }, host = "127.0.0.1").port }
+        block(okHttpClient("https://127.0.0.1:$port", duplex = true) { trusting() })
+    }
+    /** OkHttp refuses a header value outside of US-ASCII (H3 in docs/engines.md). */
+    override fun `a header value of Latin-1 arrives as it was sent`() = Unit
+}

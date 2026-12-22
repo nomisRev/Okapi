@@ -17,6 +17,13 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlin.coroutines.CoroutineContext
+import http.callWaitsFor
 import kotlinx.coroutines.channels.Channel
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -38,12 +45,17 @@ import okio.BufferedSink
  * OkHttp does the work, with its own defaults: see [okHttpClient] with a client of your own.
  *
  * @param origin where a request goes that does not say: `https://api.example.com`.
+ * @param duplex the stream of a request goes on as its response is read (C3 in docs/engines.md). OkHttp does that over HTTP/2 only, and
+ *   fails a call that a server answers in HTTP/1.1 with "Duplex connections are not supported for HTTP/1".
+ * @param blocking where OkHttp's reads of a response, and its writes of a duplex request, block their thread.
  * @param request called for each request, after the engine has set its URL, method, headers and body: `{ tag(…) }`.
  * @param client the builder of OkHttp's client: its protocols, TLS, timeouts, pool, interceptors and redirects.
  */
 context(resources: ResourceScope)
 suspend fun okHttpClient(
     origin: String? = null,
+    duplex: Boolean = false,
+    blocking: CoroutineContext = Dispatchers.IO,
     request: Request.Builder.() -> Unit = {},
     client: OkHttpClient.Builder.() -> Unit = {},
 ): HttpClient {
@@ -51,7 +63,7 @@ suspend fun okHttpClient(
         built.dispatcher.executorService.shutdown()
         built.connectionPool.evictAll()
     }
-    return okHttpClient(built, origin, request)
+    return okHttpClient(built, origin, duplex, blocking, request)
 }
 
 /**
@@ -73,10 +85,22 @@ suspend fun okHttpClient(
  * A response of which the body is a stream holds its connection until the collection of the stream ends, in any way. Cancelling a call
  * cancels it in OkHttp.
  *
+ * OkHttp's reads and writes block their thread, and no code of the caller runs in them: they are done in [blocking], `Dispatchers.IO`
+ * unless it is given another. The stream of a request is read in the context of its call, and handed to OkHttp chunk by chunk.
+ *
  * @param origin where a request goes that does not say: `https://api.example.com`.
+ * @param duplex the stream of a request goes on as its response is read (C3 in docs/engines.md). OkHttp does that over HTTP/2 only, and
+ *   fails a call that a server answers in HTTP/1.1 with "Duplex connections are not supported for HTTP/1".
+ * @param blocking where OkHttp's reads of a response, and its writes of a duplex request, block their thread.
  * @param request called for each request, after the engine has set its URL, method, headers and body.
  */
-fun okHttpClient(client: OkHttpClient, origin: String? = null, request: Request.Builder.() -> Unit = {}): HttpClient {
+fun okHttpClient(
+    client: OkHttpClient,
+    origin: String? = null,
+    duplex: Boolean = false,
+    blocking: CoroutineContext = Dispatchers.IO,
+    request: Request.Builder.() -> Unit = {},
+): HttpClient {
     val default = origin?.let { Origin(it) }
     return HttpClient { message ->
         val to = message.origin ?: default
@@ -89,7 +113,7 @@ fun okHttpClient(client: OkHttpClient, origin: String? = null, request: Request.
         val body: RequestBody? = when (val content = message.body) {
             Content.Empty -> null
             is Content.Bytes -> content.bytes.toByteArray().toRequestBody()
-            is Content.Stream -> Streamed(content).also { stream = it }
+            is Content.Stream -> Streamed(content, duplex).also { stream = it }
         }
         // OkHttp takes no body for GET and HEAD, and wants one for the other methods: an empty body is none, and none is an empty one.
         val bodiless = message.method == Method.GET || message.method == Method.HEAD
@@ -97,9 +121,23 @@ fun okHttpClient(client: OkHttpClient, origin: String? = null, request: Request.
         builder.method(message.method.name, sent).apply(request)
         fun failed(e: Throwable): Throwable = broken ?: ConnectionFailed("The request to $to failed: ${e.message ?: e}", e)
         val call = client.newCall(builder.build())
-        val answer = coroutineScope {
+        val streamed = stream
+        val answer = if (streamed != null && duplex) {
+            // The sending goes on after the head of the response: the call holds it, and not this coroutine (C2 in docs/engines.md).
+            val sending = CoroutineScope(currentCoroutineContext().minusKey(Job)).async(start = CoroutineStart.UNDISPATCHED) {
+                streamed.write(blocking, call) { broken = it }
+            }
+            val answer = try {
+                call.executeAsync()
+            } catch (e: Throwable) {
+                sending.cancel()
+                throw if (e is IOException) failed(e) else e
+            }
+            callWaitsFor(sending)
+            answer
+        } else coroutineScope {
             // The stream of the request is read here, in the caller's context, and OkHttp's thread writes what it hands over.
-            val sending = stream?.let { streamed -> launch { streamed.read { broken = it } } }
+            val sending = streamed?.let { launch { it.read { broken = it } } }
             try {
                 call.executeAsync()
             } catch (e: Throwable) {
@@ -127,7 +165,7 @@ fun okHttpClient(client: OkHttpClient, origin: String? = null, request: Request.
                     try {
                         while (true) {
                             val read = try {
-                                withContext(Dispatchers.IO) { source.read(buffer) }
+                                withContext(blocking) { source.read(buffer) }
                             } catch (e: IOException) {
                                 throw failed(e)
                             }
@@ -150,10 +188,40 @@ fun okHttpClient(client: OkHttpClient, origin: String? = null, request: Request.
 
 /**
  * A stream of a request. The caller's coroutine reads it with [read], and OkHttp's thread writes each chunk in [writeTo]: one chunk at a time,
- * as the connection takes them.
+ * as the connection takes them. A [duplex] one is written by the caller's coroutine with [write], after [writeTo] has handed it the sink.
  */
-private class Streamed(private val content: Content.Stream) : RequestBody() {
+private class Streamed(private val content: Content.Stream, private val duplex: Boolean) : RequestBody() {
     private val chunks = Channel<ByteString>()
+    private val sink = CompletableDeferred<BufferedSink>()
+
+    /** Writes the stream to the sink of a duplex request, and closes the sink at its end. A stream that fails cancels [call]. */
+    suspend fun write(blocking: CoroutineContext, call: Call, broke: (Throwable) -> Unit) {
+        val length = content.length
+        try {
+            val out = sink.await()
+            var sent = 0L
+            content.chunks.collect { chunk ->
+                sent += chunk.size
+                check(length == null || sent <= length) { "The stream of the request is longer than the $length bytes that it said." }
+                if (chunk.size > 0) withContext(blocking) {
+                    out.write(chunk.toByteArray())
+                    out.flush()
+                }
+            }
+            check(length == null || sent == length) { "The stream of the request is $sent bytes, and not the $length that it said." }
+            withContext(blocking) { out.close() }
+        } catch (e: CancellationException) {
+            call.cancel()
+            throw e
+        } catch (e: IOException) {
+            // OkHttp's: the call fails with it, as the response does.
+            throw e
+        } catch (e: Throwable) {
+            broke(e)
+            call.cancel()
+            throw e
+        }
+    }
 
     suspend fun read(broke: (Throwable) -> Unit) {
         val length = content.length
@@ -183,8 +251,14 @@ private class Streamed(private val content: Content.Stream) : RequestBody() {
     // A stream is collected once (B2 in docs/engines.md), so OkHttp does not send it again for a redirect or a retry.
     override fun isOneShot(): Boolean = true
 
-    /** On OkHttp's thread, which waits here for each chunk: no code of the caller runs in it. */
+    override fun isDuplex(): Boolean = duplex
+
+    /** On OkHttp's thread, which waits here for each chunk: no code of the caller runs in it. A duplex stream is written by [write]. */
     override fun writeTo(sink: BufferedSink) {
+        if (duplex) {
+            this.sink.complete(sink)
+            return
+        }
         try {
             runBlocking {
                 for (chunk in chunks) {
