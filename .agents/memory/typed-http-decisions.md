@@ -61,6 +61,7 @@ The code shows each of these, and this note keeps who decided and why. All are f
     - Engines as `context(_: ResourceScope) suspend fun nettyServer(…)` in place of an extension of `ResourceScope`: "Sure, lets transition this too".
     - A stream called without its block, `UserApi.export()`: the FIR checker refuses it, and no `@Deprecated(ERROR)` overloads carry the message: "Sure, lets do just FIR".
     - About `span("shout") { … }` he asked whether it "is typed to the request by explicit types". It is not: only the tracer is found by type, and the span of the request is read from the coroutine context at run time. So he looks at what the types say about tracing, and an answer on tracing says what is typed and what is not.
+  - **Tracing is parked (2026-12-22).** "Okay, I think we'll park this for now", after "Damn, doing KMP OpenTel seems hard." He expects OpenTelemetry Kotlin underneath, and of our targets it has the JVM alone. So no `http-otel` is built, and tracing is not raised again until he does. That the edge, `serverApp`, is not parked with it is my reading. What was tried is in `experiments/app-edge`, and what is mine in [[typed-http-unconfirmed-choices]].
 - **Middleware.** "Looks good to me", said after he read the code. `response(value, accept)` takes only the `Accept` header: "lets reduce scope to just accept".
 - **The roadmap.**
   - Form, Multipart, Cookie and `http-oauth`: "Yes, we need to build all of these".

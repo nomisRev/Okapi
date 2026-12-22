@@ -5,7 +5,8 @@ Start with [the program](App.kt). No module in the main build uses this code.
 
 Three things of it were decided on 2026-12-21 and are in the library since: the call of an endpoint with the client in the
 context, the credential that a client is given once, and engines that take their `ResourceScope` from the context. What is
-left here is the edge, `serverApp`, and tracing, which are not decided.
+left here is the edge, `serverApp`, and tracing, which are not decided. Tracing is parked since 2026-12-22: OpenTelemetry
+Kotlin has the JVM alone of the three targets of `http`.
 
 Run from the root with Python 3, `lsof` and the project's Kotlin toolchain.
 
@@ -54,8 +55,9 @@ Kotlin 2.5.0, Arrow 2.3.0, SuspendApp 2.3.0, OpenTelemetry for Java 1.69.1, on t
 - The span of a request ends when the handler returns. A body that is a stream is sent after that.
 - OpenTelemetry for Kotlin Multiplatform (`io.opentelemetry.kotlin`) has no artifact for macOS or for Wasm on Maven Central,
   and its coroutine context is for the JVM and Android. So the sketch is on the Java API.
-  On 2026-12-22 the three functions of [`Tracing.kt`](Tracing.kt) were written on its API, version 0.12.0, in a scratch project,
-  and ran on the JVM over the Java SDK (`compat`): one trace, and `traceparent` is sent. They import its API, kotlinx.coroutines
+  On 2026-12-22 the three functions of [`Tracing.kt`](Tracing.kt) were written on its API, version 0.12.0:
+  [`TracingOnKotlinSdk.kt`](TracingOnKotlinSdk.kt), which the runner does not compile. In a scratch project
+  they ran on the JVM over the Java SDK (`compat`): one trace, and `traceparent` is sent. They import its API, kotlinx.coroutines
   and `http`, and nothing of the JVM: `startSpan` takes its parent, and the parent travels in a plain element of the coroutine
   context. Not compiled for another target. Its tracing is `@ExperimentalApi`: without the opt-in, a `Tracer` in a signature is a warning.
 - Not compiled for Wasm or macOS. Workers are not in it: their edge is in issue 9.
