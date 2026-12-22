@@ -6,7 +6,7 @@
 - [Rejected typed-http designs](rejected-typed-http-designs.md) — never offer again: getters per field, Parts.Pair, nested with, Resolver, Ktor adapters, timers, a scope built into an app
 - [Unconfirmed choices](typed-http-unconfirmed-choices.md) — names and shapes that are mine, not his; say so when they come up
 - [How to ask Simon](typed-http-how-to-ask.md) — standalone questions with code, small real code when stuck, run-time checks said plainly
-- [Working agreements](typed-http-working-agreements.md) — he edits concurrently; commit small tested work, never push; upstream findings stay local
+- [Working agreements](typed-http-working-agreements.md) — he edits concurrently; commit small tested work, never push; upstream findings stay local; breaking changes cost nothing for now
 - [Toolchain & 2.5 facts](kotlin-toolchain-facts.md) — compiler plugins via -Xplugin, wasm tests in Chrome, no commas in test names, inference traps
 - [Dev loop](typed-http-dev-loop.md) — timings; tack is ~/Developer/agent-tools-for-kotlin (it reads kotlin-test since 6b75348); IDE CLI search only; commands live in AGENTS.md
 - [Earlier attempts](earlier-typed-http-attempts.md) — the 8 older typed-HTTP folders under ~/Developer
