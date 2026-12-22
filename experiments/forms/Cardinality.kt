@@ -27,7 +27,7 @@ enum class FieldKind { Text, Integer, Number, Boolean, File }
 
 data class FieldShape(val kind: FieldKind, val occurrences: Occurrences)
 
-internal fun Scalar<*>.kind() = when (original ?: this) {
+internal fun Scalar<*>.kind() = when (original) {
     Scalar.boolean -> FieldKind.Boolean
     Scalar.float, Scalar.double -> FieldKind.Number
     Scalar.byte, Scalar.short, Scalar.int, Scalar.long,

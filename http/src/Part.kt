@@ -19,13 +19,16 @@ class Scalar<A> internal constructor(
     private val fast: ((String) -> Any?)?,
     private val prior: List<Constraint> = emptyList(),
     private val rules: List<Rule<A>> = emptyList(),
+    original: Scalar<*>? = null,
 ) : Validatable<A, Scalar<A>> {
+    // Rules and transforms narrow the values, but the router still orders captures by their wire type.
+    internal val original: Scalar<*> = original ?: this
     val parse: (String) -> A = if (rules.isEmpty()) parser else { text -> rules.check(parser(text)) }
     val render: (A) -> String = if (rules.isEmpty()) renderer else { value -> renderer(rules.check(value)) }
     internal val tryParse = if (rules.isEmpty()) fast else fast?.let { it.checkedParse(rules::check) }
     internal val constraints = prior + rules.constraints()
 
-    override fun validate(rule: Rule<A>): Scalar<A> = Scalar(type, parser, renderer, fast, prior, rules + rule)
+    override fun validate(rule: Rule<A>): Scalar<A> = Scalar(type, parser, renderer, fast, prior, rules + rule, original)
 
     constructor(type: String, parse: (String) -> A, render: (A) -> String) : this(type, parse, render, null)
 
@@ -39,7 +42,7 @@ class Scalar<A> internal constructor(
         { to(parse(it)) },
         { render(from(it)) },
         tryParse?.checkedParse(to),
-        constraints,
+        constraints, original = original,
     )
 
     @Deprecated("A scalar is parsed and rendered, so $BOTH_DIRECTIONS", level = DeprecationLevel.ERROR)

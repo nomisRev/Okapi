@@ -414,6 +414,26 @@ class MisuseTest {
             val x = Endpoint(GET, repository / "tags", ok(json<List<String>>())) { name, owner -> Parts.Pair(name, owner) }
             """
         }
+        wrong(
+            "validation keeps the capture names of a path",
+            "this parameter is named 'name', but it takes the capture 'owner'",
+            "this parameter is named 'owner', but it takes the capture 'name'",
+        ) {
+            """
+            val owner = Path.string("owner").length(1).pattern("[a-z]").validate("nonblank") { it.isNotBlank() }
+            val repository = "repos" / owner / Path.string("name")
+            val x = Endpoint(GET, repository, noContent()) { name, owner -> Parts.Pair(owner, name) }
+            """
+        }
+        wrong(
+            "numeric bounds keep the capture names of a path",
+            "this parameter is named 'end', but it takes the capture 'start'",
+        ) {
+            """
+            val path = "dates" / Path.int("start").min(1).max(31) / Path.int("end").range(1..31)
+            val x = Endpoint(GET, path, noContent()) { end, start -> Parts.Pair(start, end) }
+            """
+        }
         right("parameters of other names, in the order of the path") {
             """
             val x = Endpoint(

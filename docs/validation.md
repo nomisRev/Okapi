@@ -13,7 +13,9 @@ val rankings = Endpoint(POST, "players" / Path.int("id").min(1), ok(text())) { i
 A request for `/players/7?score=10&score=10` gives the handler `7 to listOf(10, 10)`.
 A score of 101 or six scores give a 400. A request for `/players/0` misses this route
 because the router checks the capture. A client given any of these inputs fails
-with [`Rejected`](../http/src/Part.kt) before sending the request.
+with [`Rejected`](../http/src/Part.kt) before sending the request. A capture keeps its
+original type for route selection through validation and transforms. A narrowed string
+still yields to a numeric capture, and overlapping numeric routes are refused at registration.
 
 ## Values and presence
 

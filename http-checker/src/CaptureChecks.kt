@@ -46,6 +46,7 @@ private val CAPTURE = ClassId(HTTP, Name.identifier("Capture"))
 private val PARTS_CONSTRUCTOR = ClassId(HTTP, Name.identifier("PartsConstructor"))
 private val DIV = Name.identifier("div")
 private val TRANSFORM = Name.identifier("transform")
+private val CAPTURE_RULES = setOf("min", "max", "range", "length", "pattern", "size", "validate")
 
 internal class CaptureChecks(session: FirSession) : FirAdditionalCheckersExtension(session) {
     override val expressionCheckers: ExpressionCheckers = object : ExpressionCheckers() {
@@ -169,7 +170,9 @@ private fun captureNames(path: FirExpression, seen: Set<FirPropertySymbol>): Lis
                     before + after
                 }
                 expression.resolvedType.classId != CAPTURE -> null
-                callee.name == TRANSFORM -> captureNames(receiver ?: return null, seen)
+                // Rules keep the name of their capture, including when several are chained on a local val.
+                callee.callableId?.packageName == HTTP && (callee.name == TRANSFORM || callee.name.asString() in CAPTURE_RULES) ->
+                    captureNames(receiver ?: return null, seen)
                 // `Path.string("owner")`, `Capture("owner", scalar)`, `Path.string(OWNER)`: the name is the argument called `name`.
                 else -> {
                     val name = expression.resolvedArgumentMapping?.entries?.firstOrNull { it.value.name.asString() == "name" }?.key

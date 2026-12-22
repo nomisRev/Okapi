@@ -51,7 +51,7 @@ internal class Router(private val routes: Array<out Route>) {
      */
     private fun order(ending: IntArray): IntArray {
         val captures = ending.associateWith { index -> routes[index].operation.path.captures }
-        val scalars = ending.associateWith { index -> captures.getValue(index).map { it.scalar } }
+        val scalars = ending.associateWith { index -> captures.getValue(index).map { it.scalar.original } }
         for (i in ending.indices) for (j in i + 1 until ending.size) {
             val a = scalars.getValue(ending[i])
             val b = scalars.getValue(ending[j])

@@ -1,19 +1,5 @@
 --- a/http/src/Part.kt
 +++ b/http/src/Part.kt
-@@ -21,2 +21,3 @@
-     private val rules: List<Rule<A>> = emptyList(),
-+    internal val original: Scalar<*>? = null,
- ) : Validatable<A, Scalar<A>> {
-@@ -27,3 +28,3 @@
-
--    override fun validate(rule: Rule<A>): Scalar<A> = Scalar(type, parser, renderer, fast, prior, rules + rule)
-+    override fun validate(rule: Rule<A>): Scalar<A> = Scalar(type, parser, renderer, fast, prior, rules + rule, original ?: this)
-
-@@ -41,3 +42,3 @@
-         tryParse?.checkedParse(to),
--        constraints,
-+        constraints, original = original ?: this,
-     )
 @@ -115,2 +116,3 @@
      val fields: List<Doc> = emptyList(),
 +    val field: FieldShape? = null,
