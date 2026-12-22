@@ -62,7 +62,7 @@ A refused request goes through when its `Origin` is in `trusted`, or when it is 
   In docs/standards.md under "Departures". Left open by Simon: following the standard would let `Origin` decide for an
   unknown value, as Ktor's `CSRF` decides every request (Spring and Ktor never read `Sec-Fetch-Site`). The two differ only for
   an unknown value without `Origin`, which no browser sends, since a browser sends `Origin` with every method but `GET` and
-  `HEAD` (Fetch, 3.2). Refusing is the stricter side, so changing to it later would break no one.
+  `HEAD` (Fetch, 3.2). Refusing is the stricter side, so letting `Origin` decide later would break no one.
 - **The refusal says `X-Content-Type-Options: nosniff`**, as Go's `http.Error`, and no `Vary: Sec-Fetch-Site`: it is never
   the answer to a safe request, so no cache keeps it.
 
