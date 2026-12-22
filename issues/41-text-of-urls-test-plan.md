@@ -123,7 +123,7 @@ Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a
 ## Order
 
 1. ~~The script that turns the WPT and RFC tables into Kotlin, and layer 1 for percent-encoding, targets and origins.~~ Done.
-2. Layer 2, with the generator.
+2. Layer 2, with the generator: [issue 42](42-properties-fuzzing-mutation.md), with Jazzer and layer 5.
 3. Fix what 1 and 2 found, one commit each, with the standard cited.
 4. Layer 4, the raw-bytes contract, then layer 3.
 5. One place for each duplicated job, under the tests of 1 to 4.
