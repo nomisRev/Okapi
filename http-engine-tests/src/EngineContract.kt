@@ -528,7 +528,7 @@ abstract class EngineContract {
     }
 
     @Test
-    fun `a response of 204 or 304 has no body whatever the handler answered`() = live {
+    open fun `a response of 204 or 304 has no body whatever the handler answered`() = live {
         served({ request -> Response(Status(request.path.single().toInt()), body = Content("a body")) }) { http ->
             for (code in [204, 304, 204]) {
                 val response = http(Request(GET, ["$code"]))

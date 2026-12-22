@@ -16,3 +16,4 @@ modules:
   - http-jwt
   - http-ksp
   - http-netty
+  - http-okhttp
