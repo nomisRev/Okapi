@@ -1,0 +1,155 @@
+{
+  "openapi": "3.2.0",
+  "info": {"title": "Directory", "version": "1"},
+  "paths": {
+    "/users": {
+      "get": {
+        "responses": {
+          "200": {"description": "OK"}
+        }
+      },
+      "post": {
+        "responses": {
+          "201": {"description": "Created"},
+          "404": {"description": "Not Found"},
+          "422": {"description": "Unprocessable Content"},
+          "401": {"description": "Unauthorized"},
+          "403": {"description": "Forbidden"}
+        }
+      }
+    },
+    "/users/{id}": {
+      "get": {
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {}}
+        ],
+        "responses": {
+          "200": {"description": "OK"},
+          "404": {"description": "Not Found"},
+          "422": {"description": "Unprocessable Content"},
+          "401": {"description": "Unauthorized"},
+          "403": {"description": "Forbidden"}
+        }
+      },
+      "put": {
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {}}
+        ],
+        "responses": {
+          "200": {"description": "OK"},
+          "201": {"description": "Created"},
+          "404": {"description": "Not Found"},
+          "422": {"description": "Unprocessable Content"},
+          "401": {"description": "Unauthorized"},
+          "403": {"description": "Forbidden"}
+        }
+      },
+      "patch": {
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {}}
+        ],
+        "responses": {
+          "200": {"description": "OK"},
+          "404": {"description": "Not Found"},
+          "422": {"description": "Unprocessable Content"},
+          "401": {"description": "Unauthorized"},
+          "403": {"description": "Forbidden"}
+        }
+      },
+      "delete": {
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {}}
+        ],
+        "responses": {
+          "204": {"description": "No Content"},
+          "404": {"description": "Not Found"},
+          "422": {"description": "Unprocessable Content"},
+          "401": {"description": "Unauthorized"},
+          "403": {"description": "Forbidden"}
+        }
+      }
+    },
+    "/me": {
+      "get": {
+        "responses": {
+          "200": {"description": "OK"},
+          "404": {"description": "Not Found"},
+          "422": {"description": "Unprocessable Content"},
+          "401": {"description": "Unauthorized"},
+          "403": {"description": "Forbidden"}
+        }
+      }
+    },
+    "/users/export": {
+      "get": {
+        "responses": {
+          "200": {"description": "OK"}
+        }
+      }
+    },
+    "/users/{id}/avatar": {
+      "put": {
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {}}
+        ],
+        "responses": {
+          "200": {"description": "OK"},
+          "404": {"description": "Not Found"},
+          "422": {"description": "Unprocessable Content"},
+          "401": {"description": "Unauthorized"},
+          "403": {"description": "Forbidden"}
+        }
+      }
+    },
+    "/audit/users/{id}/events": {
+      "delete": {
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {}}
+        ],
+        "responses": {
+          "200": {"description": "OK"},
+          "404": {"description": "Not Found"},
+          "422": {"description": "Unprocessable Content"},
+          "401": {"description": "Unauthorized"},
+          "403": {"description": "Forbidden"}
+        }
+      }
+    },
+    "/repos/{owner}/{name}/branches": {
+      "get": {
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "schema": {}},
+          {"name": "name", "in": "path", "required": true, "schema": {}}
+        ],
+        "responses": {
+          "200": {"description": "OK"}
+        }
+      }
+    },
+    "/repos/{owner}/{name}/tags": {
+      "get": {
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "schema": {}},
+          {"name": "name", "in": "path", "required": true, "schema": {}}
+        ],
+        "responses": {
+          "200": {"description": "OK"}
+        }
+      }
+    },
+    "/search": {
+      "post": {
+        "responses": {
+          "200": {"description": "OK"}
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "responses": {
+          "200": {"description": "OK"}
+        }
+      }
+    }
+  }
+}

@@ -11,6 +11,7 @@ import example.Saved.Updated
 import http.Authentication
 import http.HttpClient
 import http.HttpHandler
+import http.Route
 import http.jwt.Jwks
 import http.routes
 import http.server
@@ -24,7 +25,9 @@ class Admin(val name: String)
 class Grant(val client: String, val scopes: Set<String>)
 
 /** [issuer] is the HTTP client for the host of the issuer of the access tokens. */
-fun app(issuer: HttpClient): HttpHandler {
+fun app(issuer: HttpClient): HttpHandler = routes(appRoutes(issuer))
+
+internal fun appRoutes(issuer: HttpClient): List<Route> {
     val db = sortedMapOf(1 to User(1, "Ada"), 2 to User(2, "Grace"), 3 to User(3, "Edsger"))
     val admins = mapOf("s3cret" to Admin("root"))
     // The keys of the issuer are asked for when the first token arrives, and again when a token names a key that is new.
@@ -38,7 +41,7 @@ fun app(issuer: HttpClient): HttpHandler {
         ensure(granted.scopes.containsAll(scopes)) { Forbidden }
         Grant(granted.sub, granted.scopes)
     }
-    return routes(
+    return listOf(
         UserApi.list.server { page -> db.values.drop((page.number - 1) * page.size).take(page.size) },
         UserApi.get.server { id -> db[id] ?: raise(NotFound("user $id")) },
         UserApi.create.server { new ->
