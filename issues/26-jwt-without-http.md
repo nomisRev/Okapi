@@ -1,7 +1,8 @@
 # 26. A JWT library without HTTP: `kmp-jwt` under `http-jwt`
 
-**Status (2026-12-22): split and built for 14 platforms; the verifier names its algorithms and reads UTF-8 strictly.**
-Open: what a first read of the keys that fails does to a start, and which additions are wanted. See
+**Status (2026-12-22): split and built for 14 platforms; the verifier names its algorithms and reads UTF-8 strictly; `Jwks(issuer)`
+reads the keys before it returns and raises when it cannot, and `JwksOrThrow(issuer)` throws.**
+Open: which additions are wanted, and the list under "Still open". See
 [Simon's answers](#simons-answers-and-what-is-built) at the end. The sections before it are the comparison as it was written, before
 anything was moved.
 
@@ -212,7 +213,7 @@ the four additions; `algorithms` on the verifier. His answers, the same day:
   is my choice: the callers that give `issuers` by position still compile.
 - **Bytes that are not UTF-8**, the defect of the table above: repaired on the same principle, without asking.
 - **The first read of the keys:** "I was thinking about making this `suspend`, Jwks(issuer, background). So a user should explicitly do
-  `async { Jwks }` if they want to run it async, that also removes the `background` parameter." Not built yet: see below.
+  `async { Jwks }` if they want to run it async, that also removes the `background` parameter." Built: see below.
 - "What?" to the second question and "What additions?" to the fourth: both were asked in one line without code, and are asked again.
 
 ### The first read, as a `suspend` function
@@ -235,18 +236,42 @@ coroutineScope {
 This replaces the scope and `await()` of the section above: nothing of `kmp-jwt` starts a coroutine. It is A. B, a server that
 takes requests before the keys are there, is no longer offered.
 
-**Open: what `Jwks(issuer)` does when the first read fails.** It changes the signature, so it is not built before the answer.
+**What `Jwks(issuer)` does when the first read fails** was asked with two options: 1, it raises, and 2, it returns without keys
+as before, and a token is answered 503 until a read succeeds. Simon: "1, but we might need an orThrow alternative since this will
+short-circuit the server anyway." Built:
 
 ```kotlin
-// 1. It raises: the start fails with the reason, unless the application recovers.
+// kmp-jwt, and the same pair in http-jwt with `issuer: HttpClient` in the place of `fetch`.
 context(_: Raise<JwtProblem.KeysUnavailable>)
-suspend fun Jwks(issuer: HttpClient, …): Jwks
+suspend fun Jwks(…, fetch: suspend () -> String): Jwks          // reads, for no longer than `timeout`, and raises why it cannot
 
-// 2. It returns without keys, as today: a token is answered 503 until a read succeeds, and one is tried every `retry`.
-suspend fun Jwks(issuer: HttpClient, …): Jwks
+suspend fun JwksOrThrow(…, fetch: suspend () -> String): Jwks   // IllegalStateException("The keys cannot be read: …")
 ```
 
-Go's `jwkset` does 2 unless `RequireFirstFetch` is set. `axum-jwks` does 1.
+`example/src/Server.kt` is `suspend fun app(issuer)` with `JwksOrThrow(issuer)`. What the compiler says for `Jwks(issuer)` with no
+`Raise` in its context, and for either outside a coroutine, is in `MisuseTest`.
+
+What it took away: a `Jwks` that starts without keys. No `Jwks` is in that state any more, so no verification raises
+`KeysUnavailable`, and an API no longer answers 503 for it. The class still has the state, behind its internal constructor.
+
+### `JwkProvider` and `axum-jwks`, read in their source
+
+Simon asked how `JwkProvider` does this, and whether `axum-jwks` was reviewed. Read on 2026-12-22: `auth0/jwks-rsa-java` at 0.24.3,
+`cdriehuys/axum-jwks` at 0.12.0, and Ktor's `JWTUtils.kt` and `JWTAuth.kt` on `main`. Nothing of them was run.
+
+| | Auth0 `JwkProvider`, as Ktor uses it | `axum-jwks` | Here |
+|---|---|---|---|
+| The first read | In the first request with a token: `JwkProviderBuilder(…).build()` does no I/O | In the constructor: `Jwks::from_oidc_url(…).await` | In `Jwks(issuer)` |
+| When it fails | That request: Ktor throws an `IOException` out of the authentication, a 500 unless the application handles it. The next request tries again | `Err(JwksError)`. The example ends the program with `.unwrap()` | Raised, or thrown by `JwksOrThrow` |
+| A later read | Only for a `kid` that is not in the document it has. The document itself never gets old; the cache of 5 keys for 10 hours is refilled from it | **None.** The keys are a `HashMap` that nothing writes to | After `refresh`, and for a `kid` that is new |
+| A rotated key | Found | Refused until the process starts again | Found |
+| A key that the issuer took out | Believed until a `kid` that is not known makes it read again, and then until its cache entry is 10 hours old | Believed until the process starts again | Not believed after `refresh` |
+| Callers of the same moment | They block. Guava's `cache.get(kid, loader)` loads a `kid` once and the others wait, by its contract, which was not read again; under it `UrlJwkProvider` reads inside `synchronized (this)`, without looking again at what the caller before it read. Ktor moves the call to `Dispatchers.IO` | Nothing to wait for: `validate_claims` is not `async` | The first reads, and those with a `kid` that is not known wait at a `Mutex` |
+| Made-up `kid`s | A bucket of 10 reads that refills with 1 a minute, and then `RateLimitReachedException`, which Ktor throws on as the same `IOException` | No read | One read every `retry`, and `UnknownKey` meanwhile |
+| A read that hangs | No timeout unless `timeouts(connect, read)` is called | What `reqwest` does | `timeout`, 10 seconds |
+
+`axum-jwks` is the first row of what is here and nothing else: it also takes RSA keys only, and a set with a key that has no `kid`
+fails as a whole. `JwkProvider` is the opposite: lazy, with locks that block a thread.
 
 ### What a later read does to the callers of that moment
 
@@ -266,7 +291,9 @@ That is my reading, and nothing is built for it.
 
 ### Still open
 
-1. What a first read that fails does: 1 or 2 above.
+1. `JwksOrThrow` is my name for his "orThrow alternative", and `IllegalStateException` my choice of what it throws.
+   `KeysUnavailable` is still a `JwtProblem`, which a verification no longer raises: it could become a type of its own. And whether a
+   `Jwks` that starts without keys gets a way in again, for an API that is to start while its issuer is down.
 2. Which of the additions are wanted, now that the targets are there: a key as PEM (`Key.pem(Algorithm.RS256, text)`), reading a
    token without verifying it, and the thumbprint of a key (RFC 7638). The names are mine.
 3. `rsa: Set<Algorithm>` lets one RSA key verify two algorithms when the caller gives two, and RFC 8725, 3.1 says "each key MUST be
