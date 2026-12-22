@@ -147,7 +147,12 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | An API has a title and version and may list server URLs | [OpenAPI 3.2, 4.1, 4.2 and 4.5](https://spec.openapis.org/oas/v3.2.0.html#openapi-object) | `http-openapi/src/OpenApi.kt` |
 | Each path template is unique. Literal braces are escaped and captures are required path parameters | [OpenAPI 3.2, 4.8.2 and 4.12.2](https://spec.openapis.org/oas/v3.2.0.html#path-templating) | `http/src/Path.kt`, `http-openapi/src/OpenApi.kt` |
 | `QUERY` uses `query`. Methods without a fixed field keep their spelling under `additionalOperations` | [OpenAPI 3.2, 4.9.1](https://spec.openapis.org/oas/v3.2.0.html#path-item-object) | `http-openapi/src/OpenApi.kt` |
-| A Responses Object needs at least one response code. Each declared status has a response keyed by its code, with the reason as its description | [OpenAPI 3.2, 4.16 and 4.17](https://spec.openapis.org/oas/v3.2.0.html#responses-object) | `http-openapi/src/OpenApi.kt` |
+| Each operation ID is unique and reserved request headers are omitted | [OpenAPI 3.2, 4.10.1 and 4.12.2](https://spec.openapis.org/oas/v3.2.0.html#operation-object) | `http-openapi/src/OpenApi.kt`, `Parameters.kt` |
+| Each declared status has a response, with at least one response code. Response headers and content belong to their case | [OpenAPI 3.2, 4.16, 4.17 and 4.21](https://spec.openapis.org/oas/v3.2.0.html#responses-object) | `http-openapi/src/Content.kt` |
+| Each body format has a schema. Framed streams describe items, including the data field of events | [OpenAPI 3.2, 4.13–4.15](https://spec.openapis.org/oas/v3.2.0.html#media-type-object) | `http-openapi/src/Content.kt` |
+| Schemas use component references and explicit mappings for discriminated unions | [OpenAPI 3.2, 4.7 and 4.24–4.25](https://spec.openapis.org/oas/v3.2.0.html#schema-object) | `http-openapi/src/JsonSchema.kt` |
+| Bounds, lengths, patterns, item counts and defaults belong to the value or array they constrain | [JSON Schema Validation 2020-12, 6 and 9.2](https://json-schema.org/draft/2020-12/json-schema-validation) | `http-openapi/src/Parameters.kt` |
+| Scheme names link security requirements to components. An empty requirement allows anonymous access | [OpenAPI 3.2, 4.27–4.30](https://spec.openapis.org/oas/v3.2.0.html#security-scheme-object) | `http-openapi/src/SecuritySchemes.kt` |
 
 ## Validation
 

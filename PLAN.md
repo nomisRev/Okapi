@@ -60,7 +60,7 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 - [x] **Value validation and field counts** ([issue 27](issues/27-validation.md)). [Rules](docs/validation.md) apply on read and write. `Doc.constraints` and `Doc.occurrences` keep value rules and field counts separate for the OpenAPI schema work.
 - [x] **URL-encoded form bodies** ([issue 24](issues/24-form.md)). [Typed fields](docs/forms.md) form one request body and combine with captures, query parameters and headers.
 - [x] **Multipart forms and file uploads** ([issue 25](issues/25-multipart.md)). [Read a complete record or stream sections](docs/forms.md) with shared validation and generated case mappings.
-- [ ] **OpenAPI from the endpoints** ([issue 4](issues/4-openapi.md), large). [`http-openapi`](http-openapi/src/OpenApi.kt) writes paths, methods and declared responses. Next are parameter schemas. Automatic responses, including the 401 for a missing credential, follow later.
+- [x] **OpenAPI from the endpoints** ([issue 4](issues/4-openapi.md)). [Generate an OpenAPI 3.2 document](docs/openapi.md) with typed parameters, schemas, streams, declared and automatic responses, security and operation metadata. See the [example](example/testResources/openapi.json).
 - [x] **Server-rendered HTML with Compose** ([issue 20](issues/20-compose-html.md)). A shared HTML body and an optional JVM renderer. [Run the example](docs/compose-html.md) for a profile, a typed 404 and links to search results. Forms and Wasm hydration can follow independently.
 - [ ] **`http-oauth`** ([issue 35](issues/35-oauth.md)) implements OAuth 2 flows on form bodies. 1,005 APIs (40%) declare OAuth 2. Of the 1,287 flows that they declare, 894 are implicit, 343 authorization code, 41 client credentials and 9 password. The implicit flow is deprecated (RFC 9700), so authorization code with PKCE and client credentials come first.
 - [ ] **A JWT library without HTTP: `kmp-jwt` under `http-jwt`** ([issue 26](issues/26-jwt-without-http.md)). Split: `kmp-jwt` is the package `io.github.nomisrev.jwt`, built for 14 platforms, and `http-jwt` keeps `Jwks(issuer: HttpClient)`. The verifier names its algorithms (RFC 8725, 3.1) and refuses bytes that are not UTF-8. `Jwks(issuer)` reads the keys in the first request that needs them, behind a `Mutex`, as Auth0's `JwkProvider`; a read at the start was built and taken back. An independent review against the RFCs and the libraries of Rust, Go and Elixir is in [26-jwt-review.md](issues/26-jwt-review.md). Repaired after it: a header or claims that are not JSON by the grammar are refused (RFC 7515, 10.12), and the reads of the keys are limited by a bucket as `JwkProvider`'s (`attempts`, one more every `retry`). `keys.read()` reads them when the application asks: before the first request, or in a coroutine of its own. Parked: what a Worker gets in the place of the lock (issue 22). Open: which additions (PEM, reading without verifying, thumbprint) are wanted. The issue compares what is here with five other libraries and with the RFCs.
@@ -107,12 +107,6 @@ The rules this plan follows:
 - **`Method`** is an open set ([issue 1](issues/1-method-is-open.md)): a value class over `String`, with `QUERY`. The constants are in a companion block (`CompanionBlocks`), so `import http.Method.*` and a bare `GET` work.
 - **`MediaType`** ([issue 2](issues/2-media-type.md)): one normalised `String`, parameters kept, case as RFC 9110 says.
 - **`Headers`** and **`QueryParameters`** ([issue 3](issues/3-headers.md)), next to the part constructors `Header` and `Query`, as http4k has them. A flat list: `experiments/headers` measured it against `List<Pair>`, http4s's fields and a case-insensitive map. There is no `HeaderName` type: custom equality is ignored on native (see below), so names stay `String` and are compared without case inside `Headers`.
-
-### Next
-
-| Issue | Size | Main decision |
-|---|---|---|
-| [OpenAPI from the endpoints](issues/4-openapi.md) | large | a schema model in core, written by a new `http-openapi` module; OpenAPI 3.2 JSON, so `QUERY` has its own field; metadata with `documented(…)` on the endpoint, and the schemes become public subclasses of `Security`; no Redoc or Swagger UI yet |
 
 ## Kotlin 2.5.0 language features
 

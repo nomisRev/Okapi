@@ -1,9 +1,11 @@
 # 4. OpenAPI from the endpoints
 
-**Step 1 is implemented.** [The generator](../http-openapi/src/OpenApi.kt) groups operations
-by path and writes their declared statuses. Each capture has a required path parameter with an
-empty schema. The [example document](../example/testResources/openapi.json) shows what is emitted.
-Typed parameters come next. Automatic responses and security are still open.
+**Implemented.** [Generate an OpenAPI document](../docs/openapi.md) describes the API and its limits.
+See the [example document](../example/testResources/openapi.json) and [verification](#verification).
+The original proposal below records the design. The implementation uses serialization descriptors
+directly for maps and nullable types, and keeps the public scheme types alongside `OAuth2`.
+Forms and multipart use their existing field descriptions. Event streams describe parsed events,
+with the encoded payload in the data field.
 
 ## Problem
 
@@ -175,37 +177,44 @@ Run `tack test http-openapi` and `tack test example OpenApiTest` while editing. 
   refuses a sealed type with no subclasses. An empty Responses Object is invalid.
 - [The example test](../example/test/OpenApiTest.kt) reads the same routes as the server, including
   generated records and sums. Review changes to the fixture against the route definitions.
-  A declared 401 can appear on an unsecured operation because it shares `apiError`. Conversely,
-  the generator unwraps `Secured` and `Given` to read their endpoints, so a client cannot yet infer
-  credentials or extra inputs from this document.
+  A declared 401 can appear on an unsecured operation because it shares `apiError`.
+  Check the security requirements to see which operations use credentials.
+- [ParameterTest](../http-openapi/test/ParameterTest.kt) and [BodyTest](../http-openapi/test/BodyTest.kt)
+  compare wire values with their schemas. They cover defaults, repeated values, alternate
+  discriminators, recursive references, nulls, forms and streams.
+- [ResponseTest](../http-openapi/test/ResponseTest.kt) and [SecurityTest](../http-openapi/test/SecurityTest.kt)
+  send requests through the in-memory server to verify automatic statuses and challenges.
+- [DocumentationTest](../http-openapi/test/DocumentationTest.kt) checks IDs across operations
+  and metadata before and after applying security or shared parameters.
 
 ### Independent check when the fixture changes
 
 Run from the root with `uv` and `curl`. This keeps the ordinary test suite offline.
+The [published base schema](https://spec.openapis.org/oas/#schema-iterations) checks the
+document and the embedded Schema Objects. It cannot tell that a parameter named `other`
+does not match `/users/{id}`. That correspondence needs a separate test.
 
 ```sh
 mkdir -p build
-curl -sSfL https://spec.openapis.org/oas/3.2/schema/2026-11-12 -o build/openapi-3.2-schema.json
+base=https://spec.openapis.org/oas/3.2
+curl -sSfL "$base/schema/2026-11-12" -o build/openapi-3.2-schema.json
+curl -sSfL "$base/schema-base/2026-11-12" -o build/openapi-base.json
+curl -sSfL "$base/dialect/2026-02-26" -o build/openapi-dialect.json
+curl -sSfL "$base/meta/2026-02-26" -o build/openapi-meta.json
 uv run --no-project --with jsonschema==4.25.1 python - <<'PY'
 import json
-import jsonschema
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
 
+def read(name):
+    with open("build/openapi-" + name + ".json") as f:
+        return json.load(f)
+
+registry = Registry()
+for name in ["3.2-schema", "dialect", "meta"]:
+    resource = read(name)
+    registry = registry.with_resource(resource["$id"], Resource.from_contents(resource))
 document = json.load(open("example/testResources/openapi.json"))
-schema = json.load(open("build/openapi-3.2-schema.json"))
-jsonschema.validate(document, schema)
+Draft202012Validator(read("base"), registry=registry).validate(document)
 PY
 ```
-
-The [published schema](https://spec.openapis.org/oas/#schema-iterations) catches an empty
-`responses` object. It accepts a parameter named `other` on `/users/{id}`. That correspondence
-needs a separate test. The schema also leaves Schema Objects unchecked.
-
-### As the next steps land
-
-Add a focused test and review the example diff at each step. For parameters, compare paging
-defaults, repeated fields and constraints with encoded requests. For bodies, use the base
-schema and check actual encoded values against the emitted schemas, including sealed errors,
-recursion, nullability, multiple media types and streamed items. For automatic responses and
-security, send malformed and unauthenticated requests to the in-memory server and compare the
-status and challenge with the document. Cover bearer and OAuth scopes separately. For metadata,
-check operation ID collisions. Check the resulting document in a viewer that supports 3.2.
