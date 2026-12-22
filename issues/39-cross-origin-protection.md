@@ -7,7 +7,7 @@
 
 ```kotlin
 routes(api).with(
-    crossOriginProtection(trusted = [Origin("https://idp.example.com")], exempt = { it.path == ["oauth", "callback"] }),
+    crossOriginProtection(trusted = [Origin("https://idp.example.com")], exempt = [callback]),
     cors(origins = [Origin("https://app.example.com")], methods = [PUT], headers = [HeaderName.Authorization, HeaderName.ContentType]),
 )
 ```
@@ -34,16 +34,21 @@ for forgery.
    host and port of the request (`Request.origin`, from `Host`) goes through, whatever the scheme; any other is refused.
    Go fails open for `http` on `https` of the same host on purpose, and HSTS closes it.
 
-A refused request goes through when its `Origin` is in `trusted`, or when `exempt` says so of it (Go's `AddTrustedOrigin` and
+A refused request goes through when its `Origin` is in `trusted`, or when it is a request of an endpoint in `exempt` (Go's `AddTrustedOrigin` and
 `AddInsecureBypassPattern`). The refusal is a 403 with a line that says why, as Go's `Error(w, err.Error(), 403)`.
+
+## Decided (Simon, 2026-12-22)
+
+- **Every safe method of RFC 9110** goes through ("follow rfc 9110"), where Go lets in only `GET`, `HEAD` and `OPTIONS`.
+- **`exempt` is a set of endpoints** ("we can just pass routes for exemption"), where Go takes `ServeMux` patterns: the path of an
+  endpoint is the pattern, with its method and its typed captures, so no second syntax for paths is needed, and an exemption
+  moves with its route. A `Route` gives its endpoint as `route.operation`. A whole subtree, as Go's `/webhooks/`, is each of its
+  endpoints.
+- **Not on by default**: the application puts it around its routes ("needs to be configured").
 
 ## Choices, to review
 
 - **No token.** Spring Security's default is a token per session (`CsrfFilter`), which needs a session; typed-http has none yet.
   Go's rules need no state, and every current browser sends `Sec-Fetch-Site`. A token can come with sessions, after cookies.
-- **`exempt` is a function of the request**, where Go takes `ServeMux` patterns. A route's path is a list here, so
-  `{ it.path == ["oauth", "callback"] }` says it without a pattern language.
 - **`trusted` is a set of `Origin`**, so only `http` and `https`, as in `cors` (issue 36, "Not built, on purpose").
-- **Not on by default.** Like `cors`, it is put around the routes by the application. Whether a server of typed-http should have
-  it unless it is taken out belongs with the server applications (issue 30).
 - **The order with `cors`**: either. A preflight is an `OPTIONS`, which is safe, so `crossOriginProtection` never refuses one.

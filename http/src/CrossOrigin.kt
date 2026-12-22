@@ -23,14 +23,15 @@ import kotlinx.io.bytestring.encodeToByteString
  *    routes as well, whatever the two schemes: behind a proxy that ends TLS the server sees `http`. Any other is refused.
  *    That this lets in a page of `http://host` on `https://host` is Go's choice too; HSTS (RFC 6797) closes it.
  *
- * A request that would be refused goes to the routes when its `Origin` is one of [trusted], or when [exempt] says so of it:
- * `exempt = { it.path == ["oauth", "callback"] }` for a callback that an identity provider's page posts to (OAuth 2's
+ * A request that would be refused goes to the routes when its `Origin` is one of [trusted], or when it is a request of an
+ * operation of [exempt], by its method and its path, captures included: `exempt = [callback]`, the endpoint of a route
+ * (`route.operation` gives it), for a callback that an identity provider's page posts to (OAuth 2's
  * `form_post`, SAML), which may say `Origin: null`. A trusted origin may make the browser send any request; whether its pages
  * may read the answers is [cors]'s to say.
  *
  * The answer to a refused request is a 403 that says why, as Go's. It reaches no route.
  */
-fun crossOriginProtection(trusted: Set<Origin> = [], exempt: (Request) -> Boolean = { false }): Middleware = { next ->
+fun crossOriginProtection(trusted: Set<Origin> = [], exempt: Set<Operation> = []): Middleware = { next ->
     { request -> if (crossSite(request) && !excused(request, trusted, exempt)) refused(request) else next(request) }
 }
 
@@ -47,8 +48,8 @@ private fun crossSite(request: Request): Boolean {
     return originOrNull(origin)?.authority != own.authority
 }
 
-private fun excused(request: Request, trusted: Set<Origin>, exempt: (Request) -> Boolean): Boolean =
-    exempt(request) || request.headers[HeaderName.Origin]?.let(::originOrNull)?.let { it in trusted } == true
+private fun excused(request: Request, trusted: Set<Origin>, exempt: Set<Operation>): Boolean =
+    exempt.any { it.answers(request) } || request.headers[HeaderName.Origin]?.let(::originOrNull)?.let { it in trusted } == true
 
 private fun refused(request: Request): Response {
     val why = if (SecFetchSite in request.headers) {

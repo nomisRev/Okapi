@@ -60,10 +60,14 @@ class CrossOriginTest {
     @Test
     fun `a trusted origin or an exempt request is let in`() = runTest {
         val idp = "https://idp.example.com"
-        val excused = handler.with(crossOriginProtection(trusted = [Origin(idp)], exempt = { it.path == ["oauth", "callback"] }))
+        val callback = Endpoint(POST, "oauth" / Path.int("provider"), ok(text()))
+        val excused = handler.with(crossOriginProtection(trusted = [Origin(idp)], exempt = [callback]))
         assertEquals(Status.Ok, excused.status(request(POST, HeaderName.SecFetchSite to "cross-site", HeaderName.Origin to idp)))
         assertEquals(Status.Ok, excused.status(request(POST, HeaderName.Origin to idp)))
-        assertEquals(Status.Ok, excused.status(request(POST, HeaderName.SecFetchSite to "cross-site", HeaderName.Origin to "null", path = ["oauth", "callback"])))
+        assertEquals(Status.Ok, excused.status(request(POST, HeaderName.SecFetchSite to "cross-site", HeaderName.Origin to "null", path = ["oauth", "7"])))
+        // The method, and a capture that parses, are part of the operation.
+        assertEquals(Status.Forbidden, excused.status(request(PUT, HeaderName.SecFetchSite to "cross-site", path = ["oauth", "7"])))
+        assertEquals(Status.Forbidden, excused.status(request(POST, HeaderName.SecFetchSite to "cross-site", path = ["oauth", "x"])))
         assertEquals(Status.Forbidden, excused.status(request(POST, HeaderName.SecFetchSite to "cross-site", HeaderName.Origin to "https://evil.example.com")))
         assertEquals(Status.Forbidden, excused.status(request(POST, HeaderName.SecFetchSite to "cross-site", path = ["oauth"])))
         assertEquals(3, reached)
