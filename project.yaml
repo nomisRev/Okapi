@@ -25,5 +25,6 @@ modules:
   - kmp-config/http-config
   - kmp-config/json
   - kmp-config/toml
+  - kmp-config/vault
   - kmp-config/yaml
   - kmp-jwt

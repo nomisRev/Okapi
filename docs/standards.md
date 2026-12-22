@@ -145,6 +145,7 @@ These checks run in the [isolated prototype](../experiments/forms/README.md) onl
 | Preserve object keys and ordered array items | [RFC 8259, 4 and 5](https://www.rfc-editor.org/rfc/rfc8259#section-4) | `kmp-config/json/src/Json.kt` |
 | Distinguish mappings, sequences and scalars | [YAML 1.2.2, 3.2.1.1](https://yaml.org/spec/1.2.2/#3211-nodes) | `kmp-config/yaml/src/Yaml.kt` |
 | Preserve tables and array items | [TOML 1.0, Array and Table](https://toml.io/en/v1.0.0#array) | `kmp-config/toml/src/Toml.kt` |
+| Read a secret manager's JSON as UTF-8 and fail on invalid bytes | [RFC 8259, 8.1](https://www.rfc-editor.org/rfc/rfc8259#section-8.1) | `kmp-config/vault/src/Read.kt` |
 
 ## Limitations
 

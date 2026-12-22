@@ -47,6 +47,7 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 ## Server applications
 
 - [x] **Functional configuration** ([issue 28](issues/28-kmp-config.md)). [kmp-config](kmp-config/README.md) includes a common core and separate JSON, YAML, TOML and HTTP adapters.
+- [x] **Secret managers** ([issue 38](issues/38-vaults.md)). [Load configuration](kmp-config/vault/README.md) from AWS Secrets Manager, HashiCorp Vault KV v2 and Azure Key Vault.
 - [ ] **Check and explain configuration before startup** ([issue 29](issues/29-config-commands.md)).
 - [ ] **Server startup and shutdown** ([issue 30](issues/30-server-app.md)). Acquire resources in order and release them in reverse.
 - [ ] **Request IDs and structured logging** ([issue 31](issues/31-request-logging.md)).

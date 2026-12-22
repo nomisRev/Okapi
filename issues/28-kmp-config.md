@@ -35,4 +35,4 @@ process cases. A Wasm program also read a test variable on Node and Deno. With p
 withheld on Deno, the same program received `Problem.Unreadable` despite a default.
 
 Constructor overloads cover two to four inputs. Larger records currently use composition.
-Conditional settings, reload and remote secret stores remain open for later examples.
+[Issue 38](38-vaults.md) adds remote secret stores. Conditional settings and reload remain open.

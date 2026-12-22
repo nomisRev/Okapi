@@ -11,9 +11,10 @@ The modules build for JVM, macOS Arm64 and Wasm/JS.
 | [yaml](yaml/module.yaml) | `yaml(text, name)` via Kaml |
 | [toml](toml/module.yaml) | `toml(text, name)` via tomlkt |
 | [http-config](http-config/module.yaml) | `http.config.port` and `http.config.origin` using the HTTP library's domain types |
+| [vault](vault/README.md) | Read AWS Secrets Manager, HashiCorp Vault KV v2 and Azure Key Vault at startup |
 
 Use `../kmp-config/core` from a sibling module, or depend on the adapters you use.
-Each exports core. Only `http-config` depends on HTTP.
+Each exports core. The two modules that use HTTP are `http-config` and `vault`.
 
 ## Describe the settings
 
@@ -103,4 +104,4 @@ propagates its own exception.
 `reveal()` returns it. The [launcher commands](../issues/29-config-commands.md) are separate work.
 
 Run the shared tests from the repository root with
-`./kotlin test -m core -m http-config -m json -m toml -m yaml`.
+`./kotlin test -m core -m http-config -m json -m toml -m vault -m yaml`.

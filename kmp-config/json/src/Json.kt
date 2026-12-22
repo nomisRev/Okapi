@@ -18,8 +18,12 @@ fun json(text: String, name: String = "json"): Source {
     } catch (_: SerializationException) {
         raise(nonEmptyListOf(Problem.Malformed(name)))
     }
-    return document(name, root.input())
+    return json(root, name)
 }
+
+/** Use an already parsed document, including a record inside a provider response. */
+context(_: Raise<Problems>)
+fun json(root: JsonElement, name: String = "json"): Source = document(name, root.input())
 
 // RFC 8259, 4 and 5. Preserve object keys and array boundaries before decoding.
 private fun JsonElement.input(): Input = when (this) {
