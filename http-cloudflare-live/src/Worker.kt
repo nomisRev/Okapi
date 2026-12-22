@@ -116,8 +116,11 @@ fun worker() = workerApp<Env> { env ->
         remove.server { id -> env.NOTES.delete(id) },
         later.server { (id, value) ->
             background {
-                delay(150)
-                env.NOTES.put(id, value)
+                delay(100)
+                background {
+                    delay(50)
+                    env.NOTES.put(id, value)
+                }
             }
         },
         // Twelve requests on one isolate. Only the last one releases the first eleven.

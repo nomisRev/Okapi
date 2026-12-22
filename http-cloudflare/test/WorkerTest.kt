@@ -23,6 +23,7 @@ private external interface Env : JsAny {
 
 private fun env(greeting: String): Env = js("({ greeting })")
 private fun request(): JsAny = js("new Request('https://worker.example/hello')")
+private fun status(response: JsAny): Int = js("response.status")
 private fun body(response: JsAny): Promise<JsString> = js("response.text()")
 private fun context(): ExecutionContext = js("({ tasks: [], waitUntil(p) { this.tasks.push(p) } })")
 private fun tasks(ctx: ExecutionContext): Int = js("ctx.tasks.length")
@@ -72,6 +73,46 @@ class WorkerTest {
         join(first).await<JsAny?>()
         join(second).await<JsAny?>()
         assertEquals(2, completed)
+    }
+
+    @Test fun nestedBackgroundUsesTheOriginalRequestEvenAfterItsResponse() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var completed = 0
+        val app = workerApp {
+            routes(hello.server {
+                background {
+                    gate.await()
+                    background { completed++ }
+                }
+                "sent"
+            })
+        }
+        val env = env("same")
+        val contexts = listOf(context(), context())
+        for (ctx in contexts) {
+            assertEquals("sent", app.call(env, ctx))
+            assertEquals(1, tasks(ctx))
+        }
+        gate.complete(Unit)
+        for (ctx in contexts) {
+            join(ctx).await<JsAny?>()
+            assertEquals(2, tasks(ctx))
+            join(ctx).await<JsAny?>()
+        }
+        assertEquals(2, completed)
+    }
+
+    @Test fun failedInitializationReturns500AndTheNextRequestCanRebuild() = runTest {
+        var builds = 0
+        val app = workerApp<Env> { env ->
+            check(++builds > 1) { "First build failed" }
+            routes(hello.server { env.greeting })
+        }
+        val env = env("hello")
+        val response = app.fetch(request(), env, context()).await<JsAny?>()
+        assertEquals(500, status(checkNotNull(response)))
+        assertEquals("hello", app.call(env))
+        assertEquals(2, builds)
     }
 
     @Test fun backgroundRequiresAnInvocation() = runTest {

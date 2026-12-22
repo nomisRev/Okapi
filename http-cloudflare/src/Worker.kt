@@ -62,7 +62,7 @@ private class Invocation(val ctx: ExecutionContext, val scope: CoroutineScope) :
  */
 suspend fun background(block: suspend () -> Unit) {
     val invocation = checkNotNull(currentCoroutineContext()[Invocation]) { "background requires a Worker request" }
-    invocation.ctx.waitUntil(invocation.scope.promise {
+    invocation.ctx.waitUntil(invocation.scope.promise(invocation) {
         keepAlive()
         block()
         null
@@ -85,10 +85,9 @@ fun <Env : JsAny> workerApp(build: WorkerScope.(Env) -> HttpHandler): Worker {
 
     return module(
         fetch = { request, env, ctx ->
-            val handler = app(env).http
             fetchHandler(invocation(ctx)) { incoming ->
                 keepAlive()
-                handler(incoming)
+                app(env).http(incoming)
             }(request)
         },
         scheduled = { trigger, env, ctx -> event(ctx) { app(env).events.scheduled(trigger) } },

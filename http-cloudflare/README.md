@@ -67,13 +67,15 @@ and [its configuration](../http-cloudflare-live/wrangler.toml) for text reads, w
 Its local namespace ID is a placeholder. Keep that app local.
 
 The route builder runs on first use and again if the identity of the bindings object changes.
+A failed build returns HTTP 500 and the next request can try again.
 Store the bindings themselves in the routes. Avoid caching derived secrets or keeping a request's
 I/O in shared state. Concurrent requests can use the same routes. A service shared with Netty can
 take its own storage interface, with the KV implementation supplied here.
 
 Use `background { ... }` inside a handler for work such as logging. It registers a promise with the
 current request's [waitUntil](https://developers.cloudflare.com/workers/runtime-apis/context/#waituntil).
-It may start before the response, and the platform can stop it. Await a write before returning
+Nested calls register their own promises with the same request.
+Work may start before the response, and the platform can stop it. Await a write before returning
 success if the client relies on it. Do not retain request or response streams in background work.
 
 ## Database, files and events
