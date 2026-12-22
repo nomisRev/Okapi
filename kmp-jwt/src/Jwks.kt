@@ -20,9 +20,10 @@ import kotlin.time.Instant
  *
  * The document is read again after [refresh], and for a `kid` that it does not have, but not more often than every [retry]:
  * a key that the issuer rotated in is found, and a stream of tokens with made-up `kid`s is not a stream of requests.
- * Callers that need the document at the same time wait for one request.
+ * Callers that need the document at the same time wait for one request, and its answer is theirs.
  * When the document cannot be read, the keys that are known stay in use, and it is asked for again after [retry].
- * When no document was ever read, a token is refused with [JwtProblem.KeysUnavailable].
+ * While no document was ever read there are no keys to go on with: a token is refused with [JwtProblem.KeysUnavailable],
+ * and the next token asks again, without waiting for [retry].
  *
  * A request for the document that takes longer than [timeout] has failed; `Duration.INFINITE` waits however long it takes.
  * While a request runs because the keys are old, a token signed by a key that they have is verified with them, without
@@ -49,9 +50,11 @@ class Jwks internal constructor(
     private var state = State(emptyList(), null, null, null)
 
     private fun State.isStale(kid: String?): Boolean {
+        // Without keys nothing is verified, so a read that failed is not waited out: the next caller asks again.
+        if (read == null) return true
         val now = clock.now()
         if (asked != null && now - asked <= retry) return false
-        return read == null || now - read > refresh || !knows(kid)
+        return now - read > refresh || !knows(kid)
     }
 
     private suspend fun State.again(): State {
@@ -81,8 +84,9 @@ class Jwks internal constructor(
                     mutex.unlock()
                 }
             } else mutex.withLock {
-                // Another caller may have read the document while this one waited.
-                if (state.isStale(kid)) state = state.again()
+                // Another caller may have asked for the document while this one waited: its answer is this caller's too,
+                // also when it is that the document cannot be read. So one request is under way at a time.
+                if (state === current) state = current.again()
                 state
             }
         }

@@ -67,29 +67,29 @@ class JwksTest {
         var requests = 0
         val verifier = Jwt.verifier<Joe>(Jwks(clock = clock) { requests++; if (down) error("connection refused") else jwkSet(key).toString() }, clock = clock)
 
-        // No document was ever read: that says nothing about the token, and it is not asked for with every token.
+        // No document was ever read: that says nothing about the token. There are no keys to go on with, so each token
+        // asks again, and the first one after the issuer is back is let in.
         repeat(3) { assertEquals(Either.Left(JwtProblem.KeysUnavailable("connection refused")), verifier.read(token)) }
-        assertEquals(1, requests)
+        assertEquals(3, requests)
         down = false
-        clock.instant += 2.minutes
         assertEquals(Either.Right(joe), verifier.read(token))
-        assertEquals(2, requests)
+        assertEquals(4, requests)
 
         // The document is old and cannot be read again: the keys of before verify, and it is asked for again a minute later.
         down = true
         clock.instant += 2.hours
         repeat(3) { assertEquals(Either.Right(joe), verifier.read(token)) }
-        assertEquals(3, requests)
+        assertEquals(5, requests)
         clock.instant += 2.minutes
         assertEquals(Either.Right(joe), verifier.read(token))
-        assertEquals(4, requests)
+        assertEquals(6, requests)
         down = false
         clock.instant += 2.minutes
         assertEquals(Either.Right(joe), verifier.read(token))
-        assertEquals(5, requests)
+        assertEquals(7, requests)
         clock.instant += 30.minutes
         assertEquals(Either.Right(joe), verifier.read(token))
-        assertEquals(5, requests)
+        assertEquals(7, requests)
 
         // A document that is not one is the same as none.
         for ((document, reason) in listOf("{}" to "A JWKS document has its keys under \"keys\".", "[]" to null, "<html>" to null)) {
@@ -112,6 +112,22 @@ class JwksTest {
         launch { arrives.complete(jwkSet(key).toString()) }
         assertEquals(List(5) { Either.Right(joe) }, callers.awaitAll())
         assertEquals(1, requests)
+    }
+
+    @Test
+    fun `callers that wait for a request that fails are refused with it and the next caller asks again`() = runTest {
+        val key = SigningKey.generate(Algorithm.ES256, kid = "k1")
+        val token = Jwt.sign(joe, key)
+        val refused = CompletableDeferred<String>()
+        var requests = 0
+        val verifier = Jwt.verifier<Joe>(Jwks(clock = clock) { requests++; if (requests == 1) refused.await() else jwkSet(key).toString() }, clock = clock)
+        val callers = List(5) { async { verifier.read(token) } }
+        launch { refused.completeExceptionally(IllegalStateException("connection refused")) }
+        // Not five requests one after the other, each of which a caller waits for.
+        assertEquals(List(5) { Either.Left(JwtProblem.KeysUnavailable("connection refused")) }, callers.awaitAll())
+        assertEquals(1, requests)
+        assertEquals(Either.Right(joe), verifier.read(token))
+        assertEquals(2, requests)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -148,7 +164,6 @@ class JwksTest {
         // The keys are old, and the issuer stops answering: the caller that found them old waits no longer than the timeout,
         // and keeps the keys. So does a caller with a `kid` that the keys do not have.
         hangs = false
-        clock.instant += 2.minutes
         assertEquals(Either.Right(joe), verifier.read(Jwt.sign(joe, key)))
         hangs = true
         clock.instant += 2.hours
