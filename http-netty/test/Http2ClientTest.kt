@@ -13,7 +13,26 @@ import http.chunks
 import http.connection
 import http.decodeToString
 import http.engine.TestCertificates
+import io.netty.bootstrap.ServerBootstrap
+import io.netty.channel.ChannelHandlerContext
+import io.netty.channel.ChannelInboundHandlerAdapter
+import io.netty.channel.ChannelInitializer
+import io.netty.channel.MultiThreadIoEventLoopGroup
+import io.netty.channel.nio.NioIoHandler
+import io.netty.channel.socket.SocketChannel
+import io.netty.channel.socket.nio.NioServerSocketChannel
+import io.netty.handler.codec.http2.DefaultHttp2Headers
+import io.netty.handler.codec.http2.DefaultHttp2HeadersFrame
+import io.netty.handler.codec.http2.DefaultHttp2ResetFrame
+import io.netty.handler.codec.http2.Http2Error
+import io.netty.handler.codec.http2.Http2FrameCodec
 import io.netty.handler.codec.http2.Http2FrameCodecBuilder
+import io.netty.handler.codec.http2.Http2HeadersFrame
+import io.netty.util.ReferenceCountUtil
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertFailsWith
+import http.ConnectionFailed
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -113,5 +132,82 @@ class Http2ClientTest {
             assertEquals("after", http(Request(GET, ["after"])).body.decodeToString())
         }
         assertEquals(1, ports.size)
+    }
+
+    /**
+     * A server of h2c that does [first] with the first [times] requests it is sent, and answers the others with 200 and the number of their connection.
+     * It counts the requests that reach it.
+     */
+    private suspend fun <A> odd(first: (ChannelHandlerContext, Http2HeadersFrame, Http2FrameCodec) -> Unit, times: Int = 1, block: suspend (port: Int, seen: AtomicInteger) -> A): A {
+        val group = MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory())
+        val seen = AtomicInteger()
+        val connections = AtomicInteger()
+        try {
+            val channel = ServerBootstrap().group(group).channel(NioServerSocketChannel::class.java).childHandler(object : ChannelInitializer<SocketChannel>() {
+                override fun initChannel(channel: SocketChannel) {
+                    val number = connections.incrementAndGet()
+                    val codec = Http2FrameCodecBuilder.forServer().build()
+                    channel.pipeline().addLast(codec, object : ChannelInboundHandlerAdapter() {
+                        override fun channelRead(ctx: ChannelHandlerContext, message: Any) {
+                            if (message is Http2HeadersFrame) {
+                                if (seen.incrementAndGet() <= times) first(ctx, message, codec)
+                                else ctx.writeAndFlush(DefaultHttp2HeadersFrame(DefaultHttp2Headers().status("200").add("connection-number", "$number"), true).stream(message.stream()))
+                            }
+                            ReferenceCountUtil.release(message)
+                        }
+                    })
+                }
+            }).bind("127.0.0.1", 0).sync().channel()
+            return block((channel.localAddress() as InetSocketAddress).port, seen)
+        } finally {
+            group.shutdownGracefully(0, 0, java.util.concurrent.TimeUnit.SECONDS).sync()
+        }
+    }
+
+    @Test
+    fun `a request that the server refuses is sent again`() = live {
+        odd({ ctx, frame, _ -> ctx.writeAndFlush(DefaultHttp2ResetFrame(Http2Error.REFUSED_STREAM).stream(frame.stream())) }) { port, seen ->
+            resourceScope {
+                val http = nettyClient("http://127.0.0.1:$port", h2c = true)
+                assertEquals(Status.Ok, http(Request(GET, ["x"])).status)
+            }
+            assertEquals(2, seen.get())
+        }
+    }
+
+    @Test
+    fun `a request after the last that a server took is sent again on a new connection`() = live {
+        odd({ ctx, _, codec -> codec.goAway(ctx, 0, Http2Error.NO_ERROR.code(), io.netty.buffer.Unpooled.EMPTY_BUFFER, ctx.newPromise()); ctx.flush() }) { port, seen ->
+            resourceScope {
+                val http = nettyClient("http://127.0.0.1:$port", h2c = true)
+                val response = http(Request(GET, ["x"]))
+                assertEquals("2", response.headers["connection-number"])
+            }
+            assertEquals(2, seen.get())
+        }
+    }
+
+    @Test
+    fun `a request that the server cancels is not sent again`() = live {
+        odd({ ctx, frame, _ -> ctx.writeAndFlush(DefaultHttp2ResetFrame(Http2Error.CANCEL).stream(frame.stream())) }) { port, seen ->
+            resourceScope {
+                val http = nettyClient("http://127.0.0.1:$port", h2c = true)
+                val failure = assertFailsWith<ConnectionFailed> { http(Request(GET, ["x"])) }
+                assertEquals("The stream ended with CANCEL before the response began", failure.message)
+            }
+            assertEquals(1, seen.get())
+        }
+    }
+
+    @Test
+    fun `a request is sent again once only`() = live {
+        odd({ ctx, frame, _ -> ctx.writeAndFlush(DefaultHttp2ResetFrame(Http2Error.REFUSED_STREAM).stream(frame.stream())) }, times = 5) { port, seen ->
+            resourceScope {
+                val http = nettyClient("http://127.0.0.1:$port", h2c = true)
+                val failure = assertFailsWith<ConnectionFailed> { http(Request(GET, ["x"])) }
+                assertEquals("The stream ended with REFUSED_STREAM before the response began", failure.message)
+            }
+            assertEquals(2, seen.get())
+        }
     }
 }

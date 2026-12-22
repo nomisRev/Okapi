@@ -157,5 +157,7 @@ another only when its streams run out; a window of 512 KiB for a stream.
 - Push is turned off (`SETTINGS_ENABLE_PUSH` 0, RFC 9113, 8.4).
 - Tests: the shared contract over TLS (`NettyClientHttp2Test`) and h2c (`NettyClientH2cTest`), and `Http2ClientTest` for the connections.
 
-Not built: a request that the server refuses with `REFUSED_STREAM`, or that comes after its `GOAWAY`, is not sent again (RFC 9113, 8.7 allows it).
+A request that the server did not process is sent once more, on another stream or connection (RFC 9113, 8.7): one refused with `REFUSED_STREAM`,
+one after the last stream of a `GOAWAY`, and one whose head was never written. A body that is a stream is sent again only if none of it went. Once:
+a server that refuses it twice is not asked a third time, and the request fails with what the server said.
 

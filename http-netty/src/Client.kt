@@ -48,6 +48,7 @@ import io.netty.handler.codec.http.LastHttpContent
 import io.netty.handler.codec.http2.Http2Error
 import io.netty.handler.codec.http2.Http2FrameCodecBuilder
 import io.netty.handler.codec.http2.Http2GoAwayFrame
+import io.netty.handler.codec.http2.Http2StreamChannel
 import io.netty.handler.codec.http2.Http2MultiplexHandler
 import io.netty.handler.codec.http2.Http2ResetFrame
 import io.netty.handler.codec.http2.Http2Settings
@@ -213,12 +214,20 @@ private class Client(
     suspend fun exchange(request: Request): Response {
         val origin = request.origin ?: default
         requireNotNull(origin) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or nettyClient(\"http://…\")." }
-        val connection = connection(origin)
-        try {
-            return connection.exchange(request)
-        } catch (e: Throwable) {
-            connection.channel.close()
-            throw if (e is IOException || e is CodecException) ConnectionFailed("The request to $origin failed: ${e.message ?: e}", e) else e
+        var again = true
+        while (true) {
+            val connection = connection(origin)
+            try {
+                return connection.exchange(request)
+            } catch (e: NotProcessed) {
+                // RFC 9113, 8.7: the server did nothing with it, so it is sent once more, on another stream or connection. A stream of a body that
+                // was begun cannot be sent again.
+                if (!again || request.body is Content.Stream && e.begun) throw e.failure
+                again = false
+            } catch (e: Throwable) {
+                connection.channel.close()
+                throw if (e is IOException || e is CodecException) ConnectionFailed("The request to $origin failed: ${e.message ?: e}", e) else e
+            }
         }
     }
 
@@ -338,6 +347,9 @@ private class Client(
 
 private class WriteFailed(cause: Throwable) : Exception(cause)
 
+/** A request that the server did not process, and that may be sent again (RFC 9113, 8.7). [begun] says that its head was sent. */
+private class NotProcessed(val failure: ConnectionFailed, val begun: Boolean) : Exception(failure.message, failure)
+
 /**
  * One connection, and one exchange on it at a time. The fields are the event loop's.
  * A coroutine that sends or collects comes to them through [onLoop].
@@ -352,6 +364,9 @@ private class ClientConnection(
 
     /** The code of the server's `RST_STREAM`. */
     private var reset: Long? = null
+
+    /** The server said `GOAWAY` with a last stream before this one: it never saw it. */
+    private var goneAway = false
 
     private lateinit var ctx: ChannelHandlerContext
     val channel: Channel get() = ctx.channel()
@@ -370,6 +385,10 @@ private class ClientConnection(
         var received = false
         var wanting = false
         var reusable = true
+
+        /** The head of the request was written, on the event loop. */
+        @Volatile
+        var begun = false
 
         /** The sending of the request. It goes on after the response is handed over, for as long as the response does. */
         val sending = Job()
@@ -459,7 +478,7 @@ private class ClientConnection(
                 is Content.Stream -> {
                     val length = body.length
                     if (length != null) headers.set(HttpHeaderNames.CONTENT_LENGTH, length) else headers.set(HttpHeaderNames.TRANSFER_ENCODING, HttpHeaderValues.CHUNKED)
-                    channel.writeAndFlush(DefaultHttpRequest(HttpVersion.HTTP_1_1, method, target, headers)).wrote()
+                    channel.writeAndFlush(DefaultHttpRequest(HttpVersion.HTTP_1_1, method, target, headers)).begins(exchange).wrote()
                     var written = 0L
                     body.chunks.collect { chunk ->
                         if (chunk.size > 0) {
@@ -479,7 +498,7 @@ private class ClientConnection(
                         headers.set(HttpHeaderNames.CONTENT_LENGTH, bytes?.size ?: 0)
                     }
                     val content = bytes?.asByteBuf() ?: Unpooled.EMPTY_BUFFER
-                    channel.writeAndFlush(DefaultFullHttpRequest(HttpVersion.HTTP_1_1, method, target, content, headers, EmptyHttpHeaders.INSTANCE)).whenSent(exchange).wrote()
+                    channel.writeAndFlush(DefaultFullHttpRequest(HttpVersion.HTTP_1_1, method, target, content, headers, EmptyHttpHeaders.INSTANCE)).begins(exchange).whenSent(exchange).wrote()
                 }
             }
         } catch (e: WriteFailed) {
@@ -503,6 +522,8 @@ private class ClientConnection(
             release(exchange)
         }
     }
+
+    private fun ChannelFuture.begins(exchange: Exchange): ChannelFuture = addListener { if (it.isSuccess) exchange.begun = true }
 
     private suspend fun ChannelFuture.wrote() {
         try {
@@ -687,6 +708,8 @@ private class ClientConnection(
             reset = event.errorCode()
             current?.let { if (it.received) giveUp(it) else stopSending(it) }
         }
+        // Netty tells only the streams after the last one that the server took.
+        if (event is Http2GoAwayFrame) goneAway = true
         ctx.fireUserEventTriggered(event)
     }
 
@@ -702,7 +725,9 @@ private class ClientConnection(
                 if (exchange.head == null) "$ended before the response began" else "$ended before the response did",
                 exchange.notSent,
             )
-            exchange.response.completeExceptionally(failure)
+            // Nothing of a response came, and the server says that it did nothing with the request, or never had its head (RFC 9113, 8.7).
+            val unprocessed = stream && exchange.head == null && (reset == Http2Error.REFUSED_STREAM.code() || goneAway || !exchange.begun)
+            exchange.response.completeExceptionally(if (unprocessed) NotProcessed(failure, exchange.begun) else failure)
             exchange.body?.end(failure)
         }
         current = null

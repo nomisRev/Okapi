@@ -51,6 +51,7 @@ On the Netty server and client. What Netty does by itself has no row. The tests 
 | The client asks for no push | RFC 9113, 8.4 and 6.5.2 | `connect` in `http-netty/src/Client.kt` |
 | A `RST_STREAM` after a whole response ends the sending of the request, and the response stands | RFC 9113, 8.1 | `userEventTriggered` in `http-netty/src/Client.kt` |
 | After `GOAWAY` a connection takes no new request | RFC 9113, 6.8 | `Http2ClientConnection` in `http-netty/src/Client.kt` |
+| A request that the server did not process (`REFUSED_STREAM`, after the last stream of a `GOAWAY`) is sent once more | RFC 9113, 8.7 | `exchange` in `http-netty/src/Client.kt` |
 | A server that stops sends `GOAWAY` with the last stream that it answers | RFC 9113, 6.8 | `closeWhenIdle` in `http-netty/src/Http2.kt` |
 | A stream that comes as the server stops is refused with `REFUSED_STREAM`, so the client can send it again | RFC 9113, 8.7 | `start` in `http-netty/src/Server.kt` |
 
