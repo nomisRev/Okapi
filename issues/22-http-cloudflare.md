@@ -317,8 +317,8 @@ The module needs these, which are `private` or `internal` today. The patch makes
 2. Does `env` become another object when only a binding or a secret changes?
 3. The request that started shared work ends first (see "Fix first").
 4. `Jwks` of `kmp-jwt` in a Worker, with many requests at once. Simon on 2026-12-22, when the lock was kept for servers
-   ([issue 26](26-jwt-without-http.md)): "think of something else for Cloudflare (& co)". What there is to choose from, none of it
-   run:
+   ([issue 26](26-jwt-without-http.md)): "think of something else for Cloudflare (& co)". **Parked** by him later that day:
+   "Let's park worker key set". What there is to choose from when it comes back, none of it run:
    - **The cache of Cloudflare holds the document.** A `fetch` with `cf: { cacheTtl: 3600 }` "forces Cloudflare to cache the
      response for this request, regardless of what headers are seen on the response" (Workers documentation, Request, read on
      2026-12-22). Each request then reads the document for itself and the data center answers most of them, so nothing of ours is

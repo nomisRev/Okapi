@@ -1,6 +1,7 @@
 package io.github.nomisrev.jwt
 
 import arrow.core.raise.Raise
+import arrow.core.raise.recover
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -20,7 +21,8 @@ import kotlin.time.Instant
 /**
  * The keys of an issuer, as the JWKS document that it publishes has them.
  *
- * The document is read by the first token that needs it. It is read again after [refresh], and for a `kid` that it does
+ * The document is read by the first token that needs it, or before that with [read]: `Jwks(issuer).also { it.read() }` has
+ * the keys before a server takes its first request. It is read again after [refresh], and for a `kid` that it does
  * not have (OpenID Connect Core, 10.1.1: "the verifier knows to go back to the jwks_uri location to re-retrieve the keys
  * when it sees an unfamiliar kid value"): a key that the issuer rotated in is found at once.
  *
@@ -81,27 +83,59 @@ class Jwks internal constructor(
         return (read == null || now - read > refresh || !knows(kid)) && reads(now) > 0
     }
 
+    /** This state after a read that a token asked for: it takes one from the bucket. */
     private suspend fun State.again(): State {
         val now = clock.now()
         val had = reads(now).coerceAtLeast(1)
         // The time that brought reads back is spent, and what is over of it counts for the next one.
         val from = if (since == null || had == attempts) now else since + retry * (had - left)
-        return try {
-            val arrived = if (timeout.isInfinite()) document()
-            else withTimeoutOrNull(timeout) { document() } ?: return State(keys, read, "The document did not arrive within $timeout.", had - 1, from)
-            State(Key.jwks(arrived, rsa), now, null, had - 1, from)
-        } catch (e: CancellationException) {
-            // The cancellation of this caller ends the read. One that the request threw by itself, as a timeout of its own
-            // does, is a read that failed: it is not the caller that was cancelled.
-            currentCoroutineContext().ensureActive()
-            State(keys, read, e.message ?: e.toString(), had - 1, from)
-        } catch (e: Error) {
-            throw e
-        } catch (e: Throwable) {
-            // In a browser a request that fails can be a `JsException`, which is no `Exception`.
-            State(keys, read, e.message ?: e.toString(), had - 1, from)
-        }
+        return asked(now, had - 1, from)
     }
+
+    /** This state after a request for the document at [now], with a bucket that has [left] reads since [since]. */
+    private suspend fun State.asked(now: Instant, left: Int, since: Instant?): State = try {
+        val arrived = if (timeout.isInfinite()) document() else withTimeoutOrNull(timeout) { document() }
+        if (arrived == null) State(keys, read, "The document did not arrive within $timeout.", left, since)
+        else State(Key.jwks(arrived, rsa), now, null, left, since)
+    } catch (e: CancellationException) {
+        // The cancellation of this caller ends the read. One that the request threw by itself, as a timeout of its own
+        // does, is a read that failed: it is not the caller that was cancelled.
+        currentCoroutineContext().ensureActive()
+        State(keys, read, e.message ?: e.toString(), left, since)
+    } catch (e: Error) {
+        throw e
+    } catch (e: Throwable) {
+        // In a browser a request that fails can be a `JsException`, which is no `Exception`.
+        State(keys, read, e.message ?: e.toString(), left, since)
+    }
+
+    /**
+     * Reads the document now, and not when a token needs it. Before a server takes its first request, its first tokens do
+     * not wait for the issuer. In a coroutine of the application, every half hour, no token ever does: the keys are not
+     * old when one arrives.
+     *
+     * Each call is a request to the issuer, whatever the age of the keys, and no longer than `timeout`. It is not counted
+     * against `attempts`: those are for the reads that a token asks for, and it is the application that asks here.
+     * A request that is under way when this is called answers this call too.
+     *
+     * It raises why the document could not be read. The keys that were known stay in use then, and a token asks again as
+     * it would have.
+     */
+    context(raise: Raise<JwtProblem.KeysUnavailable>)
+    suspend fun read() {
+        val current = state
+        val answer = mutex.withLock {
+            if (state === current) state = current.asked(clock.now(), current.left, current.since)
+            state
+        }
+        answer.failure?.let { raise.raise(JwtProblem.KeysUnavailable(it)) }
+    }
+
+    /**
+     * [read] for where keys that cannot be read end the program anyway, such as the start of a server:
+     * it throws an [IllegalStateException] that says why.
+     */
+    suspend fun readOrThrow(): Unit = recover({ read() }) { throw IllegalStateException("The keys cannot be read: ${it.reason}") }
 
     context(raise: Raise<JwtProblem>)
     override suspend fun find(kid: String?): List<Key> {

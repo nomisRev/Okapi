@@ -1,6 +1,7 @@
 package io.github.nomisrev.jwt
 
 import arrow.core.Either
+import arrow.core.raise.either
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -176,6 +177,64 @@ class JwksTest {
     }
 
     @Test
+    fun `the keys are read when the application asks and not only when a token does`() = runTest {
+        val first = SigningKey.generate(Algorithm.ES256, kid = "k1")
+        val second = SigningKey.generate(Algorithm.ES256, kid = "k2")
+        var document = jwkSet(first).toString()
+        var down = false
+        var requests = 0
+        val keys = Jwks(attempts = 1, clock = clock) { requests++; if (down) error("connection refused") else document }
+        val verifier = Jwt.verifier<Joe>(keys, clock = clock)
+        suspend fun read(): Either<JwtProblem.KeysUnavailable, Unit> = either { keys.read() }
+
+        // Before a token arrives: the first one does not wait for the issuer.
+        assertEquals(Either.Right(Unit), read())
+        assertEquals(1, requests)
+        assertEquals(Either.Right(joe), verifier.read(Jwt.sign(joe, first)))
+        assertEquals(1, requests)
+
+        // Every call is a request, whatever the age of the keys: a key that was rotated in is there before its first token.
+        document = jwkSet(first, second).toString()
+        assertEquals(Either.Right(Unit), read())
+        assertEquals(2, requests)
+        assertEquals(Either.Right(joe), verifier.read(Jwt.sign(joe, second)))
+        assertEquals(2, requests)
+
+        // A read that fails says why, and the keys that were known stay in use.
+        down = true
+        assertEquals(Either.Left(JwtProblem.KeysUnavailable("connection refused")), read())
+        assertEquals("The keys cannot be read: connection refused", assertFailsWith<IllegalStateException> { keys.readOrThrow() }.message)
+        assertEquals(4, requests)
+        assertEquals(Either.Right(joe), verifier.read(Jwt.sign(joe, first)))
+        assertEquals(4, requests)
+
+        // None of these was one of the attempts: the one that there is still goes to a token with a `kid` that is not known.
+        down = false
+        keys.readOrThrow()
+        val madeUp = Jwt.sign(joe, SigningKey.generate(Algorithm.ES256, kid = "made-up"))
+        repeat(3) { assertEquals(Either.Left(JwtProblem.UnknownKey("made-up")), verifier.read(madeUp)) }
+        assertEquals(6, requests)
+        // And with no attempt left, the application still reads.
+        keys.readOrThrow()
+        assertEquals(7, requests)
+    }
+
+    @Test
+    fun `a read of the application and a token at the same time are one request`() = runTest {
+        val key = SigningKey.generate(Algorithm.ES256, kid = "k1")
+        val arrives = CompletableDeferred<String>()
+        var requests = 0
+        val keys = Jwks(clock = clock) { requests++; arrives.await() }
+        val verifier = Jwt.verifier<Joe>(keys, clock = clock)
+        val token = async { verifier.read(Jwt.sign(joe, key)) }
+        val reads = List(2) { async { either<JwtProblem.KeysUnavailable, Unit> { keys.read() } } }
+        launch { arrives.complete(jwkSet(key).toString()) }
+        assertEquals(Either.Right(joe), token.await())
+        assertEquals(List(2) { Either.Right(Unit) }, reads.awaitAll())
+        assertEquals(1, requests)
+    }
+
+    @Test
     fun `callers that need the document at the same time wait for one request`() = runTest {
         val key = SigningKey.generate(Algorithm.ES256, kid = "k1")
         val token = Jwt.sign(joe, key)
@@ -224,6 +283,14 @@ class JwksTest {
         assertTrue(first.isActive)
         gate.complete(Unit)
         assertEquals(Either.Right(joe), first.await())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a read of the application gives up after the timeout too`() = runTest {
+        val keys = Jwks(clock = clock) { awaitCancellation() }
+        assertEquals(Either.Left(JwtProblem.KeysUnavailable("The document did not arrive within 10s.")), either<JwtProblem.KeysUnavailable, Unit> { keys.read() })
+        assertEquals(10_000L, currentTime)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

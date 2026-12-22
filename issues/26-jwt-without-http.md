@@ -315,6 +315,20 @@ before this day:
 Gone with the revert: a way to read the keys at the start, and a start that fails while the issuer is down. `JwkProvider` has
 neither.
 
+Back since, as a call next to the lazy read and not as the constructor. Simon: "Actually, a suspend read sounds like a good idea.
+Flexible."
+
+```kotlin
+val keys = Jwks(issuer)
+keys.read()          // raises JwtProblem.KeysUnavailable; keys.readOrThrow() throws an IllegalStateException
+```
+
+Before a server takes its first request, its first tokens do not wait for the issuer, and the application chooses whether a start
+without keys is a start. In a coroutine of the application, `while (true) { delay(30.minutes); keys.read() }`, no token ever finds
+the keys old, which is the refresh in the background that the review missed (6), in a scope that is the application's. Each call
+is a request, whatever the age of the keys. It is not one of the `attempts`, which are for what a token asks for. A request that
+is under way when it is called answers it too. The names `read` and `readOrThrow` are mine, and so are these three rules.
+
 ### What a later read does to the callers of that moment
 
 Every read happens in a request, since no coroutine of ours runs between requests:
@@ -344,7 +358,7 @@ token or a token of another algorithm accepted. Its findings that were not run b
 | 3 | Before the first document, every token is a request to the issuer. Of the libraries read only `jwtk` does that; `jwt-authorizer` waits 10 seconds after a failure | Is what the test says | **Repaired**: the bucket. Simon: "Bucket is good" |
 | 4 | A set whose key has no `kid` is read again every `retry` for tokens that name one, though they verify | Yes: 4 requests for 4 tokens, 2 minutes apart | **Repaired**: where no key has a `kid`, the `kid` of a token is no reason to read again. A set that has keys of both kinds still reads again for a `kid` that is new. The choice between the two is mine |
 | 5 | With keys known, a read that fails is not said to anyone, and a token of a key that was rotated in is `UnknownKey` for `retry` | Read | **Repaired** with 3: such a token reads at once, and is `KeysUnavailable` when that read failed |
-| 6 | One caller for each refresh waits for the issuer although its key is known | Is what the test says | In issue 8; the libraries that do not wait refresh in the background |
+| 6 | One caller for each refresh waits for the issuer although its key is known | Is what the test says | In issue 8; the libraries that do not wait refresh in the background. An application that wants that calls `keys.read()` in a coroutine of its own, more often than `refresh` |
 | 7 | `Jwks(issuer)` wants 200, a JSON media type when one is said, 256 kB at most, and follows no redirect. Rust and Go do not look at the media type; `joken_jwks` wants the same two | Not run | Left, and said in the documentation of `Jwks(issuer)`: an endpoint of this library reads the media types that it declares, and `http` has no body that reads any. An issuer that serves the document as something else is read with `Jwks { }`. Redirects are the engines' |
 | 9 | One RSA key verifies two algorithms when `rsa` has two | | **Repaired**: `rsa: Algorithm = Algorithm.RS256`, one algorithm, as RFC 8725, 3.1 has it. The change of the parameter is mine to review |
 | 10 | An `oct` key in a set that was fetched is believed | Not run | Left: no standard has a verifier drop it, and of the libraries the `jwkset` that `keyfunc` pins keeps it too. `Jwks { }` is also for keys of one's own, where a secret is at home |
@@ -364,8 +378,8 @@ Corrected by the review in what this issue and issue 8 said: `jsonwebtoken` does
 
 ### Still open
 
-1. What a Worker gets in the place of the lock ([issue 22](22-http-cloudflare.md), open question 4). And whether a server gets a
-   way to read the keys at its start again, as a call of its own next to the lazy read and not as the constructor.
+1. What a Worker gets in the place of the lock ([issue 22](22-http-cloudflare.md), open question 4). Parked by Simon on
+   2026-12-22: "Let's park worker key set".
 2. Which of the additions are wanted, now that the targets are there: a key as PEM (`Key.pem(Algorithm.RS256, text)`), reading a
    token without verifying it, and the thumbprint of a key (RFC 7638). The names are mine.
 3. `Jwks(issuer)` hands the document on as text, so it is parsed twice for each read. The other way is a public constructor of
