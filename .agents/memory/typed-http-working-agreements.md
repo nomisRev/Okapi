@@ -11,6 +11,7 @@ metadata:
 - **The repo is in git since 2026-12-20, with no remote**: "Initialise it, and commit as you see fit". My reading: commit finished, tested work in small commits without asking each time, and never push.
 - **Tests live with the type they test**, named as behaviours: "maybe put the relevant tests in Part test themselves". Keep commas out of test names, because Kotlin/Native refuses them.
 - **Upstream findings stay local**: "please create small reproducers with an issue description separately in a subfolder. I need to manually review it". They go in `upstream-issues/<library>/<n>-<finding>/` with an `ISSUE.md`. Nothing gets filed.
+  - **Never file an issue in his name** (2026-12-22, on the OkHttp 304 note): "don't file the issue. Never file an issue in my name". No issue, comment, PR or report on another project's tracker, also when a finding is certain: I write it down here, and he decides.
 
-**Why:** his words, 2026-12-19 and 2026-12-20.
+**Why:** his words, 2026-12-19, 2026-12-20 and 2026-12-22.
 **How to apply:** before an edit, a commit, or anything that leaves the machine.
