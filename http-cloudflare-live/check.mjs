@@ -100,7 +100,7 @@ await serve('http-cloudflare-live', async (request, url) => {
   assert.equal(await request('/locked/1'), notes[1].text)
   console.log('Cancelling a stream released its mutex')
   await request('/file', 404)
-  for (const size of [0, 27, 10 * 1024 * 1024 + 17]) {
+  for (const size of [0, 27, 5 * 1024 * 1024, 10 * 1024 * 1024 + 17]) {
     const bytes = Buffer.allocUnsafe(size)
     for (let i = 0; i < size; i++) bytes[i] = (i * 13 + (i >>> 18)) & 255
     const response = await fetch(url + '/file', {

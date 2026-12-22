@@ -88,8 +88,9 @@ for a complete app. Declare `D1Database`, `R2Bucket` and `Queue` beside the othe
   Long in the safe JavaScript integer range. Read SQLite booleans as Int. Select large integers as
   text when exact digits matter. There is no binary column mapping yet.
 - [R2](https://developers.cloudflare.com/r2/objects/upload-objects/) accepts
-  `bucket.put(key, Content(chunks))` without a length. The implementation buffers one 5 MiB part
-  plus the current chunk, waits for each upload, and attempts to abort if collection fails.
+  `bucket.put(key, Content(chunks))` without a length. The buffer grows with the stream up to 5 MiB, in addition
+  to the current chunk. If cancelled while opening a multipart upload, the adapter waits for the
+  handle so it can abort the upload.
   Small objects need one put. Read `bucket.get(key)?.content?.chunks` in the same invocation, or
   `bucket.delete(key)` to remove it. A stored object also has `size` and a quoted HTTP `etag`.
 - [Queues](https://developers.cloudflare.com/queues/configuration/batching-retries/) use text messages.

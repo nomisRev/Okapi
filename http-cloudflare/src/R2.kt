@@ -8,6 +8,8 @@ import http.fetch.toUint8Array
 import kotlin.js.Promise
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.await
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 external interface R2Bucket : JsAny
@@ -62,6 +64,7 @@ private const val PART = 5 * 1024 * 1024
 
 private suspend fun R2Bucket.upload(key: String, content: Content.Stream) {
     val length = content.length
+    val limit = minOf(length ?: PART.toLong(), PART.toLong()).toInt()
     var total = 0L
     var used = 0
     var upload: Multipart? = null
@@ -71,7 +74,12 @@ private suspend fun R2Bucket.upload(key: String, content: Content.Stream) {
     var capacity = 0
 
     suspend fun flush() {
-        val session = upload ?: start(this, key).await<Multipart>().also { upload = it }
+        currentCoroutineContext().ensureActive()
+        // Cancelling await cannot cancel the JS operation. Keep its handle for abort.
+        val session = upload ?: withContext(NonCancellable) {
+            start(this@upload, key).await<Multipart>().also { upload = it }
+        }
+        currentCoroutineContext().ensureActive()
         val part = session.uploadPart(parts.length + 1, prefix(data, used)).await<JsAny>()
         append(parts, part)
         used = 0
@@ -89,16 +97,16 @@ private suspend fun R2Bucket.upload(key: String, content: Content.Stream) {
                 used = chunk.size
                 return@collect
             }
-            if (capacity < PART) {
-                val expanded = buffer(PART)
-                copy(data, 0, used, expanded, 0)
-                data = expanded
-                capacity = PART
-            }
             var from = 0
             while (from < chunk.size) {
                 if (used == PART) flush()
                 val count = minOf(PART - used, chunk.size - from)
+                if (used + count > capacity) {
+                    capacity = minOf(limit, maxOf(used + count, capacity * 2))
+                    val expanded = buffer(capacity)
+                    copy(data, 0, used, expanded, 0)
+                    data = expanded
+                }
                 copy(bytes, from, from + count, data, used)
                 used += count
                 from += count
