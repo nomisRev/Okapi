@@ -1,6 +1,7 @@
 # 42. Properties, fuzzing and mutation testing of the text of URLs
 
-**Status (2026-12-22): open.** Step 2 and layer 5 of [issue 41](41-text-of-urls-test-plan.md), and Jazzer. Step 1, the tables
+**Status (2026-12-22): step 1 built.** [`Gen.kt`](../http/test/Gen.kt) and laws 1, 2, 3 and 5 in
+[`LawsTest`](../http/test/LawsTest.kt), on every platform. Step 2 and layer 5 of [issue 41](41-text-of-urls-test-plan.md), and Jazzer. Step 1, the tables
 of web-platform-tests and the RFCs, is built (`WptTest`, `RfcTextTest`).
 
 The tables check the inputs that someone thought of. This issue is about the inputs no one thought of: laws that hold for every
@@ -20,12 +21,13 @@ fun <A> forAll(gen: Gen<A>, runs: Int = 1_000, seed: Long = Random.nextLong(), l
 - Strings from alphabets that matter: the troublemakers (`% / ? # [ ] : @ + . \` space, DEL, NUL, `é`, `😀`, U+FFFD,
   U+FEFF), unreserved characters, any Unicode scalar value, and the escapes `%XX`, `%X`, `%`.
 - A seed that fails is kept as a fixed case, so that every run checks it again.
-- `runs` is small on Wasm and macOS, where a run is slower, and larger on the JVM.
+- `runs` is 500 on every platform, which takes a few seconds; Jazzer is for the long runs.
 
 ## 2. Laws
 
 1. `requestOrNull(m, r.target()) == r` for any segments and query pairs of scalar values.
-2. `target()` refuses a lone surrogate, which UTF-8 cannot carry, rather than writing `?`.
+2. `target()` writes a lone surrogate as U+FFFD, as WHATWG URL does. The law found that the JVM wrote `?` and Wasm and
+   macOS U+FFFD; `escaped` now replaces it itself (a choice: refusing it is the other way, and is not what WHATWG does).
 3. `escaped` writes only unreserved characters and `%XX` in capitals; decoding it gives the text back.
 4. Never a throw: `requestOrNull`, `originOrNull`, `Origin.authority`, `MediaType.parseOrNull`, `members`, `preferred`, the
    reading of `Authorization` answer or give `null` for any string.
@@ -61,7 +63,8 @@ the tests; a change that no test notices is a test that is missing.
 
 ## Order
 
-1. The generator, and laws 1 to 3 and 5, which cover targets and origins.
+1. ~~The generator, and laws 1 to 3 and 5, which cover targets and origins.~~ Done; 500 inputs a law and run. A mutation
+   that leaves `%` unescaped fails laws 1 and 3.
 2. Laws 4, 6, 7 and 8.
 3. Jazzer on laws 1, 3 and 4.
 4. PIT, and tests for what survives.

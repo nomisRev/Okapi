@@ -73,15 +73,44 @@ fun framing(name: String): Boolean = FRAMING.any { Headers.sameName(it, name) }
 
 private const val HEX = "0123456789ABCDEF"
 
-/** A letter, a digit and `-._~` are written as they are, and every other byte of the UTF-8 as `%XX` (RFC 3986). */
+/**
+ * A letter, a digit and `-._~` are written as they are, and every other byte of the UTF-8 as `%XX` (RFC 3986, 2.1 and 2.5).
+ * A lone surrogate, which UTF-8 cannot carry, is written as U+FFFD, as WHATWG URL does (it reads a scalar value string):
+ * the JVM would write `?` and the other platforms U+FFFD.
+ */
 internal fun StringBuilder.escaped(text: String): StringBuilder {
-    for (byte in text.encodeToByteArray()) {
+    for (byte in scalars(text).encodeToByteArray()) {
         val code = byte.toInt() and 0xFF
         val char = code.toChar()
         if (char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' || char == '-' || char == '.' || char == '_' || char == '~') append(char)
         else append('%').append(HEX[code shr 4]).append(HEX[code and 0xF])
     }
     return this
+}
+
+/** [text] with each lone surrogate as U+FFFD. */
+private fun scalars(text: String): String {
+    var index = 0
+    while (index < text.length) {
+        val char = text[index]
+        if (char.isHighSurrogate() && index + 1 < text.length && text[index + 1].isLowSurrogate()) index += 2
+        else if (char.isSurrogate()) break
+        else index++
+    }
+    if (index == text.length) return text
+    return buildString(text.length) {
+        var at = 0
+        while (at < text.length) {
+            val char = text[at]
+            if (char.isHighSurrogate() && at + 1 < text.length && text[at + 1].isLowSurrogate()) {
+                append(char).append(text[at + 1])
+                at += 2
+            } else {
+                append(if (char.isSurrogate()) '\uFFFD' else char)
+                at++
+            }
+        }
+    }
 }
 
 private fun hex(char: Char): Int = when (char) {
