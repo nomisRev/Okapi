@@ -24,3 +24,4 @@ metadata:
 **Why:** in the session of 2026-12-18 to 2026-12-20, almost all of the waste was context: 22 auto-compactions, about 2.2M characters of `cat`/`sed`/`grep` output, whole-file rewrites, and 33 digs through jars. Build time was not the problem.
 
 **How to apply:** start in `~/Developer/typed-http`, work on one topic per session, and follow `AGENTS.md`.
+- `build/test.log` is shared: another session's `./kotlin test >build/test.log` overwrites it while yours runs (2026-12-22, a status 1 that could not be read). Write the log of a full run to the scratchpad.

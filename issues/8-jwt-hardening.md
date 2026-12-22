@@ -108,7 +108,7 @@ to a cache of tokens keyed by their text. Low priority. A probe on each platform
 
 ### Others than auth0 (read 2026-12-20)
 
-No library refuses a token without `exp` by default. golang-jwt v5 has `WithExpirationRequired()`. go-jose v4, lestrrat-go/jwx v3
+No library of this table refuses a token without `exp` by default. Rust's `jsonwebtoken` does: its `Validation` starts with `exp` in `required_spec_claims` (12.0.0, `src/validation.rs`; found by the review of issue 26). golang-jwt v5 has `WithExpirationRequired()`. go-jose v4, lestrrat-go/jwx v3
 and jwt-scala have no way to require one. http4s has no JWT of its own, and its documentation names no library for it.
 
 | | golang-jwt v5 | go-jose v4 | jwx v3 | jwt-scala |
