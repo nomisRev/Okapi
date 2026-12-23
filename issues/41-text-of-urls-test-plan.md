@@ -139,7 +139,10 @@ Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a
    Layer 3: `http/test@jvm/OthersTest.kt`, OkHttp and Netty's QueryStringDecoder on 20,000 generated targets, and OkHttp on
    20,000 spellings of origins, each disagreement one of eight named differences. `java.net.URI` was left out: it follows
    RFC 2396 and refuses most of what a browser sends. WHATWG `URL`, on Wasm, is the oracle of `WptTest` already.
-5. One place for each duplicated job, under the tests of 1 to 4.
+5. ~~One place for each duplicated job, under the tests of 1 to 4.~~ Done 2026-12-23: Node's absolute form is read by
+   `requestOrNull`, comma lists and the parameters of `Accept` by `members`, IPv6 brackets by `bracketed`, and the headers of the
+   framing by `framing` in both JVM clients (the JDK's client sent a caller's `Keep-Alive`). The form codec of
+   `experiments/forms` is left to the work on forms.
 6. Layer 5, and tests for what survives.
 
 ## Decided (Simon, 2026-12-22)

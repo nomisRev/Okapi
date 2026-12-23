@@ -3,6 +3,7 @@ package http.okhttp
 import java.util.concurrent.atomic.AtomicBoolean
 import arrow.fx.coroutines.ResourceScope
 import http.LengthMismatch
+import http.framing
 import http.StreamConsumed
 import http.ConnectionFailed
 import http.Content
@@ -109,7 +110,7 @@ fun okHttpClient(
         val to = message.origin ?: default
         requireNotNull(to) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or okHttpClient(\"https://…\")." }
         val builder = Request.Builder().url("$to${message.target()}")
-        message.headers.forEach { name, value -> if (name.lowercase() !in FRAMING) builder.addHeader(name, value) }
+        message.headers.forEach { name, value -> if (!framing(name)) builder.addHeader(name, value) }
         // What the stream of the request threw: the call fails with it, and not with OkHttp's IOException around it.
         var broken: Throwable? = null
         var stream: Streamed? = null
@@ -288,5 +289,3 @@ private class Streamed(private val content: Content.Stream, private val duplex: 
     }
 }
 
-/** The headers of the framing, which are the engine's (H1 in docs/engines.md). */
-private val FRAMING = setOf("connection", "content-length", "host", "keep-alive", "transfer-encoding")

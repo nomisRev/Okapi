@@ -50,24 +50,10 @@ private fun listen(http: JsAny, h2: Boolean, handler: (JsAny, String?, Int, Stri
                 req.on('data', (chunk) => { dropped += chunk.length; if (dropped > 1048576) req.destroy(); });
                 req.resume();
             };
-            // Node hands on the target as it came. The absolute form is accepted, and it is the URL of the request, its scheme
-            // and its host over those of the connection and of `Host` (RFC 9112, 3.2.2 and 3.3). The asterisk of `OPTIONS *`
-            // (RFC 9112, 3.2.4), and any other target that is not a path, is not a request for the handler (S13).
-            let target = req.url;
-            let authority = null;
-            let scheme = null;
-            if (!target.startsWith('/')) {
-                const absolute = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?]*)(.*)$/.exec(target);
-                if (absolute === null) {
-                    res.statusCode = 400;
-                    if (!v2) res.setHeader('Connection', 'close');
-                    res.end();
-                    return;
-                }
-                scheme = absolute[1];
-                authority = absolute[2];
-                target = absolute[3].startsWith('/') ? absolute[3] : '/' + absolute[3];
-            }
+            // Node hands on the target as it came, and `requestOrNull` reads it, as on Netty: the absolute form, whose scheme and
+            // host are the request's over those of the connection and of `Host` (RFC 9112, 3.2.2 and 3.3), or a path. The asterisk
+            // of `OPTIONS *` (RFC 9112, 3.2.4), and any other target, is not a request for the handler (S13): `Request` or the reader refuses it.
+            const target = req.url;
             try {
                 const headers = [];
                 // The pseudo-headers of HTTP/2 are not fields of the request (RFC 9113, 8.3).
@@ -85,15 +71,14 @@ private fun listen(http: JsAny, h2: Boolean, handler: (JsAny, String?, Int, Stri
                     pull() { if (!dropping) req.resume(); },
                     cancel() { drop(); },
                 }, { highWaterMark: 0 });
-                const named = authority ?? (v2 ? req.authority : undefined);
-                const request = new Request('http://' + (named ?? req.headers.host ?? 'localhost') + target, { method: req.method, headers, signal: controller.signal, body, duplex: 'half' });
-                // The URL of a `Request` is WHATWG's: it drops dot segments and a fragment, and makes a backslash a `/`. The target is read
-                // as it came, as on Netty (issue 41, layer 4).
+                const named = v2 ? req.authority : undefined;
+                const request = new Request(target.startsWith('/') ? 'http://' + (named ?? req.headers.host ?? 'localhost') + target : target, { method: req.method, headers, signal: controller.signal, body, duplex: 'half' });
+                // The URL of a `Request` is WHATWG's: it drops dot segments and a fragment, and makes a backslash a `/` (issue 41, layer 4).
                 request.typedHttpTarget = target;
                 // Node answers a request of HTTP/1.1 that names no host by itself. One that names two, it lets in with the first.
                 const hosts = headers.filter(([name]) => name.toLowerCase() === 'host');
                 if (hosts.length > 1) throw new TypeError('The request names more than one host');
-                const response = await handler(request, req.socket.remoteAddress ?? null, req.socket.remotePort ?? 0, named ?? (hosts.length === 1 ? hosts[0][1] : null), scheme);
+                const response = await handler(request, req.socket.remoteAddress ?? null, req.socket.remotePort ?? 0, named ?? (hosts.length === 1 ? hosts[0][1] : null), null);
                 res.statusCode = response.status;
                 for (const [name, value] of response.headers) res.appendHeader(name, value);
                 // A response that is written while the server stops says so, and Node closes its connection after it (S2).

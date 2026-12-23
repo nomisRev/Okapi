@@ -122,10 +122,13 @@ data class Origin(val scheme: Scheme, val host: String, val port: Port = scheme.
 
     /** The host, and the port when it is not the one of the scheme: `api.example.com`, `localhost:8080`, `[::1]:8080`. It is what `Host` says. */
     val authority: String
-        get() = (if (':' in host) "[$host]" else host) + (if (port == scheme.defaultPort) "" else ":$port")
+        get() = bracketed(host) + (if (port == scheme.defaultPort) "" else ":$port")
 
     override fun toString(): String = "$scheme://$authority"
 }
+
+/** [host] as an authority holds it: an IPv6 address in brackets (RFC 3986, 3.2.2), so that its colons are not the one of a port. */
+internal fun bracketed(host: String): String = if (':' in host) "[$host]" else host
 
 // A host is read as WHATWG URL reads the host of an http or https URL (URL Standard, 3.5), and kept as it writes one, so that
 // two spellings of one host are one origin: a browser writes `Origin` that way. `[0:0:0:0:0:0:0:1]` is `[::1]` (RFC 5952, 4),

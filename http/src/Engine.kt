@@ -47,7 +47,7 @@ class Certificate(val chain: String, val privateKey: String) {
 class Connection(val address: String, val port: Port) : AbstractCoroutineContextElement(Connection) {
     companion object Key : CoroutineContext.Key<Connection>
 
-    override fun toString(): String = "Connection(${if (':' in address) "[$address]" else address}:$port)"
+    override fun toString(): String = "Connection(${bracketed(address)}:$port)"
 }
 
 /**
