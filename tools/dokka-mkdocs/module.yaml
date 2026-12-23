@@ -3,8 +3,12 @@
 # tools/dokka-mkdocs-site puts the modules together into the site.
 product: jvm/amper-plugin
 
+pluginInfo:
+  settingsClass: dokka.mkdocs.DokkaSettings
+
 dependencies:
   - $kotlin.serialization.json
+  - org.yaml:snakeyaml:2.5
 
 settings:
   kotlin:

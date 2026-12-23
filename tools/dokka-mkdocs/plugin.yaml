@@ -4,6 +4,8 @@ tasks:
       moduleName: ${module.name}
       # The flags the module is compiled with: Dokka turns on the language features among them.
       compilerArguments: ${module.settings.kotlin.freeCompilerArgs}
+      settings: ${pluginSettings}
+      moduleFile: ${module.rootDir}/module.yaml
       classpath: ${module.compileClasspath}
       sources: ${module.kotlinJavaSources}
       dokka:

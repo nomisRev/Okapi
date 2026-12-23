@@ -16,7 +16,8 @@ internal data class DokkaConfiguration(
     val sourceSets: List<SourceSet> = [],
     val modules: List<Module> = [],
     val delayTemplateSubstitution: Boolean = false,
-    val offlineMode: Boolean = true,
+    // Online, to read the `package-list` of the libraries it links to.
+    val offlineMode: Boolean = false,
     val failOnWarning: Boolean = false,
 )
 
@@ -26,9 +27,26 @@ internal data class SourceSet(
     val displayName: String,
     val classpath: List<String>,
     val sourceRoots: List<String>,
-    val analysisPlatform: String = "jvm",
+    val analysisPlatform: String,
+    val dependentSourceSets: List<SourceSetId> = [],
+    val externalDocumentationLinks: List<ExternalLink> = [],
+    val perPackageOptions: List<PackageOptions> = [],
     val jdkVersion: Int = 21,
     val skipEmptyPackages: Boolean = true,
+)
+
+/** The documentation of a library, whose `package-list` says which packages are documented there. */
+@Serializable
+internal data class ExternalLink(val url: String, val packageListUrl: String)
+
+@Serializable
+internal data class PackageOptions(
+    val matchingRegex: String,
+    val suppress: Boolean,
+    val documentedVisibilities: List<String> = ["PUBLIC"],
+    val reportUndocumented: Boolean = false,
+    val skipDeprecated: Boolean = false,
+    val includeNonPublic: Boolean = false,
 )
 
 @Serializable
