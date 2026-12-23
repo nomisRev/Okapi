@@ -134,6 +134,14 @@ class OAuthClientTest {
         for (url in listOf("https://id.example.com/token", "HTTPS://id.example.com/token", "http://localhost:8080/token", "http://127.0.0.1/token", "http://[::1]:9/token")) {
             OAuthClient(http, client, tokenUrl = url, authorizationUrl = url)
         }
+        // A host that is said by name is one more, and no other: not a host that begins with it, nor one that has it as a user.
+        for (url in listOf("http://keycloak:8080/realms/dev/token", "http://KeyCloak/token", "http://id.test/token")) {
+            OAuthClient(http, client, tokenUrl = url, authorizationUrl = url, plainHttp = ["keycloak", "ID.test"])
+        }
+        for (url in listOf("http://keycloak.evil.example.com/token", "http://keycloak@evil.example.com/token", "http://evil.example.com/keycloak", "http://id.example.com/token")) {
+            assertFailsWith<IllegalArgumentException>(url) { OAuthClient(http, client, tokenUrl = url, plainHttp = ["keycloak"]) }
+        }
+        for (host in listOf("http://keycloak", "keycloak:8080", "keycloak/realms", "")) assertFailsWith<IllegalArgumentException>(host) { PlainHttpHosts.of(host) }
     }
 
     @Test

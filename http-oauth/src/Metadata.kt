@@ -11,6 +11,7 @@ import http.UnexpectedStatus
 import http.client
 import http.ok
 import http.requestOrNull
+import kotlin.jvm.JvmInline
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -46,8 +47,8 @@ private const val DOCUMENT_LIMIT = 256L * 1024
  * A document that names another issuer than the one that was asked is refused: it could send the client anywhere (RFC 8414, 3.3).
  */
 context(raise: Raise<OAuthProblem>)
-suspend fun issuerMetadata(http: HttpClient, issuer: String): IssuerMetadata {
-    requireIssuer(issuer)
+suspend fun issuerMetadata(http: HttpClient, issuer: String, plainHttp: PlainHttpHosts = []): IssuerMetadata {
+    requireIssuer(issuer, plainHttp)
     val asked = issuer.removeSuffix("/")
     val mark = asked.indexOf('/', asked.indexOf("://") + 3)
     val host = if (mark < 0) asked else asked.substring(0, mark)
@@ -73,21 +74,50 @@ suspend fun issuerMetadata(http: HttpClient, issuer: String): IssuerMetadata {
     error("unreachable: the last place answers or raises")
 }
 
+/**
+ * The hosts that an issuer and its endpoints may be on without TLS: `plainHttp = ["keycloak"]`, for the issuer of a developer
+ * or of a test that is reached by a name, as in a compose file. This machine, `localhost`, `127.0.0.1` and `[::1]`, is always one.
+ *
+ * Every other URL is of `https` (RFC 8414, 2; RFC 6749, 3.1 and 3.2), because the secret of the client, the codes and the tokens go there.
+ * It is a list of hosts, and no switch, so that it cannot cover the issuer of production: that one is not in it.
+ * A host is a name or an address as the URL has it, without a port.
+ */
+@JvmInline
+value class PlainHttpHosts private constructor(private val hosts: Set<String>) {
+    operator fun contains(host: String): Boolean = host.lowercase().let { it in LOOPBACK || it in hosts }
+
+    override fun toString(): String = "PlainHttpHosts(${hosts.joinToString()})"
+
+    companion {
+        /** For a literal: `plainHttp = ["keycloak", "id.test"]`. */
+        operator fun of(vararg hosts: String): PlainHttpHosts {
+            require(hosts.all { host -> host.isNotEmpty() && host.none { it in ":/?#@ " } }) { "A host is a name or an address without a scheme, a port or a path: ${hosts.toList()}." }
+            return PlainHttpHosts(hosts.mapTo(LinkedHashSet()) { it.lowercase() })
+        }
+    }
+}
+
+private val LOOPBACK = setOf("localhost", "127.0.0.1", "[::1]")
+
 /** An issuer is a URL of https without a query or a fragment (RFC 8414, 2). */
-internal fun requireIssuer(issuer: String) {
+internal fun requireIssuer(issuer: String, plainHttp: PlainHttpHosts) {
     require('?' !in issuer) { "An issuer has no query (RFC 8414, 2), and this is `$issuer`." }
-    unsafe(issuer)?.let { throw IllegalArgumentException("The issuer $it") }
+    unsafe(issuer, plainHttp)?.let { throw IllegalArgumentException("The issuer $it") }
 }
 
 /**
  * Why [url] is no place to send a credential to, or `null` when it is one: a whole URL of https, without a fragment (RFC 6749, 3.1 and 3.2; RFC 8414, 2).
- * `http` is taken of this machine only, `localhost`, `127.0.0.1` and `[::1]`, which is where a test and a developer have an issuer.
+ * `http` is taken of the hosts of [plainHttp] only.
  */
-internal fun unsafe(url: String): String? {
+internal fun unsafe(url: String, plainHttp: PlainHttpHosts): String? {
     val lower = url.lowercase()
-    val loopback = listOf("http://localhost", "http://127.0.0.1", "http://[::1]").any { lower.startsWith(it) && (lower.length == it.length || lower[it.length] in ":/?") }
+    // The host of `http://host:port/path`: to the first of what ends it. One in brackets is an address of IPv6, with its colons.
+    val plain = lower.startsWith("http://") && lower.substring(7).let { rest ->
+        val end = if (rest.startsWith('[')) rest.indexOf(']') + 1 else rest.indexOfFirst { it in ":/?#" }.let { if (it < 0) rest.length else it }
+        end > 0 && (end == rest.length || rest[end] in ":/?#") && '@' !in rest.substring(0, end) && rest.substring(0, end) in plainHttp
+    }
     return when {
-        !lower.startsWith("https://") && !loopback -> "is a URL of https, or of http on this machine, and this is `$url`."
+        !lower.startsWith("https://") && !plain -> "is a URL of https, and of http only on this machine or a host of plainHttp, and this is `$url`."
         '#' in url -> "has no fragment, and this is `$url`."
         requestOrNull(Method.GET, url) == null -> "is a URL, and this is `$url`."
         else -> null

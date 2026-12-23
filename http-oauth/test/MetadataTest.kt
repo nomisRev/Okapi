@@ -120,9 +120,9 @@ class MetadataTest {
         val http = HttpClient { Response(Status.NotFound) }
         val cases = listOf(
             IssuerMetadata("https://id.example.com", tokenEndpoint = "/token") to "The token_endpoint of https://id.example.com is no whole URL: `/token`.",
-            IssuerMetadata("https://id.example.com", tokenEndpoint = "http://evil.example.net/token") to "The token_endpoint of https://id.example.com is a URL of https, or of http on this machine, and this is `http://evil.example.net/token`.",
-            IssuerMetadata("https://id.example.com", tokenEndpoint = "ftp://id.example.com/token") to "The token_endpoint of https://id.example.com is a URL of https, or of http on this machine, and this is `ftp://id.example.com/token`.",
-            IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t", authorizationEndpoint = "javascript:alert(1)") to "The authorization_endpoint of https://id.example.com is a URL of https, or of http on this machine, and this is `javascript:alert(1)`.",
+            IssuerMetadata("https://id.example.com", tokenEndpoint = "http://evil.example.net/token") to "The token_endpoint of https://id.example.com is a URL of https, and of http only on this machine or a host of plainHttp, and this is `http://evil.example.net/token`.",
+            IssuerMetadata("https://id.example.com", tokenEndpoint = "ftp://id.example.com/token") to "The token_endpoint of https://id.example.com is a URL of https, and of http only on this machine or a host of plainHttp, and this is `ftp://id.example.com/token`.",
+            IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t", authorizationEndpoint = "javascript:alert(1)") to "The authorization_endpoint of https://id.example.com is a URL of https, and of http only on this machine or a host of plainHttp, and this is `javascript:alert(1)`.",
             IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t", authorizationEndpoint = "https://id.example.com/a#x") to "The authorization_endpoint of https://id.example.com has no fragment, and this is `https://id.example.com/a#x`.",
         )
         for ((metadata, said) in cases) assertEquals(Either.Left(BadResponse(said)), attempt { OAuthClient(http, basic, metadata) }.map { })

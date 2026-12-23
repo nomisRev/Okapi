@@ -125,6 +125,7 @@ class OAuthClient private constructor(
     private val http: HttpClient,
     private val client: ClientAuthentication,
     val issuer: String?,
+    private val plainHttp: PlainHttpHosts,
 ) {
     /** The client of endpoints that are said: no metadata is read. */
     constructor(
@@ -134,14 +135,16 @@ class OAuthClient private constructor(
         authorizationUrl: String? = null,
         issuer: String? = null,
         issuerInRedirect: Boolean = false,
-    ) : this(said(http, client, tokenUrl, authorizationUrl, issuer, issuerInRedirect), http, client, issuer)
+        plainHttp: PlainHttpHosts = [],
+    ) : this(said(http, client, tokenUrl, authorizationUrl, issuer, issuerInRedirect, plainHttp), http, client, issuer, plainHttp)
 
     /**
      * The client of [issuer], with the endpoints that its metadata says: see [issuerMetadata]. Nothing is asked here: the metadata
      * is read by the first call that needs it, and once. A read that fails is raised to that call, and the next one reads again,
      * so an application starts while its issuer is away. [discover] reads it now.
      */
-    constructor(http: HttpClient, issuer: String, client: ClientAuthentication) : this(null, http, client, issuer.also(::requireIssuer))
+    constructor(http: HttpClient, issuer: String, client: ClientAuthentication, plainHttp: PlainHttpHosts = []) :
+        this(null, http, client, issuer.also { requireIssuer(it, plainHttp) }, plainHttp)
 
     @Volatile
     private var known: Endpoints? = known
@@ -149,7 +152,7 @@ class OAuthClient private constructor(
 
     context(raise: Raise<OAuthProblem>)
     private suspend fun endpoints(): Endpoints =
-        known ?: reading.withLock { known ?: read(http, client, issuerMetadata(http, issuer!!)).also { known = it } }
+        known ?: reading.withLock { known ?: read(http, client, issuerMetadata(http, issuer!!, plainHttp), plainHttp).also { known = it } }
 
     /**
      * Reads the metadata of the issuer now, when it was not read yet: at the start of an application, to find a wrong setup there
@@ -161,13 +164,13 @@ class OAuthClient private constructor(
     companion {
         /** The client of [issuer] with its metadata read: `OAuthClient(http, issuer, client).discover()`. */
         context(_: Raise<OAuthProblem>)
-        suspend fun discover(http: HttpClient, issuer: String, client: ClientAuthentication): OAuthClient =
-            OAuthClient(http, issuer, client).discover()
+        suspend fun discover(http: HttpClient, issuer: String, client: ClientAuthentication, plainHttp: PlainHttpHosts = []): OAuthClient =
+            OAuthClient(http, issuer, client, plainHttp).discover()
 
         /** The client of the issuer that [metadata] is of. */
         context(_: Raise<OAuthProblem>)
-        operator fun invoke(http: HttpClient, client: ClientAuthentication, metadata: IssuerMetadata): OAuthClient =
-            OAuthClient(read(http, client, metadata), http, client, metadata.issuer)
+        operator fun invoke(http: HttpClient, client: ClientAuthentication, metadata: IssuerMetadata, plainHttp: PlainHttpHosts = []): OAuthClient =
+            OAuthClient(read(http, client, metadata, plainHttp), http, client, metadata.issuer, plainHttp)
     }
 
     /** A token for the client itself, and no user (RFC 6749, 4.4). A [ClientAuthentication.Public] client cannot ask for one: it has nothing to show. */
@@ -275,21 +278,21 @@ private fun sender(http: HttpClient, client: ClientAuthentication, tokenUrl: Str
     return http.at(tokenUrl).let { tokenEndpoint(it.path).client(it.http) { basic } }
 }
 
-private fun said(http: HttpClient, client: ClientAuthentication, tokenUrl: String, authorizationUrl: String?, issuer: String?, issuerInRedirect: Boolean): Endpoints {
-    if (authorizationUrl != null) unsafe(authorizationUrl)?.let { throw IllegalArgumentException("The authorization endpoint $it") }
+private fun said(http: HttpClient, client: ClientAuthentication, tokenUrl: String, authorizationUrl: String?, issuer: String?, issuerInRedirect: Boolean, plainHttp: PlainHttpHosts): Endpoints {
+    if (authorizationUrl != null) unsafe(authorizationUrl, plainHttp)?.let { throw IllegalArgumentException("The authorization endpoint $it") }
     // TLS, because the secret of the client and its tokens go there (RFC 6749, 3.2). A path is of the origin of `http`, which the caller chose.
-    if ("://" in tokenUrl) unsafe(tokenUrl)?.let { throw IllegalArgumentException("The token endpoint $it") }
+    if ("://" in tokenUrl) unsafe(tokenUrl, plainHttp)?.let { throw IllegalArgumentException("The token endpoint $it") }
     require(!issuerInRedirect || issuer != null) { "issuerInRedirect compares with an issuer, and none is said." }
     return Endpoints(sender(http, client, tokenUrl), authorizationUrl, issuerInRedirect)
 }
 
 context(raise: Raise<OAuthProblem>)
-private fun read(http: HttpClient, client: ClientAuthentication, metadata: IssuerMetadata): Endpoints {
+private fun read(http: HttpClient, client: ClientAuthentication, metadata: IssuerMetadata, plainHttp: PlainHttpHosts): Endpoints {
     val tokenUrl = metadata.tokenEndpoint ?: raise.raise(BadResponse("The metadata of ${metadata.issuer} has no token_endpoint."))
     // The document is the issuer's word on where a secret is sent, so its URLs are held to what the standard asks (RFC 6749, 3.1 and 3.2).
     if ("://" !in tokenUrl) raise.raise(BadResponse("The token_endpoint of ${metadata.issuer} is no whole URL: `$tokenUrl`."))
-    unsafe(tokenUrl)?.let { raise.raise(BadResponse("The token_endpoint of ${metadata.issuer} $it")) }
-    metadata.authorizationEndpoint?.let { url -> unsafe(url)?.let { raise.raise(BadResponse("The authorization_endpoint of ${metadata.issuer} $it")) } }
+    unsafe(tokenUrl, plainHttp)?.let { raise.raise(BadResponse("The token_endpoint of ${metadata.issuer} $it")) }
+    metadata.authorizationEndpoint?.let { url -> unsafe(url, plainHttp)?.let { raise.raise(BadResponse("The authorization_endpoint of ${metadata.issuer} $it")) } }
     // A client without a secret is never refused by this list: Google and Microsoft take one and do not list `none`.
     val method = when (client) {
         is ClientAuthentication.Basic -> "client_secret_basic"
