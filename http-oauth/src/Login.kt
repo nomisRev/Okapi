@@ -48,8 +48,12 @@ private val redirectHeaders: Part<Redirect, Anywhere> = record(
 // 303: the browser asks for the next page with a GET, whatever it asked here with.
 internal val redirect: Output<Redirect> = case(Status.SeeOther, redirectHeaders)
 
-/** Only a path of this site, so that a login cannot be made to end anywhere else. */
-private fun local(path: String?): String = if (path != null && path.startsWith('/') && !path.startsWith("//") && '\\' !in path) path else "/"
+/**
+ * Only a path of this site, so that a login cannot be made to end anywhere else. A browser takes a tab and a line end out of a URL
+ * before it reads it, so `/<tab>/evil.example.com` is another site to it: only visible ASCII passes.
+ */
+private fun local(path: String?): String =
+    if (path != null && path.startsWith('/') && !path.startsWith("//") && '\\' !in path && path.all { it in '!'..'~' }) path else "/"
 
 /**
  * The sessions of users, each kept in a cookie of its browser, sealed: see [SealedCookie]. Nothing is kept on the server, so
@@ -87,9 +91,14 @@ class Sessions<S>(
     /** The cookie that ends the session. */
     fun end(): SetCookie = cookie.clear()
 
-    /** `POST /logout`: the session is over, and the browser is sent to [to]. A `POST`, so that no link of another site logs a user out. */
+    /**
+     * `POST /logout`: the session is over, and the browser is sent to [to]. A `POST`, so that no link of another site logs a user out,
+     * and only of a request that has the session: the form of another site comes without it (`SameSite=Lax`), and ends nothing.
+     */
     fun logout(path: String = "logout", to: String = "/"): Route =
-        Endpoint(POST, path, redirect).server { Redirect(to, listOf(end().render())) }
+        Endpoint(POST, path, redirect) { Header.string("Cookie").optional() }.server { cookies ->
+            Redirect(to, if (cookie.read(cookies) != null) listOf(end().render()) else emptyList())
+        }
 }
 
 inline fun <reified S> Sessions(keys: CookieKeys, name: String = "session", lifetime: Duration = 24.hours, secure: Boolean = true, clock: Clock = Clock.System): Sessions<S> =
@@ -123,13 +132,15 @@ class OAuthLogin(
     private val parameters: QueryParameters = QueryParameters.Empty,
     lifetime: Duration = 10.minutes,
     // Over plain http, which is a developer's machine, a browser takes no `__Host-` cookie.
-    secure: Boolean = redirectUri.startsWith("https://"),
+    secure: Boolean = redirectUri.startsWith("https://", ignoreCase = true),
     clock: Clock = Clock.System,
+    /** The name of the cookie of a login. Two logins on one host, of two issuers, have two names. */
+    name: String = "login",
 ) {
     @Serializable
     private class Pending(val authorization: Authorization, val returnTo: String)
 
-    private val pending = SealedCookie("login", keys, Pending.serializer(), lifetime, secure, SameSite.Lax, clock)
+    private val pending = SealedCookie(name, keys, Pending.serializer(), lifetime, secure, SameSite.Lax, clock)
 
     private val callbackPath: String =
         requireNotNull(requestOrNull(GET, redirectUri)) { "The redirect URI is a URL of http or https, and this is `$redirectUri`." }.path.joinToString("/")

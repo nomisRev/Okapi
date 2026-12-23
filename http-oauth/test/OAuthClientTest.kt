@@ -93,14 +93,67 @@ class OAuthClientTest {
     fun `an answer that is not of the standard is a bad response`() = runTest {
         val answers = listOf(
             Response(Status.InternalServerError) to "The response has the undeclared status 500",
-            Response(Status.Ok, ["Content-Type" to "text/html"], Content("<html>")) to "body: is text/html, and application/json is expected",
-            Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"token_type":"Bearer"}""")) to "body: ",
+            Response(Status.Ok, ["Content-Type" to "text/html"], Content("<html>")) to "The answer of the token endpoint is not the JSON of a token (RFC 6749, 5.1).",
+            Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"token_type":"Bearer"}""")) to "The answer of the token endpoint is not the JSON of a token (RFC 6749, 5.1).",
+            Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"","token_type":"Bearer"}""")) to "The answer of the token endpoint has an empty access_token (RFC 6749, 5.1).",
             Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"a","token_type":"mac"}""")) to "The token type is mac, and Bearer is expected.",
         )
         for ((answer, said) in answers) {
             val problem = attempt { OAuthClient(HttpClient { answer }, ClientAuthentication.Basic("app", "s")).clientCredentials() }.leftOrNull()
             assertEquals(true, problem is BadResponse && problem.reason.startsWith(said), "$said: $problem")
         }
+    }
+
+    @Test
+    fun `an answer that cannot be read does not show its tokens`() = runTest {
+        // Twitch answers its scopes as a list, and the decoder quotes what it could not read.
+        val answer = Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"SECRETTOKEN","token_type":"Bearer","refresh_token":"SECRETREFRESH","scope":["a","b"]}"""))
+        val tokens = OAuthClient(HttpClient { answer }, ClientAuthentication.Basic("app", "s")).clientCredentialsTokens()
+        val thrown = assertFailsWith<OAuthException> { tokens.tokenOrThrow() }
+        assertEquals("No access token: BadResponse(reason=The answer of the token endpoint is not the JSON of a token (RFC 6749, 5.1).)", thrown.message)
+    }
+
+    @Test
+    fun `a login writes its own parameters once and its scopes as words`() = runTest {
+        for (name in listOf("state", "code_challenge_method", "redirect_uri", "scope")) {
+            assertFailsWith<IllegalArgumentException>(name) { app.authorization(redirect, parameters = [name to "x"]) }
+        }
+        for (scope in listOf("a b", "")) assertFailsWith<IllegalArgumentException> { app.authorization(redirect, setOf(scope)) }
+        assertEquals("consent", query(app.authorization(redirect, parameters = ["prompt" to "consent"]).url).query["prompt"])
+    }
+
+    @Test
+    fun `a secret is sent over TLS or to this machine only`() {
+        val client = ClientAuthentication.Basic("app", "s")
+        for (url in listOf("http://id.example.com/token", "http://localhost.evil.example.com/token", "ftp://id.example.com/token", "https://id.example.com/token#x")) {
+            assertFailsWith<IllegalArgumentException>(url) { OAuthClient(http, client, tokenUrl = url) }
+        }
+        for (url in listOf("http://id.example.com/authorize", "javascript:alert(1)", "/authorize", "https://id.example.com/authorize#x")) {
+            assertFailsWith<IllegalArgumentException>(url) { OAuthClient(http, client, authorizationUrl = url) }
+        }
+        for (url in listOf("https://id.example.com/token", "HTTPS://id.example.com/token", "http://localhost:8080/token", "http://127.0.0.1/token", "http://[::1]:9/token")) {
+            OAuthClient(http, client, tokenUrl = url, authorizationUrl = url)
+        }
+    }
+
+    @Test
+    fun `a login is ended by the client that started it`() = runTest {
+        val login = app.authorization(redirect)
+        val callback = Callback(code = issuer.login(query(login.url).query["code_challenge"]!!, redirect), state = login.state)
+        val other = OAuthClient(http, ClientAuthentication.Public("device"), authorizationUrl = authorize, issuer = "https://id.example.com")
+        val elsewhere = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = authorize, issuer = "https://other.example.com")
+        val before = issuer.asked
+        for (client in listOf(other, elsewhere)) {
+            assertEquals(Either.Left(BadCallback("The login was started by another client.")), attempt { client.exchange(login, callback) }.map { })
+        }
+        assertEquals(before, issuer.asked)
+        // A client that knows no issuer believes no redirect that names one (RFC 9207, 2.4).
+        val nameless = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = authorize)
+        val theirs = nameless.authorization(redirect)
+        assertEquals(
+            Either.Left(BadCallback("The issuer is https://evil.example.com, and null is expected.")),
+            attempt { nameless.exchange(theirs, Callback(code = "c", state = theirs.state, issuer = "https://evil.example.com")) }.map { },
+        )
     }
 
     @Test
@@ -117,7 +170,7 @@ class OAuthClientTest {
 
     @Test
     fun `a login is started with state and a challenge and ended with the code`() = runTest {
-        val login = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = "$authorize?tenant=a b")
+        val login = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = "$authorize?tenant=a b", issuer = "https://id.example.com")
             .authorization(redirect, ["openid", "profile"], ["nonce" to "n-1"])
         val sent = query(login.url)
         assertEquals(listOf("authorize"), sent.path)

@@ -82,12 +82,38 @@ class MetadataTest {
         val http = HttpClient { Response(Status.NotFound) }
         val cases = listOf(
             IssuerMetadata("https://id.example.com") to "The metadata of https://id.example.com has no token_endpoint.",
-            IssuerMetadata("https://id.example.com", tokenEndpoint = "t", clientAuthentications = setOf("private_key_jwt")) to "https://id.example.com takes [private_key_jwt] of a client, and not client_secret_basic.",
-            IssuerMetadata("https://id.example.com", tokenEndpoint = "t", codeChallenges = setOf("plain")) to "https://id.example.com takes the code challenges [plain], and not S256.",
+            IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t", clientAuthentications = setOf("private_key_jwt")) to "https://id.example.com takes [private_key_jwt] of a client, and not client_secret_basic.",
+            IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t", codeChallenges = setOf("plain")) to "https://id.example.com takes the code challenges [plain], and not S256.",
         )
         for ((metadata, said) in cases) assertEquals(Either.Left(BadResponse(said)), attempt { OAuthClient(http, basic, metadata) }.map { })
         // An issuer that does not say takes Basic (RFC 8414, 2).
-        assertEquals(true, attempt { OAuthClient(http, basic, IssuerMetadata("https://id.example.com", tokenEndpoint = "t")) }.isRight())
+        assertEquals(true, attempt { OAuthClient(http, basic, IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t")) }.isRight())
+        // A client without a secret is taken where the list does not say `none`: Google and Microsoft list none and take one.
+        val google = IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t", clientAuthentications = setOf("client_secret_post", "client_secret_basic"))
+        assertEquals(true, attempt { OAuthClient(http, ClientAuthentication.Public("device"), google) }.isRight())
+    }
+
+    @Test
+    fun `metadata that sends a secret in the clear or nowhere is refused`() = runTest {
+        val http = HttpClient { Response(Status.NotFound) }
+        val cases = listOf(
+            IssuerMetadata("https://id.example.com", tokenEndpoint = "/token") to "The token_endpoint of https://id.example.com is no whole URL: `/token`.",
+            IssuerMetadata("https://id.example.com", tokenEndpoint = "http://evil.example.net/token") to "The token_endpoint of https://id.example.com is a URL of https, or of http on this machine, and this is `http://evil.example.net/token`.",
+            IssuerMetadata("https://id.example.com", tokenEndpoint = "ftp://id.example.com/token") to "The token_endpoint of https://id.example.com is a URL of https, or of http on this machine, and this is `ftp://id.example.com/token`.",
+            IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t", authorizationEndpoint = "javascript:alert(1)") to "The authorization_endpoint of https://id.example.com is a URL of https, or of http on this machine, and this is `javascript:alert(1)`.",
+            IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t", authorizationEndpoint = "https://id.example.com/a#x") to "The authorization_endpoint of https://id.example.com has no fragment, and this is `https://id.example.com/a#x`.",
+        )
+        for ((metadata, said) in cases) assertEquals(Either.Left(BadResponse(said)), attempt { OAuthClient(http, basic, metadata) }.map { })
+        // And an issuer is asked over TLS, at a URL without a query (RFC 8414, 2).
+        for (issuer in listOf("http://id.example.com", "id.example.com", "https://id.example.com?x=1", "https://id.example.com#x")) {
+            val thrown = try {
+                attempt { issuerMetadata(http, issuer) }
+                null
+            } catch (e: IllegalArgumentException) {
+                e
+            }
+            assertEquals(true, thrown != null, issuer)
+        }
     }
 
     @Test

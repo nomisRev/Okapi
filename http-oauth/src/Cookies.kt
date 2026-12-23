@@ -14,15 +14,19 @@ import kotlinx.serialization.json.Json
 // A PROTOTYPE of cookies and of a value that is kept in one, for the login of `OAuthLogin` and for `Sessions`.
 // It is here to try the shape. Cookies are of `http` (a part `Cookie.string("name")`, `In.Cookie`), and what seals them of a module of its own.
 
-/** The cookies that a request has, by name (RFC 6265, 5.4). Of a name that comes twice, the first: it is the one of the most specific path. */
+/**
+ * The cookies that a request has, by name (RFC 6265, 5.4). Of a name that comes twice, the first.
+ * Only a space and a tab are taken off a name and a value (RFC 6265, 5.2): anything else is part of it, so no other character makes
+ * a cookie pass for one named `__Host-`.
+ */
 fun cookies(header: String?): Map<String, String> {
     if (header == null) return emptyMap()
     val cookies = LinkedHashMap<String, String>()
     for (pair in header.split(';')) {
         val equals = pair.indexOf('=')
         if (equals < 0) continue
-        val name = pair.substring(0, equals).trim()
-        if (name.isNotEmpty() && name !in cookies) cookies[name] = pair.substring(equals + 1).trim().removeSurrounding("\"")
+        val name = pair.substring(0, equals).trim(' ', '\t')
+        if (name.isNotEmpty() && name !in cookies) cookies[name] = pair.substring(equals + 1).trim(' ', '\t')
     }
     return cookies
 }
@@ -49,15 +53,21 @@ data class SetCookie(
     init {
         require(name.isNotEmpty() && name.all { it in '!'..'~' && it !in "()<>@,;:\\\"/[]?={}" }) { "The name of a cookie is a token (RFC 6265, 4.1.1), and this is `$name`." }
         require(value.all { it in '!'..'~' && it !in "\",;\\" }) { "The value of the cookie $name has a character that a cookie cannot carry (RFC 6265, 4.1.1)." }
-        // A browser refuses these (RFC 6265bis, 4.1.3), without a word.
-        require(!name.startsWith("__Host-") || (secure && path == "/" && domain == null)) { "A cookie named __Host- is secure, of the path / and of no domain." }
+        // An attribute ends at a `;`, and a header at a line (RFC 6265, 4.1.1).
+        require(path.startsWith('/') && path.all { it in ' '..'~' && it != ';' }) { "The path of the cookie $name has a character that it cannot carry (RFC 6265, 4.1.1)." }
+        require(domain == null || (domain.isNotEmpty() && domain.all { it.isLetterOrDigit() && it < '\u0080' || it == '.' || it == '-' })) { "The domain of the cookie $name is a host name." }
+        require(maxAge == null || !maxAge.isNegative()) { "The cookie $name has a negative maxAge." }
+        // A browser refuses these (RFC 6265bis, 4.1.3), without a word. It reads the prefix without case.
+        require(!name.startsWith("__Host-", ignoreCase = true) || (secure && path == "/" && domain == null)) { "A cookie named __Host- is secure, of the path / and of no domain." }
+        require(!name.startsWith("__Secure-", ignoreCase = true) || secure) { "A cookie named __Secure- is secure." }
         require(sameSite != SameSite.None || secure) { "A cookie with SameSite=None is secure." }
     }
 
     /** The value of the `Set-Cookie` header. */
     fun render(): String = buildString {
         append(name).append('=').append(value)
-        if (maxAge != null) append("; Max-Age=").append(maxAge.inWholeSeconds)
+        // Whole seconds, and part of one is one: `Max-Age=0` takes the cookie away.
+        if (maxAge != null) append("; Max-Age=").append(if (maxAge.isPositive()) maxOf(1, maxAge.inWholeSeconds) else 0)
         if (domain != null) append("; Domain=").append(domain)
         append("; Path=").append(path)
         if (secure) append("; Secure")
@@ -117,7 +127,7 @@ class SealedCookie<T>(
         val text = Json.encodeToString(sealed, Sealed((clock.now() + lifetime).epochSeconds, value))
         val cookie = SetCookie(name, cookieBase64.encode(cipher(keys.all[0]).encrypt(text.encodeToByteArray(), name.encodeToByteArray())), lifetime, secure = secure, sameSite = sameSite)
         // A browser drops a cookie that is larger, without a word (RFC 6265, 6.1).
-        check(cookie.name.length + cookie.value.length <= 4096) { "The cookie $name is ${cookie.value.length} bytes, and a browser keeps 4096: keep less in it, or keep it on the server." }
+        check(cookie.render().length <= 4096) { "The cookie $name is ${cookie.value.length} bytes, and a browser keeps 4096: keep less in it, or keep it on the server." }
         return cookie
     }
 

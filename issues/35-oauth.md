@@ -73,7 +73,7 @@ routes(
 // … and a client of an API that always has a token.
 val tokens = id.clientCredentialsTokens(["users:read"])
 val api = nettyClient("https://api.example.com").with(oauth) { tokens.tokenOrThrow() }
-val asUser = id.userTokens(stored) { renewed -> store(renewed) }
+val asUser = id.userTokens(stored, obtained) { renewed -> store(renewed) }
 
 // 2. The steps, when the application keeps the login itself (a store, a mobile app, a CLI).
 val login = id.authorization("https://app.example.com/callback", ["openid"])   // url, state, verifier: serializable
@@ -127,12 +127,13 @@ Each the simplest that can change. None is Simon's yet.
 - **Client authentication is a value given once**: `Basic` (RFC 6749, 2.3.1), `Post`, `Public`. `private_key_jwt` is next.
 - **Scopes are a `Set<String>` of each call.**
 - **`discover` is a suspend function** that reads the metadata once, and fails there. Lazy reading at the first use is what Spring and Duende do.
-- **A kept token**: renewed at the call 60 s early, one request for many callers by a mutex (a cancelled caller leaves the next one to ask),
+- **A kept token**: renewed at the call 60 s early, one request for many callers by a mutex, a margin of at most half the life of a token,
   a refusal is not remembered, no `expires_in` means until `forget()`, a refresh token that the answer does not repeat is kept (RFC 6749, 6),
-  and nothing asks again on a 401: `forget()` is the call for it.
+  and nothing asks again on a 401: `forget(refused)` is the call for it.
 - **`tokenOrThrow()` and `OAuthException`** for the block of `client.with(oauth) { … }`, which raises nothing. It is an `Exception`, neither of the two families.
-- **`userTokens(tokens, obtained) { renewed -> }`** is how a rotated refresh token is stored.
-- **`http` is not refused** for an issuer or a token endpoint. oauth4webapi refuses it unless `allowInsecureRequests`; I would refuse all but loopback.
+- **`userTokens(tokens, obtained) { renewed -> }`** is how a rotated refresh token is stored. `obtained` has no default: stored tokens are older than they look.
+- **A request of new tokens is finished when its caller is cancelled**, so the caller waits for it, up to the timeout of the HTTP client.
+- **`http` is refused** for an issuer and its endpoints, but on `localhost`, `127.0.0.1` and `[::1]` (RFC 8414, 2; RFC 6749, 3.1 and 3.2). oauth4webapi has `allowInsecureRequests` for the rest; here nothing has.
 - **The session is the cookie**: AES-256-GCM with the name as associated data, `__Host-`, `Secure`, `HttpOnly`, `SameSite=Lax`, 24 hours from the login and no
   idle time, refused over 4096 bytes and not cut in pieces. A store on the server, with an id in the cookie, is the other half and is not built.
 - **Cookies live in `http-oauth` for now.** They belong in `http` (an `In.Cookie`, a `Cookie` part and a `Security.cookie`), and sealing in a module of its own.
@@ -142,6 +143,8 @@ Each the simplest that can change. None is Simon's yet.
 - The names: `OAuthClient`, `discover`, `ClientAuthentication`, `Authorization`, `Callback`, `callback`, `Tokens`, `OAuthProblem`, `OAuthError`, `BadResponse`,
   `BadCallback`, `clientBasic`, `IssuerMetadata`, `issuerMetadata`, `AccessTokens`, `clientCredentialsTokens`, `userTokens`, `LoginOver`, `OAuthException`,
   `OAuthLogin`, `Sessions`, `NoLogin`, `SealedCookie`, `CookieKeys`, `SetCookie`, `SameSite`.
+
+An independent review and what became of each finding: [35-oauth-review.md](35-oauth-review.md).
 
 Not built: OpenID Connect (`http-oidc`: a nonce with `openid`, the ID token verified with `Jwks(metadata.jwksUri)`, and its claims only out of that
 check), `private_key_jwt`, revocation, the device grant, a session store on the server, an idle time, logging out at the issuer.

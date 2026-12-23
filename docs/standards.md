@@ -162,8 +162,11 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 | The metadata is read at `/.well-known/openid-configuration` after the issuer's path, then at `/.well-known/oauth-authorization-server` before it | OpenID Connect Discovery, 4.1; RFC 8414, 3.1 | `issuerMetadata` in `http-oauth/src/Metadata.kt` |
 | Metadata whose `issuer` is not the one asked for, character for character, is refused | RFC 8414, 3.3; OpenID Connect Discovery, 4.3 | `issuerMetadata` in `http-oauth/src/Metadata.kt` |
 | An issuer whose metadata names no `client_secret_basic` alternative takes `client_secret_basic` | RFC 8414, 2 | `IssuerMetadata` in `http-oauth/src/Metadata.kt` |
+| An issuer, a token endpoint and an authorization endpoint are URLs of `https` without a fragment, or of `http` on this machine | RFC 8414, 2; RFC 6749, 3.1 and 3.2 | `unsafe` in `http-oauth/src/Metadata.kt` |
+| A login is ended by the client and for the issuer that started it; a parameter of a login comes once, and a scope has no space | RFC 9700, 4.4; RFC 6749, 3.1 and 3.3 | `exchange` and `authorization` in `http-oauth/src/OAuthClient.kt` |
+| A request of new tokens that was sent is finished when its caller is cancelled, so a rotated refresh token is not lost | RFC 9700, 2.2.2 | `AccessTokens.token` in `http-oauth/src/AccessTokens.kt` |
 | A refresh token that the answer does not repeat is kept, and a new one replaces it | RFC 6749, 6; RFC 9700, 2.2.2 | `AccessTokens` in `http-oauth/src/AccessTokens.kt` |
-| A cookie's name is a token and its value has no control, space, quote, comma, semicolon or backslash; a `__Host-` cookie is `Secure`, of `/`, without `Domain`; `SameSite=None` is `Secure` | RFC 6265, 4.1.1; draft-ietf-httpbis-rfc6265bis, 4.1.3.2 and 4.1.2.7 | `SetCookie` in `http-oauth/src/Cookies.kt` (a prototype) |
+| A cookie's name is a token; its value, its path and its domain have no character that ends them; a `__Host-` cookie is `Secure`, of `/`, without `Domain`, and `SameSite=None` is `Secure`; a request's cookies lose only a space and a tab around them | RFC 6265, 4.1.1 and 5.2; draft-ietf-httpbis-rfc6265bis, 4.1.3 | `SetCookie` and `cookies` in `http-oauth/src/Cookies.kt` (a prototype) |
 | No implicit grant and no password grant | RFC 9700, 2.1.2 and 2.4 | `OAuthClient` in `http-oauth/src/OAuthClient.kt` |
 
 ## OpenAPI

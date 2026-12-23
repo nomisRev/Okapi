@@ -21,7 +21,6 @@ import http.server
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
@@ -110,20 +109,61 @@ class AccessTokensTest {
     }
 
     @Test
-    fun `a caller that is cancelled while it asks leaves the next one to ask`() = runTest {
-        val tokens = app.clientCredentialsTokens(clock = clock)
+    fun `a request that was sent is finished when its caller is cancelled`() = runTest {
+        // The issuer rotates: the refresh token that was sent is spent, so the answer must not be lost (RFC 9700, 2.2.2).
+        issuer.answer = { number, _ -> refreshed(number, "refresh-$number") }
+        val written = mutableListOf<Tokens>()
+        val tokens = app.userTokens(Tokens("user-0", "Bearer", 300, "refresh-0"), clock.instant - 300.seconds, clock = clock) { written += it }
         issuer.gate = CompletableDeferred()
         val first = launch { tokens.tokenOrThrow() }
         repeat(5) { yield() }
         val second = async { tokens.tokenOrThrow() }
         repeat(5) { yield() }
-        assertEquals(1, issuer.asked)
-        first.cancelAndJoin()
+        first.cancel()
         repeat(5) { yield() }
-        // The one that waited asks for itself, and gets its answer.
-        assertEquals(2, issuer.asked)
         issuer.gate!!.complete(Unit)
-        assertEquals("token-2", second.await())
+        first.join()
+        assertEquals(true, first.isCancelled)
+        // The one that waited has the answer of the request of the cancelled one, and the application was told.
+        assertEquals("user-1", second.await())
+        assertEquals(listOf("grant_type=refresh_token&refresh_token=refresh-0"), issuer.bodies)
+        assertEquals(listOf("refresh-1"), written.map { it.refreshToken })
+    }
+
+    @Test
+    fun `tokens that the application could not write are kept all the same`() = runTest {
+        issuer.answer = { number, _ -> refreshed(number, "refresh-$number") }
+        var fail = true
+        val tokens = app.userTokens(Tokens("user-0", "Bearer", 300, "refresh-0"), clock.instant - 300.seconds, clock = clock) { if (fail) throw IllegalStateException("the store is down") }
+        assertFailsWith<IllegalStateException> { tokens.tokenOrThrow() }
+        fail = false
+        assertEquals("user-1", tokens.tokenOrThrow())
+        clock.instant += 300.seconds
+        assertEquals("user-2", tokens.tokenOrThrow())
+        assertEquals(listOf("grant_type=refresh_token&refresh_token=refresh-0", "grant_type=refresh_token&refresh_token=refresh-1"), issuer.bodies)
+    }
+
+    @Test
+    fun `a token of a short life is kept for half of it`() = runTest {
+        issuer.answer = { number, _ -> Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"token-$number","token_type":"Bearer","expires_in":60}""")) }
+        val tokens = app.clientCredentialsTokens(clock = clock)
+        assertEquals("token-1", tokens.tokenOrThrow())
+        clock.instant += 29.seconds
+        assertEquals("token-1", tokens.tokenOrThrow())
+        clock.instant += 1.seconds
+        assertEquals("token-2", tokens.tokenOrThrow())
+    }
+
+    @Test
+    fun `a token that was renewed already is not forgotten for the old one`() = runTest {
+        val tokens = app.clientCredentialsTokens(clock = clock)
+        val old = tokens.tokenOrThrow()
+        tokens.forget(old)
+        assertEquals("token-2", tokens.tokenOrThrow())
+        // A second caller that the API refused with the old token.
+        tokens.forget(old)
+        assertEquals("token-2", tokens.tokenOrThrow())
+        assertEquals(2, issuer.asked)
     }
 
     // ---- The tokens of a user (RFC 6749, 6)
@@ -138,7 +178,7 @@ class AccessTokensTest {
         // The issuer rotates at the first renewal, and at the second it sends no new refresh token.
         issuer.answer = { number, _ -> refreshed(number, if (number == 1) "refresh-1" else null) }
         val written = mutableListOf<Tokens>()
-        val tokens = app.userTokens(Tokens("user-0", "Bearer", 300, "refresh-0"), clock = clock) { written += it }
+        val tokens = app.userTokens(Tokens("user-0", "Bearer", 300, "refresh-0"), clock.instant, clock = clock) { written += it }
         assertEquals(Either.Right("user-0"), attempt { tokens.token() })
         clock.instant += 300.seconds
         assertEquals(Either.Right("user-1"), attempt { tokens.token() })
@@ -158,7 +198,7 @@ class AccessTokensTest {
 
     @Test
     fun `a user whose token ran out and cannot be renewed logs in again`() = runTest {
-        val without = app.userTokens(Tokens("user-0", "Bearer", 300), clock = clock)
+        val without = app.userTokens(Tokens("user-0", "Bearer", 300), clock.instant, clock = clock)
         assertEquals(Either.Right("user-0"), attempt { without.token() })
         clock.instant += 300.seconds
         assertEquals(Either.Left(LoginOver), attempt { without.token() })

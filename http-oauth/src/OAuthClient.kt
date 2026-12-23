@@ -54,7 +54,15 @@ sealed interface ClientAuthentication {
  * server reads. It is serializable for that. [codeVerifier] is a secret of this one login (RFC 7636, 4.1).
  */
 @Serializable
-data class Authorization(val url: String, val state: String, val codeVerifier: String, val redirectUri: String) {
+data class Authorization(
+    val url: String,
+    val state: String,
+    val codeVerifier: String,
+    val redirectUri: String,
+    /** The client that started the login, and its issuer: only that client ends it. */
+    val clientId: String,
+    val issuer: String? = null,
+) {
     // The url has the state in it.
     override fun toString(): String = "Authorization(redirectUri=$redirectUri)"
 }
@@ -119,7 +127,9 @@ class OAuthClient(
 ) {
     init {
         // A fragment would take the query for its own (RFC 6749, 3.1).
-        require(authorizationUrl == null || '#' !in authorizationUrl) { "An authorization endpoint has no fragment (RFC 6749, 3.1)." }
+        if (authorizationUrl != null) unsafe(authorizationUrl)?.let { throw IllegalArgumentException("The authorization endpoint $it") }
+        // TLS, because the secret of the client and its tokens go there (RFC 6749, 3.2). A path is of the origin of `http`, which the caller chose.
+        if ("://" in tokenUrl) unsafe(tokenUrl)?.let { throw IllegalArgumentException("The token endpoint $it") }
         require(!issuerInRedirect || issuer != null) { "issuerInRedirect compares with an issuer, and none is said." }
     }
 
@@ -141,12 +151,17 @@ class OAuthClient(
         context(raise: Raise<OAuthProblem>)
         operator fun invoke(http: HttpClient, client: ClientAuthentication, metadata: IssuerMetadata): OAuthClient {
             val tokenUrl = metadata.tokenEndpoint ?: raise.raise(BadResponse("The metadata of ${metadata.issuer} has no token_endpoint."))
+            // The document is the issuer's word on where a secret is sent, so its URLs are held to what the standard asks (RFC 6749, 3.1 and 3.2).
+            if ("://" !in tokenUrl) raise.raise(BadResponse("The token_endpoint of ${metadata.issuer} is no whole URL: `$tokenUrl`."))
+            unsafe(tokenUrl)?.let { raise.raise(BadResponse("The token_endpoint of ${metadata.issuer} $it")) }
+            metadata.authorizationEndpoint?.let { url -> unsafe(url)?.let { raise.raise(BadResponse("The authorization_endpoint of ${metadata.issuer} $it")) } }
+            // A client without a secret is never refused by this list: Google and Microsoft take one and do not list `none`.
             val method = when (client) {
                 is ClientAuthentication.Basic -> "client_secret_basic"
                 is ClientAuthentication.Post -> "client_secret_post"
-                is ClientAuthentication.Public -> "none"
+                is ClientAuthentication.Public -> null
             }
-            if (method !in metadata.clientAuthentications) {
+            if (method != null && method !in metadata.clientAuthentications) {
                 raise.raise(BadResponse("${metadata.issuer} takes ${metadata.clientAuthentications} of a client, and not $method."))
             }
             // Without `S256` a login would have no challenge that holds (RFC 7636, 4.2). An issuer that does not say is taken to have it.
@@ -177,6 +192,11 @@ class OAuthClient(
         parameters: QueryParameters = QueryParameters.Empty,
     ): Authorization {
         val authorizationUrl = checkNotNull(authorizationUrl) { "This client was told no authorization endpoint, so it cannot start a login." }
+        // A parameter comes once (RFC 6749, 3.1): which of two an issuer would believe, nobody knows.
+        val twice = RESERVED.filter { it in parameters }
+        require(twice.isEmpty()) { "The parameters $twice are written by the login itself." }
+        // A scope is a word without a space (RFC 6749, 3.3).
+        require(scopes.all { scope -> scope.isNotEmpty() && scope.all { it in '!'..'~' && it != '"' && it != '\\' } }) { "A scope is a word without a space (RFC 6749, 3.3): $scopes." }
         val state = random()
         val verifier = random()
         var query: QueryParameters = [
@@ -190,7 +210,7 @@ class OAuthClient(
         if (scopes.isNotEmpty()) query += "scope" to scopes.joinToString(" ")
         // `target` writes `/?a=b`, escaped. A query that the endpoint has already is kept (RFC 6749, 3.1).
         val written = Request(Method.GET, emptyList(), query + parameters).target().substring(2)
-        return Authorization(authorizationUrl + (if ('?' in authorizationUrl) '&' else '?') + written, state, verifier, redirectUri)
+        return Authorization(authorizationUrl + (if ('?' in authorizationUrl) '&' else '?') + written, state, verifier, redirectUri, client.id, issuer)
     }
 
     /**
@@ -202,7 +222,10 @@ class OAuthClient(
     context(raise: Raise<OAuthProblem>)
     suspend fun exchange(authorization: Authorization, callback: Callback): Tokens {
         if (callback.state != authorization.state) raise.raise(BadCallback("The state is not the one of this login."))
-        if (issuer != null && (callback.issuer ?: issuer.takeUnless { issuerInRedirect }) != issuer) {
+        // A login of another client or another issuer: its code and its verifier are not for this one (RFC 9700, 4.4).
+        if (authorization.clientId != client.id || authorization.issuer != issuer) raise.raise(BadCallback("The login was started by another client."))
+        // A client that was told no issuer has nothing to compare with, so it believes no redirect that names one (RFC 9207, 2.4).
+        if ((callback.issuer ?: issuer.takeUnless { issuerInRedirect }) != issuer) {
             raise.raise(BadCallback("The issuer is ${callback.issuer}, and $issuer is expected."))
         }
         if (callback.error != null) raise.raise(OAuthError(callback.error, callback.errorDescription, callback.errorUri))
@@ -231,9 +254,11 @@ class OAuthClient(
             raise.send(authenticated)
         } catch (e: UnexpectedStatus) {
             raise.raise(BadResponse(e.message ?: "The response has an undeclared status"))
-        } catch (e: Rejected) {
-            raise.raise(BadResponse(e.message ?: "The response cannot be read"))
+        } catch (_: Rejected) {
+            // Not the decoder's message: it quotes the body, which has the tokens.
+            raise.raise(BadResponse("The answer of the token endpoint is not the JSON of a token (RFC 6749, 5.1)."))
         }
+        if (tokens.accessToken.isEmpty()) raise.raise(BadResponse("The answer of the token endpoint has an empty access_token (RFC 6749, 5.1)."))
         // A token of a type that the client does not know is not used (RFC 6749, 7.1). The type compares without case (5.1).
         if (!tokens.tokenType.equals("Bearer", ignoreCase = true)) raise.raise(BadResponse("The token type is ${tokens.tokenType}, and Bearer is expected."))
         return tokens
@@ -241,6 +266,8 @@ class OAuthClient(
 
     override fun toString(): String = "OAuthClient($client)"
 }
+
+private val RESERVED = listOf("response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope")
 
 private val base64Url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 

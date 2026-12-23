@@ -7,8 +7,10 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** No token could be given to a call that has no `Raise` to say so: see [AccessTokens.tokenOrThrow]. */
 class OAuthException(val problem: OAuthProblem) : Exception("No access token: $problem")
@@ -20,7 +22,9 @@ class OAuthException(val problem: OAuthProblem) : Exception("No access token: $p
  *
  * - A token is renewed in the call that finds it run out, or about to: nothing runs in the background.
  * - Callers that find it run out together make one request of the issuer, and the others wait for it.
- * - A request that fails is not remembered: the next call asks again. A caller that is cancelled while it asks leaves the next one to ask.
+ * - A request that fails is not remembered: the next call asks again.
+ * - A request that was sent is finished, also when its caller is cancelled: an issuer that rotates refresh tokens has spent the old one
+ *   by then, and the new one must be kept (RFC 9700, 2.2.2).
  */
 class AccessTokens internal constructor(
     first: Tokens?,
@@ -38,7 +42,9 @@ class AccessTokens internal constructor(
     private var kept: Kept? = first?.let { keep(it, obtained) }
 
     // An issuer that does not say how long a token lives is taken at its word: the token is used until an API refuses it (RFC 6749, 5.1), and then [forget].
-    private fun keep(tokens: Tokens, obtained: Instant): Kept = Kept(tokens, tokens.expiresIn?.let { obtained + it.seconds - margin })
+    // The margin is at most half of the life of a token, or one of a minute would be asked for at every call.
+    private fun keep(tokens: Tokens, obtained: Instant): Kept =
+        Kept(tokens, tokens.expiresIn?.let { obtained + it.seconds - minOf(margin, it.seconds / 2) })
 
     private fun Kept.fresh(): Boolean = until == null || clock.now() < until
 
@@ -49,23 +55,31 @@ class AccessTokens internal constructor(
         return mutex.withLock {
             // Another caller renewed it while this one waited.
             kept?.takeIf { it.fresh() }?.let { return it.tokens.accessToken }
-            val asked = clock.now()
-            val before = kept?.tokens
-            val answer = renew(before)
-            // An issuer that sends no new refresh token leaves the old one in use (RFC 6749, 6).
-            val tokens = if (answer.refreshToken == null && before?.refreshToken != null) answer.copy(refreshToken = before.refreshToken) else answer
-            renewed(tokens)
-            kept = keep(tokens, asked)
-            tokens.accessToken
+            withContext(NonCancellable) {
+                val asked = clock.now()
+                val before = kept?.tokens
+                val answer = renew(before)
+                // An issuer that sends no new refresh token leaves the old one in use (RFC 6749, 6).
+                val tokens = if (answer.refreshToken == null && before?.refreshToken != null) answer.copy(refreshToken = before.refreshToken) else answer
+                // Kept first: when `renewed` throws, this call fails, and the next one still has the new refresh token.
+                kept = keep(tokens, asked)
+                renewed(tokens)
+                tokens.accessToken
+            }
         }
     }
 
     /** As [token], for where nothing can be raised: the credential of a client. It throws an [OAuthException] with the problem. */
     suspend fun tokenOrThrow(): String = recover({ token() }) { throw OAuthException(it) }
 
-    /** The token that is kept is no longer used, and the next call renews it: for when an API refused it before its time. */
-    suspend fun forget() {
-        mutex.withLock { kept = kept?.let { Kept(it.tokens, Instant.DISTANT_PAST) } }
+    /**
+     * The token that is kept is no longer used, and the next call renews it: for when an API refused it before its time.
+     * With [refused], the token that the API refused, nothing happens when another caller has renewed it already.
+     */
+    suspend fun forget(refused: String? = null) {
+        mutex.withLock {
+            kept = kept?.let { if (refused == null || it.tokens.accessToken == refused) Kept(it.tokens, Instant.DISTANT_PAST) else it }
+        }
     }
 }
 
@@ -90,14 +104,15 @@ fun OAuthClient.clientCredentialsTokens(scopes: Set<String> = emptySet(), margin
  * refresh token (RFC 6749, 6) when it runs out, and [renewed] is told the new tokens before any call uses them: it is where an application
  * writes them to the session of the user, because an issuer that rotates refresh tokens takes each of them once (RFC 9700, 2.2.2).
  *
- * [obtained] is when the issuer answered [tokens], for tokens that were kept somewhere since.
+ * [obtained] is when the issuer answered [tokens]: `expires_in` counts from then. It is asked for, and not taken to be now, because
+ * tokens that come out of a session are older than they look. Keep it with them.
  */
 fun OAuthClient.userTokens(
     tokens: Tokens,
-    obtained: Instant? = null,
+    obtained: Instant,
     margin: Duration = MARGIN,
     clock: Clock = Clock.System,
     renewed: suspend (Tokens) -> Unit = { },
-): AccessTokens = AccessTokens(tokens, obtained ?: clock.now(), margin, clock, { before ->
+): AccessTokens = AccessTokens(tokens, obtained, margin, clock, { before ->
     refresh(before?.refreshToken ?: contextOf<Raise<OAuthProblem>>().raise(LoginOver))
 }, renewed)

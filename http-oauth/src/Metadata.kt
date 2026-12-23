@@ -47,6 +47,9 @@ private const val DOCUMENT_LIMIT = 256L * 1024
  */
 context(raise: Raise<OAuthProblem>)
 suspend fun issuerMetadata(http: HttpClient, issuer: String): IssuerMetadata {
+    // An issuer is a URL of https without a query or a fragment (RFC 8414, 2).
+    require('?' !in issuer) { "An issuer has no query (RFC 8414, 2), and this is `$issuer`." }
+    unsafe(issuer)?.let { throw IllegalArgumentException("The issuer $it") }
     val asked = issuer.removeSuffix("/")
     val mark = asked.indexOf('/', asked.indexOf("://") + 3)
     val host = if (mark < 0) asked else asked.substring(0, mark)
@@ -70,6 +73,21 @@ suspend fun issuerMetadata(http: HttpClient, issuer: String): IssuerMetadata {
         return metadata
     }
     error("unreachable: the last place answers or raises")
+}
+
+/**
+ * Why [url] is no place to send a credential to, or `null` when it is one: a whole URL of https, without a fragment (RFC 6749, 3.1 and 3.2; RFC 8414, 2).
+ * `http` is taken of this machine only, `localhost`, `127.0.0.1` and `[::1]`, which is where a test and a developer have an issuer.
+ */
+internal fun unsafe(url: String): String? {
+    val lower = url.lowercase()
+    val loopback = listOf("http://localhost", "http://127.0.0.1", "http://[::1]").any { lower.startsWith(it) && (lower.length == it.length || lower[it.length] in ":/?") }
+    return when {
+        !lower.startsWith("https://") && !loopback -> "is a URL of https, or of http on this machine, and this is `$url`."
+        '#' in url -> "has no fragment, and this is `$url`."
+        requestOrNull(Method.GET, url) == null -> "is a URL, and this is `$url`."
+        else -> null
+    }
 }
 
 /** [http] for one URL: the client that sends there, and the path to ask it for. */
