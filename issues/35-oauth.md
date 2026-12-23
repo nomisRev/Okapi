@@ -66,7 +66,16 @@ routes(login.start(), login.callback { signedIn -> User(signedIn.claims.subject,
 - Choices of mine: the names `OpenIdClient`, `OpenIdTokens`, `StandardClaims`, `LoginClient`, `BadIdToken`, `logoutUrl`, `HttpClient.at(url, plainHttp)`;
   the nonce is made by `http-oauth` for the scope `openid`, as Spring makes it; `at_hash` is not compared (optional in the code flow, 3.1.3.8);
   an audience of several without `azp` is taken (3.1.3.7, 4 is a SHOULD); an issuer of a template, as Microsoft's `{tenantid}`, is not read.
-- Not built: UserInfo, Back-Channel Logout, a route that logs out at the provider, the ID token of a refresh read by `userTokens`.
+- Simon, 2026-12-23: "OAuthClient should check id token for openid." So the check is `OAuthClient.idTokenClaims`, in `http-oauth`, which
+  depends on `http-jwt` for it. `exchange` and `refresh` check an ID token that the answer has, with the nonce of the login; a login with
+  `openid` that is answered none is refused; a client that knows no keys (`jwksUrl`, or the issuer's `jwks_uri`) cannot ask for `openid`, and
+  an ID token that it is answered all the same is not given. `OpenIdClient<C>` is what is left on top: the claims as a class.
+- Built after it: `userInfo` (Core 5.3, its `sub` compared), `openId.logout(sessions)` (ends the session and redirects to `logoutUrl`),
+  `logoutToken` and the route `backChannelLogout { }` (Back-Channel Logout 1.0, 2.6), `signedIn(tokens)` for the ID token of a refresh.
+- More choices of mine: `IdTokenChecks(algorithms, leeway, clock)` as one parameter of `OAuthClient`; `signedClaims` and `idTokenClaims` as its two
+  public checks, answering `JsonObject`; `OpenIdTokens.subject` and `sessionId`; `backChannelLogout` hands the token to a block, because a
+  `SessionStore` finds a session by its key and not by `sid` or `sub`; a signed UserInfo answer (`application/jwt`) is not read; the route
+  answers no `Cache-Control: no-store` (2.8 is a SHOULD); `jti` is given and not remembered.
 
 ## Built (2026-12-23, branch `oauth`)
 

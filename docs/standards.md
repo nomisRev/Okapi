@@ -172,12 +172,14 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 | A redirect of the token endpoint or of the metadata is refused and not followed | RFC 6749, 3.2; RFC 8414, 3.1 | `token` in `http-oauth/src/OAuthClient.kt`; `issuerMetadata` in `http-oauth/src/Metadata.kt` |
 | A response sets cookies with one `Set-Cookie` line each, and an attribute that is not known is ignored | RFC 6265, 4.1 and 5.2 | `setCookies` and `setCookie` in `http/src/Cookies.kt` |
 | A login that asks for `openid` has a nonce of 256 random bits | OpenID Connect Core, 3.1.2.1 and 15.5.2 | `authorization` in `http-oauth/src/OAuthClient.kt` |
-| An ID token is signed by a key of the provider, of this issuer, for this client, not expired, with `sub` and `iat`, with the `azp` of this client when it has one, and with the nonce of its login | OpenID Connect Core, 2 and 3.1.3.7 | `OpenIdClient.claims` in `http-oidc/src/OpenIdClient.kt` |
-| A login with `openid` whose answer has no ID token is refused | OpenID Connect Core, 3.1.3.3 | `OpenIdClient.exchange` in `http-oidc/src/OpenIdClient.kt` |
+| An ID token is signed by a key of the provider, of this issuer, for this client, not expired, with `sub` and `iat`, with the `azp` of this client when it has one, and with the nonce of its login | OpenID Connect Core, 2 and 3.1.3.7 | `OAuthClient.idTokenClaims` in `http-oauth/src/OAuthClient.kt` |
+| A login with `openid` whose answer has no ID token is refused | OpenID Connect Core, 3.1.3.3 | `token` in `http-oauth/src/OAuthClient.kt` |
 | Logging out at the provider is a URL with `client_id`, and `id_token_hint`, `post_logout_redirect_uri` and `state` when they are given | OpenID Connect RP-Initiated Logout 1.0, 2 | `OpenIdClient.logoutUrl` in `http-oidc/src/OpenIdClient.kt` |
 | A client with a key authenticates with a signed token of itself, about itself, for the issuer, with an end and an id of its own | RFC 7523, 2.2 and 3; OpenID Connect Core, 9 | `assertion` in `http-oauth/src/OAuthClient.kt` |
 | A token is revoked with a form at the revocation endpoint, where the client authenticates as at the token endpoint; a 200 is the answer also for a token that is not known | RFC 7009, 2.1 and 2.2 | `OAuthClient.revoke` in `http-oauth/src/OAuthClient.kt`; `revocations` in `http-oauth/src/TokenEndpoint.kt` |
 | A device asks for its codes, then asks for tokens every `interval` seconds, 5 without one; `authorization_pending` waits on, `slow_down` adds 5 seconds, any other error ends it | RFC 8628, 3.1, 3.2, 3.4 and 3.5 | `deviceAuthorization` and `deviceTokens` in `http-oauth/src/OAuthClient.kt` |
+| The UserInfo endpoint is asked with the access token as a Bearer, and an answer whose `sub` is not the one of the ID token is refused | OpenID Connect Core, 5.3.1 and 5.3.4 | `OpenIdClient.userInfo` in `http-oidc/src/OpenIdClient.kt` |
+| A logout token is signed by the provider for this client, is the event of a logout, names a `sub` or a `sid` and has no nonce; one that is refused is answered with a 400 | OpenID Connect Back-Channel Logout 1.0, 2.4, 2.6 and 2.8 | `OpenIdClient.logoutToken` and `backChannelLogout` in `http-oidc/src/OpenIdClient.kt` |
 | No implicit grant and no password grant | RFC 9700, 2.1.2 and 2.4 | `OAuthClient` in `http-oauth/src/OAuthClient.kt` |
 
 ## OpenAPI

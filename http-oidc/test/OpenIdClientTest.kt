@@ -18,6 +18,7 @@ import http.oauth.OAuthLogin
 import http.oauth.OAuthProblem
 import http.oauth.Sessions
 import http.Method.GET
+import http.Method.POST
 import http.requestOrNull
 import http.routes
 import http.target
@@ -41,8 +42,10 @@ private const val ISSUER = "https://id.example.com"
 private suspend fun <A> attempt(block: suspend context(Raise<OAuthProblem>) () -> A): Either<OAuthProblem, A> = either { block() }
 
 /** A provider that answers its configuration, its keys, and the ID token that a test gave it. */
-private class Provider(val key: SigningKey, val configuration: String = """{"issuer":"$ISSUER","authorization_endpoint":"$ISSUER/authorize","token_endpoint":"$ISSUER/token","jwks_uri":"$ISSUER/keys","end_session_endpoint":"$ISSUER/logout?tenant=1"}""") {
+private class Provider(val key: SigningKey, val configuration: String = """{"issuer":"$ISSUER","authorization_endpoint":"$ISSUER/authorize","token_endpoint":"$ISSUER/token","jwks_uri":"$ISSUER/keys","userinfo_endpoint":"$ISSUER/userinfo","end_session_endpoint":"$ISSUER/logout?tenant=1"}""") {
     var idToken: String? = null
+    var userInfo: Response = Response(Status.NotFound)
+    val bearers = mutableListOf<String?>()
     val asked = mutableListOf<String>()
     private fun json(text: String) = Response(Status.Ok, ["Content-Type" to "application/json"], Content(text))
     val http = HttpClient { request: Request ->
@@ -51,6 +54,7 @@ private class Provider(val key: SigningKey, val configuration: String = """{"iss
         when (url) {
             "$ISSUER/.well-known/openid-configuration" -> json(configuration)
             "$ISSUER/keys" -> json(jwkSet(key).toString())
+            "$ISSUER/userinfo" -> userInfo.also { bearers += request.headers["Authorization"] }
             "$ISSUER/token" -> json(buildJsonObject { put("access_token", "at"); put("token_type", "Bearer"); idToken?.let { put("id_token", it) } }.toString())
             else -> Response(Status.NotFound)
         }
@@ -180,6 +184,88 @@ class OpenIdClientTest {
         val refused = app(requestOrNull(GET, "/callback?code=c&state=${requestOrNull(GET, again.headers["Location"]!!)!!.query["state"]}", ["Cookie" to cookies(again)])!!)
         assertEquals(Status.BadRequest, refused.status)
         assertEquals(emptyList(), refused.headers.all("Set-Cookie").filter { it.startsWith("session=") })
+    }
+
+    @Test
+    fun `the plain client of a provider checks the ID token of a login and of a refresh too`() = runTest {
+        val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
+        val oauth = http.oauth.OAuthClient(provider.http, ISSUER, client)
+        val login = attempt { oauth.authorization("https://app.example.com/callback", ["openid"]) }.getOrNull()!!
+        provider.sign("of-another-login")
+        assertEquals(Either.Left(BadIdToken("The nonce is not the one of this login.")), attempt { oauth.exchange(login, Callback(code = "c", state = login.state)) })
+        provider.idToken = null
+        assertIs<BadResponse>(attempt { oauth.exchange(login, Callback(code = "c", state = login.state)) }.leftOrNull())
+        provider.sign(login)
+        assertEquals(provider.idToken, attempt { oauth.exchange(login, Callback(code = "c", state = login.state)) }.getOrNull()!!.idToken)
+
+        // A refresh may answer a new ID token, which has no nonce to compare, and is checked for the rest.
+        provider.sign(nonce = null)
+        val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
+        val refreshed = attempt { openId.signedIn(oauth.refresh("r")) }.getOrNull()!!
+        assertEquals("user-1", refreshed!!.subject)
+        provider.sign(nonce = null, key = SigningKey.generate(Algorithm.ES256, "k1"))
+        assertEquals(Either.Left(BadIdToken("Its signature is not of a key of the issuer.")), attempt { oauth.refresh("r") })
+    }
+
+    @Test
+    fun `the provider is asked about the user and an answer about another is refused`() = runTest {
+        val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
+        val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
+        val login = openId.started()
+        provider.sign(login) { put("sid", "s-9") }
+        val signedIn = openId.ended(login).getOrNull()!!
+        assertEquals("s-9", signedIn.sessionId)
+        provider.userInfo = Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"sub":"user-1","name":"Ada","extra":1}"""))
+        assertEquals(Either.Right(StandardClaims("user-1", name = "Ada")), attempt { openId.userInfo(signedIn) })
+        assertEquals(listOf<String?>("Bearer at"), provider.bearers)
+        provider.userInfo = Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"sub":"user-2","name":"Eve"}"""))
+        assertEquals(Either.Left(BadResponse("The UserInfo endpoint answered about another user (OpenID Connect Core, 5.3.4).")), attempt { openId.userInfo(signedIn) })
+        provider.userInfo = Response(Status.Unauthorized)
+        assertEquals(Either.Left(http.oauth.OAuthError("invalid_token")), attempt { openId.userInfo(signedIn) })
+        provider.userInfo = Response(Status.Ok, ["Content-Type" to "application/jwt"], Content("a.b.c"))
+        assertIs<BadResponse>(attempt { openId.userInfo(signedIn) }.leftOrNull())
+    }
+
+    @Test
+    fun `a logout ends the session here and sends the browser to the provider`() = runTest {
+        val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
+        val sessions = Sessions<String>(InMemorySessions())
+        val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
+        val app = routes(openId.logout(sessions, returnTo = "https://app.example.com/") { idToken -> idToken })
+        val cookie = sessions.start("a.b.c")
+        val out = app(requestOrNull(POST, "/logout", ["Cookie" to "${cookie.name}=${cookie.value}"])!!)
+        assertEquals(Status.SeeOther, out.status)
+        assertEquals("$ISSUER/logout?tenant=1&client_id=app&id_token_hint=a.b.c&post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2F", out.headers["Location"])
+        assertEquals(null, sessions.read(cookie.value))
+        assertEquals(true, "Max-Age=0" in out.headers["Set-Cookie"]!!)
+        // A request without the session ends nothing, and is not sent to the provider.
+        val none = app(requestOrNull(POST, "/logout")!!)
+        assertEquals("/", none.headers["Location"])
+        assertEquals(emptyList(), none.headers.all("Set-Cookie"))
+    }
+
+    @Test
+    fun `the provider tells of a logout with a token that is checked`() = runTest {
+        val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
+        val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
+        val ended = mutableListOf<LogoutToken>()
+        val app = routes(openId.backChannelLogout { ended += it })
+        suspend fun told(): Status = app(requestOrNull(POST, "/backchannel-logout", ["Content-Type" to "application/x-www-form-urlencoded"], Content("logout_token=${provider.idToken}"))!!).status
+        val event: JsonObjectBuilder.() -> Unit = { put("nonce", null as String?); put("sid", "s-9"); put("jti", "j-1"); put("events", buildJsonObject { put("http://schemas.openid.net/event/backchannel-logout", buildJsonObject { }) }) }
+
+        provider.sign(nonce = null, change = event)
+        assertEquals(Status.Ok, told())
+        assertEquals(listOf(LogoutToken("user-1", "s-9", "j-1")), ended)
+        // An ID token is no logout token, nor is one with a nonce, of another key, or that names nobody.
+        provider.sign(nonce = "n")
+        assertEquals(Status.BadRequest, told())
+        provider.sign(nonce = null) { event(); put("nonce", "n") }
+        assertEquals(Status.BadRequest, told())
+        provider.sign(nonce = null, key = SigningKey.generate(Algorithm.ES256, "k1"), change = event)
+        assertEquals(Status.BadRequest, told())
+        provider.sign(nonce = null) { event(); put("sub", null as String?); put("sid", null as String?) }
+        assertEquals(Status.BadRequest, told())
+        assertEquals(1, ended.size)
     }
 
     @Test

@@ -121,3 +121,7 @@ The code shows each of these, and this note keeps who decided and why. All are f
   Plain `http` to an issuer: a named opt-out that lists hosts, "a combination of B and C. Instead of set let's use a 'custom collection
   type' (value class wrapper with private constructor and operator of collection literal syntax". He worried that a switch reaches
   production. The same shape fits wherever a list is also a permission.
+  The check of an ID token belongs to the client that asked for `openid`, not to a second class one must know to pick: "OAuthClient should
+  check id token for openid. Do these primitives not allow this composition/setup?" On answers of issuers that break an RFC (an error with
+  a 200, `expires_in` as a string): "Sometimes reality and rfc don't match." He asked for my recommendation; I recommended reading them and
+  writing strictly, and he has not answered that yet.

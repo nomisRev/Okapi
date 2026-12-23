@@ -118,7 +118,7 @@ class OAuthClientTest {
 
     @Test
     fun `a login that asks for openid has a nonce and another has none`() = runTest {
-        val client = OAuthClient(HttpClient { Response(Status.NotFound) }, ClientAuthentication.Basic("app", "s"), authorizationUrl = "https://id.example.com/authorize")
+        val client = OAuthClient(HttpClient { Response(Status.NotFound) }, ClientAuthentication.Basic("app", "s"), authorizationUrl = "https://id.example.com/authorize", issuer = "https://id.example.com", jwksUrl = "https://id.example.com/keys")
         val plain = client.started("https://app.example.com/callback", ["profile"])
         assertEquals(null, plain.nonce)
         assertEquals(false, "nonce=" in plain.url)
@@ -126,6 +126,9 @@ class OAuthClientTest {
         assertEquals(43, openId.nonce!!.length)
         assertEquals(true, "&nonce=${openId.nonce}" in openId.url)
         assertEquals(false, openId.nonce == client.started("https://app.example.com/callback", ["openid"]).nonce)
+        // A client without keys could not check the ID token, so it does not ask for one.
+        val keyless = OAuthClient(HttpClient { Response(Status.NotFound) }, ClientAuthentication.Basic("app", "s"), authorizationUrl = "https://id.example.com/authorize")
+        assertFailsWith<IllegalStateException> { keyless.started("https://app.example.com/callback", ["openid"]) }
         // The login writes it, so a caller does not.
         try {
             attempt { client.authorization("https://app.example.com/callback", ["openid"], ["nonce" to "mine"]) }
@@ -233,21 +236,22 @@ class OAuthClientTest {
     @Test
     fun `a login is started with state and a challenge and ended with the code`() = runTest {
         val login = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = "$authorize?tenant=a b", issuer = "https://id.example.com")
-            .started(redirect, ["openid", "profile"], ["prompt" to "login"])
+            .started(redirect, ["email", "profile"], ["prompt" to "login"])
         val sent = query(login.url)
         assertEquals(listOf("authorize"), sent.path)
         assertEquals(
             listOf("tenant" to "a b", "response_type" to "code", "client_id" to "app", "redirect_uri" to redirect, "state" to login.state,
-                "code_challenge" to challenge(login.codeVerifier), "code_challenge_method" to "S256", "scope" to "openid profile", "nonce" to login.nonce!!, "prompt" to "login"),
+                "code_challenge" to challenge(login.codeVerifier), "code_challenge_method" to "S256", "scope" to "email profile", "prompt" to "login"),
             buildList { sent.query.forEach { name, value -> add(name to value) } },
         )
         assertEquals(43, login.state.length)
         assertEquals(43, login.codeVerifier.length)
 
         // The user logs in, and the issuer sends the browser back with a code.
-        val code = issuer.login(sent.query["code_challenge"]!!, sent.query["redirect_uri"]!!, setOf("openid", "profile"))
+        val code = issuer.login(sent.query["code_challenge"]!!, sent.query["redirect_uri"]!!, setOf("email", "profile"))
         val tokens = attempt { app.exchange(login, Callback(code, login.state, issuer = "https://id.example.com")) }
-        assertEquals(Either.Right(Tokens("access-of-user", "bearer", 300, "refresh-0", "openid profile", "id")), tokens)
+        // The issuer answers an ID token, and this client has no keys to check it with: it is not given.
+        assertEquals(Either.Right(Tokens("access-of-user", "bearer", 300, "refresh-0", "email profile")), tokens)
         assertEquals(
             TokenRequest("authorization_code", code = code, redirectUri = redirect, codeVerifier = login.codeVerifier),
             issuer.asked.single().second,

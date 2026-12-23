@@ -17,8 +17,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.Json
 
 /**
- * What a token endpoint answers (RFC 6749, 5.1). [idToken] is what an OpenID provider adds to it (OpenID Connect Core, 3.1.3.3):
- * it is carried here and not verified.
+ * What a token endpoint answers (RFC 6749, 5.1). [idToken] is what an OpenID provider adds to it (OpenID Connect Core, 3.1.3.3).
+ * In the tokens that an [OAuthClient] answers it was checked, [OAuthClient.idTokenClaims], or it is not there: a client that has
+ * no keys of its issuer answers none.
  *
  * Its text shows no token, so it can be logged.
  */
@@ -68,8 +69,8 @@ data class OAuthError(
 data class BadResponse(val reason: String) : OAuthProblem
 
 /**
- * The ID token of a login is not one of this issuer for this client and this login (OpenID Connect Core, 3.1.3.7): `OpenIdClient` of
- * `http-oidc` raises it. [reason] has no part of the token.
+ * The ID token of a login is not one of this issuer for this client and this login (OpenID Connect Core, 3.1.3.7).
+ * [reason] has no part of the token.
  */
 data class BadIdToken(val reason: String) : OAuthProblem
 
