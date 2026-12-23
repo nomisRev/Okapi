@@ -89,10 +89,13 @@ Each is checked before anything is changed, and changed only with a standard or 
 - `requestOrNull` takes `#`, a space and control characters, which are not `pchar` (RFC 3986, 3.3); whether Netty already
   refuses them decides whether we must.
 - Netty may hand a raw UTF-8 target over as Latin-1 characters, which `unescaped` would read as other text (unverified).
-- `preferred` splits a range of `Accept` on every `;`, even inside a quoted parameter.
-- `cors` splits `Access-Control-Request-Headers` and `Vary` with `split(',')`, not `members`.
-- `cors` compares the parsed origin and echoes the header as it came; harmless for a browser, which sends the serialised form.
-- A capture name or a literal word may hold `/`, `{`, `?` or a space, which `template` writes as it is.
+- ~~`preferred` splits a range of `Accept` on every `;`, even inside a quoted parameter.~~ Fixed (2026-12-23): `members(range, ';')`.
+- ~~`cors` splits `Access-Control-Request-Headers` and `Vary` with `split(',')`, not `members`.~~ Not a defect: both are lists of
+  tokens, which hold no quote. Changed anyway (2026-12-23), so that one function cuts every list.
+- `cors` compares the parsed origin and echoes the header as it came. Not a defect: Fetch, 3.2.5 (CORS check), compares
+  `Access-Control-Allow-Origin` byte for byte with the origin the browser serialised and sent, so echoing it is what passes.
+- ~~A capture name or a literal word may hold `/`, `{`, `?` or a space, which `template` writes as it is.~~ A literal is escaped by
+  `template`. A capture name holds anything but `{` and `}`, and is not empty, as OpenAPI 3.2, 4.8.2, has it (2026-12-23).
 
 ## Step 1: what it found
 
@@ -125,7 +128,7 @@ Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a
 
 1. ~~The script that turns the WPT and RFC tables into Kotlin, and layer 1 for percent-encoding, targets and origins.~~ Done.
 2. Layer 2, with the generator: [issue 42](42-properties-fuzzing-mutation.md), with Jazzer and layer 5.
-3. Fix what 1 and 2 found, one commit each, with the standard cited.
+3. ~~Fix what 1 and 2 found, one commit each, with the standard cited.~~ Done 2026-12-23, but for what layer 4 decides.
 4. Layer 4, the raw-bytes contract, then layer 3.
 5. One place for each duplicated job, under the tests of 1 to 4.
 6. Layer 5, and tests for what survives.

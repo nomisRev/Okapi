@@ -12,6 +12,11 @@ import kotlin.uuid.Uuid
  * It is not a part: the endpoint turns it into one for the block that builds the input.
  */
 class Capture<A>(val name: String, internal val scalar: Scalar<A>, private val description: String? = null) : Validatable<A, Capture<A>> {
+    init {
+        // OpenAPI 3.2, 4.8.2: `template-expression-param-name = 1*( %x00-7A / %x7C / %x7E-10FFFF )`, so that `template` is one.
+        require(name.isNotEmpty() && '{' !in name && '}' !in name) { "A capture name is not empty and holds neither `{` nor `}` (OpenAPI 3.2, 4.8.2): `$name`." }
+    }
+
     override fun validate(rule: Rule<A>): Capture<A> = Capture(name, scalar.validate(rule), description)
 
     fun description(text: String): Capture<A> = Capture(name, scalar, text)

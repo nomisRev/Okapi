@@ -144,9 +144,9 @@ class PathTest {
     @Test
     fun `empty names and embedded braces are invalid even in later captures`() {
         for (name in listOf("", "a{b", "a}b", "a}/{b")) {
-            val read = Endpoint(GET, "users" / Path.int("id") / Path.string(name), noContent())
-            val failure = assertFailsWith<IllegalArgumentException> { openApi(info, [read]) }
-            assertContains(failure.message.orEmpty(), "'$name'")
+            // `Capture` refuses the name already (OpenAPI 3.2, 4.8.2), before an endpoint or a document holds it.
+            val failure = assertFailsWith<IllegalArgumentException> { Endpoint(GET, "users" / Path.int("id") / Path.string(name), noContent()) }
+            assertContains(failure.message.orEmpty(), "`$name`")
         }
     }
 }

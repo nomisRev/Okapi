@@ -25,6 +25,16 @@ class PathTest {
     }
 
     @Test
+    fun `a capture name holds neither brace and is not empty`() {
+        // OpenAPI 3.2, 4.8.2: `template-expression-param-name = 1*( %x00-7A / %x7C / %x7E-10FFFF )`.
+        for (name in listOf("", "{id}", "a}b", "a{"))
+            assertEquals("A capture name is not empty and holds neither `{` nor `}` (OpenAPI 3.2, 4.8.2): `$name`.",
+                assertFailsWith<IllegalArgumentException> { Path.string(name) }.message)
+        // Any other character is one, `/` too: it is no segment, and `template` writes it in braces.
+        assertEquals("/{a/b c?}/x", (Path.string("a/b c?") / "x").template)
+    }
+
+    @Test
     fun `an empty segment is no capture`() {
         // `/users/` is not the user "", as `/users` is not: a rule in front of the server sees another path.
         assertEquals(null, ("users" / Path.string("name")).match(listOf("users", "")))
