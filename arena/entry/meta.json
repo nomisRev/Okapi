@@ -1,0 +1,28 @@
+{
+  "display_name": "typed-http",
+  "language": "Kotlin",
+  "type": "experimental",
+  "mode": "standard",
+  "engine": "netty",
+  "description": "Endpoints as values, with typed errors, on Netty with kotlinx.serialization.",
+  "repo": "",
+  "enabled": false,
+  "resilience": true,
+  "spec": ["h1", "h2"],
+  "tests": [
+    "baseline",
+    "limited-conn",
+    "uneven-con",
+    "async",
+    "latency-10k",
+    "latency-1m",
+    "json",
+    "json-comp",
+    "json-tls",
+    "8gbit",
+    "baseline-h2",
+    "baseline-h2c",
+    "json-h2c"
+  ],
+  "maintainers": []
+}

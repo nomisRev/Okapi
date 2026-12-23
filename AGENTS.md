@@ -8,6 +8,7 @@ an item's design is in `issues/`.
 suite and `docs/engines.md` their contract; `kmp-jwt` verifies tokens and knows no HTTP, and `http-jwt`
 reads an issuer's keys for it with our client; `http-ksp` and
 `http-checker` are the KSP generator and the FIR checker; `example` is an API written with it.
+`arena` runs the suites of HttpArena on this tree, in Docker (`arena/README.md`).
 
 `.agents/memory/` holds what agents learned in earlier sessions: Simon's decisions, the designs he
 rejected, how to ask him. `MEMORY.md` indexes it; open a note when it applies. Claude Code's
