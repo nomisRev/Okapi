@@ -18,6 +18,7 @@ import http.secured
 import http.server
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -41,7 +42,7 @@ class LoginTest {
     private val client = OAuthClient(HttpClient(issuer.handler), ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = "https://id.example.com/authorize", issuer = "https://id.example.com")
 
     // ---- The whole application: three lines of login, and an endpoint that only a user reads.
-    private val store = InMemorySessions(clock)
+    private val store = InMemorySessions<User>(clock)
 
     private inner class App(val sessions: Sessions<User>) {
         val login = OAuthLogin(client, "https://app.example.com/callback", sessions, scopes = ["profile"])
@@ -172,6 +173,29 @@ class LoginTest {
         other.ask("/login")
         other.cookies["__Host-session"] = other.cookies["__Host-login"]!!
         assertEquals(Status.Unauthorized, other.ask("/me").status)
+    }
+
+    /** A store as one over a table or Redis is: it keeps text, written with the serializer of what is stored. */
+    private class TextStore : SessionStore<User> {
+        val rows = HashMap<String, String>()
+        private val format = Stored.serializer(User.serializer())
+        override suspend fun read(key: String): Stored<User>? = rows[key]?.let { Json.decodeFromString(format, it) }
+        override suspend fun write(key: String, stored: Stored<User>, until: Instant) { rows[key] = Json.encodeToString(format, stored) }
+        override suspend fun remove(key: String) { rows.remove(key) }
+    }
+
+    @Test
+    fun `a store of one's own keeps what it is given as it likes`() = runTest {
+        val text = TextStore()
+        val browser = Browser(App(Sessions(text, clock = clock)))
+        browser.ask("/login")
+        // A login that has not come back yet is kept with the sessions, under a key that is not the id of the browser.
+        assertEquals(false, browser.cookies["__Host-login"]!! in text.rows.keys)
+        assertEquals(true, text.rows.values.single().startsWith("""{"session":null,"login":{"authorization":"""))
+        browser.cookies.clear()
+        browser.login()
+        assertEquals(listOf("""{"session":{"name":"joe","scopes":["profile"]},"login":null,"ends":1798113600,"seen":1798027200}"""), text.rows.values.filter { "joe" in it })
+        assertEquals(Status.Ok, browser.ask("/me").status)
     }
 
     @Test

@@ -23,7 +23,6 @@ import http.server
 import http.text
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
-import kotlinx.serialization.Serializable
 
 // A PROTOTYPE of the building blocks over `OAuthClient`: the session of a user in a cookie, and the two routes of a login.
 
@@ -80,10 +79,7 @@ class OAuthLogin<S>(
     lifetime: Duration = 10.minutes,
     name: String = "login",
 ) {
-    @Serializable
-    private class Pending(val authorization: Authorization, val returnTo: String)
-
-    private val pending = sessions.kept(name, Pending.serializer(), lifetime)
+    private val pending = sessions.login(name, lifetime)
 
     private val callbackPath: String =
         requireNotNull(requestOrNull(GET, redirectUri)) { "The redirect URI is a URL of http or https, and this is `$redirectUri`." }.path.joinToString("/")
@@ -93,7 +89,7 @@ class OAuthLogin<S>(
         Endpoint(GET, path, redirect, case(Status.BadGateway, text())) { Parts.Pair(Query.string("return_to").optional(), Header.string("Cookie").optional()) }.server { [returnTo, cookies] ->
             // The issuer could not be asked where its login is (RFC 9110, 15.6.3).
             val authorization = recover({ client.authorization(redirectUri, scopes, parameters) }) { raise("The login is not available now.") }
-            Redirect(authorization.url, listOf(pending.set(Pending(authorization, local(returnTo)), cookies).render()))
+            Redirect(authorization.url, listOf(pending.set(PendingLogin(authorization, local(returnTo)), cookies).render()))
         }
 
     /**
