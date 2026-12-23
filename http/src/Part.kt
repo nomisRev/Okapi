@@ -259,8 +259,9 @@ internal val Doc.label: String get() = if (location == In.Body) "body" else "${l
 /**
  * The members of one line of a header that is a list (RFC 9110, 5.6.1): the line is cut at each comma that is not inside a quoted string,
  * and a member that is empty is none. The quotes stay with their member: they are part of an entity tag.
+ * With `;` as [separator], the parameters of one member (RFC 9110, 5.6.6).
  */
-internal fun members(line: String): List<String> {
+internal fun members(line: String, separator: Char = ','): List<String> {
     val members = ArrayList<String>()
     var start = 0
     var quoted = false
@@ -269,7 +270,7 @@ internal fun members(line: String): List<String> {
         when (line[index]) {
             '\\' -> if (quoted) index++
             '"' -> quoted = !quoted
-            ',' -> if (!quoted) {
+            separator -> if (!quoted) {
                 members += line.substring(start, index)
                 start = index + 1
             }

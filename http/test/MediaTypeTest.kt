@@ -94,6 +94,9 @@ class MediaTypeTest {
         assertEquals(0, preferred(listOf("text/plain;q=1.000, application/json;q=0.9"), offered))
         // `1.` is a weight: one.
         assertEquals(0, preferred(listOf("text/plain;q=1., application/json;q=0.5"), offered))
+        // A `;` inside a quoted parameter does not start a parameter (RFC 9110, 5.6.6): neither `q` here is a weight.
+        assertEquals(0, preferred(listOf("text/plain;a=\"x;q=0\", application/json;q=0.5"), offered))
+        assertEquals(0, preferred(listOf("text/plain;a=\"x;q=1\";q=0.1, application/json;q=0.05"), offered))
     }
 
     @Test

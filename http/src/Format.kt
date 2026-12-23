@@ -33,10 +33,10 @@ internal class Wire<A>(
  */
 internal fun preferred(accept: List<String>, offered: List<MediaType>): Int {
     if (offered.size < 2 || accept.isEmpty()) return 0
-    // A comma inside a quoted parameter does not end a range. A range whose `q` is not a weight is ignored: `q=Infinity` would win over every other.
+    // A comma or a `;` inside a quoted parameter (RFC 9110, 5.6.6) neither ends a range nor starts a parameter. A range whose `q` is not a weight is ignored: `q=Infinity` would win over every other.
     val ranges = accept.flatMap(::members).mapNotNull { range ->
-        val pieces = range.split(';').map { it.trim() }
-        val type = pieces[0].lowercase().takeIf { '/' in it } ?: return@mapNotNull null
+        val pieces = members(range, ';')
+        val type = pieces.firstOrNull()?.lowercase()?.takeIf { '/' in it } ?: return@mapNotNull null
         val q = pieces.drop(1).firstOrNull { it.startsWith("q=", ignoreCase = true) }?.let { weight(it.substring(2)) ?: return@mapNotNull null }
         type to (q ?: 1.0)
     }

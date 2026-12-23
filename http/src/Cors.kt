@@ -93,7 +93,7 @@ fun cors(
     // Browsers send the names lowercase and sorted (Fetch, 2.2.2), joined with "," (4.8): spaces are allowed anyway, and empty
     // items skipped. A proxy may split the list into more than one field.
     fun allowsHeaders(requested: List<String>): Boolean =
-        requested.all { field -> field.split(',').all { name -> name.trim().let { it.isEmpty() || it.lowercase() in allowedHeaders } } }
+        requested.all { field -> members(field).all { it.lowercase() in allowedHeaders } }
 
     return { next ->
         { request ->
@@ -129,6 +129,6 @@ private const val PREFLIGHT_VARY = "$ORIGIN, $AccessControlRequestMethod, $Acces
 
 /** [headers] with `Vary: Origin`, unless they vary on `Origin` or on everything already (RFC 9110, 12.5.5). */
 private fun varied(headers: Headers): Headers {
-    val already = headers.all(Vary).any { field -> field.split(',').any { it.trim().let { name -> name == "*" || name.equals(ORIGIN, ignoreCase = true) } } }
+    val already = headers.all(Vary).any { field -> members(field).any { name -> name == "*" || name.equals(ORIGIN, ignoreCase = true) } }
     return if (already) headers else headers + (Vary to ORIGIN)
 }
