@@ -30,3 +30,11 @@ modules:
   - kmp-config/vault
   - kmp-config/yaml
   - kmp-jwt
+  - tools/dokka-analysis-patch
+  - tools/dokka-mkdocs
+  - tools/dokka-mkdocs-site
+
+# Dokka for MkDocs, ported from its Gradle plugin: tools/dokka-mkdocs in a module documents it, and tools/dokka-mkdocs-site makes the site of them.
+plugins:
+  - ./tools/dokka-mkdocs
+  - ./tools/dokka-mkdocs-site

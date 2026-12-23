@@ -1,0 +1,11 @@
+# Dokka's analysis of Kotlin, with the language features of the module that it documents: see src/KotlinAnalysis.kt.
+product: jvm/lib
+
+dependencies:
+  - org.jetbrains.dokka:analysis-kotlin-symbols:2.3.1: compile-only
+  - org.jetbrains.dokka:dokka-core:2.3.1: compile-only
+
+settings:
+  kotlin:
+    version: 2.5.0
+    optIns: [org.jetbrains.dokka.InternalDokkaApi]
