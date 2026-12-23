@@ -452,7 +452,11 @@ its documentation.
 | HTTP/1.1 without `Host` | `400` | `400`, by Node | let in, `origin == null` | the platform's |
 | Two `Host` headers | `400` | `400` | `400`, by Deno | the platform's |
 | A method | any token | those of `http.METHODS`; any other is `400`, by Node | any token | the platform's |
-| Path segments `.` and `..` | arrive as they were sent | removed before the handler | removed before the handler | removed before the handler |
+| Path segments `.` and `..` | arrive as they were sent | arrive as they were sent | removed before the handler | removed before the handler |
+| A target is read from | the bytes, UTF-8 | the bytes, as Node gives them | Deno's WHATWG URL: no other is given | the platform's URL |
+| A byte past ASCII in a target | read as UTF-8; `400` when it is not UTF-8 | `400`, by Node | read as UTF-8; `400` when it is not UTF-8 | the platform's |
+| `#`, `\` and `"{}\|^`` ` `` in a target | arrive as they were sent | arrive as they were sent | a fragment is dropped and `\` is `/`; the others arrive | the platform's |
+| `Host` in UTF-8, or with userinfo | `400` | `400` | let in: Deno makes the name an A-label and drops the userinfo | the platform's |
 | The absolute form, `GET http://host/x` | read, with the scheme and host of the target | read, with the scheme and host of the target | read, with the scheme and host of the target | the platform's |
 | `OPTIONS *` | `400` | `400` | reaches the handler as the path `["*"]`, because Deno gives it a URL that cannot be told from one for that path | the platform's |
 | A header sent twice | two pairs | one pair, joined with a comma | one pair, joined | one pair, joined |
@@ -463,6 +467,9 @@ its documentation.
 | Client certificates | `ssl = { trustManager(ca).clientAuth(…) }` | `options` with `ca` and `requestCert`, not tested here | no | the platform's |
 | HTTP/2 | with TLS, for a client that offers it (`http2 = null`: not); without TLS with `h2c = true` | with TLS, for a client that offers it (`http2 = false`: not); never without TLS, where Node's server of HTTP/2 speaks nothing else | with TLS, for a client that offers it | the platform's |
 | TLS | `tls = Certificate(…)`, PEM; the origin says `https` | `tls = Certificate(…)`, a server of `node:http2` with `allowHTTP1`, or of `node:https` with `http2 = false`; its origin is read from `:authority` | `tls = Certificate(…)`; HTTP/2 with a client that offers it, and its origin is read from `:authority` | the platform's |
+
+`BytesContract` in `http-engine-tests` writes these bytes to each server and holds every row above that it can see: Netty
+in `NettyBytesTest`, Node and Deno in `http-fetch-live`, each with the differences of its column.
 
 ### 8.2 Clients
 

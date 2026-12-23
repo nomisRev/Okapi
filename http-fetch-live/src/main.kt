@@ -11,6 +11,7 @@ import http.Request
 import http.Response
 import http.Scheme
 import http.Status
+import http.engine.BytesContract
 import http.engine.EndpointsContract
 import http.engine.SocketContract
 import http.engine.TestCertificates
@@ -190,6 +191,60 @@ private class Http2 : SocketContract() {
         val fetch = install({ http2Fetch(origin, TestCertificates.authority) }) { fetch, _ -> closeFetch(fetch) }
         block(fetchClient(origin, fetch))
     }
+}
+
+/** Writes [bytes], one byte for each character, to a connection to [port], and reads until the server closes it, one character for each byte. */
+private fun rawBytes(port: Int, bytes: String): Promise<JsString> = js(
+    """(async () => {
+        const out = new Uint8Array(bytes.length);
+        for (let i = 0; i < bytes.length; i++) out[i] = bytes.charCodeAt(i);
+        const text = (chunk) => { let s = ''; for (const b of chunk) s += String.fromCharCode(b); return s; };
+        if (typeof Deno !== 'undefined') {
+            const connection = await Deno.connect({ hostname: '127.0.0.1', port });
+            await connection.write(out);
+            const buffer = new Uint8Array(65536);
+            let read = '';
+            for (;;) {
+                const n = await connection.read(buffer).catch(() => null);
+                if (n === null) break;
+                read += text(buffer.subarray(0, n));
+            }
+            try { connection.close(); } catch (e) { }
+            return read;
+        }
+        const net = process.getBuiltinModule('node:net');
+        return new Promise((resolve) => {
+            const socket = net.connect(port, '127.0.0.1', () => socket.write(out));
+            let read = '';
+            socket.on('data', (chunk) => read += text(chunk));
+            socket.on('close', () => resolve(read));
+            socket.on('error', () => resolve(read));
+        });
+    })()""",
+)
+
+/** Bytes that no client of ours sends, on a socket of its own (issue 41, layer 4). */
+private class Bytes : BytesContract() {
+    override suspend fun <A> listening(handler: HttpHandler, block: suspend (port: Int) -> A): A = resourceScope {
+        block((if (deno) denoServer(handler, host = "127.0.0.1").port else nodeServer(handler, host = "127.0.0.1").port).number)
+    }
+
+    override suspend fun exchange(port: Int, bytes: String): String = rawBytes(port, bytes).await<JsString>().toString()
+
+    // docs/engines.md, 8.1: Node's parser refuses a byte past ASCII in a target. Deno hands on its WHATWG URL alone.
+    override val differences: Map<String, String> = if (!deno) mapOf(
+        "raw UTF-8 in the path" to "refused 400",
+        "raw UTF-8 in the query" to "refused 400",
+    ) else mapOf(
+        "a fragment" to "[a] ? http://x.example",
+        "a dot segment" to "[a, b] ? http://x.example",
+        "a dot-dot segment" to "[b] ? http://x.example",
+        "an escaped dot-dot segment" to "[b] ? http://x.example",
+        "a backslash" to "[a, b] ? http://x.example",
+        "an IDN host as UTF-8" to "[] ? http://xn--caf-dma.example",
+        "a host with userinfo" to "[] ? http://x.example",
+        "no host" to "[] ? null",
+    )
 }
 
 private class Endpoints : EndpointsContract() {
@@ -438,6 +493,7 @@ fun main() {
     val engine = Engine()
     val endpoints = Endpoints()
     val tls = Tls()
+    val bytes = Bytes()
     val tests: List<Pair<String, () -> TestResult>> = listOf(
         *contract(engine, "").toTypedArray(),
         *(if (deno) emptyArray() else contract(Http2(), "over HTTP/2: ").toTypedArray()),
@@ -454,6 +510,7 @@ fun main() {
         "a secured endpoint lets in who its authentication lets in" to endpoints::`a secured endpoint lets in who its authentication lets in`,
         "a body over its limit is refused and the server goes on" to endpoints::`a body over its limit is refused and the server goes on`,
         "a request that cannot be read is told why" to endpoints::`a request that cannot be read is told why`,
+        "every engine reads the same bytes the same way" to bytes::`every engine reads the same bytes the same way`,
         "a request over TLS arrives as it was sent and its origin says https" to tls::`a request over TLS arrives as it was sent and its origin says https`,
         "a client does not believe a server whose CA it does not trust" to tls::`a client does not believe a server whose CA it does not trust`,
         "a client does not believe a certificate of another host" to tls::`a client does not believe a certificate of another host`,

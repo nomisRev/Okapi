@@ -87,3 +87,17 @@ class NettyClientH2cTest : SocketContract() {
         block(nettyClient("http://127.0.0.1:$port", h2c = true))
     }
 }
+
+/** Bytes that no client of ours sends, on a socket of its own (issue 41, layer 4). */
+class NettyBytesTest : http.engine.BytesContract() {
+    override suspend fun <A> listening(handler: HttpHandler, block: suspend (port: Int) -> A): A = resourceScope {
+        block(nettyServer(handler, host = "127.0.0.1").port.number)
+    }
+
+    override suspend fun exchange(port: Int, bytes: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        java.net.Socket("127.0.0.1", port).use { socket ->
+            socket.getOutputStream().apply { write(bytes.toByteArray(Charsets.ISO_8859_1)); flush() }
+            socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
+        }
+    }
+}

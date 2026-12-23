@@ -587,7 +587,8 @@ internal class ServerConnection(
             hosts.isEmpty() && !head.protocolVersion().isKeepAliveDefault -> null
             else -> return refuse(HttpResponseStatus.BAD_REQUEST)
         }
-        val request = requestOrNull(method, head.uri(), headers, origin = origin) ?: return refuse(HttpResponseStatus.BAD_REQUEST)
+        val request = requestOrNull(method, utf8(head.uri()) ?: return refuse(HttpResponseStatus.BAD_REQUEST), headers, origin = origin)
+            ?: return refuse(HttpResponseStatus.BAD_REQUEST)
         current = Exchange(head, request)
     }
 
@@ -942,5 +943,22 @@ internal class ServerConnection(
         // A request that is malformed ends its stream with the error that Netty gives it, and the other streams go on (RFC 9113, 8.1.1).
         over = true
         reset((cause as? Http2Exception ?: cause.cause as? Http2Exception)?.error() ?: Http2Error.INTERNAL_ERROR)
+    }
+}
+
+/**
+ * The target that Netty read one character for each byte, as the text that its bytes are. A target is ASCII (RFC 9112, 3.2); a client
+ * that sends bytes past it sends UTF-8 (RFC 3987, 3.1), and Go and Deno read them so: `caf\u00c3\u00a9` is `café`. One that is not
+ * UTF-8 is `null`, and refused. Issue 41, layer 4.
+ */
+internal fun utf8(target: String): String? {
+    if (target.all { it.code < 0x80 }) return target
+    val decoder = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+    return try {
+        decoder.decode(java.nio.ByteBuffer.wrap(target.toByteArray(Charsets.ISO_8859_1))).toString()
+    } catch (_: java.nio.charset.CharacterCodingException) {
+        null
     }
 }

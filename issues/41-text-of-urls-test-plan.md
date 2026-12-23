@@ -87,8 +87,12 @@ Each is checked before anything is changed, and changed only with a standard or 
   Fixed (2026-12-23): brackets are read by the IPv6 parser of the URL Standard, 3.5.
   `a..b`, `-x` and `999.1.1.1` are not defects: each is a `reg-name` of RFC 3986, 3.2.2; only DNS is stricter.
 - `requestOrNull` takes `#`, a space and control characters, which are not `pchar` (RFC 3986, 3.3); whether Netty already
-  refuses them decides whether we must.
-- Netty may hand a raw UTF-8 target over as Latin-1 characters, which `unescaped` would read as other text (unverified).
+  refuses them decides whether we must. Layer 4 (2026-12-23): every engine refuses a space and control characters. `#`, `\`
+  and `"{}|^`` ` `` reach the handler on Netty and Node, as on Go; Tomcat refuses them. **To review.**
+- ~~Netty may hand a raw UTF-8 target over as Latin-1 characters, which `unescaped` would read as other text (unverified).~~
+  Found by layer 4 and fixed (2026-12-23): `cafÃ©`. Netty's target is read as UTF-8, as Go and Deno read it.
+- Found by layer 4: `nodeServer` read the target from WHATWG's URL of the `Request` it made, so dot segments, a fragment and
+  `\` were changed before the handler, unlike Netty. Fixed (2026-12-23): it reads the target as Node gives it.
 - ~~`preferred` splits a range of `Accept` on every `;`, even inside a quoted parameter.~~ Fixed (2026-12-23): `members(range, ';')`.
 - ~~`cors` splits `Access-Control-Request-Headers` and `Vary` with `split(',')`, not `members`.~~ Not a defect: both are lists of
   tokens, which hold no quote. Changed anyway (2026-12-23), so that one function cuts every list.
@@ -129,7 +133,7 @@ Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a
 1. ~~The script that turns the WPT and RFC tables into Kotlin, and layer 1 for percent-encoding, targets and origins.~~ Done.
 2. Layer 2, with the generator: [issue 42](42-properties-fuzzing-mutation.md), with Jazzer and layer 5.
 3. ~~Fix what 1 and 2 found, one commit each, with the standard cited.~~ Done 2026-12-23, but for what layer 4 decides.
-4. Layer 4, the raw-bytes contract, then layer 3.
+4. Layer 4, the raw-bytes contract, then layer 3. Layer 4 done 2026-12-23: `BytesContract`, on Netty, Node and Deno.
 5. One place for each duplicated job, under the tests of 1 to 4.
 6. Layer 5, and tests for what survives.
 

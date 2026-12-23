@@ -87,6 +87,9 @@ private fun listen(http: JsAny, h2: Boolean, handler: (JsAny, String?, Int, Stri
                 }, { highWaterMark: 0 });
                 const named = authority ?? (v2 ? req.authority : undefined);
                 const request = new Request('http://' + (named ?? req.headers.host ?? 'localhost') + target, { method: req.method, headers, signal: controller.signal, body, duplex: 'half' });
+                // The URL of a `Request` is WHATWG's: it drops dot segments and a fragment, and makes a backslash a `/`. The target is read
+                // as it came, as on Netty (issue 41, layer 4).
+                request.typedHttpTarget = target;
                 // Node answers a request of HTTP/1.1 that names no host by itself. One that names two, it lets in with the first.
                 const hosts = headers.filter(([name]) => name.toLowerCase() === 'host');
                 if (hosts.length > 1) throw new TypeError('The request names more than one host');
