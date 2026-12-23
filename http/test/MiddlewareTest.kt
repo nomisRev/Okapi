@@ -197,7 +197,7 @@ class MiddlewareTest {
     fun `a middleware around a route reads what the operation declares`() = runTest {
         val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
         val remove = Endpoint(DELETE, "users" / Path.int("id"), noContent(), refusal).secured(oauth, "users:write")
-        val users = Authentication(oauth, unauthenticated = { Refusal.Unauthorized }) { token, _ -> token }
+        val users = Authentication(oauth, granted = { setOf("users:write") }, unauthenticated = { Refusal.Unauthorized }) { token -> token }
 
         // Only what asks for scopes is audited, and the audit says which: the middleware is made for each operation, once.
         val audit = ArrayList<String>()

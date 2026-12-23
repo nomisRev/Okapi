@@ -671,7 +671,7 @@ class MisuseTest {
             val keys = Security.apiKey(Header.string("X-Api-Key"))
             val report = Endpoint(GET, "report", ok(json<Int>()), apiError).secured(keys)
             val known = Authentication(keys, unauthenticated = { Unauthorized }) { key -> key }
-            val tokens = Authentication(oauth, unauthenticated = { Unauthorized }) { token, scopes -> if (scopes.isEmpty()) token else raise(Forbidden) }
+            val tokens = Authentication(oauth, granted = { emptySet() }, unauthenticated = { Unauthorized }) { token -> token }
             val served = routes(
                 report.server(known) { key -> key.length },
                 UserApi.delete.server(Authentication(bearer, unauthenticated = { Unauthorized }) { token -> token }) { _, id -> },
@@ -687,19 +687,19 @@ class MisuseTest {
 
             val xero = oauth.with(Header.string("Xero-Tenant-Id"))
             val invoices = Endpoint(GET, "invoices", ok(json<Int>()), apiError).secured(xero, "invoices:read")
-            val organisations = Authentication(xero, unauthenticated = { Unauthorized }) { call, scopes ->
-                if (scopes.isEmpty()) raise(Forbidden) else call.first + call.second
+            val organisations = Authentication(xero, granted = { setOf("invoices:read") }, unauthenticated = { Unauthorized }, insufficient = { Forbidden }) { call ->
+                call.first + call.second
             }
             val served = routes(invoices.server(organisations) { organisation -> organisation.length })
             val call: suspend Raise<ApiError>.() -> Int = invoices.client(HttpClient(served)) { "token" to "acme" }
 
             val home = Endpoint(GET, "home", ok(json<Int>()), apiError).secured(xero.optional())
-            val visitors = Authentication(xero.optional()) { call, _ -> if (call?.second == "nobody") raise(Forbidden) else call?.first }
+            val visitors = Authentication(xero.optional(), granted = { it?.let { emptySet() } }) { call -> if (call?.second == "nobody") raise(Forbidden) else call?.first }
             val x = home.server(visitors) { token -> token?.length ?: 0 }
             val y: suspend Raise<ApiError>.() -> Int = home.client(HttpClient(served)) { null }
 
             val named = xero.transform({ Call(it.first, it.second) }, { it.token to it.tenant })
-            val z = Authentication(named, unauthenticated = { Unauthorized }) { call, _ -> call.tenant }
+            val z = Authentication(named, granted = { emptySet() }, unauthenticated = { Unauthorized }) { call -> call.tenant }
             val key = Security.apiKey(Header.string("X-Api-Key")).optional()
             """
         }
@@ -725,24 +725,24 @@ class MisuseTest {
             val x = open.server(Authentication(bearer) { it }) { who -> who }
             val sessions = Authentication(bearer) { token -> if (token.isEmpty()) raise(Forbidden) else token }
             val y = UserApi.delete.server(sessions) { _, id -> }
-            val z = Authentication(oauth) { token, scopes -> if (scopes.isEmpty()) token else raise(Forbidden) }
+            val z = Authentication(oauth, granted = { emptySet() }) { token -> if (token.isEmpty()) raise(Forbidden) else token }
             """
         }
         wrong("scopes for a scheme that has none", "actual type is 'Security<String, Security.Required>', but 'Security<", "Security.Scoped>' was expected") {
             """val x = Endpoint(GET, "report", ok(json<Int>()), apiError).secured(bearer, "report:read")"""
         }
-        // A verification that does not take the scopes would let in a token without them (issue 7).
-        wrong("a verification of OAuth 2 that does not take the scopes", "none of the following candidates is applicable") {
+        // An authentication that does not say the scopes of its principal would let in a token without them (issue 7).
+        wrong("an authentication of OAuth 2 that does not say the scopes of a principal", "none of the following candidates is applicable") {
             """val x = Authentication(oauth) { token -> token }"""
         }
-        wrong("a verification of an optional OAuth 2 that does not take the scopes", "none of the following candidates is applicable") {
+        wrong("an authentication of an optional OAuth 2 that does not say the scopes of a principal", "none of the following candidates is applicable") {
             """val x = Authentication(oauth.optional()) { token -> token }"""
         }
-        right("a verification of OAuth 2 that ignores the scopes, and says so") {
-            """val x = Authentication(oauth, unauthenticated = { Unauthorized }) { token, _ -> token }"""
+        right("an authentication of OAuth 2 whose principals have no scopes, and says so") {
+            """val x = Authentication(oauth, granted = { emptySet() }, unauthenticated = { Unauthorized }) { token -> token }"""
         }
-        wrong("the scopes in the verification of a scheme that has none", "none of the following candidates is applicable") {
-            """val x = Authentication(bearer, unauthenticated = { Unauthorized }) { token, scopes -> token }"""
+        wrong("the scopes of a principal for a scheme that has none", "actual type is 'Security<String, Security.Required>', but 'Security<", "Security.RequiredScoped>' was expected") {
+            """val x = Authentication(bearer, granted = { emptySet() }, unauthenticated = { Unauthorized }) { token -> token }"""
         }
         wrong("an API key that can be absent, said of its parameter and not of the security", "actual type is 'Part<String?, Anywhere>', but 'Parameter<") {
             """val x = Security.apiKey(Header.string("X-Api-Key").optional())"""
@@ -751,10 +751,10 @@ class MisuseTest {
         // A credential that must be there, and one that may be there.
 
         // The compiler has four functions to choose from here, and says so. It does not say what is wrong with the argument.
-        wrong("the answer for a request that has no credential as a value", "none of the following candidates is applicable") {
+        wrong("the answer for a request that has no credential as a value", "actual type is 'ApiError.Unauthorized', but '(Raise<") {
             """val x = Authentication(bearer, unauthenticated = Unauthorized) { token -> token.length }"""
         }
-        wrong("an answer for a request that has no credential, where nobody is refused for that", "none of the following candidates is applicable") {
+        wrong("an answer for a request that has no credential, where nobody is refused for that", "actual type is 'Security<String?, Security.Optional>', but 'Security<", "Security.Required>' was expected") {
             """val x = Authentication(bearer.optional(), unauthenticated = { Unauthorized }) { token -> token }"""
         }
         // An authentication that refuses nobody raises nothing, so its error type is said: as for `either { 1 }`.
@@ -814,9 +814,8 @@ class MisuseTest {
         right("a verifier of the tokens of an issuer, and the authentication that asks it") {
             """
             val access = Jwt.verifier<Access>(Jwks(HttpClient(routes())), issuers = setOf(ISSUER), audiences = setOf(AUDIENCE), type = "at+jwt")
-            val tokens = Authentication(oauth, unauthenticated = { Unauthorized }) { token, scopes ->
-                val granted = withError({ _: JwtProblem -> Unauthorized }) { access.verify(token) }
-                if (granted.scopes.containsAll(scopes)) granted.sub else raise(Forbidden)
+            val tokens = Authentication(oauth, granted = { it.scopes }, unauthenticated = { Unauthorized }) { token ->
+                withError({ _: JwtProblem -> Unauthorized }) { access.verify(token) }
             }
             val x = purge.server(tokens) { _, id -> id }
             val own = Jwt.verifier<Access>(Key.secret(Algorithm.HS256, ByteArray(32)))
@@ -831,13 +830,13 @@ class MisuseTest {
         wrong("a problem of a token that is not turned into an error of the API", "no context argument for 'raise: Raise<JwtProblem>' found") {
             """
             val access = Jwt.verifier<Access>(Jwks(HttpClient(routes())))
-            val x = purge.server(Authentication(oauth, unauthenticated = { Unauthorized }) { token, _ -> access.verify(token) }) { _, id -> id }
+            val x = purge.server(Authentication(oauth, granted = { it.scopes }, unauthenticated = { Unauthorized }) { token -> access.verify(token) }) { _, id -> id }
             """
         }
         wrong("the same, with the authentication as a value of its own", "actual type is 'Authentication<String, Access, Any>', but 'Authentication<String,") {
             """
             val access = Jwt.verifier<Access>(Jwks(HttpClient(routes())))
-            val tokens = Authentication(oauth, unauthenticated = { Unauthorized }) { token, _ -> access.verify(token) }
+            val tokens = Authentication(oauth, granted = { it.scopes }, unauthenticated = { Unauthorized }) { token -> access.verify(token) }
             val x = purge.server(tokens) { _, id -> id }
             """
         }

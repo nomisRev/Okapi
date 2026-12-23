@@ -78,7 +78,7 @@ class AccessTokensTest {
     @Test
     fun `a client of an API sends the token that is kept`() = runTest {
         val me = Endpoint(GET, "me", ok(json<String>())).secured(oauth, "a")
-        val api = HttpClient(routes(me.server(Authentication(oauth) { token, _ -> token }) { token -> token }))
+        val api = HttpClient(routes(me.server(Authentication(oauth, granted = { setOf("a") }) { token -> token }) { token -> token }))
         val tokens = app.clientCredentialsTokens(clock = clock)
         val calling = api.with(oauth) { tokens.tokenOrThrow() }
         suspend fun call(): String? = either<Nothing, String> { context(calling) { me() } }.getOrNull()

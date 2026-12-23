@@ -32,8 +32,8 @@ sealed class Security<C, out K : Security.Kind> {
     sealed interface Scoped : Kind
 
     // Neither is a `Required` or an `Optional`: then the verification of a security without scopes, which does not take
-    // them, would take OAuth 2 as well, and the scopes of an endpoint would go nowhere. The verification of OAuth 2 takes
-    // the scopes, and one that ignores them says so: `Authentication(oauth) { token, _ -> … }`.
+    // them, would take OAuth 2 as well, and the scopes of an endpoint would go nowhere. The authentication of OAuth 2 says
+    // the scopes of its principal, and the route compares them: `Authentication(oauth, granted = { it.scopes }) { token -> … }`.
 
     /** OAuth 2, and a credential must be there. */
     sealed interface RequiredScoped : Scoped
@@ -468,7 +468,11 @@ private class Verifying<C, P, E>(
     override val security: Security<C, Security.Kind>,
     /** The error that answers a request without a credential. Null: the plain 401 answers it. Never asked when the credential may be missing. */
     val unauthenticated: (Raise<E>.() -> E)?,
-    val verify: suspend Raise<E>.(C, Set<String>) -> P,
+    /** The scopes that a principal was granted, of a security with OAuth 2 in it. The route compares them with those of its endpoint. */
+    val granted: ((P) -> Set<String>?)?,
+    /** The error that answers a principal without the scopes of an endpoint. Null: the plain 403 answers it. */
+    val insufficient: (Raise<E>.(Set<String>) -> E)?,
+    val verify: suspend Raise<E>.(C) -> P,
 ) : Authentication<C, P, E>
 
 // `unauthenticated` is a lambda with the receiver of `verify`, and not a value, for the compiler:
@@ -487,26 +491,46 @@ fun <C, P, E> Authentication(
     security: Security<C, Security.Required>,
     unauthenticated: (Raise<E>.() -> E)? = null,
     verify: suspend Raise<E>.(credential: C) -> P,
-): Authentication<C, P, E> = Verifying(security, unauthenticated) { credential, _ -> verify(credential) }
+): Authentication<C, P, E> = Verifying(security, unauthenticated, null, null, verify)
 
-/** With OAuth 2 in the security, what it reads is verified together with the scopes that the endpoint asks for. */
+/**
+ * With OAuth 2 in the security, [granted] says the scopes of a principal, and every route compares them with the scopes that its
+ * endpoint asks for: `Authentication(oauth, granted = { it.scopes }) { token -> access.verify(token) }`. No verification can
+ * forget them, and none compares them itself.
+ *
+ * A principal without all of them is answered with the status 403 and
+ * `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"`, the scopes of the endpoint (RFC 6750, 3.1), and no body.
+ * [insufficient] says another answer, as an error of the API, and is told the scopes that are missing; an error with the status 403
+ * gets the same header.
+ *
+ * A token that [verify] refuses with an error of the status 401 is answered with `Bearer error="invalid_token"`, and a request
+ * without a token with `Bearer` alone, as the standard has them.
+ */
 fun <C, P, E> Authentication(
     security: Security<C, Security.RequiredScoped>,
+    granted: (principal: P) -> Set<String>,
     unauthenticated: (Raise<E>.() -> E)? = null,
-    verify: suspend Raise<E>.(credential: C, scopes: Set<String>) -> P,
-): Authentication<C, P, E> = Verifying(security, unauthenticated, verify)
+    insufficient: (Raise<E>.(missing: Set<String>) -> E)? = null,
+    verify: suspend Raise<E>.(credential: C) -> P,
+): Authentication<C, P, E> = Verifying(security, unauthenticated, granted, insufficient, verify)
 
 /**
  * For a security whose credential may be missing: see [optional]. Nobody is answered before [verify],
  * and it gets null where the request has no credential: `Authentication(bearer.optional()) { token -> token?.let { sessions[it] } }`.
  */
 fun <C, P, E> Authentication(security: Security<C, Security.Optional>, verify: suspend Raise<E>.(credential: C) -> P): Authentication<C, P, E> =
-    Verifying(security, null) { credential, _ -> verify(credential) }
+    Verifying(security, null, null, null, verify)
 
+/**
+ * As for OAuth 2 whose token must be there. [granted] is `null` for the principal of a request without a token, which is asked for
+ * no scopes: nobody is refused for not having a token, as [optional] says. `granted = { user -> user?.scopes }`.
+ */
 fun <C, P, E> Authentication(
     security: Security<C, Security.OptionalScoped>,
-    verify: suspend Raise<E>.(credential: C, scopes: Set<String>) -> P,
-): Authentication<C, P, E> = Verifying(security, null, verify)
+    granted: (principal: P) -> Set<String>?,
+    insufficient: (Raise<E>.(missing: Set<String>) -> E)? = null,
+    verify: suspend Raise<E>.(credential: C) -> P,
+): Authentication<C, P, E> = Verifying(security, null, granted, insufficient, verify)
 
 private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     authentication: Authentication<C, P, E>,
@@ -518,14 +542,24 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     val verifying = authentication as Verifying<C, P, E>
     val verify = verifying.verify
     val unauthenticated = verifying.unauthenticated
+    val granted = verifying.granted.takeIf { scopes.isNotEmpty() }
+    val insufficient = verifying.insufficient
     val challenge = security.challenge
     val notLetIn = Response(Status.Unauthorized, headers = if (challenge == null) Headers.Empty else ["WWW-Authenticate" to challenge])
-    // A bearer token that cannot be read is answered with `error="invalid_request"` (RFC 6750, 3.1). No other scheme has an error code.
-    val invalid = if (challenge == "Bearer") "Bearer error=\"invalid_request\"" else null
+    // A bearer token that cannot be read is answered with `error="invalid_request"`, one that is refused with `error="invalid_token"`,
+    // and one without the scopes of the endpoint with `error="insufficient_scope"` and those scopes (RFC 6750, 3.1). A request
+    // without a token is told no error (3). No other scheme has an error code.
+    val bearer = challenge == "Bearer"
+    val invalid = if (bearer) "Bearer error=\"invalid_request\"" else null
+    val refusedToken = if (bearer) "Bearer error=\"invalid_token\"" else challenge
+    val lacking = "Bearer error=\"insufficient_scope\", scope=\"${scopes.joinToString(" ")}\""
+    val notAllowed = Response(Status.Forbidden, headers = ["WWW-Authenticate" to lacking])
     return Route(this) { request ->
         val message = endpoint.match(request) ?: return@Route null
         security.scheme.refusal(request)?.let { return@Route it }
         var broken = false
+        var given = false
+        var short = false
         val response = endpoint.answer(request.accept) {
             val credential = try {
                 security.read(message)
@@ -540,15 +574,26 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
                 if (unauthenticated == null) return@Route notLetIn
                 raise(unauthenticated())
             }
+            given = credential != null
             @Suppress("UNCHECKED_CAST")
-            handler(verify(credential as C, scopes), message)
+            val principal = verify(credential as C)
+            if (granted != null) {
+                val missing = granted(principal)?.let { scopes - it }
+                if (!missing.isNullOrEmpty()) {
+                    if (insufficient == null) return@Route notAllowed
+                    short = true
+                    raise(insufficient(missing))
+                }
+            }
+            handler(principal, message)
         }
         // A 401 names the scheme, whoever raised it.
         val named = challenge == null || response.status != Status.Unauthorized || "WWW-Authenticate" in response.headers
         val told = invalid == null || !broken || response.status != Status.BadRequest || "WWW-Authenticate" in response.headers
         when {
-            !named -> response.copy(headers = response.headers + ("WWW-Authenticate" to challenge))
+            !named -> response.copy(headers = response.headers + ("WWW-Authenticate" to if (given) refusedToken!! else challenge))
             !told -> response.copy(headers = response.headers + ("WWW-Authenticate" to invalid))
+            short && response.status == Status.Forbidden && "WWW-Authenticate" !in response.headers -> response.copy(headers = response.headers + ("WWW-Authenticate" to lacking))
             else -> response
         }
     }

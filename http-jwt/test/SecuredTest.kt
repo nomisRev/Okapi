@@ -67,15 +67,13 @@ class SecuredTest {
 
         fun api(): HttpHandler {
             val tokens = Jwt.verifier<Access>(Jwks(HttpClient(issuer), clock = clock), issuers = setOf("https://id.example.com"), audiences = setOf("api"), type = "at+jwt", clock = clock)
-            val authentication = Authentication(oauth, unauthenticated = { Refusal.Unauthorized }) { token, scopes ->
+            val authentication = Authentication(oauth, granted = { it.scopes }, unauthenticated = { Refusal.Unauthorized }, insufficient = { Refusal.Forbidden }) { token ->
                 // That the keys cannot be read says nothing about the caller.
-                val access = withError({ problem: JwtProblem -> if (problem is JwtProblem.KeysUnavailable) Refusal.Unavailable else Refusal.Unauthorized }) {
+                withError({ problem: JwtProblem -> if (problem is JwtProblem.KeysUnavailable) Refusal.Unavailable else Refusal.Unauthorized }) {
                     tokens.verify(token)
                 }
-                ensure(access.scopes.containsAll(scopes)) { Refusal.Forbidden }
-                access.sub
             }
-            return routes(me.server(authentication) { who -> who })
+            return routes(me.server(authentication) { who -> who.sub })
         }
 
         suspend fun token(scope: String, expires: Instant = clock.instant + 5.minutes, audience: String = "api", type: String = "at+jwt", key: SigningKey = signing): String =

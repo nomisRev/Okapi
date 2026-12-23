@@ -46,7 +46,7 @@ class OAuthClientTest {
         // The API lets in what the issuer gave.
         val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
         val me = Endpoint(GET, "me", ok(json<String>())).secured(oauth, "users:read")
-        val api = routes(me.server(Authentication(oauth) { token, _ -> token }) { token -> "called with $token" })
+        val api = routes(me.server(Authentication(oauth, granted = { setOf("users:read") }) { token -> token }) { token -> "called with $token" })
         assertEquals(Either.Right("called with access-of-app"), either<Nothing, String> { me.client(HttpClient(api)) { tokens.accessToken }() })
     }
 

@@ -40,10 +40,10 @@ class SecurityTest {
             return secured.encode(Unit, credential) to either { call() }
         }
         assertEquals(Request(GET, listOf("me"), headers = ["Authorization" to "Bearer abc", acceptsJson]) to Either.Right("abc"), sent(Security.bearer(), "abc"))
-        // OAuth 2 writes its token as a bearer does. Its verification takes the scopes, and says here that it ignores them.
+        // OAuth 2 writes its token as a bearer does. Its authentication says the scopes of a principal: none here, and the endpoint asks for none.
         val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
         val token = whoAmI.secured(oauth)
-        val anyToken = Authentication(oauth, unauthenticated = { Refusal.Unauthorized }) { credential, _ -> credential }
+        val anyToken = Authentication(oauth, granted = { emptySet() }, unauthenticated = { Refusal.Unauthorized }) { credential -> credential }
         val callWithToken = token.client(HttpClient(routes(token.server(anyToken) { who -> who }))) { "abc" }
         assertEquals(
             Request(GET, listOf("me"), headers = ["Authorization" to "Bearer abc", acceptsJson]) to Either.Right("abc"),
@@ -203,13 +203,10 @@ class SecurityTest {
     }
 
     @Test
-    fun `the scopes of an endpoint come to the verification of its token`() = runTest {
+    fun `the scopes of an endpoint are compared with those of its token`() = runTest {
         val oauth = Security.oauth2(authorizationCode("https://id.example.com/authorize", "https://id.example.com/token"))
         val granted = mapOf("reader" to setOf("notes:read"), "writer" to setOf("notes:read", "notes:write"))
-        val tokens = Authentication(oauth, unauthenticated = { Refusal.Unauthorized }) { token, scopes ->
-            val has = granted[token] ?: raise(Refusal.Unauthorized)
-            if (has.containsAll(scopes)) has else raise(Refusal.Forbidden)
-        }
+        val tokens = Authentication(oauth, granted = { it }, unauthenticated = { Refusal.Unauthorized }) { token -> granted[token] ?: raise(Refusal.Unauthorized) }
         val read = Endpoint(GET, "notes", ok(json<Int>()), refusal).secured(oauth, "notes:read")
         val clear = Endpoint(DELETE, "notes", ok(json<Int>()), refusal).secured(oauth, "notes:read", "notes:write")
         val ping = Endpoint(GET, "ping", ok(json<Int>()), refusal).secured(oauth)
@@ -221,9 +218,18 @@ class SecurityTest {
         assertEquals(jsonResponse(Status.Ok, "1"), answer(GET, "notes", "reader"))
         assertEquals(jsonResponse(Status.Ok, "2"), answer(DELETE, "notes", "writer"))
         assertEquals(jsonResponse(Status.Ok, "1"), answer(GET, "ping", "reader"))
-        // A token without the scopes is known, so the answer is not a 401 and asks for no other credential.
-        assertEquals(Response(Status.Forbidden), answer(DELETE, "notes", "reader"))
-        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"]), answer(GET, "notes", "nobody"))
+        // A token without the scopes is known, so the answer is not a 401: it says which scopes the endpoint asks for (RFC 6750, 3.1).
+        val lacking = "Bearer error=\"insufficient_scope\", scope=\"notes:read notes:write\""
+        assertEquals(Response(Status.Forbidden, headers = ["WWW-Authenticate" to lacking]), answer(DELETE, "notes", "reader"))
+        // A token that is refused is told so, and a request without one is told no error.
+        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer error=\"invalid_token\""]), answer(GET, "notes", "nobody"))
+        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"]), server(Request(GET, listOf("notes"))))
+        // The error of the API in the place of the plain 403, with the same header, and it is told what is missing.
+        var missed: Set<String> = []
+        val own = Authentication(oauth, granted = { it }, insufficient = { missing -> missed = missing; Refusal.Forbidden }) { token -> granted[token] ?: raise(Refusal.Unauthorized) }
+        val told = routes(clear.server(own) { has -> has.size })(Request(DELETE, listOf("notes"), headers = ["Authorization" to "Bearer reader"]))
+        assertEquals(Response(Status.Forbidden, headers = ["WWW-Authenticate" to lacking]), told)
+        assertEquals(setOf("notes:write"), missed)
     }
 
     @Test
@@ -309,9 +315,10 @@ class SecurityTest {
     private val tenant = Header.string("Xero-Tenant-Id")
 
     // An authentication is made of plain functions, as a handler is. Nothing composes them but a call.
-    private fun Raise<Refusal>.user(token: String, scopes: Set<String>): User {
+    private val reads: Set<String> = ["accounting.read"]
+
+    private fun Raise<Refusal>.user(token: String): User {
         ensure(token == "t-ada") { Refusal.Unauthorized }
-        ensure(scopes.all { it == "accounting.read" }) { Refusal.Forbidden }
         return User("Ada", setOf("acme"))
     }
 
@@ -332,7 +339,7 @@ class SecurityTest {
         val invoice = Endpoint(GET, "invoices" / Path.string("id"), ok(json<String>()), refusal).secured(xero, "accounting.read")
 
         // Said once for the server: what a handler gets for it.
-        val organisations = Authentication(xero, unauthenticated = { Refusal.Unauthorized }) { [token, tenant], scopes -> organisation(user(token, scopes), tenant) }
+        val organisations = Authentication(xero, granted = { reads }, unauthenticated = { Refusal.Unauthorized }) { [token, tenant] -> organisation(user(token), tenant) }
         val server = routes(
             invoices.server(organisations) { organisation -> listOf("${organisation.tenant}/1") },
             invoice.server(organisations) { organisation, id -> "${organisation.tenant}/$id" },
@@ -356,7 +363,7 @@ class SecurityTest {
     fun `a caller without a credential is told that and nothing else`() = runTest {
         val xero = oauth.with(tenant)
         val invoice = Endpoint(GET, "invoices" / Path.string("id"), ok(json<String>()), refusal).secured(xero, "accounting.read")
-        val organisations = Authentication(xero, unauthenticated = { Refusal.Unauthorized }) { [token, tenant], scopes -> organisation(user(token, scopes), tenant) }
+        val organisations = Authentication(xero, granted = { reads }, unauthenticated = { Refusal.Unauthorized }) { [token, tenant] -> organisation(user(token), tenant) }
         val server = routes(invoice.server(organisations) { organisation, id -> "${organisation.tenant}/$id" })
 
         // Nothing at all: the 401 of the API with the challenge of the scheme, and no word about the header.
@@ -387,8 +394,8 @@ class SecurityTest {
         assertEquals(listOf(three, four), listOf(threeAtOnce, fourAtOnce))
 
         val invoice = Endpoint(GET, "invoices" / Path.string("id"), ok(json<String>()), refusal).secured(four, "accounting.read")
-        val versioned = Authentication(fourAtOnce, unauthenticated = { Refusal.Unauthorized }) { [token, tenant, region, version], scopes ->
-            Triple(organisation(user(token, scopes), tenant), region, version)
+        val versioned = Authentication(fourAtOnce, granted = { reads }, unauthenticated = { Refusal.Unauthorized }) { [token, tenant, region, version] ->
+            Triple(organisation(user(token), tenant), region, version)
         }
         val server = routes(invoice.server(versioned) { [organisation, region, version], id -> "${organisation.tenant}/$region/v$version/$id" })
 
@@ -412,7 +419,7 @@ class SecurityTest {
         assertEquals(listOf(oneByOne, oneByOne), listOf(atOnce, inGroups))
 
         val digits = Endpoint(GET, "digits", ok(json<String>()), refusal).secured(oneByOne)
-        val all = Authentication(inGroups, unauthenticated = { Refusal.Unauthorized }) { [token, a, b, c, d, e, f, g, h], _ -> "$token$a$b$c$d$e$f$g$h" }
+        val all = Authentication(inGroups, granted = { reads }, unauthenticated = { Refusal.Unauthorized }) { [token, a, b, c, d, e, f, g, h] -> "$token$a$b$c$d$e$f$g$h" }
         val call = digits.client(HttpClient(routes(digits.server(all) { read -> read }))) { Tuple9("t", 1, 2, 3, 4, 5, 6, 7, 8) }
         val answer: Either<Refusal, String> = either { call() }
         assertEquals(Either.Right("t12345678"), answer)
@@ -429,13 +436,13 @@ class SecurityTest {
     @Test
     fun `a larger security is made of a smaller one and its authentication calls the same functions`() = runTest {
         val xero = oauth.with(tenant)
-        val organisations = Authentication(xero, unauthenticated = { Refusal.Unauthorized }) { [token, tenant], scopes -> organisation(user(token, scopes), tenant) }
+        val organisations = Authentication(xero, granted = { reads }, unauthenticated = { Refusal.Unauthorized }) { [token, tenant] -> organisation(user(token), tenant) }
 
         // Some endpoints ask one thing more. It is the same security with a part more, and it reads a triple.
         val audited = xero.with(Header.string("X-Reason"))
-        val audits = Authentication(audited, unauthenticated = { Refusal.Unauthorized }) { [token, tenant, reason], scopes ->
+        val audits = Authentication(audited, granted = { reads }, unauthenticated = { Refusal.Unauthorized }) { [token, tenant, reason] ->
             ensure(reason.isNotBlank()) { Refusal.Forbidden }
-            organisation(user(token, scopes), tenant) to reason
+            organisation(user(token), tenant) to reason
         }
 
         // A group of endpoints is a function of Kotlin. The library has nothing for it, and needs nothing.
@@ -467,7 +474,7 @@ class SecurityTest {
     fun `a security with names is a class`() = runTest {
         val xero = oauth.with(tenant).transform({ [token, tenant] -> XeroCall(token, tenant) }, { it.token to it.tenant })
         val invoice = Endpoint(GET, "invoices" / Path.string("id"), ok(json<String>()), refusal).secured(xero, "accounting.read")
-        val organisations = Authentication(xero, unauthenticated = { Refusal.Unauthorized }) { call, scopes -> organisation(user(call.token, scopes), call.tenant) }
+        val organisations = Authentication(xero, granted = { reads }, unauthenticated = { Refusal.Unauthorized }) { call -> organisation(user(call.token), call.tenant) }
         val server = routes(invoice.server(organisations) { organisation, id -> "${organisation.tenant}/$id" })
 
         val one = invoice.client(HttpClient(server)) { XeroCall(token = "t-ada", tenant = "acme") }
@@ -503,9 +510,9 @@ class SecurityTest {
         val home = Endpoint(GET, "home", ok(json<String>()), refusal).secured(visitor, "accounting.read")
 
         // Must be there: the authentication gets a token and makes a user. A caller without a token never reaches it.
-        val users: Authentication<String, User, Refusal> = Authentication(oauth, unauthenticated = { Refusal.Unauthorized }) { token, scopes -> user(token, scopes) }
+        val users: Authentication<String, User, Refusal> = Authentication(oauth, granted = { reads }, unauthenticated = { Refusal.Unauthorized }) { token -> user(token) }
         // May be there: the authentication gets a token or null and makes a user or null. It calls the same function.
-        val visitors: Authentication<String?, User?, Refusal> = Authentication(visitor) { token, scopes -> token?.let { user(it, scopes) } }
+        val visitors: Authentication<String?, User?, Refusal> = Authentication(visitor, granted = { user -> user?.let { reads } }) { token -> token?.let { user(it) } }
         val server = routes(
             me.server(users) { user: User -> user.name },
             home.server(visitors) { user: User? -> user?.name ?: "stranger" },
@@ -524,10 +531,10 @@ class SecurityTest {
         // Nobody: the first answers the 401 of the API with the challenge, and the second answers.
         assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"]), server(request("me")))
         assertEquals(jsonResponse(Status.Ok, "\"stranger\""), server(request("home")))
-        // A token that is there and wrong is refused by the authentication in both, and that 401 names the scheme too.
+        // A token that is there and wrong is refused by the authentication in both, and that 401 names the scheme and says so (RFC 6750, 3.1).
         val eve: Headers = ["Authorization" to "Bearer t-eve"]
         for (path in listOf("me", "home")) {
-            assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"]), server(request(path, headers = eve)), path)
+            assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer error=\"invalid_token\""]), server(request(path, headers = eve)), path)
         }
     }
 
@@ -541,9 +548,9 @@ class SecurityTest {
         val shop = Endpoint(GET, "shop", ok(json<String>()), refusal).secured(catalogue)
         val desk = Endpoint(GET, "desk", ok(json<String>()), refusal).secured(member)
         val readers: Authentication<Pair<String?, String>, Pair<String, User?>, Refusal> =
-            Authentication(catalogue) { [token, tenant], scopes -> tenant to token?.let { user(it, scopes) } }
+            Authentication(catalogue, granted = { reads }) { [token, tenant] -> tenant to token?.let { user(it) } }
         val members: Authentication<Pair<String, String>?, Organisation?, Refusal> =
-            Authentication(member) { call, scopes -> call?.let { [token, tenant] -> organisation(user(token, scopes), tenant) } }
+            Authentication(member, granted = { reads }) { call -> call?.let { [token, tenant] -> organisation(user(token), tenant) } }
         val server = routes(
             shop.server(readers) { [tenant, user] -> "$tenant for ${user?.name ?: "anybody"}" },
             desk.server(members) { organisation: Organisation? -> organisation?.tenant ?: "nobody" },

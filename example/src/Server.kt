@@ -35,10 +35,10 @@ internal fun appRoutes(issuer: HttpClient): List<Route> {
 
     // How a credential is verified is written once for its scheme. A request without one never comes here: it is answered 401.
     val sessions = Authentication(bearer) { token -> admins[token] ?: raise(Unauthorized) }
-    val tokens = Authentication(oauth) { token, scopes ->
+    // The scopes of a token are compared with those of each endpoint by its route: a token without them is answered with a 403.
+    val tokens = Authentication(oauth, granted = { grant -> grant.scopes }) { token ->
         // Why a token is refused is a `JwtProblem`. The API does not tell it to the sender of the token.
         val granted = withError({ _: JwtProblem -> Unauthorized }) { access.verify(token) }
-        ensure(granted.scopes.containsAll(scopes)) { Forbidden }
         Grant(granted.sub, granted.scopes)
     }
     return listOf(

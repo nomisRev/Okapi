@@ -68,3 +68,9 @@ applicable". Two tests in `SecurityTest` were themselves the mistake: a round tr
 In `SecurityTest`: an endpoint with a scope, a token without it, and an authentication that checks scopes → 403 (or
 the error of the API). In `MisuseTest`: the one-parameter `Authentication(oauth) { token -> … }` and the compiler's
 message.
+
+## Since (2026-12-23, branch `oauth`)
+
+The route compares the scopes itself: `Authentication(oauth, granted = { it.scopes }) { token -> … }` says the scopes of a principal, and a token
+without those of an endpoint is answered with 403 and `error="insufficient_scope"` (RFC 6750, 3.1). The verification no longer takes them,
+so none can ignore them. Simon: "Let's enforce it, and provide proper errors."

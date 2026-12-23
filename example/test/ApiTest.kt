@@ -146,8 +146,11 @@ class ApiTest {
         assertEquals(json(Status.Ok, """{"id":0,"name":"root"}"""), server(Request(GET, listOf("me"), headers = ["Authorization" to "Bearer s3cret"])))
         // A token is asked for the scopes of the endpoint: without them it is known and not allowed.
         assertEquals(json(Status.Ok, "2"), server(purge.encode(2, issuer.token("ci", "audit:read", "audit:write"))))
-        assertEquals(Response(Status.Forbidden), server(purge.encode(2, issuer.token("dashboard", "audit:read"))))
-        assertEquals(Status.Unauthorized, server(purge.encode(2, "nobody")).status)
+        assertEquals(
+            Response(Status.Forbidden, headers = ["WWW-Authenticate" to "Bearer error=\"insufficient_scope\", scope=\"audit:write\""]),
+            server(purge.encode(2, issuer.token("dashboard", "audit:read"))),
+        )
+        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer error=\"invalid_token\""]), server(purge.encode(2, "nobody")).copy(body = http.Content.Empty))
         // A token of another issuer, signed with a key of the same name.
         val another = Issuer(SigningKey.generate(Algorithm.ES256, kid = "2026-12"))
         assertEquals(Status.Unauthorized, server(purge.encode(2, another.token("ci", "audit:write"))).status)
