@@ -133,7 +133,8 @@ class SealedCookie<T>(
                 cipher(key).decrypt(bytes, name.encodeToByteArray()).decodeToString()
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
+                // Not sealed with this key. `Throwable`, because WebCrypto in Kotlin/Wasm says it with a bare one (`OperationError`).
                 continue
             }
             val read = try {
