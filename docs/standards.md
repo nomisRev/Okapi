@@ -77,6 +77,14 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | Without `Sec-Fetch-Site`, one with no `Origin` or an `Origin` of the request's host and port goes through, and any other is refused with 403: Go's rule, as browsers since 2023 send `Sec-Fetch-Site` | Fetch, 3.2 (when `Origin` is sent) | `crossOriginProtection` in `http/src/CrossOrigin.kt` |
 | An endpoint whose credential is a cookie applies these rules itself, with the origins that its security trusts: nothing is added for it | Fetch Metadata, 2.3 and 5; RFC 9110, 9.2.1 | `ApiKey.refusal` in `http/src/Security.kt` |
 
+## Headers for browsers
+
+| Behaviour | Standard | Where |
+|---|---|---|
+| `Strict-Transport-Security` is written to a request that came over TLS only, or behind a proxy that the application says ends it | RFC 6797, 6.1 and 7.2 | `securityHeaders` in `http/src/SecurityHeaders.kt` |
+| `X-Content-Type-Options: nosniff` on every response | Fetch, "X-Content-Type-Options header" | the same |
+| `X-Frame-Options` and `Content-Security-Policy: frame-ancestors` say the same of frames | RFC 7034, 2.1; CSP 3, 6.4.2 | the same |
+
 ## Paths and queries (RFC 3986)
 
 | Behaviour | Standard | Where |
