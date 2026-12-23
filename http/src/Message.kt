@@ -107,9 +107,15 @@ data class Origin(val scheme: Scheme, val host: String, val port: Port = scheme.
     init {
         // One spelling for one host, so that two equal origins are equal values: `originOrNull` reads the others.
         require(canonicalHost(host) == host) {
-            "`$host` is not the host of an origin as WHATWG URL writes it" + (canonicalHost(host)?.let { ", which is `$it`." } ?: ".")
+            "`$host` is not the host of an origin as WHATWG URL writes it" + (canonicalHost(host)?.let { ", which is `$it`." }
+                ?: if (notAscii(host)) ": write a name that is not ASCII as its A-label (`xn--…`, RFC 5890, 2.3.2.1), as a browser sends it." else ".")
         }
     }
+
+    // A browser applies IDNA (UTS #46) before it sends `Origin`, so only a configured origin can be in Unicode: it is refused
+    // with this hint, rather than converted with tables of Unicode on every platform. Raw, or escaped as UTF-8.
+    private fun notAscii(host: String): Boolean =
+        host.withIndex().any { (at, char) -> char.code > 0x7F || (char == '%' && at + 1 < host.length && host[at + 1] in "89abcdefABCDEF") }
 
     /** The request goes over TLS. */
     val secure: Boolean get() = scheme.secure

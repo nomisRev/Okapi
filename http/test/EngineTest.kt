@@ -152,6 +152,9 @@ class EngineTest {
         }
         // The constructor takes the one spelling, so that equal origins are equal values.
         assertEquals("`0:0:0:0:0:0:0:1` is not the host of an origin as WHATWG URL writes it, which is `::1`.", assertFailsWith<IllegalArgumentException> { Origin(Scheme.Http, "0:0:0:0:0:0:0:1") }.message)
+        for (host in listOf("café.example", "caf%C3%A9.example"))
+            assertEquals("`$host` is not the host of an origin as WHATWG URL writes it: write a name that is not ASCII as its A-label (`xn--…`, RFC 5890, 2.3.2.1), as a browser sends it.",
+                assertFailsWith<IllegalArgumentException> { Origin(Scheme.Http, host) }.message)
         assertEquals("`a b` is not the host of an origin as WHATWG URL writes it.", assertFailsWith<IllegalArgumentException> { Origin(Scheme.Http, "a b") }.message)
         assertFailsWith<IllegalArgumentException> { Origin(Scheme.Http, "A.example") }
         assertEquals(Origin("https://example.com"), requestOrNull(GET, "/users", origin = Origin("https://example.com"))?.origin)
