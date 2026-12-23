@@ -1,0 +1,182 @@
+package http.oauth
+
+import arrow.core.Either
+import arrow.core.raise.either
+import http.Authentication
+import http.Content
+import http.Endpoint
+import http.HttpClient
+import http.Method.GET
+import http.Response
+import http.Security
+import http.Status
+import http.clientCredentials
+import http.decodeToString
+import http.invoke
+import http.json
+import http.ok
+import http.routes
+import http.secured
+import http.server
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+
+class AccessTokensTest {
+    private class Now(var instant: Instant) : Clock {
+        override fun now(): Instant = instant
+    }
+
+    private val clock = Now(Instant.parse("2026-12-23T12:00:00Z"))
+
+    /** An issuer that numbers its tokens, lets each live 300 seconds, and answers when [gate] lets it. */
+    private class Counting {
+        var asked = 0
+        var gate: CompletableDeferred<Unit>? = null
+        var answer: ((Int, String) -> Response)? = null
+        val bodies = mutableListOf<String>()
+        val http = HttpClient { request ->
+            val body = request.body.decodeToString()
+            bodies += body
+            val number = ++asked
+            gate?.await()
+            answer?.invoke(number, body)
+                ?: Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"token-$number","token_type":"Bearer","expires_in":300}"""))
+        }
+    }
+
+    private val issuer = Counting()
+    private val app = OAuthClient(issuer.http, ClientAuthentication.Basic("app", "secret"))
+
+    @Test
+    fun `a token is asked once and kept until it is about to run out`() = runTest {
+        val tokens = app.clientCredentialsTokens(["a"], clock = clock)
+        assertEquals(0, issuer.asked)
+        assertEquals(Either.Right("token-1"), attempt { tokens.token() })
+        clock.instant += 239.seconds
+        assertEquals(Either.Right("token-1"), attempt { tokens.token() })
+        // 60 seconds before the issuer's time is over it is renewed.
+        clock.instant += 1.seconds
+        assertEquals(Either.Right("token-2"), attempt { tokens.token() })
+        assertEquals(listOf("grant_type=client_credentials&scope=a", "grant_type=client_credentials&scope=a"), issuer.bodies)
+    }
+
+    @Test
+    fun `a client of an API sends the token that is kept`() = runTest {
+        val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
+        val me = Endpoint(GET, "me", ok(json<String>())).secured(oauth, "a")
+        val api = HttpClient(routes(me.server(Authentication(oauth) { token, _ -> token }) { token -> token }))
+        val tokens = app.clientCredentialsTokens(clock = clock)
+        val calling = api.with(oauth) { tokens.tokenOrThrow() }
+        suspend fun call(): String? = either<Nothing, String> { context(calling) { me() } }.getOrNull()
+        assertEquals("token-1", call())
+        assertEquals("token-1", call())
+        // The API refused it before its time: the next call has a new one.
+        tokens.forget()
+        assertEquals("token-2", call())
+        assertEquals(2, issuer.asked)
+    }
+
+    @Test
+    fun `callers that find no token together make one request`() = runTest {
+        val tokens = app.clientCredentialsTokens(clock = clock)
+        issuer.gate = CompletableDeferred()
+        val callers = List(10) { async { tokens.tokenOrThrow() } }
+        repeat(20) { yield() }
+        assertEquals(1, issuer.asked)
+        issuer.gate!!.complete(Unit)
+        assertEquals(List(10) { "token-1" }, callers.awaitAll())
+        assertEquals(1, issuer.asked)
+    }
+
+    @Test
+    fun `a refusal is raised to its caller and not remembered`() = runTest {
+        val tokens = app.clientCredentialsTokens(clock = clock)
+        issuer.answer = { _, _ -> Response(Status.Unauthorized, ["Content-Type" to "application/json"], Content("""{"error":"invalid_client"}""")) }
+        assertEquals(Either.Left(OAuthError("invalid_client")), attempt { tokens.token() })
+        assertEquals(OAuthError("invalid_client"), assertFailsWith<OAuthException> { tokens.tokenOrThrow() }.problem)
+        issuer.answer = null
+        assertEquals(Either.Right("token-3"), attempt { tokens.token() })
+    }
+
+    @Test
+    fun `a caller that is cancelled while it asks leaves the next one to ask`() = runTest {
+        val tokens = app.clientCredentialsTokens(clock = clock)
+        issuer.gate = CompletableDeferred()
+        val first = launch { tokens.tokenOrThrow() }
+        repeat(5) { yield() }
+        val second = async { tokens.tokenOrThrow() }
+        repeat(5) { yield() }
+        assertEquals(1, issuer.asked)
+        first.cancelAndJoin()
+        repeat(5) { yield() }
+        // The one that waited asks for itself, and gets its answer.
+        assertEquals(2, issuer.asked)
+        issuer.gate!!.complete(Unit)
+        assertEquals("token-2", second.await())
+    }
+
+    // ---- The tokens of a user (RFC 6749, 6)
+
+    private fun refreshed(number: Int, refresh: String?) = Response(
+        Status.Ok, ["Content-Type" to "application/json"],
+        Content("""{"access_token":"user-$number","token_type":"Bearer","expires_in":300${if (refresh == null) "" else ""","refresh_token":"$refresh""""}}"""),
+    )
+
+    @Test
+    fun `the tokens of a user are renewed with the refresh token and told to the application`() = runTest {
+        // The issuer rotates at the first renewal, and at the second it sends no new refresh token.
+        issuer.answer = { number, _ -> refreshed(number, if (number == 1) "refresh-1" else null) }
+        val written = mutableListOf<Tokens>()
+        val tokens = app.userTokens(Tokens("user-0", "Bearer", 300, "refresh-0"), clock = clock) { written += it }
+        assertEquals(Either.Right("user-0"), attempt { tokens.token() })
+        clock.instant += 300.seconds
+        assertEquals(Either.Right("user-1"), attempt { tokens.token() })
+        clock.instant += 300.seconds
+        assertEquals(Either.Right("user-2"), attempt { tokens.token() })
+        assertEquals(listOf("grant_type=refresh_token&refresh_token=refresh-0", "grant_type=refresh_token&refresh_token=refresh-1"), issuer.bodies)
+        // What is written is what the next renewal needs: the refresh token that is in use.
+        assertEquals(listOf(Tokens("user-1", "Bearer", 300, "refresh-1"), Tokens("user-2", "Bearer", 300, "refresh-1")), written)
+    }
+
+    @Test
+    fun `tokens that were kept somewhere are as old as they are`() = runTest {
+        issuer.answer = { number, _ -> refreshed(number, null) }
+        val tokens = app.userTokens(Tokens("user-0", "Bearer", 300, "refresh-0"), obtained = clock.instant - 250.seconds, clock = clock)
+        assertEquals(Either.Right("user-1"), attempt { tokens.token() })
+    }
+
+    @Test
+    fun `a user whose token ran out and cannot be renewed logs in again`() = runTest {
+        val without = app.userTokens(Tokens("user-0", "Bearer", 300), clock = clock)
+        assertEquals(Either.Right("user-0"), attempt { without.token() })
+        clock.instant += 300.seconds
+        assertEquals(Either.Left(LoginOver), attempt { without.token() })
+        assertEquals(0, issuer.asked)
+
+        issuer.answer = { _, _ -> Response(Status.BadRequest, ["Content-Type" to "application/json"], Content("""{"error":"invalid_grant"}""")) }
+        val revoked = app.userTokens(Tokens("user-0", "Bearer", 300, "refresh-0"), obtained = clock.instant - 300.seconds, clock = clock)
+        assertEquals(Either.Left(OAuthError("invalid_grant")), attempt { revoked.token() })
+    }
+
+    @Test
+    fun `a token whose life the issuer does not say is used until it is forgotten`() = runTest {
+        issuer.answer = { number, _ -> Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"token-$number","token_type":"Bearer"}""")) }
+        val tokens = app.clientCredentialsTokens(clock = clock)
+        assertEquals(Either.Right("token-1"), attempt { tokens.token() })
+        clock.instant += (365 * 24 * 3600).seconds
+        assertEquals(Either.Right("token-1"), attempt { tokens.token() })
+        tokens.forget()
+        assertEquals(Either.Right("token-2"), attempt { tokens.token() })
+    }
+}

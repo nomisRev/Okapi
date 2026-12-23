@@ -31,9 +31,8 @@ import kotlin.test.assertNotEquals
 class OAuthClientTest {
     private val issuer = Issuer()
     private val http = HttpClient(issuer.handler)
-    private val app = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), issuer = "https://id.example.com")
-
-    private suspend fun attempt(block: suspend context(arrow.core.raise.Raise<OAuthProblem>) () -> Tokens): Either<OAuthProblem, Tokens> = either { block() }
+    private val authorize = "https://id.example.com/authorize"
+    private val app = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = authorize, issuer = "https://id.example.com")
 
     // ---- Client credentials (RFC 6749, 4.4)
 
@@ -118,7 +117,8 @@ class OAuthClientTest {
 
     @Test
     fun `a login is started with state and a challenge and ended with the code`() = runTest {
-        val login = app.authorization("https://id.example.com/authorize?tenant=a b", redirect, ["openid", "profile"], ["nonce" to "n-1"])
+        val login = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = "$authorize?tenant=a b")
+            .authorization(redirect, ["openid", "profile"], ["nonce" to "n-1"])
         val sent = query(login.url)
         assertEquals(listOf("authorize"), sent.path)
         assertEquals(
@@ -144,8 +144,8 @@ class OAuthClientTest {
 
     @Test
     fun `each login has its own state and verifier`() = runTest {
-        val first = app.authorization("https://id.example.com/authorize", redirect)
-        val second = app.authorization("https://id.example.com/authorize", redirect)
+        val first = app.authorization(redirect)
+        val second = app.authorization(redirect)
         assertNotEquals(first.state, second.state)
         assertNotEquals(first.codeVerifier, second.codeVerifier)
         assertNotEquals(first.state, first.codeVerifier)
@@ -159,8 +159,8 @@ class OAuthClientTest {
 
     @Test
     fun `a client without a secret says its id and is held by the verifier`() = runTest {
-        val device = OAuthClient(http, ClientAuthentication.Public("device"))
-        val login = device.authorization("https://id.example.com/authorize", "http://127.0.0.1:7777/callback")
+        val device = OAuthClient(http, ClientAuthentication.Public("device"), authorizationUrl = authorize)
+        val login = device.authorization("http://127.0.0.1:7777/callback")
         val code = issuer.login(challenge(login.codeVerifier), login.redirectUri)
         assertEquals("access-of-user", attempt { device.exchange(login, Callback(code, login.state)) }.getOrNull()?.accessToken)
         val [basic, request] = issuer.asked.single()
@@ -175,7 +175,7 @@ class OAuthClientTest {
 
     @Test
     fun `a redirect that is not the answer to this login asks the issuer nothing`() = runTest {
-        val login = app.authorization("https://id.example.com/authorize", redirect)
+        val login = app.authorization(redirect)
         val callbacks = listOf(
             // The state of another login, or none: it was not made for this user (RFC 6749, 10.12).
             Callback("code", "another") to BadCallback("The state is not the one of this login."),
@@ -188,6 +188,9 @@ class OAuthClientTest {
             Callback(state = login.state, error = "access_denied", errorDescription = "The user said no") to OAuthError("access_denied", "The user said no"),
             Callback(state = login.state) to BadCallback("It has no code and no error."),
         )
+        // An issuer that says who it is in every redirect did not send one that does not say (RFC 9207, 2.4).
+        val strict = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = authorize, issuer = "https://id.example.com", issuerInRedirect = true)
+        assertEquals(Either.Left(BadCallback("The issuer is null, and https://id.example.com is expected.")), attempt { strict.exchange(login, Callback("code", login.state)) })
         for ((callback, problem) in callbacks) assertEquals(Either.Left(problem), attempt { app.exchange(login, callback) }, "$callback")
         assertEquals(emptyList(), issuer.seen)
     }
@@ -224,7 +227,7 @@ class OAuthClientTest {
 
     @Test
     fun `the text of a value shows no credential`() = runTest {
-        val login = app.authorization("https://id.example.com/authorize", redirect)
+        val login = app.authorization(redirect)
         val texts = listOf(
             Tokens("ACCESS", "Bearer", 60, "REFRESH", "a", "IDTOKEN").toString(),
             TokenRequest("authorization_code", "CODE", redirect, "VERIFIER", "REFRESH", clientId = "app", clientSecret = "SECRET").toString(),

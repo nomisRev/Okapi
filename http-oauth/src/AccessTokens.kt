@@ -1,0 +1,103 @@
+package http.oauth
+
+import arrow.core.raise.Raise
+import arrow.core.raise.recover
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** No token could be given to a call that has no `Raise` to say so: see [AccessTokens.tokenOrThrow]. */
+class OAuthException(val problem: OAuthProblem) : Exception("No access token: $problem")
+
+/**
+ * The access token of a client, kept for as long as it lives and renewed when it runs out: [OAuthClient.clientCredentialsTokens]
+ * for the client itself and [OAuthClient.userTokens] for a user. It is what a client of an API is given:
+ * `nettyClient("https://api.example.com").with(oauth) { tokens.tokenOrThrow() }`.
+ *
+ * - A token is renewed in the call that finds it run out, or about to: nothing runs in the background.
+ * - Callers that find it run out together make one request of the issuer, and the others wait for it.
+ * - A request that fails is not remembered: the next call asks again. A caller that is cancelled while it asks leaves the next one to ask.
+ */
+class AccessTokens internal constructor(
+    first: Tokens?,
+    obtained: Instant,
+    private val margin: Duration,
+    private val clock: Clock,
+    private val renew: suspend context(Raise<OAuthProblem>) (Tokens?) -> Tokens,
+    private val renewed: suspend (Tokens) -> Unit,
+) {
+    private class Kept(val tokens: Tokens, val until: Instant?)
+
+    private val mutex = Mutex()
+
+    @Volatile
+    private var kept: Kept? = first?.let { keep(it, obtained) }
+
+    // An issuer that does not say how long a token lives is taken at its word: the token is used until an API refuses it (RFC 6749, 5.1), and then [forget].
+    private fun keep(tokens: Tokens, obtained: Instant): Kept = Kept(tokens, tokens.expiresIn?.let { obtained + it.seconds - margin })
+
+    private fun Kept.fresh(): Boolean = until == null || clock.now() < until
+
+    /** The access token, renewed first when it has run out. */
+    context(raise: Raise<OAuthProblem>)
+    suspend fun token(): String {
+        kept?.takeIf { it.fresh() }?.let { return it.tokens.accessToken }
+        return mutex.withLock {
+            // Another caller renewed it while this one waited.
+            kept?.takeIf { it.fresh() }?.let { return it.tokens.accessToken }
+            val asked = clock.now()
+            val before = kept?.tokens
+            val answer = renew(before)
+            // An issuer that sends no new refresh token leaves the old one in use (RFC 6749, 6).
+            val tokens = if (answer.refreshToken == null && before?.refreshToken != null) answer.copy(refreshToken = before.refreshToken) else answer
+            renewed(tokens)
+            kept = keep(tokens, asked)
+            tokens.accessToken
+        }
+    }
+
+    /** As [token], for where nothing can be raised: the credential of a client. It throws an [OAuthException] with the problem. */
+    suspend fun tokenOrThrow(): String = recover({ token() }) { throw OAuthException(it) }
+
+    /** The token that is kept is no longer used, and the next call renews it: for when an API refused it before its time. */
+    suspend fun forget() {
+        mutex.withLock { kept = kept?.let { Kept(it.tokens, Instant.DISTANT_PAST) } }
+    }
+}
+
+/**
+ * The access token ran out, and nothing renews it: the issuer gave no refresh token. The user logs in again.
+ * A refresh token that the issuer no longer takes is the [OAuthError] `invalid_grant` that it answers, and means the same.
+ */
+data object LoginOver : OAuthProblem
+
+/** Tokens are renewed this long before the issuer's time is over, for the clock of the API and the time that a call takes. */
+internal val MARGIN: Duration = 60.seconds
+
+/**
+ * The token of the client itself (RFC 6749, 4.4), asked at the first call and again when it runs out.
+ * It is renewed [margin] before its time is over.
+ */
+fun OAuthClient.clientCredentialsTokens(scopes: Set<String> = emptySet(), margin: Duration = MARGIN, clock: Clock = Clock.System): AccessTokens =
+    AccessTokens(null, clock.now(), margin, clock, { clientCredentials(scopes) }, { })
+
+/**
+ * The tokens of a user, as a login gave them: `app.userTokens(app.exchange(login, callback))`. The access token is renewed with the
+ * refresh token (RFC 6749, 6) when it runs out, and [renewed] is told the new tokens before any call uses them: it is where an application
+ * writes them to the session of the user, because an issuer that rotates refresh tokens takes each of them once (RFC 9700, 2.2.2).
+ *
+ * [obtained] is when the issuer answered [tokens], for tokens that were kept somewhere since.
+ */
+fun OAuthClient.userTokens(
+    tokens: Tokens,
+    obtained: Instant? = null,
+    margin: Duration = MARGIN,
+    clock: Clock = Clock.System,
+    renewed: suspend (Tokens) -> Unit = { },
+): AccessTokens = AccessTokens(tokens, obtained ?: clock.now(), margin, clock, { before ->
+    refresh(before?.refreshToken ?: contextOf<Raise<OAuthProblem>>().raise(LoginOver))
+}, renewed)

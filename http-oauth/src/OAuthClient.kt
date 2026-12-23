@@ -92,29 +92,70 @@ val callback: Part<Callback, InRequest> = record(
 )
 
 /**
- * A client of an OAuth 2 issuer: it gets access tokens. [http] is the HTTP client for the host of the issuer, and [token] the path of
- * its token endpoint. `OAuthClient(nettyClient("https://id.example.com"), ClientAuthentication.Basic("app", secret), "oauth/token")`.
+ * A client of an OAuth 2 issuer: it gets access tokens.
  *
- * - [clientCredentials] is a token for the client itself (RFC 6749, 4.4).
+ * The simplest one asks the issuer where its endpoints are: `OAuthClient.discover(http, "https://id.example.com", ClientAuthentication.Basic("app", secret))`.
+ * Or they are said: [tokenUrl] and [authorizationUrl] are whole URLs, and [http] sends to them whatever origin it has itself.
+ * A [tokenUrl] that is a path, `oauth/token`, is one of the origin of [http].
+ *
+ * - [clientCredentials] is a token for the client itself (RFC 6749, 4.4), and [clientCredentialsTokens] keeps one and renews it.
  * - [authorization] starts the login of a user and [exchange] ends it (RFC 6749, 4.1), always with PKCE (RFC 7636; RFC 9700, 2.1.1).
- * - [refresh] is a new token for a refresh token (RFC 6749, 6).
+ * - [refresh] is a new token for a refresh token (RFC 6749, 6), and [userTokens] keeps the tokens of a user and renews them.
  *
  * The implicit and the password grant are not here: they are not to be used (RFC 9700, 2.1.2 and 2.4).
  *
- * [issuer] is the identifier of the issuer, `https://id.example.com`. With it a redirect that names another issuer is refused (RFC 9207, 2.4).
+ * [issuer] is the identifier of the issuer, `https://id.example.com`. With it a redirect that names another issuer is refused, and with
+ * [issuerInRedirect], which the metadata of the issuer says, one that names none as well (RFC 9207, 2.4).
  *
  * A refusal is raised as an [OAuthProblem]. A network that fails is the `IOException` of the HTTP client, as for any call.
  */
 class OAuthClient(
     http: HttpClient,
     private val client: ClientAuthentication,
-    token: String = "token",
-    private val issuer: String? = null,
+    tokenUrl: String = "token",
+    private val authorizationUrl: String? = null,
+    val issuer: String? = null,
+    private val issuerInRedirect: Boolean = false,
 ) {
+    init {
+        // A fragment would take the query for its own (RFC 6749, 3.1).
+        require(authorizationUrl == null || '#' !in authorizationUrl) { "An authorization endpoint has no fragment (RFC 6749, 3.1)." }
+        require(!issuerInRedirect || issuer != null) { "issuerInRedirect compares with an issuer, and none is said." }
+    }
+
     private val basic: BasicCredentials? =
         (client as? ClientAuthentication.Basic)?.let { BasicCredentials(formEncoded(it.id), formEncoded(it.secret)) }
 
-    private val send = tokenEndpoint(token).client(http) { basic }
+    private val send = http.at(tokenUrl).let { tokenEndpoint(it.path).client(it.http) { basic } }
+
+    companion {
+        /**
+         * The client of [issuer], with the endpoints that its metadata says: see [issuerMetadata]. [client] is checked against what
+         * the issuer says it takes, so a wrong setup fails here and not at the first login.
+         */
+        context(raise: Raise<OAuthProblem>)
+        suspend fun discover(http: HttpClient, issuer: String, client: ClientAuthentication): OAuthClient =
+            OAuthClient(http, client, issuerMetadata(http, issuer))
+
+        /** The client of the issuer that [metadata] is of. */
+        context(raise: Raise<OAuthProblem>)
+        operator fun invoke(http: HttpClient, client: ClientAuthentication, metadata: IssuerMetadata): OAuthClient {
+            val tokenUrl = metadata.tokenEndpoint ?: raise.raise(BadResponse("The metadata of ${metadata.issuer} has no token_endpoint."))
+            val method = when (client) {
+                is ClientAuthentication.Basic -> "client_secret_basic"
+                is ClientAuthentication.Post -> "client_secret_post"
+                is ClientAuthentication.Public -> "none"
+            }
+            if (method !in metadata.clientAuthentications) {
+                raise.raise(BadResponse("${metadata.issuer} takes ${metadata.clientAuthentications} of a client, and not $method."))
+            }
+            // Without `S256` a login would have no challenge that holds (RFC 7636, 4.2). An issuer that does not say is taken to have it.
+            if (metadata.codeChallenges.isNotEmpty() && "S256" !in metadata.codeChallenges) {
+                raise.raise(BadResponse("${metadata.issuer} takes the code challenges ${metadata.codeChallenges}, and not S256."))
+            }
+            return OAuthClient(http, client, tokenUrl, metadata.authorizationEndpoint, metadata.issuer, metadata.issuerInRedirect)
+        }
+    }
 
     /** A token for the client itself, and no user (RFC 6749, 4.4). A [ClientAuthentication.Public] client cannot ask for one: it has nothing to show. */
     context(_: Raise<OAuthProblem>)
@@ -124,20 +165,18 @@ class OAuthClient(
     }
 
     /**
-     * Starts the login of a user at [authorizationUrl], the authorization endpoint of the issuer (RFC 6749, 4.1.1).
+     * Starts the login of a user at the authorization endpoint of the issuer (RFC 6749, 4.1.1).
      * The issuer sends the user back to [redirectUri], which is one that the client registered, letter for letter (RFC 9700, 2.1).
      *
      * `state` and the code verifier are new for each login, 256 bits of the platform's random each. The challenge is `S256` (RFC 7636, 4.2).
      * [parameters] are what an issuer or an extension takes besides: `prompt`, `audience`, the `nonce` of OpenID Connect.
      */
     suspend fun authorization(
-        authorizationUrl: String,
         redirectUri: String,
         scopes: Set<String> = emptySet(),
         parameters: QueryParameters = QueryParameters.Empty,
     ): Authorization {
-        // A fragment would take the query for its own (RFC 6749, 3.1).
-        require('#' !in authorizationUrl) { "An authorization endpoint has no fragment (RFC 6749, 3.1)." }
+        val authorizationUrl = checkNotNull(authorizationUrl) { "This client was told no authorization endpoint, so it cannot start a login." }
         val state = random()
         val verifier = random()
         var query: QueryParameters = [
@@ -163,7 +202,7 @@ class OAuthClient(
     context(raise: Raise<OAuthProblem>)
     suspend fun exchange(authorization: Authorization, callback: Callback): Tokens {
         if (callback.state != authorization.state) raise.raise(BadCallback("The state is not the one of this login."))
-        if (issuer != null && callback.issuer != null && callback.issuer != issuer) {
+        if (issuer != null && (callback.issuer ?: issuer.takeUnless { issuerInRedirect }) != issuer) {
             raise.raise(BadCallback("The issuer is ${callback.issuer}, and $issuer is expected."))
         }
         if (callback.error != null) raise.raise(OAuthError(callback.error, callback.errorDescription, callback.errorUri))
