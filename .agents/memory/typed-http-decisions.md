@@ -132,3 +132,6 @@ The code shows each of these, and this note keeps who decided and why. All are f
   `max_age`, `client_secret_jwt`, signed UserInfo and JWE, "We need to implement all of these." Rate limiting is not part of security
   work: "Rate limiting I think we might want to consider separately when we consider 'resilience' design?" For a gap he asks "What is
   the action point?": name what gets built, not only what is missing.
+  The parameters of an OpenID login are typed, all of Core 3.1.2.1 and not only the one that is checked: I offered `maxAge` alone, and
+  he asked "why only maxAge and not something more exhaustive like ASP.NET?", then "Yes, I think doing it like this is better." Before he
+  decides on a choice he wants, for each one, what the RFC says, what other frameworks do, and what I recommend.

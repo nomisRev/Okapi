@@ -39,6 +39,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 
 private const val ISSUER = "https://id.example.com"
 
@@ -246,7 +247,7 @@ class OpenIdClientTest {
         assertEquals(Either.Left(BadIdToken("Its at_hash is not of the access token that came with it.")), openId.ended(login).map { })
 
         // A login that asks with `max_age` is told when the user logged in, and that is not longer ago.
-        val recent = attempt { openId.authorization("https://app.example.com/callback", emptySet(), ["max_age" to "300"]) }.getOrNull()!!
+        val recent = attempt { openId.authorization("https://app.example.com/callback", maxAge = 5.minutes) }.getOrNull()!!
         assertEquals(300L, recent.maxAge)
         val now = Clock.System.now().epochSeconds
         provider.sign(recent) { put("auth_time", now - 60) }
@@ -255,7 +256,35 @@ class OpenIdClientTest {
         assertEquals(Either.Left(BadIdToken("The user logged in longer ago than the login asked with max_age.")), openId.ended(recent).map { })
         provider.sign(recent)
         assertEquals(Either.Left(BadIdToken("It does not say when the user logged in, and the login asked with max_age.")), openId.ended(recent).map { })
-        assertEquals(true, runCatching { attempt { openId.authorization("https://app.example.com/callback", emptySet(), ["max_age" to "soon"]) } }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
+    fun `what OpenID Connect lets a login ask is said by name and not as text`() = runTest {
+        val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
+        val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
+        val callback = "https://app.example.com/callback"
+        val login = attempt {
+            openId.authorization(
+                callback, ["email"], prompt = [Prompt.Login, Prompt.Consent], maxAge = 5.minutes, acrValues = ["urn:mfa", "urn:pwd"], loginHint = "ada@example.com",
+                idTokenHint = "a.b.c", display = Display.Popup, uiLocales = ["nl", "en"], parameters = ["resource" to "https://api.example.com"],
+            )
+        }.getOrNull()!!
+        val sent = login.url.substringAfter('?').split('&').associate { it.substringBefore('=') to it.substringAfter('=').replace("+", " ").replace("%20", " ") }
+        assertEquals(
+            ["login consent", "300", "urn%3Amfa urn%3Apwd", "ada%40example.com", "a.b.c", "popup", "nl en", "https%3A%2F%2Fapi.example.com"].map { it.lowercase() },
+            ["prompt", "max_age", "acr_values", "login_hint", "id_token_hint", "display", "ui_locales", "resource"].map { sent[it]?.lowercase() },
+        )
+        assertEquals(300L, login.maxAge)
+        assertEquals(true, sent["nonce"] == login.nonce)
+
+        // One way to say each, and a prompt of nothing goes with no other.
+        suspend fun refused(block: suspend context(Raise<OAuthProblem>) () -> Authorization) = runCatching { attempt(block) }.exceptionOrNull() is IllegalArgumentException
+        assertEquals(true, refused { openId.authorization(callback, emptySet(), ["max_age" to "300"]) })
+        assertEquals(true, refused { openId.authorization(callback, loginHint = "a", parameters = ["prompt" to "login"]) })
+        assertEquals(true, refused { openId.authorization(callback, prompt = [Prompt.None, Prompt.Login]) })
+        assertEquals(true, refused { openId.authorization(callback, acrValues = ["a b"]) })
+        assertEquals(true, refused { openId.authorization(callback, maxAge = (-1).minutes) })
+        assertEquals(true, "prompt=none" in attempt { openId.authorization(callback, prompt = [Prompt.None]) }.getOrNull()!!.url)
     }
 
     @Test

@@ -58,6 +58,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.serializer
+import kotlin.time.Duration
 
 // What a provider says of one user is small: as its metadata and its keys, an answer is read up to here.
 private const val USERINFO_LIMIT = 256L * 1024
@@ -97,6 +98,27 @@ data class StandardClaims(
     val picture: String? = null,
     val locale: String? = null,
 )
+
+/** Whether the provider asks the user anything at a login (OpenID Connect Core, 3.1.2.1). */
+enum class Prompt(val text: String) {
+    /** Nothing is shown: the login ends at once, with tokens or with an error such as `login_required`. */
+    None("none"),
+
+    /** The user logs in again, also when logged in at the provider. */
+    Login("login"),
+
+    /** The user is asked to consent again. */
+    Consent("consent"),
+
+    /** The user chooses which account to use. */
+    SelectAccount("select_account"),
+}
+
+/** How the provider shows its pages (OpenID Connect Core, 3.1.2.1). */
+enum class Display(val text: String) { Page("page"), Popup("popup"), Touch("touch"), Wap("wap") }
+
+// The parameters of a login that [OpenIdClient.authorization] names.
+private val TYPED = ["prompt", "max_age", "acr_values", "login_hint", "id_token_hint", "display", "ui_locales"]
 
 /**
  * A client of an OpenID provider: the login of [OAuthClient], whose ID token is checked, and the claims of the user out of it.
@@ -144,6 +166,58 @@ class OpenIdClient<C>(
     /** Starts a login as [OAuthClient.authorization] does, with the scope `openid` and so with a nonce (OpenID Connect Core, 3.1.2.1). */
     context(_: Raise<OAuthProblem>)
     override suspend fun authorization(redirectUri: String, scopes: Set<String>, parameters: QueryParameters): Authorization {
+        // One way to say each: a name that [authorization] has a parameter for is not also written as text.
+        val typed = TYPED.filter { it in parameters }
+        require(typed.isEmpty()) { "The parameters $typed of a login are said with the parameters of `authorization` that are named for them." }
+        return started(redirectUri, scopes, parameters)
+    }
+
+    /**
+     * Starts a login with what OpenID Connect lets a client ask of it (OpenID Connect Core, 3.1.2.1), each by its name. What
+     * another standard or the provider adds goes in [parameters]: `resource`, `claims`.
+     *
+     * - [prompt]: whether the provider asks the user to log in or to consent again. [Prompt.None] shows nothing, and the login
+     *   ends in an [OAuthError] such as `login_required` when it cannot; it goes with no other, an [IllegalArgumentException].
+     * - [maxAge]: the user logged in at the provider no longer ago, or does so again. This is the one that is checked: the ID token
+     *   says when in `auth_time`, and [exchange] refuses one that does not say or that is older (3.1.3.7, 13).
+     * - [acrValues]: how the user is to be authenticated, the preferred first. The provider may answer another, and what it
+     *   answered is the `acr` of the claims: whether that is enough is the application's to say (3.1.3.7, 12).
+     * - [loginHint]: who is about to log in, as an e-mail address or what the provider takes. [idTokenHint]: an ID token of the
+     *   user from before, for a login without a prompt.
+     * - [display] and [uiLocales]: how the provider shows its pages, and in which languages, the preferred first.
+     */
+    context(_: Raise<OAuthProblem>)
+    suspend fun authorization(
+        redirectUri: String,
+        scopes: Set<String> = emptySet(),
+        prompt: Set<Prompt> = emptySet(),
+        maxAge: Duration? = null,
+        acrValues: List<String> = emptyList(),
+        loginHint: String? = null,
+        idTokenHint: String? = null,
+        display: Display? = null,
+        uiLocales: List<String> = emptyList(),
+        parameters: QueryParameters = [],
+    ): Authorization {
+        val typed = TYPED.filter { it in parameters }
+        require(typed.isEmpty()) { "The parameters $typed of a login are said with the parameters of `authorization` that are named for them." }
+        require(Prompt.None !in prompt || prompt.size == 1) { "A login with the prompt `none` has no other prompt (OpenID Connect Core, 3.1.2.1): $prompt." }
+        require(maxAge == null || !maxAge.isNegative()) { "max_age is a time that is not negative, and this is $maxAge." }
+        // The values of a list have a space between them, so one has none.
+        for (value in acrValues + uiLocales) require(value.isNotEmpty() && ' ' !in value) { "A value of acr_values or of ui_locales is a word without a space: `$value`." }
+        var said: QueryParameters = []
+        if (prompt.isNotEmpty()) said += "prompt" to prompt.joinToString(" ") { it.text }
+        if (maxAge != null) said += "max_age" to maxAge.inWholeSeconds.toString()
+        if (acrValues.isNotEmpty()) said += "acr_values" to acrValues.joinToString(" ")
+        if (loginHint != null) said += "login_hint" to loginHint
+        if (idTokenHint != null) said += "id_token_hint" to idTokenHint
+        if (display != null) said += "display" to display.text
+        if (uiLocales.isNotEmpty()) said += "ui_locales" to uiLocales.joinToString(" ")
+        return started(redirectUri, scopes, said + parameters)
+    }
+
+    context(_: Raise<OAuthProblem>)
+    private suspend fun started(redirectUri: String, scopes: Set<String>, parameters: QueryParameters): Authorization {
         provider()
         return oauth.authorization(redirectUri, setOf("openid") + scopes, parameters)
     }
