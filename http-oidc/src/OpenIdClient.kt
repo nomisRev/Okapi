@@ -33,6 +33,7 @@ import http.oauth.OAuthClient
 import http.oauth.OAuthError
 import http.oauth.OAuthProblem
 import http.oauth.PlainHttpHosts
+import http.oauth.SessionOwner
 import http.oauth.Sessions
 import http.oauth.Tokens
 import http.oauth.at
@@ -151,6 +152,8 @@ class OpenIdClient<C>(
         val tokens = oauth.exchange(authorization, callback)
         return signedIn(tokens, nonce) ?: raise.raise(BadResponse("The answer of the token endpoint has no id_token (OpenID Connect Core, 3.1.3.3)."))
     }
+
+    override fun owner(result: OpenIdTokens<C>): SessionOwner = SessionOwner(issuer, result.subject, result.sessionId)
 
     /**
      * [tokens] with the claims of their ID token, or `null` when they have none: for the tokens of [OAuthClient.refresh], to which a
@@ -277,10 +280,24 @@ class OpenIdClient<C>(
      * A token that is refused is answered with a 400 (2.8), and [ended] is not called.
      */
     fun backChannelLogout(path: String = "backchannel-logout", ended: suspend (LogoutToken) -> Unit): Route =
-        Endpoint(POST, path, case(Status.Ok), case(Status.BadRequest, text())) { form(Field.string("logout_token")) }.server { token ->
+        Endpoint(POST, path, case(Status.Ok, Header.string("Cache-Control")), case(Status.BadRequest, text())) { form(Field.string("logout_token")) }.server { token ->
             val logout = recover<OAuthProblem, LogoutToken>({ logoutToken(token) }) { raise("The logout token is refused.") }
             ended(logout)
+            // The answer is kept by nobody (2.8).
+            "no-store"
         }
+
+    /**
+     * `POST /backchannel-logout` for [sessions] that a login of this client started ([OAuthLogin]): the sessions that the token names
+     * are over, the one of its `sid`, or all of its `sub` when it names no session ([Sessions.endOf]). Nothing is written by hand.
+     *
+     * Only sessions that the server keeps can be ended: for sessions in the cookie this is an `IllegalArgumentException`, here and not
+     * at the first logout.
+     */
+    fun backChannelLogout(sessions: Sessions<*>, path: String = "backchannel-logout"): Route {
+        require(sessions.keptOnServer) { "Sessions that are kept in the cookie cannot be ended by the server: a logout that the provider tells of needs a SessionStore." }
+        return backChannelLogout(path) { logout -> sessions.endOf(issuer, logout.subject, logout.sessionId) }
+    }
 
     override fun toString(): String = "OpenIdClient($issuer)"
 }

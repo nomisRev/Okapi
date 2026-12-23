@@ -198,6 +198,9 @@ class LoginTest {
         override suspend fun write(key: String, stored: Stored<User>, until: Instant) { rows[key] = Json.encodeToString(format, stored) }
         override suspend fun extend(key: String, stored: Stored<User>, until: Instant) { if (key in rows) write(key, stored, until) }
         override suspend fun remove(key: String) { rows.remove(key) }
+        override suspend fun removeOf(issuer: String, subject: String?, sessionId: String?) {
+            rows.values.removeAll { row -> Json.decodeFromString(format, row).owner.let { it != null && it.issuer == issuer && if (sessionId != null) it.sessionId == sessionId else it.subject == subject } }
+        }
     }
 
     @Test

@@ -122,12 +122,15 @@ data class Authorization(
  * What starts a login and ends it with a [T]: an [OAuthClient] ends it with [Tokens], and `OpenIdClient` of `http-oidc` with tokens and
  * the claims of the user. [OAuthLogin] is the two routes of either.
  */
-interface LoginClient<out T> {
+interface LoginClient<T> {
     context(_: Raise<OAuthProblem>)
     suspend fun authorization(redirectUri: String, scopes: Set<String> = emptySet(), parameters: QueryParameters = QueryParameters.Empty): Authorization
 
     context(_: Raise<OAuthProblem>)
     suspend fun exchange(authorization: Authorization, callback: Callback): T
+
+    /** Who the user of a login that ended with [result] is at the issuer, when the issuer said: plain OAuth 2 does not. See [Sessions.endOf]. */
+    fun owner(result: T): SessionOwner? = null
 }
 
 /**

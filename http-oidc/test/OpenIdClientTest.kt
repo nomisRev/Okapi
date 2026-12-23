@@ -322,6 +322,48 @@ class OpenIdClientTest {
     }
 
     @Test
+    fun `a logout that the provider tells of ends the sessions that it names`() = runTest {
+        val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
+        val store = InMemorySessions<String>()
+        val sessions = Sessions(store)
+        val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
+        val login = OAuthLogin(openId, "https://app.example.com/callback", sessions)
+        val app = routes(login.start(), login.callback { signedIn -> signedIn.subject }, openId.backChannelLogout(sessions))
+        fun cookies(response: Response) = response.headers.all("Set-Cookie").filter { "Max-Age=0;" !in it }.joinToString("; ") { it.substringBefore(';') }
+        // A browser logs in, and has the cookie of a session that the provider knows as `sid`.
+        suspend fun loggedIn(sid: String?, user: String = "user-1"): String {
+            val start = app(requestOrNull(GET, "/login")!!)
+            val sent = requestOrNull(GET, start.headers["Location"]!!)!!
+            provider.sign(sent.query["nonce"]) { put("sub", user); put("sid", sid) }
+            return cookies(app(requestOrNull(GET, "/callback?code=c&state=${sent.query["state"]}", ["Cookie" to cookies(start)])!!)).substringAfter("session=")
+        }
+        suspend fun told(change: JsonObjectBuilder.() -> Unit): Response {
+            provider.sign(nonce = null) { put("nonce", null as String?); put("jti", "j"); put("events", buildJsonObject { put("http://schemas.openid.net/event/backchannel-logout", buildJsonObject { }) }); change() }
+            return app(requestOrNull(POST, "/backchannel-logout", ["Content-Type" to "application/x-www-form-urlencoded"], Content("logout_token=${provider.idToken}"))!!)
+        }
+        val phone = loggedIn("s-1")
+        val laptop = loggedIn("s-2")
+        val other = loggedIn("s-3", user = "user-2")
+        // One session of the user, by its `sid`: the others live on.
+        val answer = told { put("sid", "s-1") }
+        assertEquals(Status.Ok, answer.status)
+        assertEquals("no-store", answer.headers["Cache-Control"])
+        assertEquals(listOf(null, "user-1", "user-2"), listOf(sessions.read(phone), sessions.read(laptop), sessions.read(other)))
+        // All of the user, when the token names no session.
+        val tablet = loggedIn(null)
+        assertEquals(Status.Ok, told { put("sid", null as String?) }.status)
+        assertEquals(listOf(null, null, "user-2"), listOf(sessions.read(laptop), sessions.read(tablet), sessions.read(other)))
+        assertEquals(1, store.size())
+        // A session that this server started by hand, with the same subject of another issuer, is not of this provider.
+        val elsewhere = sessions.start("user-2", owner = http.oauth.SessionOwner("https://other.example.com", "user-2")).value
+        told { put("sub", "user-2"); put("sid", null as String?) }
+        assertEquals(listOf(null, "user-2"), listOf(sessions.read(other), sessions.read(elsewhere)))
+        // Sessions in the cookie cannot be ended by a server, and the route says so when it is made.
+        val inCookie = Sessions<String>(http.oauth.CookieKeys(ByteArray(32) { 7 }))
+        assertEquals(true, runCatching { openId.backChannelLogout(inCookie) }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
     fun `the logout at the provider is a URL with the client and what was given`() = runTest {
         val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
         val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)

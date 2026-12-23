@@ -101,7 +101,8 @@ class OAuthLogin<S, T>(
 
     /**
      * The callback: the code is changed for tokens, [session] says what the session of the user is, and the browser is sent to where the login was started for.
-     * The session is a new one: what the browser had before the login is over.
+     * The session is a new one: what the browser had before the login is over. It is kept with who the user is at the issuer, when
+     * the client knows ([LoginClient.owner]), so that a logout that the issuer tells of finds it.
      *
      * A login that fails is answered with [failed]: a 400 with a text by default. [session] can refuse a user too, by raising.
      */
@@ -113,7 +114,7 @@ class OAuthLogin<S, T>(
                 val login = pending.read(cookie) ?: raise(NoLogin)
                 val tokens = client.exchange(login.authorization, callback)
                 val user = session(tokens)
-                Redirect(login.returnTo, listOf(pending.clear(cookie), sessions.start(user, before)))
+                Redirect(login.returnTo, listOf(pending.clear(cookie), sessions.start(user, before, client.owner(tokens))))
             }) { problem -> raise(failed(problem)) }
         }
 }

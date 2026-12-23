@@ -183,6 +183,7 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 | A device asks for its codes, then asks for tokens every `interval` seconds, 5 without one; `authorization_pending` waits on, `slow_down` adds 5 seconds, any other error ends it | RFC 8628, 3.1, 3.2, 3.4 and 3.5 | `deviceAuthorization` and `deviceTokens` in `http-oauth/src/OAuthClient.kt` |
 | The UserInfo endpoint is asked with the access token as a Bearer, and an answer whose `sub` is not the one of the ID token is refused | OpenID Connect Core, 5.3.1 and 5.3.4 | `OpenIdClient.userInfo` in `http-oidc/src/OpenIdClient.kt` |
 | A logout token is signed by the provider for this client, is the event of a logout, names a `sub` or a `sid`, has an `iat` and a `jti` and no nonce; one that is refused is answered with a 400 | OpenID Connect Back-Channel Logout 1.0, 2.4, 2.6 and 2.8 | `OpenIdClient.logoutToken` and `backChannelLogout` in `http-oidc/src/OpenIdClient.kt` |
+| A logout token ends the session of its `sid`, or all of its `sub` when it names none, among the sessions that a login of this issuer started; the answer says `Cache-Control: no-store` | OpenID Connect Back-Channel Logout 1.0, 2.7 and 2.8 | `OpenIdClient.backChannelLogout(sessions)` in `http-oidc/src/OpenIdClient.kt`, `Sessions.endOf` in `http-oauth/src/Sessions.kt` |
 | No implicit grant and no password grant | RFC 9700, 2.1.2 and 2.4 | `OAuthClient` in `http-oauth/src/OAuthClient.kt` |
 
 ## OpenAPI
