@@ -108,3 +108,4 @@ The code shows each of these, and this note keeps who decided and why. All are f
   leaving it out with `context.minusKey(Job)` (B): "Let's do A". So the lifetime of a server is said once, by its `ResourceScope`, and what
   says it a second time is refused, not ignored. `fetchHandler(scope, …)` inherits on purpose: there the scope is the lifetime. What a job did
   before is in the message of commit `baedf34` and in S5 of `docs/engines.md`.
+- Engine-specific behaviour is documented in docs/engines.md, not fixed: Netty reading a raw UTF-8 target, Deno handing over only its WHATWG URL ("falls under engine specific behavior which we don't generally fix", 2026-12-23). `#` and `\` in a target are refused (RFC 9112, 3.2): "Fine".

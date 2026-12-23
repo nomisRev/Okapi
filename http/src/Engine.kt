@@ -197,7 +197,8 @@ fun requestOrNull(method: Method, target: String, headers: Headers = Headers.Emp
         val rest = target.substring(end)
         return requestOrNull(method, if (rest.startsWith('/')) rest else "/$rest", headers, body, named)
     }
-    // RFC 9112, 3.2: a target has no fragment, and `\` is in no part of it (RFC 3986, 3.3), so a server SHOULD answer 400. Readers
+    // A target is `absolute-path [ "?" query ]` (RFC 9112, 3.2.1): no fragment, which a client separates before it sends (RFC 3986, 3.5),
+    // and no `\`, which is no `pchar` (RFC 3986, 3.3). "Recipients of an invalid request-line SHOULD respond with ... 400" (RFC 9112, 3.2). Readers
     // disagree on both: OkHttp, Netty's QueryStringDecoder and WHATWG URL cut at `#` and make `\` a `/`, Go and Node keep them.
     // A proxy that reads `/public#/../admin` or `/a\..\admin` as one of them is told another path than the handler (issue 41, layer 3).
     if ('#' in target || '\\' in target) return null

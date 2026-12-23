@@ -160,6 +160,10 @@ Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a
 
 ## Choices, to review
 
+Decided (Simon, 2026-12-23): 1. Netty reading raw UTF-8 is kept: "falls under engine specific behavior which we don't generally
+fix". 2. `#` and `\` refused: "Fine", with RFC 9112, 3.2 and 3.2.1, and RFC 3986, 3.3 and 3.5, cited. 3. Deno's differences
+stay documented: engine-specific. 4. `cors` echoing `Origin`: "Sounds good". So every choice below is decided.
+
 - **The WPT files are converted, not read at run time**, because Wasm and native tests read no files today.
 - ~~**IPv6 kept as written**~~: decided otherwise. An origin is kept as WHATWG URL writes it, so that two spellings of one host are
   one origin, as in the `Origin` that a browser sends (Simon, 2026-12-23: "Okay so we follow whatwg, no? Makes little sense
