@@ -421,4 +421,18 @@ class NettyServerTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun `the small chunks that arrive together are one chunk for the handler`() = live {
+        val chunks = java.util.concurrent.atomic.AtomicInteger()
+        val handler: HttpHandler = { request ->
+            var size = 0
+            request.body.chunks().collect { size += it.size; chunks.incrementAndGet() }
+            Response(Status.Ok, body = Content("$size"))
+        }
+        val body = "1\r\nA\r\n".repeat(20_000) + "0\r\n\r\n"
+        val answer = exchange(handler, "POST /x HTTP/1.1\r\nHost: a\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n$body")
+        assertTrue(answer.endsWith("20000"), answer)
+        assertTrue(chunks.get() < 1_000, "${chunks.get()} chunks")
+    }
 }

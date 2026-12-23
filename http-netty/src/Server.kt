@@ -400,8 +400,11 @@ internal class ServerConnection(
 
     private class Exchange(val head: HttpRequest, val request: Request) {
         /** The chunks that arrived before the handler was called. */
-        val early = ArrayList<ByteString>()
+        var early = ArrayList<ByteString>(0)
         var body: Inbound? = null
+
+        /** What this read brought of [body]. It is offered as one chunk: a client that sends a byte in each of its chunks costs no more than its bytes. */
+        var arrived = ArrayList<ByteString>(0)
         var dispatched = false
         var job: Job? = null
 
@@ -428,6 +431,12 @@ internal class ServerConnection(
 
         /** A short body of which the length is said is waited for, so that the handler gets it whole. */
         val waitsForWhole: Boolean = !HttpUtil.isTransferEncodingChunked(head) && HttpUtil.getContentLength(head, -1L) in 0..WHOLE_AT_MOST
+
+        fun offer() {
+            if (arrived.isEmpty()) return
+            body?.offer(joined(arrived))
+            arrived = ArrayList(0)
+        }
     }
 
     override fun handlerAdded(ctx: ChannelHandlerContext) {
@@ -640,9 +649,10 @@ internal class ServerConnection(
             else -> {
                 if (chunk.bytes.size > 0) {
                     if (exchange.wanting) exchange.wanting = false else exchange.ahead += chunk.bytes.size
-                    body.offer(chunk.bytes)
+                    exchange.arrived += chunk.bytes
                 }
                 if (chunk.last) {
+                    exchange.offer()
                     exchange.received = true
                     body.end()
                 }
@@ -658,6 +668,7 @@ internal class ServerConnection(
             awaitHead()
         }
         decoded = false
+        current?.offer()
         if (!over) settle()
         ctx.fireChannelReadComplete()
     }
@@ -695,8 +706,8 @@ internal class ServerConnection(
             // A handler that stopped reading, and does something else, does not wait for the client any more.
             ended = { ctx.executor().onLoop { exchange.wanting = false } },
         )
-        exchange.early.forEach(inbound::offer)
-        exchange.early.clear()
+        if (exchange.early.isNotEmpty()) inbound.offer(joined(exchange.early))
+        exchange.early = ArrayList(0)
         exchange.body = inbound
         return Content.Stream(HttpUtil.getContentLength(exchange.head, -1L).takeIf { it >= 0 }, inbound.chunks)
     }
