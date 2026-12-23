@@ -1,0 +1,97 @@
+# The documentation site: `scripts/docs.sh serve` to read it while writing, `scripts/docs.sh build` for what Pages publishes.
+# The Kotlin on a page is a region of a file in `docs-samples`, which `./kotlin test` compiles and tests.
+site_name: endpoint4k
+site_description: Endpoint as a value. An HTTP endpoint described once, for server and client, in Kotlin Multiplatform.
+site_url: https://nomisrev.github.io/endpoint4k/
+repo_url: https://github.com/nomisRev/endpoint4k
+repo_name: nomisRev/endpoint4k
+edit_uri: edit/main/docs/
+
+docs_dir: docs
+# Dokka for MkDocs (OpenSavvy) links its pages this way.
+use_directory_urls: false
+
+exclude_docs: |
+  requirements.txt
+
+hooks:
+  - scripts/docs_links.py
+
+theme:
+  name: material
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: deep purple
+      accent: deep purple
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: deep purple
+      accent: deep purple
+      toggle:
+        icon: material/brightness-4
+        name: Switch to system preference
+  font:
+    text: Inter
+    code: JetBrains Mono
+  features:
+    - content.action.edit
+    - content.code.annotate
+    - content.code.copy
+    - content.tabs.link
+    - navigation.footer
+    - navigation.indexes
+    - navigation.instant
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - search.suggest
+    - toc.follow
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+      dedent_subsections: true
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Home: index.md
+  - Getting started: start.md
+  - Endpoint as a value: endpoint-as-a-value.md
+  - Guides:
+      - Forms and file uploads: forms.md
+      - Validation: validation.md
+      - OpenAPI: openapi.md
+      - HTML with Compose: compose-html.md
+  - Reference:
+      - Engines: engines.md
+      - Standards: standards.md
+# !!! EMBEDDED DOKKA START, DO NOT COMMIT !!! #
+# !!! EMBEDDED DOKKA END, DO NOT COMMIT !!! #

@@ -4,3 +4,4 @@ build/
 .DS_Store
 .idecli.local
 .wrangler/
+__pycache__/
