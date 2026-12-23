@@ -3,6 +3,8 @@ package http.oauth
 import arrow.core.raise.Raise
 import arrow.core.raise.recover
 import http.Cookie
+import http.SetCookie
+import http.setCookies
 import http.Endpoint
 import http.Triple
 import http.GeneratedApi
@@ -29,14 +31,14 @@ import kotlin.time.Duration.Companion.minutes
 // A PROTOTYPE of the building blocks over `OAuthClient`: the session of a user in a cookie, and the two routes of a login.
 
 /** The browser is sent on, with cookies set or taken away on the way (RFC 9110, 15.4.4). */
-internal class Redirect(val location: String, val cookies: List<String>)
+internal class Redirect(val location: String, val cookies: List<SetCookie>)
 
 @OptIn(GeneratedApi::class)
 private val redirectHeaders: Part<Redirect, Anywhere> = record(
     "Redirect", listOf("location", "cookies"),
-    listOf(Header.string("Location"), Header.string("Set-Cookie").list()),
+    listOf(Header.string("Location"), setCookies),
     take = { arrayOf(it.location, it.cookies) },
-    build = { @Suppress("UNCHECKED_CAST") Redirect(it[0] as String, it[1] as List<String>) },
+    build = { @Suppress("UNCHECKED_CAST") Redirect(it[0] as String, it[1] as List<SetCookie>) },
 )
 
 // 303: the browser asks for the next page with a GET, whatever it asked here with.
@@ -91,7 +93,7 @@ class OAuthLogin<S>(
         Endpoint(GET, path, redirect, case(Status.BadGateway, text())) { Parts.Pair(Query.string("return_to").optional(), Cookie.string(pending.name).optional()) }.server { [returnTo, before] ->
             // The issuer could not be asked where its login is (RFC 9110, 15.6.3).
             val authorization = recover({ client.authorization(redirectUri, scopes, parameters) }) { raise("The login is not available now.") }
-            Redirect(authorization.url, listOf(pending.set(PendingLogin(authorization, local(returnTo)), before).render()))
+            Redirect(authorization.url, listOf(pending.set(PendingLogin(authorization, local(returnTo)), before)))
         }
 
     /**
@@ -108,7 +110,7 @@ class OAuthLogin<S>(
                 val login = pending.read(cookie) ?: raise(NoLogin)
                 val tokens = client.exchange(login.authorization, callback)
                 val user = session(tokens)
-                Redirect(login.returnTo, listOf(pending.clear(cookie).render(), sessions.start(user, before).render()))
+                Redirect(login.returnTo, listOf(pending.clear(cookie), sessions.start(user, before)))
             }) { problem -> raise(failed(problem)) }
         }
 }

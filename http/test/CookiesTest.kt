@@ -3,6 +3,7 @@ package http
 import arrow.core.Either
 import arrow.core.raise.either
 import http.Method.GET
+import http.Method.POST
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -73,5 +74,29 @@ class CookiesTest {
         val client = HttpClient(app).with(session) { "s-1" }
         assertEquals(Either.Right("joe"), either<Unit, String> { context(client) { me() } })
         assertEquals("apiKey in cookie session", session.toString())
+    }
+
+    @Test
+    fun `a response sets cookies each in a header of its own and a client reads them back`() = runTest {
+        val login = Endpoint(POST, "login", case(Status.SeeOther, Parts.Pair(Header.string("Location"), setCookies)))
+        val set = listOf(SetCookie("__Host-session", "s-1", 1.minutes), SetCookie("theme", "dark", path = "/app", domain = "example.com", secure = false, httpOnly = false, sameSite = SameSite.Strict))
+        val app = routes(login.server { "/" to set })
+        val response = app(requestOrNull(POST, "/login")!!)
+        assertEquals(
+            listOf("__Host-session=s-1; Max-Age=60; Path=/; Secure; HttpOnly; SameSite=Lax", "theme=dark; Domain=example.com; Path=/app; SameSite=Strict"),
+            response.headers.all("Set-Cookie"),
+        )
+        val call: suspend () -> Pair<String, List<SetCookie>> = login.client(HttpClient(app))
+        assertEquals("/" to set, call())
+        // What another server sets is read as it says it: a date with its comma, attributes in any case, and those that it leaves out.
+        val other = HttpClient { Response(Status.SeeOther, ["Location" to "/", "Set-Cookie" to "id=7; expires=Wed, 21 Oct 2026 07:28:00 GMT; SECURE; samesite=none; Domain=.example.com", "Set-Cookie" to "a=b"]) }
+        val read: suspend () -> Pair<String, List<SetCookie>> = login.client(other)
+        assertEquals(
+            listOf(SetCookie("id", "7", path = null, domain = "example.com", httpOnly = false, sameSite = SameSite.None), SetCookie("a", "b", path = null, secure = false, httpOnly = false, sameSite = null)),
+            read().second,
+        )
+        val broken = HttpClient { Response(Status.SeeOther, ["Location" to "/", "Set-Cookie" to "novalue"]) }
+        assertFailsWith<Rejected> { login.client(broken)() }
+        assertEquals("a=1", SetCookie("a", "1", path = null, secure = false, httpOnly = false, sameSite = null).render())
     }
 }

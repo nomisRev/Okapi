@@ -249,7 +249,7 @@ class Sessions<S> private constructor(
      */
     fun logout(path: String = "logout", to: String = "/"): Route =
         Endpoint(POST, path, redirect) { cookie.optional() }.server { cookie ->
-            Redirect(to, if (kept.read(cookie) != null) listOf(end(cookie).render()) else emptyList())
+            Redirect(to, if (kept.read(cookie) != null) listOf(end(cookie)) else emptyList())
         }
 }
 

@@ -1,6 +1,7 @@
 package http
 
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The cookies that a request has, by name (RFC 6265, 5.4). Of a name that comes twice, the first.
@@ -56,22 +57,25 @@ enum class SameSite { Strict, Lax, None }
  * A cookie as a server sets it (RFC 6265, 4.1). The defaults are the careful ones: no script reads it, it goes over TLS only,
  * and a request of another site carries it only when the user navigates here (`SameSite=Lax`).
  * A [maxAge] of zero takes the cookie away, and without one it lasts as long as the browser is open.
+ *
+ * An endpoint sets cookies with the part [setCookies]. A [path] and a [sameSite] that are `null` are not said, and the browser
+ * decides: that is what a cookie that was read from a response may have.
  */
 data class SetCookie(
     val name: String,
     val value: String,
     val maxAge: Duration? = null,
-    val path: String = "/",
+    val path: String? = "/",
     val domain: String? = null,
     val secure: Boolean = true,
     val httpOnly: Boolean = true,
-    val sameSite: SameSite = SameSite.Lax,
+    val sameSite: SameSite? = SameSite.Lax,
 ) {
     init {
         require(cookieName(name)) { "The name of a cookie is a token (RFC 6265, 4.1.1), and this is `$name`." }
         require(cookieValue(value)) { "The value of the cookie $name has a character that a cookie cannot carry (RFC 6265, 4.1.1)." }
         // An attribute ends at a `;`, and a header at a line (RFC 6265, 4.1.1).
-        require(path.startsWith('/') && path.all { it in ' '..'~' && it != ';' }) { "The path of the cookie $name has a character that it cannot carry (RFC 6265, 4.1.1)." }
+        require(path == null || path.startsWith('/') && path.all { it in ' '..'~' && it != ';' }) { "The path of the cookie $name has a character that it cannot carry (RFC 6265, 4.1.1)." }
         require(domain == null || (domain.isNotEmpty() && domain.all { it.isLetterOrDigit() && it < '\u0080' || it == '.' || it == '-' })) { "The domain of the cookie $name is a host name." }
         require(maxAge == null || !maxAge.isNegative()) { "The cookie $name has a negative maxAge." }
         // A browser refuses these (RFC 6265bis, 4.1.3), without a word. It reads the prefix without case.
@@ -86,11 +90,57 @@ data class SetCookie(
         // Whole seconds, and part of one is one: `Max-Age=0` takes the cookie away.
         if (maxAge != null) append("; Max-Age=").append(if (maxAge.isPositive()) maxOf(1, maxAge.inWholeSeconds) else 0)
         if (domain != null) append("; Domain=").append(domain)
-        append("; Path=").append(path)
+        if (path != null) append("; Path=").append(path)
         if (secure) append("; Secure")
         if (httpOnly) append("; HttpOnly")
-        append("; SameSite=").append(sameSite.name)
+        if (sameSite != null) append("; SameSite=").append(sameSite.name)
     }
 
     override fun toString(): String = "SetCookie($name, maxAge=$maxAge)"
 }
+
+/** A `Set-Cookie` header as a cookie (RFC 6265, 5.2). `Expires` is not kept: a date of the server's clock, where `Max-Age` is a time. */
+internal fun setCookie(line: String): SetCookie {
+    val pieces = line.split(';')
+    val pair = pieces[0]
+    val equals = pair.indexOf('=')
+    require(equals > 0) { "`$pair` is no name and value" }
+    var maxAge: Duration? = null
+    var path: String? = null
+    var domain: String? = null
+    var secure = false
+    var httpOnly = false
+    var sameSite: SameSite? = null
+    for (piece in pieces.drop(1)) {
+        val name = piece.substringBefore('=').trim(' ', '\t').lowercase()
+        val value = piece.substringAfter('=', "").trim(' ', '\t')
+        when (name) {
+            "max-age" -> maxAge = requireNotNull(value.toLongOrNull()) { "Max-Age is `$value`" }.coerceAtLeast(0).seconds
+            "path" -> path = value.takeIf { it.startsWith('/') }
+            "domain" -> domain = value.removePrefix(".").ifEmpty { null }
+            "secure" -> secure = true
+            "httponly" -> httpOnly = true
+            "samesite" -> sameSite = SameSite.entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+        }
+    }
+    return SetCookie(pair.substring(0, equals).trim(' ', '\t'), pair.substring(equals + 1).trim(' ', '\t'), maxAge, path, domain, secure, httpOnly, sameSite)
+}
+
+/**
+ * The cookies that a response sets: `case(Status.SeeOther, Parts.Pair(Header.string("Location"), setCookies))`.
+ * Each is a `Set-Cookie` header of its own, and they are never joined with a comma, which a date in one may have (RFC 6265, 3).
+ * A client reads them back as they were set; one that is no cookie of the standard is a response that cannot be read.
+ */
+val setCookies: Part<List<SetCookie>, Anywhere> = PartOf(
+    listOf(Doc(In.Header, "Set-Cookie", "list of cookies", false, occurrences = Repetition(0, null, distinct = false), schema = Schema.Array(Schema.Primitive(Schema.Type.String), false))),
+    { message ->
+        message.headers.all("Set-Cookie").map { line ->
+            try {
+                setCookie(line)
+            } catch (e: IllegalArgumentException) {
+                throw Rejected(listOf(Problem(In.Header, "Set-Cookie", false, e.message ?: "is no cookie")))
+            }
+        }
+    },
+    { cookies, message -> for (cookie in cookies) message.headers.add("Set-Cookie", cookie.render()) },
+)
