@@ -16,6 +16,6 @@ He then gave the rule himself: "TL;DR of the pattern is do not use either as a v
 
 **Why:** an `Either` is an allocation for every request on a path that he wants "super efficient" on the JVM.
 
-**How to apply:** in library code of [[typed-http-goal]] do not build an `Either` to carry a result: raise, and take `Raise<E>` as a context parameter. `either { }` at a call site in a test or an example is the caller's choice and he left those. I also turned the key parser of `http-jwt` from `Either<String, …>` into `Raise<String>`. The public test helper `roundTrips(input, result: Either<E, O>)` still takes one; he has not said whether that counts.
+**How to apply:** in library code of [[typed-http-goal]] do not build an `Either` to carry a result: raise, and take `Raise<E>` as a context parameter. `either { }` at a call site in a test or an example is the caller's choice and he left those. I also turned the key parser of `http-jwt` from `Either<String, …>` into `Raise<String>`. The test helper `roundTrips` was test code in `src`: Simon had it moved out and duplicated into the two test modules that use it (2026-12-23), so `http/src` has no `Either` left.
 
 Related working fact from the same day: he edits the sources in his IDE while I work in the same project. Before a change, look at the modification times of the files, re-read the region, keep edits small, and stay out of a file that he changed in the last minutes; tell him which files I touched.

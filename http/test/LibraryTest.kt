@@ -1,6 +1,8 @@
 package http
 
 import arrow.core.Either
+import arrow.core.raise.Raise
+import arrow.core.raise.either
 import http.Method.GET
 import http.Method.PUT
 import kotlinx.coroutines.test.runTest
@@ -42,4 +44,11 @@ class LibraryTest {
         assertEquals(Content("\"the active ones\""), server(Request(GET, listOf("users", "active"))).body)
         assertEquals(Status.NotFound, server(Request(GET, listOf("users", "3", "x"))).status)
     }
+}
+
+/** The law, for one input and one result: the server sees [input], and the client gets [result] back. */
+private suspend fun <I, E, O> Endpoint<I, E, O>.roundTrips(input: I, result: Either<E, O>): Boolean {
+    var seen: Any? = null
+    val call: suspend Raise<E>.(I) -> O = { sent -> decode(routes(server { seen = it; result.bind() })(encode(sent))) }
+    return either { call(input) } == result && seen == input
 }

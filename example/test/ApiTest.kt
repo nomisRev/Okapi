@@ -22,7 +22,9 @@ import http.Status
 import http.client
 import http.decodeToString
 import http.invoke
-import http.roundTrips
+import http.Endpoint
+import http.routes
+import http.server
 import io.github.nomisrev.jwt.Algorithm
 import io.github.nomisrev.jwt.SigningKey
 import kotlinx.coroutines.flow.flow
@@ -182,4 +184,11 @@ class ApiTest {
         assertEquals(Response(Status.NotFound), app()(Request(GET, listOf("repos", "kotlin", " ", "tags"))))
         assertEquals(json(Status.Ok, """["kotlin/arrow@1.0"]"""), app()(Request(GET, listOf("repos", "kotlin", "arrow", "tags"))))
     }
+}
+
+/** The law, for one input and one result: the server sees [input], and the client gets [result] back. In memory, through the public client. */
+private suspend fun <I, E, O> Endpoint<I, E, O>.roundTrips(input: I, result: Either<E, O>): Boolean {
+    var seen: Any? = null
+    val call = client(HttpClient(routes(server { seen = it; result.bind() })))
+    return either { call(input) } == result && seen == input
 }

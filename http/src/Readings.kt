@@ -1,8 +1,6 @@
 package http
 
-import arrow.core.Either
 import arrow.core.raise.Raise
-import arrow.core.raise.either
 import kotlin.jvm.JvmName
 import kotlinx.coroutines.flow.Flow
 import kotlinx.io.bytestring.ByteString
@@ -270,11 +268,3 @@ private suspend inline fun Router.answer(request: Request): Response? {
 }
 
 private val NOT_FOUND = Response(Status.NotFound)
-
-// TODO: this should not be exposed from library, should it!?
-/** The law, for one input and one result: the server sees [input], and the client gets [result] back. */
-suspend fun <I, E, O> Endpoint<I, E, O>.roundTrips(input: I, result: Either<E, O>): Boolean {
-    var seen: Any? = null
-    val call: suspend Raise<E>.(I) -> O = { sent -> decode(routes(server { seen = it; result.bind() })(encode(sent))) }
-    return either { call(input) } == result && seen == input
-}

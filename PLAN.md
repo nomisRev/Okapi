@@ -38,7 +38,6 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **A credential that a client is given once**: `client.with(bearer) { token() }`, which a call with the client in the context sends. A client that was given none fails when the call is made, and `endpoint.client(http) { credential }` still takes its own. Open: an error that says it before the call, and the value of a `given` endpoint, which has no such call yet.
 - [ ] **`given` and `secured` on one endpoint.** Today a part next to a credential is written into the security: `oauth.with(version)`.
 - [ ] **A capture in a path prefix as a part of a security** (`/subscriptions/{id}/…`).
-- [ ] **`roundTrips` without `Either`.** It is the last `Either` in `http/src` (`Readings.kt`).
 - [x] **A route inside `around { }` parses its captures twice** ([issue 15](issues/15-around-parses-twice.md)). Closed as a documented cost: not parsing twice would cost every request 88 B on the JVM.
 - [ ] **Run-time checks that the FIR checker can make.** Two are known: a body or a capture of a path given to `with` or `given`, and a stream that is carried out of its block. It makes a third: `client(http)`, and a call without a block, of an endpoint with a stream in its response, where the type shows the stream.
 
