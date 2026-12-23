@@ -28,7 +28,6 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | A client goes on sending after a 2xx, and stops when the server answered and closed | RFC 9112, 9.5 | `answered` in `http-netty/src/Client.kt` |
 | A client of TLS checks the host name | RFC 9110, 4.3.4 | `http-netty/src/Client.kt` |
 | A request that does not come in time: 408, and the connection is closed | RFC 9110, 15.5.9 | `late` in `http-netty/src/Server.kt`; Node does it by itself |
-| A body that has to be held whole while the memory for bodies is full: 503. On the Netty server | RFC 9110, 15.6.4 | `ServerMemory` in `http-netty/src/Memory.kt`, `NoRoom` in `http/src/Readings.kt`, `http-netty/test/BodyMemoryTest.kt` |
 | A handler that answers 1xx has failed: 500 | RFC 9110, 15.2 | `answer` in `http-netty/src/Server.kt` and `http-fetch/src/Fetch.kt` |
 | A 205 is sent without content, with `Content-Length: 0` | RFC 9110, 15.3.6 | `http-netty/src/Server.kt`, `http-fetch/src/Fetch.kt` |
 | A kept connection of HTTP/1.0 is told `keep-alive` | RFC 9112, 9.3 and C.2.2 | `keepAlive` in `http-netty/src/Server.kt` |

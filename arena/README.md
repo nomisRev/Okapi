@@ -41,10 +41,9 @@ The settings of its scripts are read from the environment: `RUNS=1 COOLDOWN_TEST
 - The attacks run against a server with one CPU and 4 GB, as HttpArena runs them. There the CPU is a core with its two threads, and here it is one CPU of the virtual machine.
 - `/parse` reads JSON, a form and a multipart body, so `json-*`, `hashdos` and `multipart-flood` reach a parser. `decompression-bomb` and
   `decomp-codec-bypass` do not: the library decompresses nothing, and their `application/octet-stream` is refused with 415 before it is read.
-- An attack that says `hung`, or a recovery of `dead`, can be the size of the heap. The JVM takes a quarter of the 4 GB, which is 32 KiB for each of 32768
-  connections. `bodyMemory` of `nettyServer` keeps the bodies of requests under a quarter of that, and answers 503 past it. Before it, `large-upload` ended the
-  server: out of memory, an event loop of Netty ends and is not started again. What else fills a heap, such as large responses that nobody reads, has no such
-  limit. `-XX:+ExitOnOutOfMemoryError` ends the process then, for whatever starts it again.
+- An attack that says `hung` can be the size of the heap. The JVM takes a quarter of the 4 GB, which is 32 KiB for each of 32768 connections, and a body
+  that is read whole may take 1 MiB on each. Out of memory, an event loop of Netty ends and is not started again.
+  `-XX:+ExitOnOutOfMemoryError` ends the process instead, for whatever starts it again.
 - A single attack runs in a minute or two. Look at one before you run them all.
 - `json` fails one check of `validate`: `JsonElement` of kotlinx.serialization reads documents that are not JSON, `[nul]` as `["nul"]`.
   No other Kotlin entry takes part in that profile.

@@ -2,7 +2,6 @@ package http
 
 import arrow.core.raise.Raise
 import kotlin.jvm.JvmName
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.io.bytestring.ByteString
 
@@ -40,7 +39,7 @@ internal fun <A> Part<A, InRequest>.receiver(): suspend (Incoming) -> A {
             when {
                 limit == null -> message
                 message.body is Content.Stream && refused(message.headers, mediaTypes) -> message.with(Content.Bytes(ByteString()))
-                else -> message.with(message.body.whole(limit, currentCoroutineContext()[BodyMemory]))
+                else -> message.with(message.body.whole(limit))
             }
         } catch (e: TooLarge) {
             throw Unreadable([tooLarge(e.limit)])
@@ -77,9 +76,6 @@ internal inline fun <E, O> Endpoint<*, E, O>.answer(accept: List<String>, block:
         [CONTENT_TYPE to Utf8Text.text],
         Content(e.problems.joinToString("; ") { it.message }),
     )
-} catch (_: NoRoom) {
-    // RFC 9110, 15.6.4: an overload that passes. An endpoint does not declare it, as it does not declare what an engine answers by itself.
-    Response(Status.ServiceUnavailable)
 }
 
 /** The server: a function becomes a route. */

@@ -51,17 +51,6 @@ class Connection(val address: String, val port: Port) : AbstractCoroutineContext
 }
 
 /**
- * The memory that a server has for the bodies of its requests. An engine with a limit puts one in the context of an exchange, and a body that an
- * endpoint reads whole is counted in it. The engine gives back what was held when the exchange ends.
- */
-abstract class BodyMemory : AbstractCoroutineContextElement(BodyMemory) {
-    companion object Key : CoroutineContext.Key<BodyMemory>
-
-    /** Holds [bytes] more. `false` when there is no room: then nothing was added, and the request is answered with 503 (RFC 9110, 15.6.4). */
-    abstract fun hold(bytes: Int): Boolean
-}
-
-/**
  * The connection of the request that this coroutine answers. It is `null` when nobody knows it:
  *
  * - No engine runs the handler: it is called in memory, in a test or by another handler.

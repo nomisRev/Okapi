@@ -191,7 +191,6 @@ that `malformed` names). S11 is for what nobody declared.
 | A request line or headers longer than the engine reads (Netty: 4096 and 8192 bytes, unless `decoder` says otherwise). | `414` / `431` |
 | A head that is not here in time, or a short body that stops arriving before the handler is called (RFC 9110 §15.5.9): with the limits of section 8.4 on Netty, and by itself on Node. | `408` |
 | Bytes that are not HTTP. | `400` |
-| On Netty, a body of at most 64 KiB that is not whole while the memory for bodies is full (section 8.4). | `503` |
 
 After such an answer the connection is closed. On the JavaScript runtimes the runtime reads the request before this
 library does, and some of these answers are the runtime's own (section 8).
@@ -356,8 +355,7 @@ promise (S11, C4): one that produces more or fewer bytes fails with a `LengthMis
 **B4. Backpressure is end to end.** The producer of a stream is asked for the next chunk when the one before it is
 with the connection, and the connection is read when the collector has nothing left. A reader that waits holds the
 writer back, with only the buffers on the way in between. A server reads up to 64 KiB of a request body that its
-handler has not asked for, and no more, so that it sees a client that leaves (S9). The Netty server reads nothing ahead
-while its memory for bodies is full (section 8.4).
+handler has not asked for, and no more, so that it sees a client that leaves (S9).
 
 **B5. A response to `HEAD`, and one with status 204, 205 or 304, has no body**, whatever the handler answered. To
 `HEAD` the `Content-Length` is the one the body would have had; a 205 says `Content-Length: 0` (RFC 9110, 15.3.6: a
@@ -466,7 +464,6 @@ its documentation.
 | Client gone cancels the exchange | yes | yes | yes | when the platform says so |
 | Stop with `grace` | yes | yes | yes | no: the platform ends the function |
 | A client that takes long | closed after 75 s in which it does nothing (`idleTimeout`); no limit for a head that goes on, unless `headersTimeout` is given (section 8.4) | Node's: `408` after 60 s for a head and after **5 minutes for a whole request, an upload that goes on included**; 5 s between two requests; none for a response that is not read | no limit, and Deno has no option for one: use a proxy | the platform's |
-| Memory for the bodies of requests | a quarter of the heap, then `503` (`bodyMemory`, section 8.4) | no limit | no limit | the platform's |
 | Configured with | `bootstrap`, `ssl`, `http2`, `decoder`, `pipeline`: Netty's types | `options` and `configure`: those of `http.createServer`, and the server | `options`: those of `Deno.serve` | the platform's |
 | Client certificates | `ssl = { trustManager(ca).clientAuth(…) }` | `options` with `ca` and `requestCert`, not tested here | no | the platform's |
 | HTTP/2 | with TLS, for a client that offers it (`http2 = null`: not); without TLS with `h2c = true` | with TLS, for a client that offers it (`http2 = false`: not); never without TLS, where Node's server of HTTP/2 speaks nothing else | with TLS, for a client that offers it | the platform's |
@@ -520,9 +517,9 @@ socket, no listener and no process that the handler owns. For a handler this mea
    the global `fetch`: a function, or an object with a `fetch` method, which is what a service binding is. Its method
    is called on it, as a binding requires.
 
-### 8.4 Configuration, and limits on time and memory
+### 8.4 Configuration, and limits on time
 
-**An engine is configured with the types of its platform, and has the defaults of its platform**, but for `idleTimeout` and `bodyMemory` below. This library adds a
+**An engine is configured with the types of its platform, and has the defaults of its platform**, but for `idleTimeout` below. This library adds a
 parameter of its own only for what the platform cannot do correctly. So a setting that a new Netty or Node brings is there
 without a change here, and the names are the ones that their documentation has.
 
@@ -572,22 +569,18 @@ because it waits for the handler. That is why these two are parameters:
 A client that sends a body, or takes a response, a few bytes at a time is not cut by either. A handler, and a call of a client, take
 `withTimeout`.
 
-**`nettyServer` holds the bodies of its requests in a quarter of the heap at most** (`bodyMemory`), over all of its connections. A body has a
-limit of its own, 1 MiB unless it says another, and a thousand clients that each stop just before the end of theirs fill a heap of 1 GiB. So do ten thousand
-that send an upload to a handler that is slow. Netty has no limit for this, and an event loop that runs out of memory ends and is not started
-again: the server is there and answers nobody. With the limit, while the memory is full:
-
-- Nothing is read ahead of a handler, and a read is of 2 KiB at most. A handler that reads a stream goes on.
-- A body that has to be held whole is answered with `503` (RFC 9110, 15.6.4), by the engine or by the endpoint that reads it. A request without a body is answered as always.
-- What arrived is counted, and not the length that a request says. It is given back when the exchange ends, so clients that send
-  nothing more hold it until `idleTimeout`.
-
-Not counted: what a handler makes of a body or collects of a stream itself, responses, and what a connection of HTTP/2 or TLS has in its own buffers. An engine that has
-such a limit puts a `BodyMemory` in the context of an exchange. Node and Deno have none here: a proxy or the size of the process is the limit there.
-
 **On Node, `requestTimeout: 0` turns off `headersTimeout` too**, because the default of that is the smaller of 60 s and
 `requestTimeout`. For long uploads give both: `{ requestTimeout: 0, headersTimeout: 60000 }`. A `headersTimeout` that is more than
 a `requestTimeout` is refused by Node. Node's `server.timeout` knows bytes and not exchanges, like Netty's handlers.
+
+**No engine limits the memory that all of its connections hold together.** That is for the size of the heap and for what stands in front of the server. On
+`nettyServer` a connection of HTTP/1.1 holds up to about 64 KiB of a body that its handler has not asked for (B4), and all of a body that an endpoint reads
+whole: 1 MiB at most, unless the body says another `limit(bytes)`. So a thousand clients that stop just before the end of 1 MiB fill a heap of 1 GiB.
+Ktor and http4k on Netty have no such limit either: Ktor reads up to 1 MiB ahead of a handler, and http4k holds a body of up to 10 MiB before it calls one.
+
+Run a server on the JVM with `-XX:+ExitOnOutOfMemoryError`, under something that starts it again. Without it, an event loop of Netty that runs out of memory
+ends, nothing starts it again, and the process is there and answers nobody. A heap for the connections that are expected, a lower `limit(bytes)`,
+and a proxy that limits connections keep it from coming to that.
 
 The KDoc of each function says what each setting does at its edges. What other servers do is in `issues/21-timeouts.md`.
 
@@ -632,7 +625,7 @@ Node and Deno through `http-fetch-live`.
 | S10 | not testable: a property of coroutines |
 | S11 | EC `a handler that fails is answered with 500 and the server goes on`, `a stream that fails ends the response and the client is told`, `a stream of a response that is not as long as it says ends the response`, `a handler that times out by itself is answered with 500`, `a handler that answers 1xx is answered with 500`; NS `a header value that Netty refuses is answered with 500` |
 | S12 | `EndpointsContract`: `a request that cannot be read is told why`, `a body over its limit is refused and the server goes on` |
-| 8.4 | `http-netty/test/NettyConfigurationTest.kt`, `http-netty/test/BodyMemoryTest.kt`; the options of Node and Deno in `http-fetch-live` |
+| 8.4 | `http-netty/test/NettyConfigurationTest.kt`; the options of Node and Deno in `http-fetch-live` |
 | S13 | NS `a request that cannot be read is refused before the handler`, `a request of HTTP 1_1 names its host once and the handler is told which`; ET `a target that cannot be read is no request`; NS `a target in the absolute form is read with its own host`; ET `a target in the absolute form is read with its own host`; `http-fetch-live` `a target in the absolute form is read with its own host and any other that is not a path is refused`, on Node and Deno |
 | C1 | every test of the contract ends the scope of its client |
 | C2 | FD `a request is stopped when its response is all here`; the streamed response: see C6 |

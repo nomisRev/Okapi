@@ -122,8 +122,6 @@ internal class Inbound(
     fun drop(cause: Throwable) {
         gone = cause
         queue.close(cause)
-        // The client may take long to send the rest, and until then the exchange is here and this with it.
-        while (queue.tryReceive().isSuccess) Unit
     }
 
     val chunks: Flow<ByteString> = flow {
