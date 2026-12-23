@@ -204,7 +204,7 @@ abstract class EngineContract {
             seen.complete(request to request.body.decodeToString())
             Response(Status.NoContent)
         }) { http -> assertEquals(Status.NoContent, http(sent).status) }
-        val (request, body) = seen.await()
+        val [request, body] = seen.await()
         assertEquals(sent.method, request.method)
         assertEquals(sent.path, request.path)
         assertEquals(sent.query, request.query)
@@ -222,7 +222,7 @@ abstract class EngineContract {
         }) { http ->
             for (sent in awkwardRequests) {
                 assertEquals(Status.NoContent, http(sent).status, "$sent")
-                val (request, body) = seen.receive()
+                val [request, body] = seen.receive()
                 assertEquals(sent.method, request.method, "the method of $sent")
                 assertEquals(sent.path, request.path, "the path of $sent")
                 assertEquals(sent.query, request.query, "the query of $sent")
@@ -250,7 +250,7 @@ abstract class EngineContract {
     @Test
     fun `a response with awkward parts arrives as it was sent`() = live {
         served({ request -> awkwardResponses[request.path.single().toInt()] }) { http ->
-            for ((i, sent) in awkwardResponses.withIndex()) {
+            for ([i, sent] in awkwardResponses.withIndex()) {
                 val response = http(Request(GET, ["$i"]))
                 assertEquals(sent.status, response.status, "the status of $sent")
                 sent.headers.forEach { name, value ->
@@ -278,7 +278,7 @@ abstract class EngineContract {
         val endpoint = Endpoint(POST, "draft", ok(text())) {
             Parts.Pair(Query.string("title"), form(Field.string("title").list(1, 3)))
         }
-        served(routes(endpoint.server { (query, fields) -> query + "/" + fields.joinToString("/") })) { http ->
+        served(routes(endpoint.server { [query, fields] -> query + "/" + fields.joinToString("/") })) { http ->
             val submit = endpoint.client(http)
             assertEquals("query/a+b & café//a=b", submit("query" to listOf("a+b & café", "", "a=b")))
         }
@@ -292,7 +292,7 @@ abstract class EngineContract {
         val streamed = Endpoint(POST, "upload", ok(text())) { multipartStream() }
         val chunks = List(16) { bytes(16385, it) }
         val file = Upload("data.bin", MediaType.Application.OctetStream, Content(chunks.asFlow()).toByteString())
-        served(routes(bounded.server { (received, title) ->
+        served(routes(bounded.server { [received, title] ->
             if (received == file) title else "wrong file"
         })) { http ->
             val first = Section("file", file.filename, file.mediaType, chunks.asFlow())
@@ -342,7 +342,7 @@ abstract class EngineContract {
         }
         served({ request ->
             seen.send(request.body.toByteString())
-            val (i, sized) = request.path
+            val [i, sized] = request.path
             Response(Status.Ok, body = cut(i.toInt(), sized.toBoolean()))
         }) { http ->
             for (i in awkwardCuts.indices) for (sized in [false, true]) {
@@ -737,7 +737,7 @@ abstract class EngineContract {
                 emit("x".encodeToByteString())
             }))
         }) { http -> assertEquals("x", http(Request(GET, listOf("x"))).body.decodeToString()) }
-        val (calling, collecting) = jobs.await()
+        val [calling, collecting] = jobs.await()
         assertNotNull(calling)
         assertSame(calling, collecting)
     }
@@ -916,7 +916,7 @@ abstract class SocketContract : EngineContract() {
             seen.complete(connection() to request.origin)
             Response(Status.NoContent)
         }) { http -> assertEquals(Status.NoContent, http(Request(GET, listOf("x"))).status) }
-        val (connection, origin) = seen.await()
+        val [connection, origin] = seen.await()
         // The peer is the client, on a port of its own. The origin is the server, as the client named it.
         assertEquals("127.0.0.1", assertNotNull(connection).address)
         // A port is a number from 1 to 65535 by its type, so that it is one is not asked here.

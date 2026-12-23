@@ -310,7 +310,7 @@ private fun normalise(text: String): String? {
 
 private fun isSimple(text: String): Boolean {
     var slash = -1
-    for ((i, c) in text.withIndex()) {
+    for ([i, c] in text.withIndex()) {
         if (c == '/') {
             if (slash >= 0) return false
             slash = i

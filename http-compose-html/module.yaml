@@ -13,7 +13,7 @@ dependencies:
 settings:
   kotlin:
     version: 2.5.0
-    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-XXLanguage:+CompanionBlocks"]
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
     compilerPlugins:
       - id: androidx.compose.compiler.plugins.kotlin
         dependency: org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.5.0

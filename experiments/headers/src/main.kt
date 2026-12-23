@@ -89,7 +89,7 @@ private fun <H> run(candidate: Candidate<H>, iterations: Int) {
         "exchange" to measure(iterations) { candidate.exchange(wire) },
     )
     // One line per operation, for the table in README.md: candidate, operation, ns, bytes.
-    for ((operation, m) in results) println("%-8s %-9s %8.1f ns %7.0f B".format(candidate.name, operation, m.nanos, m.bytes))
+    for ([operation, m] in results) println("%-8s %-9s %8.1f ns %7.0f B".format(candidate.name, operation, m.nanos, m.bytes))
 }
 
 /** `-- <candidate> [iterations]`: one candidate per JVM. `-- list` prints the names. */

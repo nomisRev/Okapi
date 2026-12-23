@@ -13,7 +13,7 @@ class ResponseTest {
         val server = routes(save.server { _ -> Unit })
         val responses = operationOf(save).at("responses")
         assertEquals(setOf("204", "400", "413", "415"), responses.keys)
-        for ((status, input) in listOf(400 to "no", 413 to "1234", 415 to "3")) {
+        for ([status, input] in listOf(400 to "no", 413 to "1234", 415 to "3")) {
             val type = if (status == 415) "text/plain" else "application/json"
             val response = server(Request(POST, listOf("save"), headers = ["Content-Type" to type], body = Content(input)))
             assertEquals(status, response.status.code)

@@ -49,7 +49,7 @@ class PathTest {
             "%2F/{id}" to "/%252F/%7Bid%7D",
             "café/🐝" to "/caf%C3%A9/%F0%9F%90%9D",
         )
-        for ((path, expected) in targets) {
+        for ([path, expected] in targets) {
             val read = Endpoint(GET, path, noContent())
             val paths = openApi(info, [read]).getValue("paths").jsonObject
             assertEquals(expected, paths.keys.single(), path)

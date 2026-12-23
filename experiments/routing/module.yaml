@@ -14,4 +14,4 @@ test-dependencies:
 settings:
   kotlin:
     version: 2.5.0
-    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-XXLanguage:+CompanionBlocks"]
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]

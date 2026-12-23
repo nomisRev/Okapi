@@ -197,7 +197,7 @@ private fun List<String>.without(name: String, ignoreCase: Boolean): List<String
 
 private fun flatten(fields: Array<out Pair<String, String>>): List<String> {
     val flat = ArrayList<String>(2 * fields.size)
-    for ((name, value) in fields) {
+    for ([name, value] in fields) {
         flat.add(name)
         flat.add(value)
     }

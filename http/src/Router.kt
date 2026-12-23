@@ -25,7 +25,7 @@ internal class Router(private val routes: Array<out Route>) {
 
     init {
         val shared = LinkedHashSet<Node>()
-        for ((index, route) in routes.withIndex()) {
+        for ([index, route] in routes.withIndex()) {
             var node = trees.getOrPut(route.operation.method.name) { Node() }
             for (segment in route.operation.path.segments) {
                 node = if (segment is String) node.words.getOrPut(segment) { Node() } else node.captures ?: Node().also { node.captures = it }
@@ -57,7 +57,7 @@ internal class Router(private val routes: Array<out Route>) {
             val b = scalars.getValue(ending[j])
             check(specific(a, b) != 0 || !a.indices.all { overlap(a[it], b[it]) }) {
                 val clash = a.indices.first { a[it] !== b[it] }
-                val (one, other) = captures.getValue(ending[i])[clash] to captures.getValue(ending[j])[clash]
+                val [one, other] = captures.getValue(ending[i])[clash] to captures.getValue(ending[j])[clash]
                 "${routes[ending[i]].operation} and ${routes[ending[j]].operation} can answer the same request, and neither is more specific: " +
                     "a segment can be both ${article(one.scalar.type)}, {${one.name}}, and ${article(other.scalar.type)}, {${other.name}}."
             }

@@ -113,7 +113,7 @@ fun javaClient(client: JavaHttpClient, origin: String? = null, request: HttpRequ
             throw failed(e)
         }
         val headers = Headers.Builder()
-        for ((name, values) in answer.headers().map()) if (!name.startsWith(":")) for (value in values) headers.add(name, value)
+        for ([name, values] in answer.headers().map()) if (!name.startsWith(":")) for (value in values) headers.add(name, value)
         val length = answer.headers().firstValueAsLong("content-length").let { if (it.isPresent) it.asLong else null }
         // A stream is collected once (B2 in docs/engines.md): the JDK refuses a second subscriber too, with an IllegalStateException of its own.
         val collected = AtomicBoolean()

@@ -74,7 +74,7 @@ private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
         // A parameter that has the name of another capture: the block takes them in the order of the path.
         val misnamed = HashSet<Int>()
         if (captures != null) {
-            for ((index, parameter) in parameters.withIndex()) {
+            for ([index, parameter] in parameters.withIndex()) {
                 val name = parameter.name.asString()
                 if (name == captures[index] || name !in captures) continue
                 misnamed += index
@@ -82,7 +82,7 @@ private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
             }
         }
 
-        for ((index, parameter) in parameters.withIndex()) {
+        for ([index, parameter] in parameters.withIndex()) {
             val capture = captures?.get(index) ?: if (parameter.name.isSpecial) "_" else parameter.name.asString()
             val uses = block.uses.getValue(parameter.symbol)
             if (uses.isEmpty()) {
@@ -97,7 +97,7 @@ private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
         for (call in block.calls) {
             val constructor = call.calleeReference.toResolvedCallableSymbol() ?: continue
             if (!constructor.hasAnnotation(PARTS_CONSTRUCTOR, context.session)) continue
-            for ((given, property) in call.resolvedArgumentMapping.orEmpty()) {
+            for ([given, property] in call.resolvedArgumentMapping.orEmpty()) {
                 val index = parameters.indexOfFirst { it.symbol == given.capture() }
                 if (index < 0 || index in misnamed) continue
                 val name = property.name.asString()
@@ -137,7 +137,7 @@ private class Block(parameters: List<FirCallableSymbol<*>>) : FirVisitorVoid() {
             expression.branches[index].result.accept(this)
             uses
         }
-        uses = before.mapValues { (symbol, used) -> paths.maxByOrNull { it.getValue(symbol).size }?.getValue(symbol) ?: used }
+        uses = before.mapValues { [symbol, used] -> paths.maxByOrNull { it.getValue(symbol).size }?.getValue(symbol) ?: used }
     }
 }
 

@@ -180,7 +180,7 @@ class NettyConfigurationTest {
                 // It reads as it writes: what a server said before it closed is lost to a client that writes on and reads later.
                 val writing = launch {
                     try {
-                        for ((index, part) in parts.withIndex()) {
+                        for ([index, part] in parts.withIndex()) {
                             if (index > 0) delay(gap)
                             socket.getOutputStream().apply { write(part.toByteArray()); flush() }
                         }
@@ -224,11 +224,11 @@ class NettyConfigurationTest {
     fun `a head that does not come in time is answered with 408`() = live {
         // It goes on arriving, a little at a time, so it is never idle.
         val slow = Array(40) { if (it == 0) "GET /x HTTP/1.1\r\n" else "X-$it: y\r\n" }
-        val (first, took) = talk(ok, 400.milliseconds, 5.seconds, *slow)!!
+        val [first, took] = talk(ok, 400.milliseconds, 5.seconds, *slow)!!
         assertTrue(first.startsWith("HTTP/1.1 408 ") && "connection: close" in first.lowercase(), first)
         assertTrue(took >= 400.milliseconds, "$took")
         // The second head on a connection has its own time, from its first byte.
-        val (second, _) = talk(ok, 400.milliseconds, 5.seconds, get, *slow)!!
+        val [second, _] = talk(ok, 400.milliseconds, 5.seconds, get, *slow)!!
         assertTrue(second.startsWith("HTTP/1.1 200 ") && "HTTP/1.1 408 " in second, second)
         // One that sent nothing is told nothing.
         assertEquals("", talk(ok, 200.milliseconds, INFINITE)!!.first)
@@ -236,22 +236,22 @@ class NettyConfigurationTest {
 
     @Test
     fun `the time of a head is not for a connection between two requests nor for a body`() = live {
-        val (text, _) = talk(ok, 200.milliseconds, 1200.milliseconds, get, get, gap = 500.milliseconds)!!
+        val [text, _] = talk(ok, 200.milliseconds, 1200.milliseconds, get, get, gap = 500.milliseconds)!!
         assertEquals(2, text.split("HTTP/1.1 200 ").size - 1, text)
-        val (body, _) = talk(ok, 200.milliseconds, 1200.milliseconds, "POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\na", "b", gap = 500.milliseconds)!!
+        val [body, _] = talk(ok, 200.milliseconds, 1200.milliseconds, "POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\na", "b", gap = 500.milliseconds)!!
         assertTrue(body.startsWith("HTTP/1.1 200 ") && "<ab>" in body, body)
     }
 
     @Test
     fun `a client that does nothing for the idle time is closed`() = live {
-        val (between, took) = talk(ok, INFINITE, 300.milliseconds, get)!!
+        val [between, took] = talk(ok, INFINITE, 300.milliseconds, get)!!
         assertTrue(between.startsWith("HTTP/1.1 200 ") && "408" !in between, between)
         assertTrue(took in 300.milliseconds..1500.milliseconds, "$took")
         // Half a short body: the handler was not called yet, so the client can be told.
-        val (whole, _) = talk(ok, INFINITE, 300.milliseconds, "POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")!!
+        val [whole, _] = talk(ok, INFINITE, 300.milliseconds, "POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")!!
         assertTrue(whole.startsWith("HTTP/1.1 408 "), whole)
         // Half a stream, which the handler is reading.
-        val (stream, _) = talk(ok, INFINITE, 300.milliseconds, "POST /x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n")!!
+        val [stream, _] = talk(ok, INFINITE, 300.milliseconds, "POST /x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n")!!
         assertEquals("", stream)
     }
 

@@ -111,7 +111,7 @@ private class Marker : AbstractCoroutineContextElement(Marker) {
 private fun bench(only: Set<String>) {
     fun wanted(group: String) = only.isEmpty() || group in only
     if (wanted("calls")) report("End to end, one call", runBlocking {
-        scenarios.map { (name, scenario) ->
+        scenarios.map { [name, scenario] ->
             var result: Measured? = null
             val iterations = if (name.startsWith("netty")) 20_000 else 200_000
             scenario { call -> result = measure(name, iterations, call) }
@@ -198,7 +198,7 @@ private fun startup() {
     val beforeMain = uptime.uptime - (System.nanoTime() - t0) / 1_000_000
     println("startup   JVM start → main: ${beforeMain} ms (JVM, not this library)")
     var previous = t0
-    for ((what, at) in marks) {
+    for ([what, at] in marks) {
         println("startup   %-18s +%7.1f ms   (%7.1f ms after main)".format(what, (at - previous) / 1e6, (at - t0) / 1e6))
         previous = at
     }

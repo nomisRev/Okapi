@@ -61,7 +61,7 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
      * stop the build before the compiler runs, and hide its message, which names the type and its line.
      */
     override fun finish() {
-        for ((type, message) in waiting) logger.warn(message, type)
+        for ([type, message] in waiting) logger.warn(message, type)
     }
 
     /** `the type of 'a'` for the first property of [type] whose type does not resolve, with [prefix] before its name. */
@@ -99,8 +99,8 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
         val receiver = receiver(type, at = type) ?: return
         val names = parameters.map { quoted(it.name!!.asString()) }
         val types = parameters.map { it.type.resolve().render() }
-        val signature = names.zip(types).joinToString { (name, type) -> "$name: http.Part<$type, W>" }
-        val build = types.withIndex().joinToString { (index, type) -> "it[$index] as $type" }
+        val signature = names.zip(types).joinToString { [name, type] -> "$name: http.Part<$type, W>" }
+        val build = types.withIndex().joinToString { [index, type] -> "it[$index] as $type" }
         write(type, "PartsOf", listOf("http.record", "$name as Record"), "UNCHECKED_CAST") {
             "@http.PartsConstructor\n" +
                 "${visibility}fun <W : http.Place> ${receiver}.${type.simpleName.asString()}($signature): http.Part<$name, W> =\n" +
@@ -133,7 +133,7 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
         val cases = subclasses.indices.joinToString { index ->
             if (isObject(index)) "only(${parameters[index]}, Case$index)" else parameters[index]
         }
-        val branches = names.withIndex().joinToString("\n") { (index, subclass) -> "            is $subclass -> $index" }
+        val branches = names.withIndex().joinToString("\n") { [index, subclass] -> "            is $subclass -> $index" }
         val objects = subclasses.indices.filter(::isObject).map { index -> "${names[index]} as Case$index" }
         write(type, "CasesOf", listOf("http.oneOf", "http.only") + objects) {
             "${visibility}fun http.Cases.Companion.${type.simpleName.asString()}($signature): http.Output<$name> =\n" +

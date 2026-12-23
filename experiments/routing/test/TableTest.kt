@@ -20,8 +20,8 @@ class TableTest {
     fun `every table builds and every request is answered`() {
         for (name in listOf("qualtrics", "twitter", "github")) {
             val lines = table(name)
-            val shadowed = answers(name).withIndex().filter { (index, answer) -> index != answer }
-            println("$name: ${lines.size} routes, ${shadowed.size} answered by another: " + shadowed.take(3).joinToString { (i, a) -> "${lines[i]} by ${lines[a]}" })
+            val shadowed = answers(name).withIndex().filter { [index, answer] -> index != answer }
+            println("$name: ${lines.size} routes, ${shadowed.size} answered by another: " + shadowed.take(3).joinToString { [i, a] -> "${lines[i]} by ${lines[a]}" })
         }
     }
 }

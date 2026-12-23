@@ -32,7 +32,7 @@ internal class Gen<A>(val next: (Random) -> A, val shrink: (A) -> List<A> = { em
 
         fun <A, B> pair(first: Gen<A>, second: Gen<B>): Gen<Pair<A, B>> = Gen(
             { first.next(it) to second.next(it) },
-            { (a, b) -> first.shrink(a).map { it to b } + second.shrink(b).map { a to it } },
+            { [a, b] -> first.shrink(a).map { it to b } + second.shrink(b).map { a to it } },
         )
     }
 }

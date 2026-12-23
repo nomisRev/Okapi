@@ -115,7 +115,7 @@ data class Origin(val scheme: Scheme, val host: String, val port: Port = scheme.
     // A browser applies IDNA (UTS #46) before it sends `Origin`, so only a configured origin can be in Unicode: it is refused
     // with this hint, rather than converted with tables of Unicode on every platform. Raw, or escaped as UTF-8.
     private fun notAscii(host: String): Boolean =
-        host.withIndex().any { (at, char) -> char.code > 0x7F || (char == '%' && at + 1 < host.length && host[at + 1] in "89abcdefABCDEF") }
+        host.withIndex().any { [at, char] -> char.code > 0x7F || (char == '%' && at + 1 < host.length && host[at + 1] in "89abcdefABCDEF") }
 
     /** The request goes over TLS. */
     val secure: Boolean get() = scheme.secure

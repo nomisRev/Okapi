@@ -23,7 +23,7 @@ private fun query(target: String): String = target.substringAfter('?', "")
 
 /** Whether an escape is not `%` and two hex digits (RFC 3986, 2.1). */
 private fun badEscape(target: String): Boolean =
-    target.withIndex().any { (at, char) -> char == '%' && (at + 2 >= target.length || target[at + 1] !in HEX_DIGITS || target[at + 2] !in HEX_DIGITS) }
+    target.withIndex().any { [at, char] -> char == '%' && (at + 2 >= target.length || target[at + 1] !in HEX_DIGITS || target[at + 2] !in HEX_DIGITS) }
 
 /** Whether the bytes of the escapes of one part of [target] are not UTF-8. */
 private fun escapesNotUtf8(target: String): Boolean = target.split('/', '?', '&', '=').any { part ->
@@ -85,7 +85,7 @@ private fun okHttp(target: String): ReadTarget? = "http://x.example$target".toHt
 
 private fun netty(target: String): ReadTarget? = runCatching {
     val decoder = QueryStringDecoder(target)
-    ReadTarget(decoder.path().split('/').drop(1).let { if (it == listOf("")) [] else it }, decoder.parameters().flatMap { (name, values) -> values.map { name to it } })
+    ReadTarget(decoder.path().split('/').drop(1).let { if (it == listOf("")) [] else it }, decoder.parameters().flatMap { [name, values] -> values.map { name to it } })
 }.getOrNull()
 
 class OthersTest {
@@ -98,7 +98,7 @@ class OthersTest {
         repeat(20_000) {
             val target = targets.next(random)
             val ours = ours(target)
-            for ((reader, theirs) in listOf("OkHttp" to okHttp(target), "Netty" to netty(target))) {
+            for ([reader, theirs] in listOf("OkHttp" to okHttp(target), "Netty" to netty(target))) {
                 // Netty's decoder reads what it is given: a target that this library refuses is not compared with it.
                 if (reader == "Netty" && ours == null) continue
                 // `?a` is the pair a and "", as in URLSearchParams: OkHttp's value null is "" but for an empty pair.
@@ -120,7 +120,7 @@ class OthersTest {
         var dns = 0
         val wrong = mutableListOf<String>()
         repeat(20_000) {
-            val (origin, spelling) = spellings.next(random)
+            val [origin, spelling] = spellings.next(random)
             val url = "$spelling/".toHttpUrlOrNull()
             val theirs = url?.let { Origin(Scheme.of(it.scheme)!!, it.host, Port(it.port)) }
             when {

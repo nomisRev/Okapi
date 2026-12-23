@@ -81,7 +81,7 @@ private class Frames(port: Int, settings: List<Pair<Int, Int>> = emptyList()) : 
 
     init {
         socket.getOutputStream().write("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toByteArray())
-        send(SETTINGS, 0, 0, settings.flatMap { (id, value) -> [(id shr 8).toByte(), id.toByte()] + int(value).toList() }.toByteArray())
+        send(SETTINGS, 0, 0, settings.flatMap { [id, value] -> [(id shr 8).toByte(), id.toByte()] + int(value).toList() }.toByteArray())
     }
 
     fun int(value: Int) = byteArrayOf((value shr 24).toByte(), (value shr 16).toByte(), (value shr 8).toByte(), value.toByte())
@@ -93,7 +93,7 @@ private class Frames(port: Int, settings: List<Pair<Int, Int>> = emptyList()) : 
 
     fun ask(stream: Int, method: String, path: String, vararg more: Pair<String, String>, ends: Boolean = method == "GET") {
         val headers = DefaultHttp2Headers(false).method(method).path(path).scheme("http").authority("127.0.0.1:1")
-        for ((name, value) in more) headers.add(name, value)
+        for ([name, value] in more) headers.add(name, value)
         head(stream, headers, ends)
     }
 
@@ -617,7 +617,7 @@ class Http2Test {
 
     @Test
     fun `over TLS the client chooses the version unless HTTP 2 is off`() = live {
-        for ((asked, http2, spoken) in [Triple(Version.HTTP_2, true, Version.HTTP_2), Triple(Version.HTTP_1_1, true, Version.HTTP_1_1), Triple(Version.HTTP_2, false, Version.HTTP_1_1)]) resourceScope {
+        for ([asked, http2, spoken] in [Triple(Version.HTTP_2, true, Version.HTTP_2), Triple(Version.HTTP_1_1, true, Version.HTTP_1_1), Triple(Version.HTTP_2, false, Version.HTTP_1_1)]) resourceScope {
             val server = nettyServer(ok, host = "127.0.0.1", tls = TestCertificates.localhost, http2 = if (http2) ({}) else null)
             val jdk = java.net.http.HttpClient.newBuilder().sslContext(trusting()).version(asked).build()
             val answer = jdk.send(HttpRequest.newBuilder(URI("https://127.0.0.1:${server.port}/x")).build(), BodyHandlers.ofString())

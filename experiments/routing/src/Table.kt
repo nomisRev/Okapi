@@ -49,7 +49,7 @@ val tables: List<String> = listOf("qualtrics", "twitter", "github")
 /** The route table of [name]: `src/tables/<name>.kt`. */
 fun table(name: String): List<Line> =
     when (name) { "qualtrics" -> qualtrics; "twitter" -> twitter; "github" -> github; else -> error("no table $name") }.lines().filter { it.isNotBlank() }.map { line ->
-        val (method, path) = line.split(' ', limit = 2)
+        val [method, path] = line.split(' ', limit = 2)
         Line(Method(method), path.split('/').filter { it.isNotEmpty() })
     }
 
@@ -77,7 +77,7 @@ private val all4: (In, In, In, In) -> In = { a, b, c, d -> Parts.Pair(Parts.Pair
 private val all5: (In, In, In, In, In) -> In = { a, b, c, d, e -> Parts.Pair(Parts.Triple(a, b, c), Parts.Pair(d, e)) as In }
 
 private fun capture(segment: String): Capture<*> {
-    val (name, kind) = segment.removeSurrounding("{", "}").split(':')
+    val [name, kind] = segment.removeSurrounding("{", "}").split(':')
     return when (kind) {
         "int" -> Path.int(name)
         "uuid" -> Path.uuid(name)

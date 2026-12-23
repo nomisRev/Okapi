@@ -31,7 +31,7 @@ class MultipartBodyTest {
         val body = multipart(field.byteSize(min = 1).byteSize(max = 3).list(1, 2))
         val loose = multipart(field.list())
         val small = Upload("a", null, "ok".encodeToByteString())
-        for ((files, status) in listOf(
+        for ([files, status] in listOf(
             emptyList<Upload>() to Status.BadRequest,
             listOf(empty) to Status.BadRequest,
             listOf(small, small, small) to Status.BadRequest,

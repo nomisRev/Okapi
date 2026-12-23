@@ -205,7 +205,7 @@ class ClientTest {
             refused.message,
         )
         val downloading = download.streaming(client)
-        val read = downloading("cat.png") { (name, bytes) -> "$name: ${bytes.toList().sumOf(ByteString::size)} bytes" }
+        val read = downloading("cat.png") { [name, bytes] -> "$name: ${bytes.toList().sumOf(ByteString::size)} bytes" }
         assertEquals("cat.png: 4 bytes" to 0, read to network.held)
     }
 
@@ -363,7 +363,7 @@ class ClientTest {
             // No `Raise` and no argument.
             assertEquals(listOf(1) to 0, watch { numbers -> numbers.take(1).toList() } to network.held)
             // A stream inside a larger value is read in the block as well.
-            val read = download("cat.png") { (name, bytes) -> "$name: ${bytes.toList().sumOf(ByteString::size)} bytes" }
+            val read = download("cat.png") { [name, bytes] -> "$name: ${bytes.toList().sumOf(ByteString::size)} bytes" }
             assertEquals("cat.png: 4 bytes" to 0, read to network.held)
             // And carried out of the block it is over, as with any client.
             val carried = watch { it }

@@ -57,7 +57,7 @@ class JwksOverHttpTest {
             // The rest of this one is the text of the JSON parser.
             Response(Status.Ok, ["Content-Type" to "application/json"], Content("[]")) to "body: ",
         )
-        for ((answer, said) in answers) {
+        for ([answer, said] in answers) {
             val problem = Jwt.verifier<Joe>(Jwks(HttpClient { answer }, clock = clock), clock = clock).read(token).leftOrNull()
             assertEquals(true, problem is JwtProblem.KeysUnavailable && problem.reason.startsWith(said), "$said: $problem")
         }

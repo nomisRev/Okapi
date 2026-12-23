@@ -722,7 +722,7 @@ internal class ServerConnection(
     private suspend fun answer(exchange: Exchange, request: Request) {
         var failure: Throwable? = null
         try {
-            val (response, headers) = try {
+            val [response, headers] = try {
                 val response = handler(request).also { response ->
                     // RFC 9110, 15.2: a 1xx is an interim response, and never the final one. A handler cannot answer with one.
                     check(response.status.kind != Status.Kind.Informational) { "The handler answered ${response.status.code}, which is not a final response (RFC 9110, 15.2)." }

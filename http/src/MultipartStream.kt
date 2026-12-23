@@ -65,7 +65,7 @@ private class Counts(private val fields: Map<String, SectionReader<*>>) {
     }
 
     fun finish() {
-        val problems = fields.mapNotNull { (name, reader) -> reader.count.problem(In.Field, name, seen[name] ?: 0) }
+        val problems = fields.mapNotNull { [name, reader] -> reader.count.problem(In.Field, name, seen[name] ?: 0) }
         if (problems.isNotEmpty()) throw Rejected(problems)
     }
 }
@@ -100,7 +100,7 @@ private fun <A> Outgoing.writeMultipart(
             emit(crlf)
         }
         if (prepared != null) {
-            for ((header, part) in prepared) send(header, part)
+            for ([header, part] in prepared) send(header, part)
         } else {
             val counts = Counts(fields)
             var n = 0L

@@ -52,7 +52,7 @@ internal fun preferred(accept: List<String>, offered: List<MediaType>): Int {
     }
     var best = 0
     var highest = 0.0
-    for ((index, mediaType) in offered.withIndex()) {
+    for ([index, mediaType] in offered.withIndex()) {
         val quality = quality(mediaType)
         if (quality > highest) {
             best = index
@@ -82,7 +82,7 @@ internal fun accepting(headers: Headers, expected: List<MediaType>): Int {
 
 /** [accepting], for a `Content-Type` of [text] that is [said] when it is a media type. */
 internal fun accepting(text: String, said: MediaType?, expected: List<MediaType>): Int {
-    if (said != null) for ((index, mediaType) in expected.withIndex()) if (mediaType.accepts(said)) return index
+    if (said != null) for ([index, mediaType] in expected.withIndex()) if (mediaType.accepts(said)) return index
     throw Rejected(listOf(Problem(In.Body, "body", false, "is ${said ?: text}, and ${expected.joinToString(" or ")} is expected", status = Status.UnsupportedMediaType)))
 }
 

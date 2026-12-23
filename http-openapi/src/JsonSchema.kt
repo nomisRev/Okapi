@@ -97,7 +97,7 @@ internal class JsonSchemas {
         }
         putJsonObject("discriminator") {
             put("propertyName", discriminator)
-            putJsonObject("mapping") { for ((tag, ref) in mapping) put(tag, ref) }
+            putJsonObject("mapping") { for ([tag, ref] in mapping) put(tag, ref) }
         }
     }
 

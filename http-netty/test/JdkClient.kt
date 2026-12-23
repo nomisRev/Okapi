@@ -92,7 +92,7 @@ fun jdkClient(port: Int): HttpClient {
         }
         check(answer.version() == Version.HTTP_2) { "The server answered in ${answer.version()}" }
         val headers = Headers.Builder()
-        for ((name, values) in answer.headers().map()) for (value in values) headers.add(name, value)
+        for ([name, values] in answer.headers().map()) for (value in values) headers.add(name, value)
         val length = answer.headers().firstValueAsLong("content-length").let { if (it.isPresent) it.asLong else null }
         val collected = AtomicBoolean()
         val chunks = answer.body().asFlow().onStart { if (!collected.compareAndSet(false, true)) throw StreamConsumed() }.map { buffers ->

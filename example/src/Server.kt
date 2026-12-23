@@ -48,13 +48,13 @@ internal fun appRoutes(issuer: HttpClient): List<Route> {
             ensure(new.name.isNotBlank()) { Invalid(listOf("name is blank")) }
             User(db.lastKey() + 1, new.name).also { db[it.id] = it }
         },
-        UserApi.save.server { (id, ifMatch, user) ->
+        UserApi.save.server { [id, ifMatch, user] ->
             val current = db[id]
             ensure(ifMatch == null || ifMatch == current?.name) { Invalid(listOf("stale: $ifMatch")) }
             val next = User(id, user.name).also { db[id] = it }
             if (current == null) Created(next, location = "/users/$id") else Updated(next)
         },
-        UserApi.rename.server { (id, new) ->
+        UserApi.rename.server { [id, new] ->
             val current = db[id] ?: raise(NotFound("user $id"))
             current.copy(name = new.name).also { db[id] = it }
         },
@@ -63,15 +63,15 @@ internal fun appRoutes(issuer: HttpClient): List<Route> {
         },
         UserApi.me.server(sessions) { admin -> User(0, admin.name) },
         UserApi.export.server { db.values.toList().asFlow() },
-        UserApi.avatar.server { (id, bytes) ->
+        UserApi.avatar.server { [id, bytes] ->
             // An error is raised before the stream is read: after it there is nothing to answer it with.
             ensure(id in db) { NotFound("user $id") }
             bytes.fold(0L) { size, chunk -> size + chunk.size }
         },
         purge.server(tokens) { grant, id -> if (id in db) grant.scopes.size else raise(NotFound("user $id")) },
-        RepositoryApi.branches.server { (_, name, prefix) -> listOf("main", "develop").filter { it.startsWith(prefix) }.map { "$name:$it" } },
-        RepositoryApi.tags.server { (owner, name) -> listOf("${owner.value}/${name.value}@1.0") },
-        search.server { (text, page) -> db.values.filter { text in it.name.lowercase() }.take(page.size) },
+        RepositoryApi.branches.server { [_, name, prefix] -> listOf("main", "develop").filter { it.startsWith(prefix) }.map { "$name:$it" } },
+        RepositoryApi.tags.server { [owner, name] -> listOf("${owner.value}/${name.value}@1.0") },
+        search.server { [text, page] -> db.values.filter { text in it.name.lowercase() }.take(page.size) },
         health.server { "up" },
     )
 }

@@ -245,7 +245,7 @@ class NettyServerTest {
         }
         resourceScope {
             val clients = this
-            val (http, answer) = resourceScope {
+            val [http, answer] = resourceScope {
                 val server = nettyServer(slow, host = "127.0.0.1")
                 val http = context(clients) { nettyClient("http://127.0.0.1:${server.port}") }
                 val answer = async { http(Request(GET, listOf("slow"))).body.decodeToString() }

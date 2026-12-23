@@ -86,7 +86,7 @@ class BodyTest {
         val read = Endpoint(GET, "reply", ok((json or alternate)<Reply>()))
         val document = openApi(ApiInfo("Test", "1"), [read])
         val content = document.at("paths", "/reply", "get", "responses", "200", "content")
-        for ((media, field) in mapOf("application/json" to "type", "application/vnd.reply+json" to "kind")) {
+        for ([media, field] in mapOf("application/json" to "type", "application/vnd.reply+json" to "kind")) {
             val ref = content.at(media, "schema").getValue("\$ref").jsonPrimitive.content
             val schema = document.at("components", "schemas", ref.substringAfterLast('/'))
             assertEquals(JsonPrimitive(field), schema.at("discriminator")["propertyName"])

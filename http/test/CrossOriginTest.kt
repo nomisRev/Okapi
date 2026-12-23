@@ -19,7 +19,7 @@ class CrossOriginTest {
     private val protected = handler.with(crossOriginProtection())
 
     private fun request(method: Method, vararg headers: Pair<String, String>, origin: Origin? = own, path: List<String> = ["users"]): Request =
-        Request(method, path, headers = Headers.Builder().apply { headers.forEach { (name, value) -> add(name, value) } }.build(), origin = origin)
+        Request(method, path, headers = Headers.Builder().apply { headers.forEach { [name, value] -> add(name, value) } }.build(), origin = origin)
 
     private suspend fun HttpHandler.status(request: Request): Status = this(request).status
 

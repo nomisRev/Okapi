@@ -33,14 +33,14 @@ abstract class BytesContract {
             Response(Status.Ok, body = Content("seen"))
         }
         val answers = listening(seeing) { port ->
-            cases.map { (name, request) ->
+            cases.map { [name, request] ->
                 seen = null
                 val answer = exchange(port, request)
                 name to (seen ?: "refused " + answer.substringAfter("HTTP/1.1 ").take(3))
             }
         }
-        val wrong = answers.filter { (name, answer) -> answer != (differences[name] ?: expected.getValue(name)) }
-        assertEquals("", wrong.joinToString("\n") { (name, answer) -> "$name: $answer, not ${differences[name] ?: expected.getValue(name)}" })
+        val wrong = answers.filter { [name, answer] -> answer != (differences[name] ?: expected.getValue(name)) }
+        assertEquals("", wrong.joinToString("\n") { [name, answer] -> "$name: $answer, not ${differences[name] ?: expected.getValue(name)}" })
         // A difference that no engine shows any more is taken out.
         assertEquals(emptySet(), differences.keys - cases.keys)
     }

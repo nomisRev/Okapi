@@ -80,10 +80,10 @@ class Setting<A : Any> internal constructor(
         return Config(listOf(Field(key, expected, presence, description))) { source, prefix ->
             val name = prefix + key
             val found = source.find(name)
-            val value = found?.let { (label, input) ->
+            val value = found?.let { [label, input] ->
                 val decoded = decoder.decode(input)
                     ?: raise(nonEmptyListOf(Problem.Invalid(name, label, decoder.expected)))
-                for ((reason, test) in rules) {
+                for ([reason, test] in rules) {
                     if (!test(decoded)) raise(nonEmptyListOf(Problem.Invalid(name, label, reason)))
                 }
                 decoded

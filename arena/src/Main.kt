@@ -47,18 +47,18 @@ private fun ChannelPipeline.compressed() {
 }
 
 fun app(dataset: List<Item>): HttpHandler = routes(
-    baseline.server { (a, b) -> a + b },
-    baselineWithBody.server { (a, b, body) -> a + b + body },
-    baseline2.server { (a, b) -> a + b },
+    baseline.server { [a, b] -> a + b },
+    baselineWithBody.server { [a, b, body] -> a + b + body },
+    baseline2.server { [a, b] -> a + b },
     delayed.server { ms ->
         delay(ms)
         ms
     },
-    items.server { (count, multiplier) ->
+    items.server { [count, multiplier] ->
         val priced = dataset.take(count).map { it.priced(multiplier) }
         PricedItems(priced, priced.size)
     },
-    reorder.server { (rotation, document) -> document.reordered(rotation) },
+    reorder.server { [rotation, document] -> document.reordered(rotation) },
     echo.server { it },
     parse.server { "parsed" }.around(::byMediaType),
     spec.server { "typed-http" },
@@ -77,7 +77,7 @@ private fun JsonElement.reordered(rotation: Long): JsonElement = when (this) {
         val shift = if (isEmpty()) 0 else rotation.mod(size)
         JsonArray(List(size) { index -> this[size - 1 - (index - shift).mod(size)].reordered(rotation) })
     }
-    is JsonObject -> JsonObject(mapValues { (_, value) -> value.reordered(rotation) })
+    is JsonObject -> JsonObject(mapValues { [_, value] -> value.reordered(rotation) })
     else -> this
 }
 

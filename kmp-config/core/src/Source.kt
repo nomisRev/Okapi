@@ -48,7 +48,7 @@ fun document(name: String, root: Input): Source {
     if (root !is Input.Record) raise(nonEmptyListOf(Problem.Malformed(name)))
     val values = mutableMapOf<String, Input>()
     fun visit(record: Input.Record, prefix: String) {
-        for ((key, input) in record.entries) {
+        for ([key, input] in record.entries) {
             val path = prefix + key
             if (values.put(path, input) != null) raise(nonEmptyListOf(Problem.Malformed(name)))
             if (input is Input.Record) visit(input, "${path}_")

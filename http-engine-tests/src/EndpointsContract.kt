@@ -95,7 +95,7 @@ abstract class EndpointsContract {
 
     @Test
     fun `the client of the server of a function is that function`() = live {
-        val server = routes(rename.server { (id, ifMatch, name) -> if (id == 7) User(id, name) to "after ${ifMatch ?: "nothing"}" else raise(Missing(id)) })
+        val server = routes(rename.server { [id, ifMatch, name] -> if (id == 7) User(id, name) to "after ${ifMatch ?: "nothing"}" else raise(Missing(id)) })
         served(server) { http ->
             val call = rename.client(http)
             suspend fun renamed(id: Int, ifMatch: String?, name: String): Either<Missing, Pair<User, String>> = either { call(Triple(id, ifMatch, name)) }
@@ -107,7 +107,7 @@ abstract class EndpointsContract {
 
     @Test
     fun `a query and a header that is a list arrive as they were given`() = live {
-        val server = routes(search.server { (name, page, tags) -> listOf(User(page, name), User(tags.size, tags.joinToString("+"))) })
+        val server = routes(search.server { [name, page, tags] -> listOf(User(page, name), User(tags.size, tags.joinToString("+"))) })
         served(server) { http ->
             val call = search.client(http)
             assertEquals(listOf(User(1, "ad a & b=c"), User(2, "x+y")), call(Triple("ad a & b=c", 1, listOf("x", "y"))))
@@ -117,7 +117,7 @@ abstract class EndpointsContract {
 
     @Test
     fun `a HEAD is answered by the route of a GET without a body and a DELETE by 405`() = live {
-        val server = routes(search.server { (name, _, _) -> listOf(User(1, name)) })
+        val server = routes(search.server { [name, _, _] -> listOf(User(1, name)) })
         served(server) { http ->
             val get = http(Request(GET, ["users"], ["name" to "ada"]))
             val head = http(Request(HEAD, ["users"], ["name" to "ada"]))
@@ -165,7 +165,7 @@ abstract class EndpointsContract {
     @Test
     fun `a stream of bytes is an upload`() = live {
         val chunks = List(300) { bytes(1000, seed = it) }
-        val server = routes(upload.server { (name, bytes) ->
+        val server = routes(upload.server { [name, bytes] ->
             var size = name.length.toLong()
             bytes.collect { size += it.size }
             size

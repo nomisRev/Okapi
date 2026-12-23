@@ -76,7 +76,7 @@ fun run(name: String, iterations: Int, allocated: () -> Long?) {
         "wplain" to measure(iterations, allocated) { wplain.now(words.request) },
     )
     // One line per scenario, for the table in README.md: table, routes, scenario, ns, bytes.
-    for ((scenario, m) in results) {
+    for ([scenario, m] in results) {
         val bytes = m.bytes?.let { "${fixed(it, 0).padStart(7)} B" } ?: ""
         println("${name.padEnd(9)} ${lines.size.toString().padStart(4)} ${scenario.padEnd(6)} ${fixed(m.nanos, 1).padStart(9)} ns $bytes".trimEnd())
     }

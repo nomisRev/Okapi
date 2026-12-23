@@ -67,7 +67,7 @@ object Before : Candidate<List<Pair<String, String>>>("before", "List<Pair> from
     }
     override fun write(headers: List<Pair<String, String>>): Int {
         var n = 0
-        for ((name, value) in headers) n += name.length + value.length
+        for ([name, value] in headers) n += name.length + value.length
         return n
     }
     override fun first(headers: List<Pair<String, String>>, name: String) = headers.firstOrNull { it.first.equals(name, true) }?.second
@@ -236,13 +236,13 @@ object Multimap : Candidate<LinkedHashMap<HeaderName, ArrayList<String>>>("map",
     }
     override fun write(headers: LinkedHashMap<HeaderName, ArrayList<String>>): Int {
         var n = 0
-        for ((name, values) in headers) for (value in values) n += name.text.length + value.length
+        for ([name, values] in headers) for (value in values) n += name.text.length + value.length
         return n
     }
     override fun first(headers: LinkedHashMap<HeaderName, ArrayList<String>>, name: String) = headers[HeaderName(name)]?.first()
     override fun all(headers: LinkedHashMap<HeaderName, ArrayList<String>>, name: String): List<String> = headers[HeaderName(name)] ?: emptyList()
     // A map groups the values of a name: the order between names that interleave is lost.
-    override fun fields(headers: LinkedHashMap<HeaderName, ArrayList<String>>) = headers.flatMap { (name, values) -> values.map { name.text to it } }
+    override fun fields(headers: LinkedHashMap<HeaderName, ArrayList<String>>) = headers.flatMap { [name, values] -> values.map { name.text to it } }
 }
 
 val candidates: List<Candidate<*>> = listOf(Before, Pairs, Flat, Fields, Multimap)

@@ -79,7 +79,7 @@ class StreamTest {
     @Test
     fun `a stream is the same flow on the server and on the client`() = runTest {
         val complete = Endpoint(POST, "complete", ok(json.lines<Token>())) { json<String>() }
-        val server = routes(complete.server { prompt -> prompt.split(' ').withIndex().map { (index, word) -> Token(word, index) }.asFlow() })
+        val server = routes(complete.server { prompt -> prompt.split(' ').withIndex().map { [index, word] -> Token(word, index) }.asFlow() })
 
         val answer = server(complete.encode("a stream of tokens"))
         assertEquals(Headers.of("Content-Type" to "application/x-ndjson"), answer.headers)
@@ -104,7 +104,7 @@ class StreamTest {
     fun `a request can be a stream and is read while its handler runs`() = runTest {
         // Bytes as they are: an upload of any size, with the name from the path.
         val upload = Endpoint(PUT, "files" / Path.string("name"), ok(json<String>())) { name -> Parts.Pair(name, stream(MediaType.Image.Png)) }
-        val files = routes(upload.server { (name, bytes) -> "$name: ${bytes.toList().sumOf { it.size }} bytes" })
+        val files = routes(upload.server { [name, bytes] -> "$name: ${bytes.toList().sumOf { it.size }} bytes" })
         val megabyte = ByteString(ByteArray(1 shl 20))
         // It is not read whole, so it has no limit.
         assertEquals("cat.png: ${3 shl 20} bytes", upload.client(HttpClient(files))("cat.png" to flowOf(megabyte, megabyte, megabyte)))

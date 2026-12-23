@@ -68,7 +68,7 @@ private fun spelled(name: String, random: Random): String = buildString {
 internal val spellings: Gen<Pair<Origin, String>> = Gen({ random ->
     val scheme = if (random.nextBoolean()) Scheme.Http else Scheme.Https
     val port = if (random.nextInt(4) == 0) scheme.defaultPort.number else random.nextInt(1, 65536)
-    val (host, written) = when (random.nextInt(3)) {
+    val [host, written] = when (random.nextInt(3)) {
         0 -> name.next(random).let { it to spelled(it, random) }
         1 -> ipv4.next(random).let { it to it }
         else -> pieces.next(random).let { canonical(it) to "[" + spelled(it, random) + "]" }
@@ -167,7 +167,7 @@ internal fun neverThrows(text: String, more: List<String>) {
 
 class LawsTest {
     @Test
-    fun `a request reads back from the target that it writes`() = forAll(requests) { (path, query) -> readsBack(path, query) }
+    fun `a request reads back from the target that it writes`() = forAll(requests) { [path, query] -> readsBack(path, query) }
 
     @Test
     fun `an escape is written only for what is not unreserved and reads back`() = forAll(Gen.string(piece), law = ::escapesBack)
@@ -181,10 +181,10 @@ class LawsTest {
     }
 
     @Test
-    fun `no reader throws for any text`() = forAll(Gen.pair(anything, Gen.list(anything, max = 3))) { (text, more) -> neverThrows(text, more) }
+    fun `no reader throws for any text`() = forAll(Gen.pair(anything, Gen.list(anything, max = 3))) { [text, more] -> neverThrows(text, more) }
 
     @Test
-    fun `two spellings that RFC 3986 calls the same read as the same path and query`() = forAll(Gen.pair(segments, pairs)) { (path, query) ->
+    fun `two spellings that RFC 3986 calls the same read as the same path and query`() = forAll(Gen.pair(segments, pairs)) { [path, query] ->
         val target = Request(GET, path, QueryParameters.of(*query.toTypedArray())).target()
         val random = kotlin.random.Random(target.hashCode())
         // RFC 3986, 6.2.2.1 and 6.2.2.2: `%7e` is `%7E`, and `~`.
@@ -193,13 +193,13 @@ class LawsTest {
     }
 
     @Test
-    fun `two spellings that RFC 3986 calls the same are the same origin`() = forAll(spellings) { (origin, spelling) ->
+    fun `two spellings that RFC 3986 calls the same are the same origin`() = forAll(spellings) { [origin, spelling] ->
         // RFC 3986, 6.2.2 and 6.2.3, and RFC 4291, 2.2: what WHATWG URL writes as one host is one origin.
         assertEquals(origin, originOrNull(spelling), spelling)
     }
 
     @Test
-    fun `a path matches what it renders after the wire`() = forAll(Gen.pair(Gen.list(Gen.string(piece).map { it.replace("/", "") }.map { it.ifEmpty { "w" } }, max = 3), captured)) { (words, values) ->
+    fun `a path matches what it renders after the wire`() = forAll(Gen.pair(Gen.list(Gen.string(piece).map { it.replace("/", "") }.map { it.ifEmpty { "w" } }, max = 3), captured)) { [words, values] ->
         val segments: List<Any> = words + values.indices.map { Capture("c$it", Scalar.string) }
         val path = Path0(segments)
         val captures = values.indices.associate { "c$it" to values[it] }
@@ -217,7 +217,7 @@ class LawsTest {
     }
 
     @Test
-    fun `a lone surrogate is written as U+FFFD on every platform`() = forAll(Gen.pair(Gen.string(piece), Gen.string(piece))) { (before, after) ->
+    fun `a lone surrogate is written as U+FFFD on every platform`() = forAll(Gen.pair(Gen.string(piece), Gen.string(piece))) { [before, after] ->
         // WHATWG URL reads a scalar value string, in which a lone surrogate is U+FFFD.
         for (lone in listOf("\uD800", "\uDBFF", "\uDC00", "\uDFFF")) {
             assertEquals(Request(GET, listOf("$before\uFFFD$after")).target(), Request(GET, listOf("$before$lone$after")).target())

@@ -150,7 +150,7 @@ fun okHttpClient(
             }
         }
         val headers = Headers.Builder()
-        for ((name, value) in answer.headers) headers.add(name, value)
+        for ([name, value] in answer.headers) headers.add(name, value)
         val length = answer.body.contentLength().takeIf { it >= 0 }
         // A stream is collected once (B2 in docs/engines.md).
         val collected = AtomicBoolean()

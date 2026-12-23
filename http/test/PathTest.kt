@@ -87,8 +87,8 @@ class PathTest {
         assertEquals(Request(GET, listOf("repos", "ada", "engine", "issues", "3"), headers = [acceptsJson]), three.encode(Triple("ada", "engine", 3)))
 
         val server = routes(
-            two.server { (owner, name) -> "$owner/$name" },
-            three.server { (owner, name, number) -> "$owner/$name#$number" },
+            two.server { [owner, name] -> "$owner/$name" },
+            three.server { [owner, name, number] -> "$owner/$name#$number" },
         )
         val client = HttpClient(server)
         assertEquals("ada/engine", two.client(client)("ada" to "engine"))

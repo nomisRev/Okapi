@@ -10,6 +10,6 @@ settings:
     version: 2.5.0
     # `[a, b]` for a list or a set, and `companion { }` for static members (`import http.Method.*`).
     # Both are experimental in 2.5.0, and both leave the binaries as they are: they are not pre-release.
-    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-XXLanguage:+CompanionBlocks"]
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
   jvm:
     mainClass: experiment.MainKt

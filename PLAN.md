@@ -114,6 +114,7 @@ Measured on 2026-12-19 with the 2.5.0 compiler.
 | Feature | Status | Why |
 |---|---|---|
 | `CollectionLiterals` | on | `[a, b]` for `List` and `Set`, and for any type with `operator fun of`. Map literals don't parse. Binaries stay release (`xi=48`). |
+| `-Xname-based-destructuring=complete` | on | `(a, b) = x` reads the properties `a` and `b` of `x`, and a name that `x` does not have is an error. `[a, b] = x` reads its first and second component. The bytecode is that of the old `(a, b)`. |
 | `FullValueClasses` | off | Without `@JvmInline`, a value class is an ordinary identity class on the JVM, so it allocates. With `@JvmInline`, the bytecode is identical with or without the flag. The only effect is the pre-release bit (`xi` 48 → 50), and a release compiler refuses to read such binaries. Revisit when the JVM can flatten these classes (Valhalla). |
 | Multi-field `@JvmInline` | not available | Refused: "exactly one primary constructor parameter". This is why `Origin` stays a data class. |
 | `CompanionBlocks` | on | `companion { … }` makes real static members, so `import X.*` works with no companion instance. A `when` over them doesn't box. Works on JVM, Wasm and macOS. Binaries stay release (`xi=48`). **A caller needs the flag too**: `Method.GET`, a bare `GET` and `M.GET` in a `when` are all refused without it. Kept on purpose (2026-12-20): the feature is expected to stabilise soon, and moving to it later would break call sites and binaries. |

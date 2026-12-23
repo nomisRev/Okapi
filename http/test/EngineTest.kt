@@ -144,7 +144,7 @@ class EngineTest {
             "[::FFFF:192.0.2.1]" to "::ffff:c000:201", "[1:2:3:4:5:6:1.2.3.4]" to "1:2:3:4:5:6:102:304",
             "%30.example" to "0.example", "[::255.255.255.255]" to "::ffff:ffff", "[::1.2.3.0]" to "::102:300", "[1:2:3:4:5:6:7::]" to "1:2:3:4:5:6:7:0",
         )
-        for ((authority, host) in spellings) assertEquals(host, originOrNull(Scheme.Http, authority)?.host, authority)
+        for ([authority, host] in spellings) assertEquals(host, originOrNull(Scheme.Http, authority)?.host, authority)
         assertEquals(Origin("http://[::1]:80"), Origin("http://[0:0:0:0:0:0:0:1]:0080"))
         assertEquals(Origin("http://a.example:8080"), Origin("http://a.example:0000000008080"))
         // An escape of a byte that is not ASCII would need IDNA; `%25` is a `%`, and the grammar of IPv6 (RFC 4291, 2.2) holds.

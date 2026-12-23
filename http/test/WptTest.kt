@@ -121,7 +121,7 @@ class WptTest {
         val notAnEscape = Regex("%(?![0-9A-Fa-f]{2})")
         val wrong = wptQueries.mapNotNull { case ->
             val ours = requestOrNull(GET, "/?" + case.input)?.pairs()
-            val unreadable = notAnEscape.containsMatchIn(case.input) || case.output.any { (name, value) -> '\uFFFD' in name + value }
+            val unreadable = notAnEscape.containsMatchIn(case.input) || case.output.any { [name, value] -> '\uFFFD' in name + value }
             when {
                 unreadable && ours == null -> null
                 ours == case.output -> null

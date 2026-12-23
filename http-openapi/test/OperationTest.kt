@@ -43,12 +43,12 @@ class OperationTest {
         assertEquals(document, openApi(info, operations.reversed()))
         val items = document.getValue("paths").jsonObject
         assertEquals(paths.toSet(), items.keys)
-        for ((j, path) in paths.withIndex()) {
+        for ([j, path] in paths.withIndex()) {
             val item = items.getValue(path).jsonObject
             assertEquals(fixed.values.toSet() + "additionalOperations", item.keys)
             val additional = item.getValue("additionalOperations").jsonObject
             assertEquals(extra.map { it.name }.toSet(), additional.keys)
-            for ((i, method) in methods.withIndex()) {
+            for ([i, method] in methods.withIndex()) {
                 val operation = fixed[method]?.let { item.getValue(it) } ?: additional.getValue(method.name)
                 val code = 250 + i * paths.size + j
                 val expected = Json.parseToJsonElement("""{"$code":{"description":""}}""")

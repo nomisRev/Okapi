@@ -26,7 +26,7 @@ class FormsTest {
 
     @Test
     fun `a streaming client can send the file first to a bounded server`() = runTest {
-        val client = HttpClient(routes(bounded.server { (id, preview, submission) ->
+        val client = HttpClient(routes(bounded.server { [id, preview, submission] ->
             assertEquals(42, id)
             assertTrue(preview)
             assertEquals(Submission("Title", 2, listOf(file, file)), submission)
@@ -38,7 +38,7 @@ class FormsTest {
 
     @Test
     fun `a bounded client omits the nullable value and a typed server gets no callback for it`() = runTest {
-        val client = HttpClient(routes(Forms.uploadFiles.server { (id, preview, parts) ->
+        val client = HttpClient(routes(Forms.uploadFiles.server { [id, preview, parts] ->
             parts.fold("$id/$preview") { result, part ->
                 when (part) {
                     is UploadPart.Title -> "$result/${part.value}"
