@@ -364,10 +364,14 @@ class OAuthClient private constructor(
     /**
      * New tokens for [refreshToken] (RFC 6749, 6). When the answer has a refresh token, it takes the place of [refreshToken], which may no longer work;
      * when it has none, [refreshToken] stays. [scopes] asks for fewer than the first token had, and empty for the same.
+     *
+     * An issuer may add a new ID token (OpenID Connect Core, 12.2). One that does not hold, or that cannot be checked now, does not
+     * fail the refresh: the issuer has spent [refreshToken] by then, and the tokens that it answered would be lost. They are given
+     * without the ID token, and [refused] is told why, once. It is not called when the issuer sent no ID token, which is usual.
      */
     context(_: Raise<OAuthProblem>)
-    suspend fun refresh(refreshToken: String, scopes: Set<String> = emptySet()): Tokens =
-        token(ClientForm(TokenRequest.REFRESH_TOKEN, refreshToken = refreshToken, scopes = scopes))
+    suspend fun refresh(refreshToken: String, scopes: Set<String> = emptySet(), refused: (OAuthProblem) -> Unit = {}): Tokens =
+        token(ClientForm(TokenRequest.REFRESH_TOKEN, refreshToken = refreshToken, scopes = scopes), refused = refused)
 
     /**
      * Tells the issuer that [token], an access token or a refresh token of this client, is of no use any more (RFC 7009, 2.1): at a
@@ -403,16 +407,18 @@ class OAuthClient private constructor(
      *
      * It ends with the [OAuthError] of the issuer when the user refuses, `access_denied`, or took too long, `expired_token`; and with
      * `expired_token` of its own when [DeviceAuthorization.expiresIn] is over. Cancel the coroutine to stop waiting.
+     *
+     * An ID token that does not hold is left out of the tokens, and [refused] is told why, as for [refresh]: the device code is spent.
      */
     context(raise: Raise<OAuthProblem>)
-    suspend fun deviceTokens(device: DeviceAuthorization): Tokens {
+    suspend fun deviceTokens(device: DeviceAuthorization, refused: (OAuthProblem) -> Unit = {}): Tokens {
         var interval = device.interval.coerceAtLeast(1)
         var waited = 0L
         while (true) {
             if (waited + interval > device.expiresIn) raise.raise(OAuthError(EXPIRED_TOKEN, "The user did not log in within ${device.expiresIn} seconds."))
             delay(interval.seconds)
             waited += interval
-            val pending = recover({ return token(ClientForm(DEVICE_CODE, deviceCode = device.deviceCode)) }) { it }
+            val pending = recover({ return token(ClientForm(DEVICE_CODE, deviceCode = device.deviceCode), refused = refused) }) { it }
             when ((pending as? OAuthError)?.error) {
                 "authorization_pending" -> Unit
                 "slow_down" -> interval += 5
@@ -445,7 +451,7 @@ class OAuthClient private constructor(
     }
 
     context(raise: Raise<OAuthProblem>)
-    private suspend fun token(form: ClientForm, nonce: String? = null, maxAge: Long? = null): Tokens {
+    private suspend fun token(form: ClientForm, nonce: String? = null, maxAge: Long? = null, refused: (OAuthProblem) -> Unit = {}): Tokens {
         val endpoints = endpoints()
         val send = endpoints.send
         val answer = asked("token endpoint", "the JSON of a token (RFC 6749, 5.1)") { send(authenticated(form, endpoints)) }
@@ -465,10 +471,16 @@ class OAuthClient private constructor(
             }
             tokens.idToken == null -> tokens
             // An ID token is checked before it is given, and one that cannot be checked is not given.
-            endpoints.verifier == null -> tokens.copy(idToken = null)
+            endpoints.verifier == null -> {
+                refused(BadResponse(endpoints.noKeys ?: "This client knows no keys of its issuer."))
+                tokens.copy(idToken = null)
+            }
             // The issuer has spent the refresh token or the device code by now: the tokens that it answered are given, or they are lost
             // (RFC 6749, 6). Only the ID token that does not hold, or whose keys cannot be read now, is left out.
-            else -> recover<OAuthProblem, Tokens>({ tokens.also { answered(tokens, null, null) } }) { tokens.copy(idToken = null) }
+            else -> recover<OAuthProblem, Tokens>({ tokens.also { answered(tokens, null, null) } }) { problem ->
+                refused(problem)
+                tokens.copy(idToken = null)
+            }
         }
     }
 

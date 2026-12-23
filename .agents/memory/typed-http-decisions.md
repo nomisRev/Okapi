@@ -135,3 +135,5 @@ The code shows each of these, and this note keeps who decided and why. All are f
   The parameters of an OpenID login are typed, all of Core 3.1.2.1 and not only the one that is checked: I offered `maxAge` alone, and
   he asked "why only maxAge and not something more exhaustive like ASP.NET?", then "Yes, I think doing it like this is better." Before he
   decides on a choice he wants, for each one, what the RFC says, what other frameworks do, and what I recommend.
+  A refresh whose new ID token is refused gives the tokens without it and tells a lambda, `refresh(token) { problem -> }`: "Let's do A",
+  over a raised problem that carries the tokens. The safe outcome is the one of a caller who does nothing.

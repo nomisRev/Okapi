@@ -215,6 +215,16 @@ class OpenIdClientTest {
         val kept = attempt { oauth.refresh("r") }.getOrNull()!!
         assertEquals("at", kept.accessToken)
         assertEquals(null, kept.idToken)
+        // And the caller is told why, once; not when the ID token holds, and not when the provider sent none.
+        val told = mutableListOf<OAuthProblem>()
+        assertEquals(null, attempt { oauth.refresh("r") { told += it } }.getOrNull()!!.idToken)
+        assertEquals(listOf<OAuthProblem>(BadIdToken("Its signature is not of a key of the issuer.")), told)
+        provider.sign(nonce = null)
+        assertEquals(provider.idToken, attempt { oauth.refresh("r") { told += it } }.getOrNull()!!.idToken)
+        provider.idToken = null
+        assertEquals(null, attempt { oauth.refresh("r") { told += it } }.getOrNull()!!.idToken)
+        assertEquals(1, told.size)
+        provider.sign(nonce = null, key = SigningKey.generate(Algorithm.ES256, "k1"))
         // At a login it is refused.
         assertEquals(Either.Left(BadIdToken("Its signature is not of a key of the issuer.")), attempt { oauth.exchange(login, Callback(code = "c", state = login.state)) })
     }
