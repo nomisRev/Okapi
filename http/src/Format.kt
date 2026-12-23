@@ -167,6 +167,16 @@ class Body<A> internal constructor(
             Wire(wire.mediaType, { wire.encode(rules.check(from(it))) }, { said, bytes -> to(rules.check(wire.decode(said, bytes))) }, wire.reads, wire.schema)
         }, limit, valueConstraints, payloadSize = payloadSize, description = description)
 
+    /**
+     * This body, or [other] in a media type of its own: `text(MediaType("application/jwt")).transform(…) or json<Claims>().transform(…)`.
+     * A message says which one it is in with `Content-Type`, and this one is written unless the other side asks for the other.
+     * The rules of each stay with it, and the [limit] and the description are the ones of this body.
+     */
+    infix fun or(other: Body<A>): Body<A> {
+        val mine = transform({ it }, { it })
+        return Body(mine.wires + other.transform({ it }, { it }).wires, limit, valueConstraints, payloadSize = payloadSize, description = description)
+    }
+
     companion object {
         /** What a server reads of a body that does not say its [limit]: one mebibyte. */
         const val DEFAULT_LIMIT: Long = 1L shl 20

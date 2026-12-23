@@ -6,6 +6,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.SHA256
+import dev.whyoleg.cryptography.algorithms.SHA384
+import dev.whyoleg.cryptography.algorithms.SHA512
 import dev.whyoleg.cryptography.random.CryptographyRandom
 import http.BasicCredentials
 import http.GeneratedApi
@@ -89,6 +91,24 @@ sealed interface ClientAuthentication {
 
         override fun toString(): String = "PrivateKeyJwt(id=$id, key=$key)"
     }
+
+    /**
+     * `client_secret_jwt`: the secret is shared with the issuer, and is never sent. The client signs a token of a minute with it,
+     * as [PrivateKeyJwt] does with a key (RFC 7523, 2.2 and 3; OpenID Connect Core, 9). [algorithm] is `HS256`, `HS384` or `HS512`,
+     * and the secret is at least as long as its hash (RFC 7518, 3.2): 32 bytes for `HS256`.
+     */
+    class SecretJwt(
+        override val id: String,
+        secret: String,
+        algorithm: Algorithm = Algorithm.HS256,
+        internal val audience: String? = null,
+        internal val lifetime: Duration = 1.minutes,
+        internal val clock: Clock = Clock.System,
+    ) : ClientAuthentication {
+        internal val key: SigningKey = SigningKey.secret(algorithm, secret.encodeToByteArray())
+
+        override fun toString(): String = "SecretJwt(id=$id)"
+    }
 }
 
 /**
@@ -113,6 +133,8 @@ data class Authorization(
     val issuer: String? = null,
     /** What the ID token of this login says back, when the login asked for `openid` (OpenID Connect Core, 3.1.2.1). */
     val nonce: String? = null,
+    /** The `max_age` that the login asked for, in seconds: the ID token then says when the user logged in at the issuer, and not longer ago (3.1.2.1). */
+    val maxAge: Long? = null,
 ) {
     // The url has the state in it.
     override fun toString(): String = "Authorization(redirectUri=$redirectUri)"
@@ -285,6 +307,8 @@ class OAuthClient private constructor(
         require(twice.isEmpty()) { "The parameters $twice are written by the login itself." }
         // A scope is a word without a space (RFC 6749, 3.3).
         require(scopes.all { scope -> scope.isNotEmpty() && scope.all { it in '!'..'~' && it != '"' && it != '\\' } }) { "A scope is a word without a space (RFC 6749, 3.3): $scopes." }
+        val maxAge = parameters["max_age"]?.let { requireNotNull(it.toLongOrNull()?.takeIf { age -> age >= 0 }) { "max_age is a number of seconds, and this is `$it`." } }
+        require(maxAge == null || openId) { "max_age is of a login with `openid`: the ID token says when the user logged in." }
         val state = random()
         val verifier = random()
         val nonce = if (openId) random() else null
@@ -300,7 +324,7 @@ class OAuthClient private constructor(
         if (nonce != null) query += "nonce" to nonce
         // `target` writes `/?a=b`, escaped. A query that the endpoint has already is kept (RFC 6749, 3.1).
         val written = Request(Method.GET, emptyList(), query + parameters).target().substring(2)
-        return Authorization(authorizationUrl + (if ('?' in authorizationUrl) '&' else '?') + written, state, verifier, redirectUri, client.id, issuer, nonce)
+        return Authorization(authorizationUrl + (if ('?' in authorizationUrl) '&' else '?') + written, state, verifier, redirectUri, client.id, issuer, nonce, maxAge)
     }
 
     /**
@@ -323,6 +347,7 @@ class OAuthClient private constructor(
         return token(
             ClientForm(TokenRequest.AUTHORIZATION_CODE, code = code, redirectUri = authorization.redirectUri, codeVerifier = authorization.codeVerifier),
             authorization.nonce,
+            authorization.maxAge,
         )
     }
 
@@ -391,7 +416,10 @@ class OAuthClient private constructor(
         is ClientAuthentication.Basic -> form
         is ClientAuthentication.Post -> form.copy(clientId = client.id, clientSecret = client.secret)
         is ClientAuthentication.Public -> form.copy(clientId = client.id)
-        is ClientAuthentication.PrivateKeyJwt -> form.copy(clientId = client.id, clientAssertionType = JWT_BEARER, clientAssertion = assertion(client, endpoints.audience!!))
+        is ClientAuthentication.PrivateKeyJwt ->
+            form.copy(clientId = client.id, clientAssertionType = JWT_BEARER, clientAssertion = assertion(client.id, client.key, client.lifetime, client.clock, endpoints.audience!!))
+        is ClientAuthentication.SecretJwt ->
+            form.copy(clientId = client.id, clientAssertionType = JWT_BEARER, clientAssertion = assertion(client.id, client.key, client.lifetime, client.clock, endpoints.audience!!))
     }
 
     // What is not the answer of the standard is a `BadResponse`, with nothing of the body in it: the body has the tokens.
@@ -407,7 +435,7 @@ class OAuthClient private constructor(
     }
 
     context(raise: Raise<OAuthProblem>)
-    private suspend fun token(form: ClientForm, nonce: String? = null): Tokens {
+    private suspend fun token(form: ClientForm, nonce: String? = null, maxAge: Long? = null): Tokens {
         val endpoints = endpoints()
         val send = endpoints.send
         val answer = asked("token endpoint", "the JSON of a token (RFC 6749, 5.1)") { send(authenticated(form, endpoints)) }
@@ -423,14 +451,29 @@ class OAuthClient private constructor(
             nonce != null -> {
                 if (tokens.idToken == null) raise.raise(BadResponse("The answer of the token endpoint has no id_token (OpenID Connect Core, 3.1.3.3)."))
                 if (endpoints.verifier == null) raise.raise(BadResponse("This client knows no keys of its issuer, and the login has a nonce to check."))
-                tokens.also { idTokenClaims(tokens.idToken, nonce) }
+                tokens.also { answered(tokens, nonce, maxAge) }
             }
             tokens.idToken == null -> tokens
             // An ID token is checked before it is given, and one that cannot be checked is not given.
             endpoints.verifier == null -> tokens.copy(idToken = null)
             // The issuer has spent the refresh token or the device code by now: the tokens that it answered are given, or they are lost
             // (RFC 6749, 6). Only the ID token that does not hold, or whose keys cannot be read now, is left out.
-            else -> recover<OAuthProblem, Tokens>({ tokens.also { idTokenClaims(tokens.idToken, null) } }) { tokens.copy(idToken = null) }
+            else -> recover<OAuthProblem, Tokens>({ tokens.also { answered(tokens, null, null) } }) { tokens.copy(idToken = null) }
+        }
+    }
+
+    // The ID token of an answer of the token endpoint: [idTokenClaims], and what ties it to the answer and to the login.
+    context(raise: Raise<OAuthProblem>)
+    private suspend fun answered(tokens: Tokens, nonce: String?, maxAge: Long?) {
+        val idToken = tokens.idToken!!
+        val payload = idTokenClaims(idToken, nonce)
+        // The hash is not required of the code flow, and compared when it is there (OpenID Connect Core, 3.1.3.8).
+        val hash = (payload["at_hash"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (hash != null && hash != accessTokenHash(idToken, tokens.accessToken)) raise.raise(BadIdToken("Its at_hash is not of the access token that came with it."))
+        // A login that asked for `max_age` is told when the user logged in, and that is not longer ago (3.1.2.1 and 3.1.3.7, 13).
+        if (maxAge != null) {
+            val at = (payload["auth_time"] as? JsonPrimitive)?.content?.toLongOrNull() ?: raise.raise(BadIdToken("It does not say when the user logged in, and the login asked with max_age."))
+            if (idTokens.clock.now().epochSeconds - at > maxAge + idTokens.leeway.inWholeSeconds) raise.raise(BadIdToken("The user logged in longer ago than the login asked with max_age."))
         }
     }
 
@@ -438,10 +481,13 @@ class OAuthClient private constructor(
      * What [token] says, when the issuer signed it for this client and it has not expired: an ID token, a logout token.
      * A key of the issuer's `jwks_uri` signed it, its `iss` is [issuer], this client is in its `aud`, and it has an `exp` that is
      * not over. It is a [BadIdToken] otherwise, and keys that cannot be read are a [BadResponse]: they say nothing of the token.
+     *
+     * [expires] is false for what the issuer signs as the answer to a request, which need not say when it expires: a signed
+     * UserInfo (OpenID Connect Core, 5.3.2). One that does say is still held to it.
      */
     context(raise: Raise<OAuthProblem>)
-    suspend fun signedClaims(token: String): JsonObject {
-        val verifier = endpoints().verifier ?: raise.raise(BadResponse("This client knows no keys of its issuer."))
+    suspend fun signedClaims(token: String, expires: Boolean = true): JsonObject {
+        val verifier = endpoints().verifiers?.let { if (expires) it.expiring else it.lasting } ?: raise.raise(BadResponse("This client knows no keys of its issuer."))
         return recover({ verifier.verify(token) }) { problem ->
             when (problem) {
                 is JwtProblem.KeysUnavailable -> raise.raise(BadResponse("The keys of the issuer cannot be read: ${problem.reason}"))
@@ -455,7 +501,8 @@ class OAuthClient private constructor(
      * issued, an `azp` that it has is this client, and its `nonce` is [nonce], the one of the login that it answers.
      * An ID token that came with a refresh has no nonce to compare (12.2), and is read with `nonce = null`.
      *
-     * `at_hash` is not compared: with the code flow the access token came in the same answer, from the token endpoint over TLS (3.1.3.8).
+     * An ID token of the token endpoint is held to more by [exchange]: its `at_hash`, when it has one, is of the access token of the
+     * same answer (3.1.3.8), and after a login with `max_age` its `auth_time` is not longer ago (3.1.3.7, 13).
      */
     context(raise: Raise<OAuthProblem>)
     suspend fun idTokenClaims(idToken: String, nonce: String?): JsonObject {
@@ -476,13 +523,15 @@ class OAuthClient private constructor(
     override fun toString(): String = "OAuthClient($client)"
 }
 
-// The `typ` of a token whose signature was checked, without `application/` and in small letters (RFC 7515, 4.1.9).
-private fun type(token: String): String? = try {
-    (Json.parseToJsonElement(base64Url.decode(token.substringBefore('.')).decodeToString()) as? JsonObject)
-        ?.let { it["typ"] as? JsonPrimitive }?.content?.lowercase()?.removePrefix("application/")
+// The header of a token whose signature was checked.
+private fun header(token: String): JsonObject? = try {
+    Json.parseToJsonElement(base64Url.decode(token.substringBefore('.')).decodeToString()) as? JsonObject
 } catch (_: IllegalArgumentException) {
     null
 }
+
+// Its `typ`, without `application/` and in small letters (RFC 7515, 4.1.9).
+private fun type(token: String): String? = (header(token)?.get("typ") as? JsonPrimitive)?.content?.lowercase()?.removePrefix("application/")
 
 /** Where a client sends, and what its issuer does. */
 private class Endpoints(
@@ -495,17 +544,25 @@ private class Endpoints(
     val revoke: (suspend Raise<OAuthError>.(ClientForm) -> Unit)? = null,
     val device: (suspend Raise<OAuthError>.(ClientForm) -> DeviceAnswer)? = null,
     /** Reads what the issuer signed for this client, when its keys are known. */
-    val verifier: JwtVerifier<JsonObject>? = null,
+    val verifiers: Verifiers? = null,
     /** Why there is no [verifier], when the metadata of the issuer is why. */
     val noKeys: String? = null,
-)
+) {
+    val verifier: JwtVerifier<JsonObject>? get() = verifiers?.expiring
+}
+
+/** Two readers over the same keys: of a token that says when it expires, and of an answer that need not (a signed UserInfo). */
+private class Verifiers(val expiring: JwtVerifier<JsonObject>, val lasting: JwtVerifier<JsonObject>)
 
 // The keys are read by the first token that needs them, and kept as `Jwks` keeps them.
-private fun verifier(http: HttpClient, client: ClientAuthentication, issuer: String, jwksUrl: String, checks: IdTokenChecks, plainHttp: PlainHttpHosts): JwtVerifier<JsonObject> =
-    Jwt.verifier(
-        JsonObject.serializer(), Jwks(http.at(jwksUrl, plainHttp), path = "", clock = checks.clock),
-        issuers = setOf(issuer), audiences = setOf(client.id), algorithms = checks.algorithms, leeway = checks.leeway, clock = checks.clock,
+private fun verifier(http: HttpClient, client: ClientAuthentication, issuer: String, jwksUrl: String, checks: IdTokenChecks, plainHttp: PlainHttpHosts): Verifiers {
+    val keys = Jwks(http.at(jwksUrl, plainHttp), path = "", clock = checks.clock)
+    fun reader(expiry: Boolean) = Jwt.verifier(
+        JsonObject.serializer(), keys,
+        issuers = setOf(issuer), audiences = setOf(client.id), algorithms = checks.algorithms, leeway = checks.leeway, requireExpiry = expiry, clock = checks.clock,
     )
+    return Verifiers(reader(true), reader(false))
+}
 
 // Why a token is refused, without what the token says: its issuer, its audience and its key id are its own words.
 private fun said(problem: JwtProblem): String = when (problem) {
@@ -534,23 +591,44 @@ private fun <A> sender(
     return http.at(url).let { endpoint(it.path).client(it.http) { basic } }
 }
 
-private fun audience(client: ClientAuthentication, tokenUrl: String): String? = (client as? ClientAuthentication.PrivateKeyJwt)?.let {
-    it.audience ?: tokenUrl.takeIf { url -> "://" in url }
-        ?: throw IllegalArgumentException("A private_key_jwt is for the issuer by its name: say the token endpoint as a whole URL, or the audience.")
+private fun audience(client: ClientAuthentication, tokenUrl: String): String? = when (client) {
+    is ClientAuthentication.PrivateKeyJwt -> client.audience to true
+    is ClientAuthentication.SecretJwt -> client.audience to true
+    else -> null to false
+}.let { [said, signs] ->
+    if (!signs) null
+    else said ?: tokenUrl.takeIf { url -> "://" in url }
+        ?: throw IllegalArgumentException("A token that a client signs is for the issuer by its name: say the token endpoint as a whole URL, or the audience.")
 }
 
 /** The token that a client authenticates with (RFC 7523, 3): of itself, about itself, for the issuer, for a short time and for one use. */
-private suspend fun assertion(client: ClientAuthentication.PrivateKeyJwt, audience: String): String {
-    val now = client.clock.now().epochSeconds
+private suspend fun assertion(id: String, key: SigningKey, lifetime: Duration, clock: Clock, audience: String): String {
+    val now = clock.now().epochSeconds
     val claims = buildJsonObject {
-        put("iss", client.id)
-        put("sub", client.id)
+        put("iss", id)
+        put("sub", id)
         put("aud", audience)
         put("jti", random())
         put("iat", now)
-        put("exp", now + client.lifetime.inWholeSeconds)
+        put("exp", now + lifetime.inWholeSeconds)
     }
-    return Jwt.sign(JsonObject.serializer(), claims, client.key)
+    return Jwt.sign(JsonObject.serializer(), claims, key)
+}
+
+/**
+ * `at_hash` of an ID token is the left half of the hash of the access token that came with it, with the hash of the algorithm that
+ * signed the ID token (OpenID Connect Core, 3.1.3.6): an access token of another answer does not pass with it.
+ */
+private suspend fun accessTokenHash(idToken: String, accessToken: String): String? {
+    val hash = when (header(idToken)?.get("alg").let { (it as? JsonPrimitive)?.content }) {
+        "HS256", "RS256", "PS256", "ES256" -> SHA256
+        "HS384", "RS384", "PS384", "ES384" -> SHA384
+        // Ed25519 signs over SHA-512.
+        "HS512", "RS512", "PS512", "ES512", "EdDSA", "Ed25519" -> SHA512
+        else -> return null
+    }
+    val digest = CryptographyProvider.Default.get(hash).hasher().hash(accessToken.encodeToByteArray())
+    return base64Url.encode(digest.copyOf(digest.size / 2))
 }
 
 private const val JWT_BEARER = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
@@ -598,6 +676,7 @@ private fun read(http: HttpClient, client: ClientAuthentication, metadata: Issue
         is ClientAuthentication.Post -> "client_secret_post"
         is ClientAuthentication.Public -> null
         is ClientAuthentication.PrivateKeyJwt -> "private_key_jwt"
+        is ClientAuthentication.SecretJwt -> "client_secret_jwt"
     }
     if (method != null && method !in metadata.clientAuthentications) {
         raise.raise(BadResponse("${metadata.issuer} takes ${metadata.clientAuthentications} of a client, and not $method."))

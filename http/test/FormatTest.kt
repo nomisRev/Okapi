@@ -43,6 +43,15 @@ class FormatTest {
     }
 
     @Test
+    fun `two bodies of one type are a body in either media type`() {
+        val body = text(MediaType("application/jwt")).transform({ it to true }, { it.first }) or text().transform({ it to false }, { it.first })
+        assertEquals([MediaType("application/jwt"), MediaType("text/plain; charset=utf-8")], body.mediaTypes)
+        assertEquals("a.b.c" to true, body.read(message("a.b.c", "application/jwt")))
+        assertEquals("a.b.c" to false, body.read(message("a.b.c", "text/plain")))
+        assertEquals(Status.UnsupportedMediaType, assertFailsWith<Rejected> { body.read(message("{}", "application/json")) }.problems.single().status)
+    }
+
+    @Test
     fun `a response is written in the format that the request asks for`() = runTest {
         val body = either<Point>()
         fun written(vararg accept: String): String = body.sent(Point(1), accept.toList()).arrives().headers.single()

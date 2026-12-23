@@ -70,6 +70,23 @@ class GrantsTest {
     }
 
     @Test
+    fun `a client signs a token with its secret and does not send the secret`() = runTest {
+        val secret = "a-secret-of-thirty-two-bytes-long!"
+        val issuer = Asked { json(token) }
+        val client = OAuthClient(issuer.http, ClientAuthentication.SecretJwt("app", secret), tokenUrl = "https://id.example.com/token")
+        assertEquals(Either.Right(Tokens("a", "Bearer")), attempt { client.clientCredentials() })
+        val form = issuer.forms[0]
+        assertEquals(setOf("grant_type", "client_id", "client_assertion_type", "client_assertion"), form.keys)
+        assertEquals(listOf<String?>(null), issuer.authorizations)
+        val verifier = Jwt.verifier<JsonObject>(KeySource(io.github.nomisrev.jwt.Key.secret(Algorithm.HS256, secret.encodeToByteArray())), issuers = setOf("app"), audiences = setOf("https://id.example.com/token"))
+        val claims = either<JwtProblem, JsonObject> { verifier.verify(form.getValue("client_assertion")) }.getOrNull()!!
+        assertEquals("app", claims.getValue("sub").jsonPrimitive.content)
+        assertEquals(false, secret in client.toString() + ClientAuthentication.SecretJwt("app", secret))
+        // A secret that is shorter than the hash signs nothing (RFC 7518, 3.2).
+        assertEquals(true, runCatching { ClientAuthentication.SecretJwt("app", "short") }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
     fun `a client with a key says whom its token is for or the token endpoint does`() = runTest {
         val key = SigningKey.generate(Algorithm.ES256, "k1")
         val issuer = Asked { json(token) }

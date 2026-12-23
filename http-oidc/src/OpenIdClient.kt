@@ -11,6 +11,7 @@ import http.Method
 import http.Method.GET
 import http.Method.POST
 import http.Pair
+import http.MediaType
 import http.Parts
 import http.QueryParameters
 import http.Rejected
@@ -18,6 +19,7 @@ import http.Request
 import http.Route
 import http.Status
 import http.UnexpectedStatus
+import http.bytes
 import http.case
 import http.client
 import http.form
@@ -45,6 +47,8 @@ import http.setCookies
 import http.target
 import http.text
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.io.bytestring.ByteString
+import kotlinx.io.bytestring.decodeToString
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -184,20 +188,38 @@ class OpenIdClient<C>(
      * [accessToken] has, for a provider that puts few of them in the ID token. [subject] is the user of the ID token, and an answer
      * about another user is refused (5.3.4): it is of another login.
      *
-     * A token that the provider no longer takes is the [OAuthError] `invalid_token` (RFC 6750, 3.1). An answer that is signed,
-     * `application/jwt`, is not read, and is a [BadResponse].
+     * A token that the provider no longer takes is the [OAuthError] `invalid_token` (RFC 6750, 3.1). An answer that the provider
+     * signs, `application/jwt`, is checked as its ID token is: its keys, its `iss`, and this client in its `aud` (5.3.2 and 5.3.4).
+     * One that is encrypted is not read.
      */
     context(raise: Raise<OAuthProblem>)
     suspend fun userInfo(accessToken: String, subject: String): C {
         val url = provider().userinfoEndpoint ?: raise.raise(BadResponse("$issuer has no userinfo_endpoint."))
-        val ask: suspend Raise<Unit>.(String) -> JsonObject =
-            Endpoint(GET, "", ok(json<JsonObject>().limit(USERINFO_LIMIT)), case(Status.Unauthorized)) { Header.string("Authorization") }.client(raise.endpoint("userinfo_endpoint", url))
-        val answer = try {
-            recover<Unit, JsonObject>({ ask("Bearer $accessToken") }) { raise.raise(OAuthError("invalid_token")) }
+        // The claims as JSON, or as a token that the provider signed (5.3.2): the type of the answer says which.
+        val claims = bytes(MediaType.Application.Json).transform({ it to false }, { it.first }) or
+            bytes(MediaType("application/jwt")).transform({ it to true }, { it.first })
+        val ask: suspend Raise<Unit>.(String) -> Pair<ByteString, Boolean> =
+            Endpoint(GET, "", ok(claims.limit(USERINFO_LIMIT)), case(Status.Unauthorized)) { Header.string("Authorization") }
+                .client(raise.endpoint("userinfo_endpoint", url))
+        val notClaims = BadResponse("The answer of the UserInfo endpoint is not the JSON of claims (OpenID Connect Core, 5.3.2).")
+        val [body, signed] = try {
+            recover<Unit, Pair<ByteString, Boolean>>({ ask("Bearer $accessToken") }) { raise.raise(OAuthError("invalid_token")) }
         } catch (e: UnexpectedStatus) {
             raise.raise(BadResponse("The UserInfo endpoint answered ${e.status.code}."))
         } catch (_: Rejected) {
-            raise.raise(BadResponse("The answer of the UserInfo endpoint is not the JSON of claims (OpenID Connect Core, 5.3.2)."))
+            raise.raise(notClaims)
+        }
+        val answer = if (signed) {
+            // What is wrong with it is of the answer of the provider, and not of a login.
+            recover<OAuthProblem, JsonObject>({ oauth.signedClaims(body.decodeToString().trim(), expires = false) }) { problem ->
+                raise.raise(if (problem is BadIdToken) BadResponse("The signed answer of the UserInfo endpoint is refused: ${problem.reason}") else problem)
+            }
+        } else {
+            try {
+                Json.parseToJsonElement(body.decodeToString()) as? JsonObject ?: raise.raise(notClaims)
+            } catch (_: SerializationException) {
+                raise.raise(notClaims)
+            }
         }
         if (answer.string("sub") != subject) raise.raise(BadResponse("The UserInfo endpoint answered about another user (OpenID Connect Core, 5.3.4)."))
         return decoded(answer, BadResponse("The claims of the UserInfo endpoint are not the ones of the class that reads them."))

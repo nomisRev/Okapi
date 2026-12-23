@@ -231,6 +231,31 @@ class OpenIdClientTest {
     }
 
     @Test
+    fun `the hash of the access token and the time of the login are compared when they are there`() = runTest {
+        val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
+        val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
+        val login = openId.started()
+        // base64url of the left half of SHA-256 of `at`, the access token of the provider.
+        val hash = "sda5G2fCr6XjIpiNlGJjjQ"
+        provider.sign(login) { put("at_hash", hash) }
+        assertEquals(true, openId.ended(login).isRight())
+        provider.sign(login) { put("at_hash", "of-another-access-token") }
+        assertEquals(Either.Left(BadIdToken("Its at_hash is not of the access token that came with it.")), openId.ended(login).map { })
+
+        // A login that asks with `max_age` is told when the user logged in, and that is not longer ago.
+        val recent = attempt { openId.authorization("https://app.example.com/callback", emptySet(), ["max_age" to "300"]) }.getOrNull()!!
+        assertEquals(300L, recent.maxAge)
+        val now = Clock.System.now().epochSeconds
+        provider.sign(recent) { put("auth_time", now - 60) }
+        assertEquals(true, openId.ended(recent).isRight())
+        provider.sign(recent) { put("auth_time", now - 3600) }
+        assertEquals(Either.Left(BadIdToken("The user logged in longer ago than the login asked with max_age.")), openId.ended(recent).map { })
+        provider.sign(recent)
+        assertEquals(Either.Left(BadIdToken("It does not say when the user logged in, and the login asked with max_age.")), openId.ended(recent).map { })
+        assertEquals(true, runCatching { attempt { openId.authorization("https://app.example.com/callback", emptySet(), ["max_age" to "soon"]) } }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
     fun `keys that cannot be used refuse a login with openid and nothing else`() = runTest {
         val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"), """{"issuer":"$ISSUER","authorization_endpoint":"$ISSUER/authorize","token_endpoint":"$ISSUER/token","jwks_uri":"/keys"}""")
         val oauth = http.oauth.OAuthClient(provider.http, ISSUER, client)
@@ -258,7 +283,23 @@ class OpenIdClientTest {
         provider.userInfo = Response(Status.Unauthorized)
         assertEquals(Either.Left(http.oauth.OAuthError("invalid_token")), attempt { openId.userInfo(signedIn) })
         provider.userInfo = Response(Status.Ok, ["Content-Type" to "application/jwt"], Content("a.b.c"))
+        assertEquals(Either.Left(BadResponse("The signed answer of the UserInfo endpoint is refused: It is not a JWT.")), attempt { openId.userInfo(signedIn) })
+        provider.userInfo = Response(Status.Ok, ["Content-Type" to "text/html"], Content("<html>"))
         assertIs<BadResponse>(attempt { openId.userInfo(signedIn) }.leftOrNull())
+
+        // An answer that the provider signs is checked with its keys, and need not say when it expires (OpenID Connect Core, 5.3.2).
+        suspend fun signed(key: SigningKey = provider.key, change: JsonObjectBuilder.() -> Unit = {}) {
+            val token = Jwt.sign(JsonObject.serializer(), buildJsonObject { put("iss", ISSUER); put("aud", "app"); put("sub", "user-1"); put("name", "Ada"); change() }, key)
+            provider.userInfo = Response(Status.Ok, ["Content-Type" to "application/jwt; charset=utf-8"], Content(token))
+        }
+        signed()
+        assertEquals(Either.Right(StandardClaims("user-1", name = "Ada")), attempt { openId.userInfo(signedIn) })
+        signed(SigningKey.generate(Algorithm.ES256, "k1"))
+        assertEquals(Either.Left(BadResponse("The signed answer of the UserInfo endpoint is refused: Its signature is not of a key of the issuer.")), attempt { openId.userInfo(signedIn) })
+        signed { put("aud", "another-app") }
+        assertIs<BadResponse>(attempt { openId.userInfo(signedIn) }.leftOrNull())
+        signed { put("sub", "user-2") }
+        assertEquals(Either.Left(BadResponse("The UserInfo endpoint answered about another user (OpenID Connect Core, 5.3.4).")), attempt { openId.userInfo(signedIn) })
     }
 
     @Test
