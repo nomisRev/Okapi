@@ -71,19 +71,59 @@ private fun respelled(text: String, random: kotlin.random.Random): String = buil
     }
 }
 
+// Laws 1, 3 and 4 are functions, for the tests below and for Jazzer (`FuzzTarget`).
+
+/** Law 1: a request reads back from the target that it writes. */
+internal fun readsBack(path: List<String>, query: List<Pair<String, String>>) {
+    val request = Request(GET, path, QueryParameters.of(*query.toTypedArray()))
+    assertEquals(request, requestOrNull(GET, request.target()), request.target())
+}
+
+/** Law 3: an escape is written only for what is not unreserved, and reads back. */
+internal fun escapesBack(text: String) {
+    val written = StringBuilder().escaped(text).toString()
+    assertTrue(onlyUnreservedAndEscapes(written), written)
+    assertEquals(if (text.isEmpty()) emptyList() else listOf(text), requestOrNull(GET, "/$written")?.path, written)
+}
+
+/** `*( unreserved / "%" HEXDIG HEXDIG )` with capitals. Not a regex: Java's recurses for each character, and overflows the stack on a long text. */
+private fun onlyUnreservedAndEscapes(text: String): Boolean {
+    var index = 0
+    while (index < text.length) {
+        val char = text[index]
+        index += when {
+            char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' || char in "-._~" -> 1
+            char == '%' && index + 2 < text.length && text.substring(index + 1, index + 3).all { it in '0'..'9' || it in 'A'..'F' } -> 3
+            else -> return false
+        }
+    }
+    return true
+}
+
+private val offered = listOf(MediaType.parseOrNull("application/json")!!, MediaType.parseOrNull("text/plain")!!)
+
+/** Law 4: no reader throws for any text. A credential that cannot be read is a 400, raised as [Rejected], and nothing else. */
+internal fun neverThrows(text: String, more: List<String>) {
+    for (method in listOf(GET, Method.OPTIONS)) requestOrNull(method, text)
+    requestOrNull(GET, "/$text")
+    originOrNull(text)
+    for (scheme in Scheme.entries) originOrNull(scheme, text)?.authority
+    MediaType.parseOrNull(text)
+    members(text)
+    preferred(listOf(text) + more, offered)
+    val message = Incoming(emptyMap(), [], ["Authorization" to text], Content.Empty)
+    for (security in listOf(Security.bearer(), Security.basic())) try {
+        security.read(message)
+    } catch (_: Rejected) {
+    }
+}
+
 class LawsTest {
     @Test
-    fun `a request reads back from the target that it writes`() = forAll(requests) { (path, query) ->
-        val request = Request(GET, path, QueryParameters.of(*query.toTypedArray()))
-        assertEquals(request, requestOrNull(GET, request.target()), request.target())
-    }
+    fun `a request reads back from the target that it writes`() = forAll(requests) { (path, query) -> readsBack(path, query) }
 
     @Test
-    fun `an escape is written only for what is not unreserved and reads back`() = forAll(Gen.string(piece)) { text ->
-        val written = StringBuilder().escaped(text).toString()
-        assertTrue(Regex("([A-Za-z0-9._~-]|%[0-9A-F]{2})*").matches(written), written)
-        assertEquals(if (text.isEmpty()) emptyList() else listOf(text), requestOrNull(GET, "/$written")?.path, written)
-    }
+    fun `an escape is written only for what is not unreserved and reads back`() = forAll(Gen.string(piece), law = ::escapesBack)
 
     @Test
     fun `an origin reads back from its text and from its authority`() = forAll(origins) { origin ->
@@ -94,21 +134,7 @@ class LawsTest {
     }
 
     @Test
-    fun `no reader throws for any text`() = forAll(Gen.pair(anything, Gen.list(anything, max = 3))) { (text, more) ->
-        for (method in listOf(GET, Method.OPTIONS)) requestOrNull(method, text)
-        requestOrNull(GET, "/$text")
-        originOrNull(text)
-        for (scheme in Scheme.entries) originOrNull(scheme, text)?.authority
-        MediaType.parseOrNull(text)
-        members(text)
-        preferred(listOf(text) + more, listOf(MediaType.parseOrNull("application/json")!!, MediaType.parseOrNull("text/plain")!!))
-        // A credential that cannot be read is a 400, raised as [Rejected], and nothing else.
-        val message = Incoming(emptyMap(), [], ["Authorization" to text], Content.Empty)
-        for (security in listOf(Security.bearer(), Security.basic())) try {
-            security.read(message)
-        } catch (_: Rejected) {
-        }
-    }
+    fun `no reader throws for any text`() = forAll(Gen.pair(anything, Gen.list(anything, max = 3))) { (text, more) -> neverThrows(text, more) }
 
     @Test
     fun `two spellings that RFC 3986 calls the same read as the same path and query`() = forAll(Gen.pair(segments, pairs)) { (path, query) ->

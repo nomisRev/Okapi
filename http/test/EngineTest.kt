@@ -108,7 +108,7 @@ class EngineTest {
         val texts = listOf(
             "api.example.com", "ftp://example.com", "https://", "https://example.com/v1", "https://example.com?q=1", "https://user@example.com",
             "https://exa mple.com", "https://example.com:0", "https://example.com:65536", "https://example.com:http",
-            "https://[::1", "https://[::1]8080", "https://::1", "https://[example.com]", "https://bücher.example", "https://a.example, b.example", "https://a%2", "https://a%zz.example", "https://a\"b.example",
+            "https://[::1", "https://[::1]8080", "https://::1", "https://[example.com]", "https://bücher.example", "https://a.example, b.example", "https://a%2", "https://a%zz.example", "https://a%g0.example", "https://a%0g.example", "https://a{b.example", "https://[::g]", "https://a\"b.example",
         )
         for (text in texts) {
             assertEquals(null, originOrNull(text), text)

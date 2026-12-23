@@ -68,7 +68,7 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 - [x] **Protection against cross-site requests** ([issue 39](issues/39-cross-origin-protection.md)). [`crossOriginProtection`](http/src/CrossOrigin.kt) refuses a form's `POST` of another site, with Go's rules (`Sec-Fetch-Site`, then `Origin` against `Host`).
 - [ ] **Origins said once, and paths as patterns** ([issue 40](issues/40-origins-and-path-patterns.md)): the two keep their own origins, as Spring and Ktor (decided); open: a subtree or a prefix with captures as a pattern.
 - [ ] **A test plan for the text of URLs, origins and headers** ([issue 41](issues/41-text-of-urls-test-plan.md)): oracles from WPT and the RFCs, laws on generated input, raw bytes through every engine, mutation testing.
-- [ ] **Properties, fuzzing and mutation testing of the text of URLs** ([issue 42](issues/42-properties-fuzzing-mutation.md)): a generator of our own, laws on every input, Jazzer and PIT by hand on the JVM.
+- [x] **Properties, fuzzing and mutation testing of the text of URLs** ([issue 42](issues/42-properties-fuzzing-mutation.md)): a generator of our own, laws on every input, Jazzer and PIT by hand on the JVM.
 - [ ] **Compression as a middleware** (`Content-Encoding`).
 - [ ] **XML as a format.** 33 APIs (1.3%) have an operation that takes only XML, and 6,721 operations (8.2% of those with a response body) can answer in it.
 - [ ] **Cookies.** No operation in the corpus has a cookie parameter, and 4 APIs take an API key from a cookie. They belong with sessions for browsers.

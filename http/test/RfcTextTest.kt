@@ -46,6 +46,16 @@ class RfcTextTest {
         assertEquals(null, read("/%"))
         assertEquals(null, read("/%4"))
         assertEquals(null, read("/%4g"))
+        // Found by PIT: the characters after `9`, `f` and `F`. `%c2%:0` would be U+00A0, and `%G0` a NUL.
+        assertEquals(null, read("/%c2%:0"))
+        assertEquals(null, read("/a%G0"))
+        assertEquals(null, read("/a%g0"))
+        // A target is ASCII (RFC 9112, 3.2). What is not, an engine that let it through, stands for its own UTF-8.
+        assertEquals(listOf("é\u0080", "😀"), read("/é\u0080/😀")?.first)
+        assertEquals(listOf("Aé\u0080", "A😀b"), read("/%41é\u0080/%41😀b")?.first)
+        // A lone surrogate is U+FFFD, as it is written (LawsTest), on every platform.
+        assertEquals(listOf("a\uFFFD", "\uFFFDb"), read("/a\uD800/\uDC00b")?.first)
+        assertEquals(listOf("A\uFFFD", "A\uFFFDb", "A\uFFFD"), read("/%41\uD800/%41\uDC00b/%41\uDBFF")?.first)
     }
 
     @Test

@@ -122,7 +122,8 @@ private fun hex(char: Char): Int = when (char) {
 
 /** `null` for an escape that is not one, and for bytes that are not UTF-8. */
 private fun unescaped(text: String, plusIsSpace: Boolean): String? {
-    if ('%' !in text && !(plusIsSpace && '+' in text)) return text
+    // A lone surrogate, which no UTF-8 is, reads as U+FFFD, as it is written.
+    if ('%' !in text && !(plusIsSpace && '+' in text)) return scalars(text)
     // An escape is three characters for one byte, and a character is three bytes at most.
     val bytes = ByteArray(text.length * 3)
     var size = 0
@@ -149,7 +150,7 @@ private fun unescaped(text: String, plusIsSpace: Boolean): String? {
             else -> {
                 // What is not ASCII is not an escape either: it stands for its own UTF-8.
                 val end = if (char.isHighSurrogate() && index + 1 < text.length) index + 2 else index + 1
-                val encoded = text.substring(index, end).encodeToByteArray()
+                val encoded = scalars(text.substring(index, end)).encodeToByteArray()
                 encoded.copyInto(bytes, size)
                 size += encoded.size
                 index = end

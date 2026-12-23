@@ -35,6 +35,23 @@ class PathTest {
         assertFailsWith<IllegalArgumentException> { get.encode("") }
     }
 
+    // Found by PIT (issue 42): `matches` was only ever asked about paths that it finds.
+    @Test
+    fun `matches finds what match finds and nothing else`() {
+        val even = Scalar("even", { it.toInt().also { n -> require(n % 2 == 0) } }, Int::toString)
+        val paths = listOf(user, user / "posts" / Path.string("slug"), "users" / Path("n", even), "users" / Path("n", even) / Path.int("id"), literal("users/active"))
+        val segments = listOf("users", "active", "7", "8", "x", "", "posts")
+        // Every list of these segments, up to three of them.
+        val candidates = (1..3).runningFold(listOf(emptyList<String>())) { lists, _ -> lists.flatMap { list -> segments.map { list + it } } }.flatten()
+        for (path in paths) for (candidate in candidates + listOf(listOf("users", "8", "7"), listOf("users", "7", "posts", "a"))) {
+            assertEquals(path.match(candidate) != null, path.matches(candidate), "$path $candidate")
+        }
+        // A scalar of your own is parsed again when it is read, next to one that was parsed when it was matched.
+        val captured = (("users" / Path("n", even) / Path.int("id")).match(listOf("users", "8", "7")) as Captured)
+        assertEquals(Refused to 7, captured.parsed("n") to captured.parsed("id"))
+        assertEquals(true, captured.containsKey("id") && !captured.containsKey("x"))
+    }
+
     @Test
     fun `a path under a prefix keeps its captures`() {
         // The type says so: it still has the one capture of `user`.

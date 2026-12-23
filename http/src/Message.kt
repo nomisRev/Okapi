@@ -143,7 +143,8 @@ private fun regName(host: String): Boolean {
     return true
 }
 
-private fun Char.isHexDigit(): Boolean = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
+// A host is in small letters by then, its escapes too.
+private fun Char.isHexDigit(): Boolean = this in '0'..'9' || this in 'a'..'f'
 
 /** The origin that [text] is: `https://api.example.com`, and nothing after it but a `/`. A port that is not said is the one of the scheme. */
 fun Origin(text: String): Origin =

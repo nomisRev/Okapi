@@ -20,6 +20,8 @@ memory for this project is a link to it, so a new note is a change to review and
 - `tack build <module> -p <platform>`: compile only, errors as `file:line:column`.
 - Before a commit, every platform: `./kotlin test >build/test.log 2>&1; echo $?`. Open the log
   only when the status is not 0.
+- By hand, on the JVM (issue 42): `scripts/fuzz.sh [seconds]` runs Jazzer on the laws of the text of URLs, and
+  `scripts/mutate.sh [classes]` runs PIT; its report is `build/mutate/index.html`.
 - `http-netty/test/H2specTest.kt` runs h2spec in Docker, and fails when Docker is not running.
 - `example/test/MisuseTest.kt` asserts what the compiler says about wrong code;
   `MISUSE_PRINT=1` prints it. Its snippets compile with `CompanionBlocks` alone, which every user of `http` needs, and without the module's other flags.

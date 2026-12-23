@@ -44,6 +44,58 @@ class MediaTypeTest {
         assertTrue(MediaType.valid("a/b; a=\"x\ty é\""))
     }
 
+    // The rows below were found by PIT (issue 42): each one fails for a change to the code that no other test saw.
+    @Test
+    fun `the edges of a media type`() {
+        // Two slashes, and a capital at the edge of A to Z, in the type, in a name, and in a value of charset.
+        assertFalse(MediaType.valid("a/b/c"))
+        assertFalse(MediaType.valid("/a/b"))
+        assertEquals("a/b", MediaType("A/b").text)
+        assertEquals("a/z; a=1; charset=a", MediaType("A/Z; A=1; charset=A").text)
+        // The edges of quoted text (RFC 9110, 5.6.4): a space, `~`, U+0080 and U+00FF are text; a backslash with nothing after it is not.
+        assertEquals("a/b; a=\" ~\u0080\u00FF\"", MediaType("a/b; a=\" ~\u0080\u00FF\"").text)
+        assertFalse(MediaType.valid("a/b; a=\"x\\"))
+        // More parameters than the first room for their names.
+        assertEquals("a/b; p=1; q=2; r=3; s=4; t=5", MediaType("a/b; p=1; q=2; r=3; s=4; t=5").text)
+        assertFalse(MediaType.valid("a/b; p=1; q=2; r=3; s=4; t=5; P=6"))
+    }
+
+    @Test
+    fun `a media type without one of its parameters`() {
+        val type = MediaType("text/plain; a=1; charset=\"x;y\"; b=2")
+        assertEquals("text/plain; a=1; b=2", type.without("Charset").text)
+        assertEquals("text/plain; charset=\"x;y\"; b=2", type.without("a").text)
+        assertEquals("text/plain; a=1; charset=\"x;y\"", type.without("b").text)
+        assertEquals(type, type.without("c"))
+    }
+
+    @Test
+    fun `a body is read by the first media type that accepts its Content-Type`() {
+        val expected = listOf(MediaType.Application.Json, MediaType.Application.Cbor)
+        assertEquals(0, accepting(Headers.Empty, expected))
+        assertEquals(1, accepting(["Content-Type" to "application/cbor"], expected))
+        for (said in listOf("text/plain", "not a media type")) {
+            val refused = assertFailsWith<Rejected>(said) { accepting(["Content-Type" to said], expected) }
+            assertEquals(Status.UnsupportedMediaType to "body: is $said, and application/json or application/cbor is expected", refused.problems.single().let { it.status to it.message })
+        }
+    }
+
+    @Test
+    fun `an Accept is read by its weights`() {
+        val offered = listOf(MediaType.Text.Plain, MediaType.Application.Json)
+        assertEquals(1, preferred(listOf("text/plain;q=0.2, application/json;q=0.9"), offered))
+        assertEquals(0, preferred(listOf("text/plain;q=1, application/json;q=0"), offered))
+        assertEquals(1, preferred(listOf("text/plain;q=0.122, application/json;q=0.123"), offered))
+        // A weight that is not one (RFC 9110, 12.4.2) leaves its range out, and `*/*` then says the weight of text/plain.
+        for (weight in listOf("", "2", "0x5", "0.1234", "1.5", "1.001", "0.5:", "x")) {
+            assertEquals(0, preferred(listOf("text/plain;q=$weight, */*;q=0.9, application/json;q=0.5"), offered), weight)
+        }
+        assertEquals(0, preferred(listOf("text/plain;q=0.05, application/json;q=0.01"), offered))
+        assertEquals(0, preferred(listOf("text/plain;q=1.000, application/json;q=0.9"), offered))
+        // `1.` is a weight: one.
+        assertEquals(0, preferred(listOf("text/plain;q=1., application/json;q=0.5"), offered))
+    }
+
     @Test
     fun `a media type accepts one with the parameters that it names`() {
         assertTrue(MediaType.Application.Json.accepts(MediaType("application/json; charset=utf-8")))
