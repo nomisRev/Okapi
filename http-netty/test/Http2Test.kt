@@ -251,7 +251,7 @@ class Http2Test {
             client.ask(1, "POST", "/", "x-a" to "1", "cookie" to "a=1", "cookie" to "b=2")
             client.send(DATA, END_STREAM, 1, "body".toByteArray())
             // RFC 9113, 8.2.2: a response has no header of a connection. RFC 9113, 8.2.3: the cookies are one header again.
-            assertEquals(setOf(":status", "content-length", "x-kept"), client.headers(client.next(1, HEADERS)).keys)
+            assertEquals(setOf(":status", "date", "content-length", "x-kept"), client.headers(client.next(1, HEADERS)).keys)
             assertEquals(["cookie: a=1; b=2", "host: 127.0.0.1:1", "x-a: 1"], seen.await().sorted())
         }
     }
@@ -352,6 +352,8 @@ class Http2Test {
     fun `a response whose stream fails ends its stream and the others go on`() =
         frames({ if (it.path == listOf("fails")) Response(Status.Ok, body = Content(flow { emit("one".encodeToByteString()); error("broken") })) else ok(it) }) { client ->
             client.ask(1, "GET", "/fails")
+            // Each block of headers is decoded, also one that nobody looks at: the next one refers to it (RFC 7541, 2.2).
+            client.headers(client.next(1, HEADERS))
             assertEquals("one", client.next(1, DATA).payload.decodeToString())
             assertEquals(2, client.next(1, RESET, DATA).also { assertEquals(RESET, it.type) }.number)
             client.ask(3, "GET", "/after")

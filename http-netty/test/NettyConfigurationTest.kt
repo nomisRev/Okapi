@@ -32,10 +32,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.INFINITE
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -59,6 +61,42 @@ class NettyConfigurationTest {
         override fun channelRead(ctx: ChannelHandlerContext, message: Any) {
             if (type.isInstance(message)) seen.incrementAndGet()
             ctx.fireChannelRead(message)
+        }
+    }
+
+    // RFC 9110, 6.6.1, and 5.6.7 for its text: the day has two digits.
+    @Test
+    fun `a response says the time of the clock in Date unless its handler did`() = live {
+        var now = Instant.parse("1994-11-06T08:49:37.9Z")
+        val clock = object : Clock { override fun now(): Instant = now }
+        val own = "Mon, 01 Jan 2024 00:00:00 GMT"
+        val handler: HttpHandler = { request ->
+            when (request.path) {
+                listOf("own") -> Response(Status.Ok, ["Date" to own])
+                listOf("fails") -> error("no")
+                else -> Response(Status.Ok)
+            }
+        }
+        resourceScope {
+            val quiet = kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> }
+            val server = nettyServer(handler, host = "127.0.0.1", context = quiet, clock = clock, h2c = true)
+            fun dates(request: String): List<String> = Socket("127.0.0.1", server.port.number).use { socket ->
+                socket.getOutputStream().apply { write(request.toByteArray()); flush() }
+                socket.getInputStream().readBytes().decodeToString().lines().filter { it.startsWith("date:", ignoreCase = true) }.map { it.substringAfter(':').trim() }
+            }
+            fun get(path: String) = "GET /$path HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"
+            withContext(Dispatchers.IO) {
+                val first = "Sun, 06 Nov 1994 08:49:37 GMT"
+                assertEquals(listOf(first), dates(get("x")))
+                assertEquals(listOf(own), dates(get("own")))
+                assertEquals(listOf(first), dates(get("fails")))
+                // Refused by the engine: no `Host`.
+                assertEquals(listOf(first), dates("GET /x HTTP/1.1\r\n\r\n"))
+                now += 1.seconds
+                assertEquals(listOf("Sun, 06 Nov 1994 08:49:38 GMT"), dates(get("x")))
+            }
+            val http = nettyClient("http://127.0.0.1:${server.port}", h2c = true)
+            assertEquals("Sun, 06 Nov 1994 08:49:38 GMT", http(Request(GET, listOf("x"))).headers["Date"])
         }
     }
 

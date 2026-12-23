@@ -35,6 +35,7 @@ import io.netty.channel.group.DefaultChannelGroup
 import io.netty.channel.nio.NioIoHandler
 import io.netty.channel.socket.SocketChannel
 import io.netty.channel.socket.nio.NioServerSocketChannel
+import io.netty.handler.codec.DateFormatter
 import io.netty.handler.codec.TooLongFrameException
 import io.netty.handler.ssl.SslContextBuilder
 import io.netty.handler.codec.http.DefaultFullHttpResponse
@@ -66,12 +67,14 @@ import io.netty.util.ReferenceCountUtil
 import io.netty.util.concurrent.GlobalEventExecutor
 import io.netty.util.concurrent.ScheduledFuture
 import java.net.InetSocketAddress
+import java.util.Date
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
@@ -169,6 +172,8 @@ private const val PIECE = 16 * 1024
  *   of a body that the handler reads, and to take more of a response. It is not a limit on a whole request or response. Behind a proxy or a load
  *   balancer it is longer than theirs, or the server can close a connection as they send a request on it: 75 seconds is longer than the 60 that
  *   many have. `Duration.INFINITE` for no limit.
+ * @param clock the time that a response says it was made at, in `Date`. A handler that sets a `Date` of its own keeps it. The timeouts do not use this clock:
+ *   they measure how long something takes.
  * @param bootstrap options of the sockets, or an event loop group or a channel of your own. A channel of another transport needs the
  *   group of that transport. A group that is given is not shut down with the server: that is for who made it.
  *   `AUTO_READ` and the `childHandler` are the engine's: they are set after this, over yours.
@@ -195,6 +200,7 @@ suspend fun nettyServer(
     tls: Certificate? = null,
     headersTimeout: Duration = Duration.INFINITE,
     idleTimeout: Duration = 75.seconds,
+    clock: Clock = Clock.System,
     bootstrap: ServerBootstrap.() -> Unit = {},
     ssl: (SslContextBuilder.() -> Unit)? = null,
     http2: (Http2FrameCodecBuilder.() -> Unit)? = {},
@@ -215,6 +221,7 @@ suspend fun nettyServer(
         ssl?.invoke(this)
     }.build() }
     val parser = HttpDecoderConfig().apply(decoder)
+    val date = DateHeader(clock)
     val listening = resources.install({
         Listening.start(host, port?.number ?: 0, bootstrap) { exchanges, stopping ->
             val scheme = if (secure != null) Scheme.Https else Scheme.Http
@@ -226,7 +233,7 @@ suspend fun nettyServer(
             }
             fun ChannelPipeline.http1(): ServerConnection {
                 addLast("codec", HttpServerCodec(parser))
-                return serve(ServerConnection(handler, exchanges, context, stopping, scheme, headersTimeout, idleTimeout))
+                return serve(ServerConnection(handler, exchanges, context, stopping, date, scheme, headersTimeout, idleTimeout))
             }
             if (secure != null) addLast("tls", secure.newHandler(channel().alloc()))
             if (http2 == null || (secure == null && !h2c)) {
@@ -235,7 +242,7 @@ suspend fun nettyServer(
                 val versions = Versions(minOf(headersTimeout, idleTimeout), stopping, http1 = { spent -> http1().start(spent) }, http2 = {
                     http2(idleTimeout, parser.maxHeaderSize, http2) {
                         addStreamCodec()
-                        serve(ServerConnection(handler, exchanges, context, stopping, scheme, idleTimeout = idleTimeout, stream = true))
+                        serve(ServerConnection(handler, exchanges, context, stopping, date, scheme, idleTimeout = idleTimeout, stream = true))
                     }
                 })
                 addLast("version", if (secure != null) AgreedOverTls(versions) else KnownByPreface(versions))
@@ -310,6 +317,20 @@ private class Listening(
     }
 }
 
+/** The `Date` of the responses of a server (RFC 9110, 6.6.1). It names a second, so its text is made once for each. */
+internal class DateHeader(private val clock: Clock) {
+    private class Second(val epoch: Long, val text: String)
+
+    @Volatile
+    private var last: Second? = null
+
+    fun text(): String {
+        val now = clock.now().epochSeconds
+        last?.let { if (it.epoch == now) return it.text }
+        return DateFormatter.format(Date(now * 1000)).also { last = Second(now, it) }
+    }
+}
+
 /** A write that failed is a client that is gone. It ends the exchange, and it is nobody's failure. */
 private class Gone(cause: Throwable) : CancellationException("The client is gone") {
     init {
@@ -326,6 +347,7 @@ internal class ServerConnection(
     private val exchanges: Job,
     private val context: CoroutineContext,
     private val stopping: AtomicBoolean,
+    private val date: DateHeader,
     /** What the connection speaks, for the origin of its requests. */
     private val scheme: Scheme = Scheme.Http,
     private val headersTimeout: Duration = Duration.INFINITE,
@@ -559,7 +581,7 @@ internal class ServerConnection(
     /** A request that this engine cannot read is not a request for the handler. */
     private fun refuse(status: HttpResponseStatus) {
         val response = DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, Unpooled.EMPTY_BUFFER)
-        response.headers().set(HttpHeaderNames.CONTENT_LENGTH, 0).set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE)
+        response.headers().set(HttpHeaderNames.DATE, date.text()).set(HttpHeaderNames.CONTENT_LENGTH, 0).set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE)
         if (!stream) {
             over = true
             ctx.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE)
@@ -715,6 +737,8 @@ internal class ServerConnection(
     private fun nettyHeaders(response: Response): DefaultHttpHeaders {
         val headers = DefaultHttpHeaders()
         response.headers.forEach { name, value -> if (!framing(name)) headers.add(name, value) }
+        // An origin server with a clock says when a response was made (RFC 9110, 6.6.1).
+        if (!headers.contains(HttpHeaderNames.DATE)) headers.set(HttpHeaderNames.DATE, date.text())
         return headers
     }
 
