@@ -143,7 +143,7 @@ server that closes first can close as the balancer sends the next request.
 - **Node** keeps its own limits: they are the engine's. `docs/engines.md` 8.1 has to say them, the 5 minutes for an upload first.
 - **Deno** has nothing to set, so it says that a server on the open internet needs a proxy in front.
 
-## Later: the end of issue 17
+## Later: the end of issue 17 (built 2026-12-21, `lingeringTimeout`)
 
 A client that has a whole answer stops sending its request, and closes. To go on, as RFC 9112, 9.5 has it, it needs a bound. It is
 a change of its own, after the server.

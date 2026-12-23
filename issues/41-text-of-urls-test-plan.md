@@ -3,7 +3,7 @@
 **Status (2026-12-23): built.** Every step of the order below is done. The WPT and RFC tables ([`WptTest`](../http/test/WptTest.kt),
 [`RfcTextTest`](../http/test/RfcTextTest.kt)), laws on generated input ([issue 42](42-properties-fuzzing-mutation.md)), other readers
 ([`OthersTest`](../http/test@jvm/OthersTest.kt)), the same bytes through every engine
-([`BytesContract`](../http-engine-tests/src/BytesContract.kt)) and PIT. Open: the choices to review at the end. The inventory below was made by reading every `src` folder.
+([`BytesContract`](../http-engine-tests/src/BytesContract.kt)) and PIT. Every choice at the end is decided. The inventory below was made by reading every `src` folder.
 
 Every request that reaches a server goes through a few functions that read text: `requestOrNull`, `unescaped` and
 `originOrNull`. Every client call goes through `target()`/`escaped`. Today they are tested through about 40 hand-picked
