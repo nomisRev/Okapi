@@ -1,6 +1,7 @@
 package http
 
 import http.Method.GET
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -11,29 +12,75 @@ private val segments: Gen<List<String>> = Gen.list(Gen.string(piece))
 private val pairs: Gen<List<Pair<String, String>>> = Gen.list(Gen.pair(Gen.string(piece), Gen.string(piece)))
 private val requests: Gen<Pair<List<String>, List<Pair<String, String>>>> = Gen.pair(segments, pairs)
 
-private val HEX = "0123456789abcdef"
-private val hexDigit: Gen<String> = Gen.element(HEX.map(Char::toString))
-private val nameChar: Gen<String> = Gen.oneOf(
-    Gen.element((('a'..'z') + ('0'..'9') + "-._~!$&'()*+,;=".toList()).map(Char::toString)),
-    Gen({ random -> "%" + hexDigit.next(random) + hexDigit.next(random) }),
-)
-private val name: Gen<String> = Gen({ random -> buildString { repeat(random.nextInt(1, 12)) { append(nameChar.next(random)) } } })
 private val ipv4: Gen<String> = Gen({ random -> List(4) { random.nextInt(256) }.joinToString(".") })
-private val ipv6: Gen<String> = Gen({ random ->
-    val groups = List(8) { random.nextInt(0x10000).toString(16) }
-    if (random.nextBoolean()) groups.joinToString(":")
-    else {
-        // RFC 4291, 2.2: `::` stands for one run of groups, which are taken out.
-        val from = random.nextInt(8)
-        val to = random.nextInt(from, 9)
-        groups.subList(0, from).joinToString(":") + "::" + groups.subList(to, 8).joinToString(":")
+
+private val nameChars: List<Char> = ('a'..'z') + ('0'..'9') + "-._~!$&'()*+,;=".toList()
+private val name: Gen<String> = Gen({ random -> buildString { repeat(random.nextInt(1, 12)) { append(nameChars[random.nextInt(nameChars.size)]) } } })
+
+/** The pieces of an IPv6 address, often with runs of zeros. */
+private val pieces: Gen<List<Int>> = Gen({ random -> List(8) { if (random.nextInt(3) == 0) 0 else random.nextInt(if (random.nextBoolean()) 0x10 else 0x10000) } })
+
+/** A host in its one spelling, as WHATWG URL writes it. */
+private fun canonical(pieces: List<Int>): String {
+    // RFC 5952, 4.2: the first longest run of two zeros or more is `::`.
+    var best = -1
+    var length = 1
+    var index = 0
+    while (index < 8) {
+        val start = index
+        while (index < 8 && pieces[index] == 0) index++
+        if (index - start > length) {
+            best = start
+            length = index - start
+        }
+        if (index == start) index++
     }
-})
-private val origins: Gen<Origin> = Gen({ random ->
+    if (best < 0) return pieces.joinToString(":") { it.toString(16) }
+    return pieces.subList(0, best).joinToString(":") { it.toString(16) } + "::" + pieces.subList(best + length, 8).joinToString(":") { it.toString(16) }
+}
+
+/** [pieces] in any spelling that RFC 4291, 2.2, allows: leading zeros, capitals, `::` for any run of zeros, and IPv4 at the end. */
+private fun spelled(pieces: List<Int>, random: Random): String {
+    val texts = pieces.map { piece -> piece.toString(16).padStart(random.nextInt(1, 5), '0').let { if (random.nextBoolean()) it.uppercase() else it } }.toMutableList()
+    val ipv4 = random.nextInt(4) == 0
+    if (ipv4) {
+        texts.removeAt(7)
+        texts[6] = "${pieces[6] shr 8}.${pieces[6] and 0xFF}.${pieces[7] shr 8}.${pieces[7] and 0xFF}"
+    }
+    val runs = texts.indices.filter { pieces[it] == 0 && (!ipv4 || it < 6) }
+    if (runs.isEmpty() || random.nextBoolean()) return texts.joinToString(":")
+    val from = runs[random.nextInt(runs.size)]
+    var to = from
+    while (to + 1 < texts.size && pieces[to + 1] == 0 && (!ipv4 || to + 1 < 6) && random.nextBoolean()) to++
+    return texts.subList(0, from).joinToString(":") + "::" + texts.subList(to + 1, texts.size).joinToString(":")
+}
+
+/** A name in any spelling of RFC 3986, 6.2.2: capitals, and escapes of either case. */
+private fun spelled(name: String, random: Random): String = buildString {
+    for (char in name) when (random.nextInt(4)) {
+        0 -> append('%').append(char.code.toString(16).padStart(2, '0').let { if (random.nextBoolean()) it.uppercase() else it })
+        1 -> append(char.uppercaseChar())
+        else -> append(char)
+    }
+}
+
+/** An origin, and another spelling of it: what reads as that origin. */
+private val spellings: Gen<Pair<Origin, String>> = Gen({ random ->
     val scheme = if (random.nextBoolean()) Scheme.Http else Scheme.Https
-    val host = Gen.oneOf(name, ipv4, ipv6).next(random)
-    Origin(scheme, host, Port(if (random.nextInt(4) == 0) scheme.defaultPort.number else random.nextInt(1, 65536)))
+    val port = if (random.nextInt(4) == 0) scheme.defaultPort.number else random.nextInt(1, 65536)
+    val (host, written) = when (random.nextInt(3)) {
+        0 -> name.next(random).let { it to spelled(it, random) }
+        1 -> ipv4.next(random).let { it to it }
+        else -> pieces.next(random).let { canonical(it) to "[" + spelled(it, random) + "]" }
+    }
+    val portText = when {
+        port == scheme.defaultPort.number && random.nextBoolean() -> listOf("", ":").random(random)
+        else -> ":" + port.toString().padStart(random.nextInt(1, 8), '0')
+    }
+    Origin(scheme, host, Port(port)) to (if (random.nextBoolean()) scheme.text.uppercase() else scheme.text) + "://" + written + portText
 })
+
+private val origins: Gen<Origin> = spellings.map { it.first }
 
 /** Any text, often with what matters in a URL or a header, and now and then a lone surrogate. */
 private val anything: Gen<String> = Gen.string(Gen.oneOf(piece, piece, unit, Gen.element(listOf("://", "http", "https", "[", "]:", ":80", "\"", ";", "q="))), max = 24)
@@ -146,16 +193,9 @@ class LawsTest {
     }
 
     @Test
-    fun `two spellings that RFC 3986 calls the same are the same origin`() = forAll(origins) { origin ->
-        val default = origin.port == origin.scheme.defaultPort
-        val spellings = buildList {
-            // RFC 3986, 6.2.2.1: the case of the scheme and the host.
-            add(origin.scheme.text.uppercase() + "://" + origin.authority.uppercase())
-            // RFC 3986, 6.2.3: the port of the scheme said or not, and an empty port.
-            if (default) add("${origin.scheme.text}://${origin.authority}:${origin.port.number}".takeIf { ':' !in origin.host } ?: "${origin.scheme.text}://[${origin.host}]:${origin.port.number}")
-            if (default) add("${origin.scheme.text}://${origin.authority}:")
-        }
-        for (spelling in spellings) assertEquals(origin, originOrNull(spelling), spelling)
+    fun `two spellings that RFC 3986 calls the same are the same origin`() = forAll(spellings) { (origin, spelling) ->
+        // RFC 3986, 6.2.2 and 6.2.3, and RFC 4291, 2.2: what WHATWG URL writes as one host is one origin.
+        assertEquals(origin, originOrNull(spelling), spelling)
     }
 
     @Test

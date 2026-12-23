@@ -83,7 +83,8 @@ three; this makes it every operator.
 Each is checked before anything is changed, and changed only with a standard or a real defect behind it
 (`.agents/memory/strictness-needs-a-standard.md`), or left to the engine if it already refuses it (docs/engines.md):
 
-- `validHost` takes in brackets what is not an IPv6address of RFC 3986, 3.2.2 (`[:::]`, `[0::0::0]`, `[::1.2.]`): found in step 1.
+- ~~`validHost` takes in brackets what is not an IPv6address of RFC 3986, 3.2.2 (`[:::]`, `[0::0::0]`, `[::1.2.]`): found in step 1.~~
+  Fixed (2026-12-23): brackets are read by the IPv6 parser of the URL Standard, 3.5.
   `a..b`, `-x` and `999.1.1.1` are not defects: each is a `reg-name` of RFC 3986, 3.2.2; only DNS is stricter.
 - `requestOrNull` takes `#`, a space and control characters, which are not `pchar` (RFC 3986, 3.3); whether Netty already
   refuses them decides whether we must.
@@ -103,20 +104,20 @@ decoder make of it. To update: download the three files of a newer commit and ru
 - **Targets: no difference.** Every path and query that WHATWG writes reads as its decoded form, ~280 cases.
 - **Queries**: the only differences are WHATWG's keeping of `%` that is no escape and its U+FFFD for bytes that are not UTF-8;
   a target is read in one spelling only (issue 12), so these are unreadable here.
-- **Hosts**: every difference is one of nine, each in `WptTest` with its reason, and a new one fails the test, as does a
+- **Hosts**: every difference was one of nine (six since 2026-12-23), each in `WptTest` with its reason, and a new one fails the test, as does a
   difference that no case shows any more:
 
 | Difference | Why |
 |---|---|
 | userinfo is refused | not in `Host` (RFC 9110, 7.2), must not be sent (RFC 9110, 4.2.4) |
 | a host not in ASCII is refused | names are read in the DNS form only (`xn--…`); WHATWG applies IDNA |
-| an escape in a host is kept as written | RFC 3986, 3.2.2; WHATWG decodes it and applies IDNA. Taken since Simon chose RFC 3986 |
+| ~~an escape in a host is kept as written~~ | decoded since 2026-12-23, as WHATWG does; one of a byte that is not ASCII is refused, as a host not in ASCII is |
 | `"`, `` ` ``, `{`, `}` are refused | RFC 3986, 3.2.2 does not have them; WHATWG takes them. `!$&'()*+,;=` are taken, as in Go's server |
 | `0x7f.1`, `1.2.3.4.5`, `foo.09` are names | RFC 3986, 3.2.2: what is not an IPv4address is a reg-name; WHATWG reads them as IPv4 or refuses them |
-| IPv6 is kept as written | WHATWG writes RFC 5952's form, so `[0:0::1]` and `[::1]` are two origins here. **To review** |
+| ~~IPv6 is kept as written~~ | written in RFC 5952's form since 2026-12-23, as WHATWG writes it (Simon: "Yes, please do") |
 | port 0 is refused | no request goes to port 0 |
-| **defect**: a port of more than five digits is refused | RFC 3986, 3.2.3 allows leading zeros: `h:000080` |
-| **defect**: brackets are not checked | `[:::]`, `[0:1:2:3:4:5:6:7:8]`, `[::1.2.]` are taken |
+| ~~**defect**: a port of more than five digits is refused~~ | fixed 2026-12-23: leading zeros are read, as RFC 3986, 3.2.3, and WHATWG do |
+| ~~**defect**: brackets are not checked~~ | fixed 2026-12-23 |
 
 Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a path, an empty port) each failed the new tests.
 
@@ -139,7 +140,9 @@ Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a
 ## Choices, to review
 
 - **The WPT files are converted, not read at run time**, because Wasm and native tests read no files today.
-- **IPv6 kept as written**, in the table of step 1.
+- ~~**IPv6 kept as written**~~: decided otherwise. An origin is kept as WHATWG URL writes it, so that two spellings of one host are
+  one origin, as in the `Origin` that a browser sends (Simon, 2026-12-23: "Okay so we follow whatwg, no? Makes little sense
+  going against it?", then "Yes, please do" to IPv6 in RFC 5952's form and escapes decoded).
 
 Decided after step 1: a host follows RFC 3986, 3.2.2 (Simon: "Yes"), as Go's `ValidHostHeader` does; two `Host` that a
 runtime joined hold a space, which is still refused.
