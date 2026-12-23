@@ -80,4 +80,13 @@ the CSRF and the redirects of `logout`, in what a forged logout token can do, in
 Open after it:
 - **A logout token without `exp`**, as providers on drafts of the standard sent, is refused. Not confirmed against a provider.
 - **`docs/standards.md` says Basic credentials are UTF-8**, and `Basic.read` in `http` reads bytes that are not as U+FFFD (issue 19). The row or the code is to change, on `main`.
-- A logout token is not found in the store: `SessionStore` has no way to a session by `sid` or `sub`, and a `jti` is not remembered.
+- The `jti` of a logout token is not remembered. The sessions that it names are ended since `7664a86`, and ending them twice does nothing.
+
+## After the comparison with other frameworks (2026-12-23)
+
+Built, each with tests: the cross-site check inside the cookie scheme (`d38cd83`), scopes compared by the route with the errors of
+RFC 6750 (`b0a9e17`), a back-channel logout that ends sessions (`7664a86`), `securityHeaders` (`32b1c9d`), `at_hash`, `max_age`,
+`client_secret_jwt` and a signed UserInfo (`78d5e82`), JWE (`42fab91`).
+
+Not built: DPoP (RFC 9449) and PAR (RFC 9126), token introspection (RFC 7662), and of JWE the algorithms ECDH-ES, AES key wrap and
+`dir`. Rate limiting waits for a design of resilience.

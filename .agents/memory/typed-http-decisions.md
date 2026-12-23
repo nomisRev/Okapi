@@ -127,3 +127,8 @@ The code shows each of these, and this note keeps who decided and why. All are f
   that break an RFC (an error with a 200, `expires_in` as a string): "Sometimes reality and rfc don't match." I recommended reading them
   leniently and keeping our own `tokenEndpoint` for servers strict; he asked "That is what you recommend?", I said yes, and he has not
   said more.
+  After the comparison with other frameworks (2026-12-23) he wants a safe default to be enforced, and not offered: of CSRF, "Can we
+  enforce this somehow so users cannot make mistakes"; of scopes, "Let's enforce it, and provide proper errors"; of `at_hash`,
+  `max_age`, `client_secret_jwt`, signed UserInfo and JWE, "We need to implement all of these." Rate limiting is not part of security
+  work: "Rate limiting I think we might want to consider separately when we consider 'resilience' design?" For a gap he asks "What is
+  the action point?": name what gets built, not only what is missing.
