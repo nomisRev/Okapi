@@ -16,6 +16,18 @@ import http.Part
 import http.Query
 import http.QueryParameters
 import http.Rejected
+import http.Secured
+import io.github.nomisrev.jwt.Jwt
+import io.github.nomisrev.jwt.SigningKey
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import arrow.core.raise.recover
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import http.Request
 import http.UnexpectedStatus
 import http.client
@@ -48,6 +60,27 @@ sealed interface ClientAuthentication {
     /** A client without a secret: an app on a device, a page in a browser. It says its id in the form (RFC 6749, 2.1 and 4.1.3), and PKCE is what holds its code. */
     class Public(override val id: String) : ClientAuthentication {
         override fun toString(): String = "Public(id=$id)"
+    }
+
+    /**
+     * `private_key_jwt`: no secret is shared with the issuer. The client signs a token of a minute with [key], whose public half the
+     * issuer knows, and sends it with each request (RFC 7523, 2.2 and 3; OpenID Connect Core, 9).
+     *
+     * The token is for [audience]: the URL of the token endpoint when none is said, as OpenID Connect Core asks and most issuers
+     * take. Some take their own identifier instead, `https://id.example.com/`, and the draft that follows RFC 7523 asks for that one.
+     */
+    class PrivateKeyJwt(
+        override val id: String,
+        internal val key: SigningKey,
+        internal val audience: String? = null,
+        internal val lifetime: Duration = 1.minutes,
+        internal val clock: Clock = Clock.System,
+    ) : ClientAuthentication {
+        init {
+            require(key.jwk != null) { "private_key_jwt signs with a private key, and this one is a secret that the issuer would have to know." }
+        }
+
+        override fun toString(): String = "PrivateKeyJwt(id=$id, key=$key)"
     }
 }
 
@@ -126,6 +159,7 @@ val callback: Part<Callback, InRequest> = record(
  * - [clientCredentials] is a token for the client itself (RFC 6749, 4.4), and [clientCredentialsTokens] keeps one and renews it.
  * - [authorization] starts the login of a user and [exchange] ends it (RFC 6749, 4.1), always with PKCE (RFC 7636; RFC 9700, 2.1.1).
  * - [refresh] is a new token for a refresh token (RFC 6749, 6), and [userTokens] keeps the tokens of a user and renews them.
+ * - [deviceAuthorization] and [deviceTokens] log a user in on a device without a browser (RFC 8628), and [revoke] ends a token (RFC 7009).
  *
  * The implicit and the password grant are not here: they are not to be used (RFC 9700, 2.1.2 and 2.4).
  *
@@ -160,8 +194,10 @@ class OAuthClient private constructor(
         authorizationUrl: String? = null,
         issuer: String? = null,
         issuerInRedirect: Boolean = false,
+        revocationUrl: String? = null,
+        deviceAuthorizationUrl: String? = null,
         plainHttp: PlainHttpHosts = [],
-    ) : this(said(http, client, tokenUrl, authorizationUrl, issuer, issuerInRedirect, plainHttp), http, client, issuer, plainHttp)
+    ) : this(said(http, client, tokenUrl, authorizationUrl, issuer, issuerInRedirect, revocationUrl, deviceAuthorizationUrl, plainHttp), http, client, issuer, plainHttp)
 
     /**
      * The client of [issuer], with the endpoints that its metadata says: see [issuerMetadata]. Nothing is asked here: the metadata
@@ -202,7 +238,7 @@ class OAuthClient private constructor(
     context(_: Raise<OAuthProblem>)
     suspend fun clientCredentials(scopes: Set<String> = emptySet()): Tokens {
         require(client !is ClientAuthentication.Public) { "A client without a secret cannot get a token for itself (RFC 6749, 4.4)." }
-        return token(TokenRequest(TokenRequest.CLIENT_CREDENTIALS, scopes = scopes))
+        return token(ClientForm(TokenRequest.CLIENT_CREDENTIALS, scopes = scopes))
     }
 
     /**
@@ -260,7 +296,7 @@ class OAuthClient private constructor(
         if (callback.error != null) raise.raise(OAuthError(callback.error, callback.errorDescription, callback.errorUri))
         val code = callback.code ?: raise.raise(BadCallback("It has no code and no error."))
         return token(
-            TokenRequest(TokenRequest.AUTHORIZATION_CODE, code = code, redirectUri = authorization.redirectUri, codeVerifier = authorization.codeVerifier),
+            ClientForm(TokenRequest.AUTHORIZATION_CODE, code = code, redirectUri = authorization.redirectUri, codeVerifier = authorization.codeVerifier),
         )
     }
 
@@ -270,26 +306,85 @@ class OAuthClient private constructor(
      */
     context(_: Raise<OAuthProblem>)
     suspend fun refresh(refreshToken: String, scopes: Set<String> = emptySet()): Tokens =
-        token(TokenRequest(TokenRequest.REFRESH_TOKEN, refreshToken = refreshToken, scopes = scopes))
+        token(ClientForm(TokenRequest.REFRESH_TOKEN, refreshToken = refreshToken, scopes = scopes))
+
+    /**
+     * Tells the issuer that [token], an access token or a refresh token of this client, is of no use any more (RFC 7009, 2.1): at a
+     * logout, so that a token that leaks later opens nothing. A token that the issuer does not know is revoked as well: there is
+     * nothing to tell apart (2.2). [hint] says which of the two it is, `refresh_token` or `access_token`, to an issuer that looks faster with it.
+     *
+     * Revoking a refresh token ends the access tokens that came of it at an issuer that can do so, and not at every one.
+     */
+    context(raise: Raise<OAuthProblem>)
+    suspend fun revoke(token: String, hint: String? = null) {
+        val endpoints = endpoints()
+        val revoke = checkNotNull(endpoints.revoke) { "This client was told no revocation endpoint, so it cannot revoke a token." }
+        asked("revocation endpoint", "an answer to a revocation (RFC 7009, 2.2)") { revoke(authenticated(ClientForm(token = token, tokenTypeHint = hint), endpoints)) }
+    }
+
+    /**
+     * Starts the login of a user of a device that has no browser or no keyboard: a television, a command line (RFC 8628, 3.1).
+     * Show the user [DeviceAuthorization.verificationUri] and [DeviceAuthorization.userCode], and wait with [deviceTokens].
+     */
+    context(raise: Raise<OAuthProblem>)
+    suspend fun deviceAuthorization(scopes: Set<String> = emptySet()): DeviceAuthorization {
+        val endpoints = endpoints()
+        val device = checkNotNull(endpoints.device) { "This client was told no device authorization endpoint, so it cannot start a login on a device." }
+        // A client that does not authenticate says who it is (RFC 8628, 3.1), as `authenticated` writes it.
+        val answer = asked("device authorization endpoint", "the JSON of a device authorization (RFC 8628, 3.2)") { device(authenticated(ClientForm(scopes = scopes), endpoints)) }
+        val uri = answer.verificationUri ?: answer.verificationUrl ?: raise.raise(BadResponse("The answer of the device authorization endpoint has no verification_uri (RFC 8628, 3.2)."))
+        return DeviceAuthorization(answer.deviceCode, answer.userCode, uri, answer.verificationUriComplete, answer.expiresIn, answer.interval.coerceAtLeast(1))
+    }
+
+    /**
+     * Waits until the user has logged in for [device], and answers the tokens (RFC 8628, 3.4). The issuer is asked every
+     * [DeviceAuthorization.interval] seconds, and five seconds less often each time it says `slow_down` (3.5).
+     *
+     * It ends with the [OAuthError] of the issuer when the user refuses, `access_denied`, or took too long, `expired_token`; and with
+     * `expired_token` of its own when [DeviceAuthorization.expiresIn] is over. Cancel the coroutine to stop waiting.
+     */
+    context(raise: Raise<OAuthProblem>)
+    suspend fun deviceTokens(device: DeviceAuthorization): Tokens {
+        var interval = device.interval.coerceAtLeast(1)
+        var waited = 0L
+        while (true) {
+            if (waited + interval > device.expiresIn) raise.raise(OAuthError(EXPIRED_TOKEN, "The user did not log in within ${device.expiresIn} seconds."))
+            delay(interval.seconds)
+            waited += interval
+            val pending = recover({ return token(ClientForm(DEVICE_CODE, deviceCode = device.deviceCode)) }) { it }
+            when ((pending as? OAuthError)?.error) {
+                "authorization_pending" -> Unit
+                "slow_down" -> interval += 5
+                else -> raise.raise(pending)
+            }
+        }
+    }
+
+    // How the client says who it is, in the form. In `Authorization` it is said where the endpoint is made: `sender`.
+    private suspend fun authenticated(form: ClientForm, endpoints: Endpoints): ClientForm = when (client) {
+        is ClientAuthentication.Basic -> form
+        is ClientAuthentication.Post -> form.copy(clientId = client.id, clientSecret = client.secret)
+        is ClientAuthentication.Public -> form.copy(clientId = client.id)
+        is ClientAuthentication.PrivateKeyJwt -> form.copy(clientId = client.id, clientAssertionType = JWT_BEARER, clientAssertion = assertion(client, endpoints.audience!!))
+    }
+
+    // What is not the answer of the standard is a `BadResponse`, with nothing of the body in it: the body has the tokens.
+    context(raise: Raise<OAuthProblem>)
+    private suspend inline fun <A> asked(endpoint: String, expected: String, send: suspend Raise<OAuthError>.() -> A): A = try {
+        raise.send()
+    } catch (e: UnexpectedStatus) {
+        // A redirect is not followed: it would send the client's secret and the code to a place that the configuration did not name.
+        if (e.status.code in 300..399) raise.raise(BadResponse("The $endpoint answered a redirect (${e.status.code}), and a request to it is sent to no other place than the one it was given (RFC 6749, 3.2)."))
+        raise.raise(BadResponse(e.message ?: "The response has an undeclared status"))
+    } catch (_: Rejected) {
+        raise.raise(BadResponse("The answer of the $endpoint is not $expected."))
+    }
 
     context(raise: Raise<OAuthProblem>)
-    private suspend fun token(request: TokenRequest): Tokens {
-        val authenticated = when (client) {
-            is ClientAuthentication.Basic -> request
-            is ClientAuthentication.Post -> request.copy(clientId = client.id, clientSecret = client.secret)
-            is ClientAuthentication.Public -> request.copy(clientId = client.id)
-        }
-        val send = endpoints().send
-        val answer = try {
-            raise.send(authenticated)
-        } catch (e: UnexpectedStatus) {
-            // A redirect is not followed: it would send the client's secret and the code to a place that the configuration did not name.
-            if (e.status.code in 300..399) raise.raise(BadResponse("The token endpoint answered a redirect (${e.status.code}), and a token request is sent to no other place than the one it was given (RFC 6749, 3.2)."))
-            raise.raise(BadResponse(e.message ?: "The response has an undeclared status"))
-        } catch (_: Rejected) {
-            // Not the decoder's message: it quotes the body, which has the tokens.
-            raise.raise(BadResponse("The answer of the token endpoint is not the JSON of a token (RFC 6749, 5.1)."))
-        }
+    private suspend fun token(form: ClientForm): Tokens {
+        val endpoints = endpoints()
+        val send = endpoints.send
+        val answer = asked("token endpoint", "the JSON of a token (RFC 6749, 5.1)") { send(authenticated(form, endpoints)) }
         // GitHub says a refusal with a 200: an answer that has an `error` is one, whatever its status (RFC 6749, 5.2).
         if (answer.error != null) raise.raise(OAuthError(answer.error, answer.errorDescription, answer.errorUri))
         if (answer.accessToken.isNullOrEmpty()) raise.raise(BadResponse("The answer of the token endpoint has no access_token (RFC 6749, 5.1)."))
@@ -305,23 +400,71 @@ class OAuthClient private constructor(
 
 /** Where a client sends, and what its issuer does. */
 private class Endpoints(
-    val send: suspend Raise<OAuthError>.(TokenRequest) -> TokenAnswer,
+    val send: suspend Raise<OAuthError>.(ClientForm) -> TokenAnswer,
     val authorizationUrl: String?,
     val issuerInRedirect: Boolean,
     val metadata: IssuerMetadata? = null,
+    /** Whom a `private_key_jwt` is for: what the client said, or the token endpoint. */
+    val audience: String? = null,
+    val revoke: (suspend Raise<OAuthError>.(ClientForm) -> Unit)? = null,
+    val device: (suspend Raise<OAuthError>.(ClientForm) -> DeviceAnswer)? = null,
 )
 
-private fun sender(http: HttpClient, client: ClientAuthentication, tokenUrl: String): suspend Raise<OAuthError>.(TokenRequest) -> TokenAnswer {
+private fun <A> sender(
+    http: HttpClient,
+    client: ClientAuthentication,
+    url: String,
+    endpoint: (String) -> Secured<BasicCredentials?, ClientForm, OAuthError, A>,
+): suspend Raise<OAuthError>.(ClientForm) -> A {
     val basic = (client as? ClientAuthentication.Basic)?.let { BasicCredentials(formEncoded(it.id), formEncoded(it.secret)) }
-    return http.at(tokenUrl).let { tokenAnswers(it.path).client(it.http) { basic } }
+    return http.at(url).let { endpoint(it.path).client(it.http) { basic } }
 }
 
-private fun said(http: HttpClient, client: ClientAuthentication, tokenUrl: String, authorizationUrl: String?, issuer: String?, issuerInRedirect: Boolean, plainHttp: PlainHttpHosts): Endpoints {
+private fun audience(client: ClientAuthentication, tokenUrl: String): String? = (client as? ClientAuthentication.PrivateKeyJwt)?.let {
+    it.audience ?: tokenUrl.takeIf { url -> "://" in url }
+        ?: throw IllegalArgumentException("A private_key_jwt is for the issuer by its name: say the token endpoint as a whole URL, or the audience.")
+}
+
+/** The token that a client authenticates with (RFC 7523, 3): of itself, about itself, for the issuer, for a short time and for one use. */
+private suspend fun assertion(client: ClientAuthentication.PrivateKeyJwt, audience: String): String {
+    val now = client.clock.now().epochSeconds
+    val claims = buildJsonObject {
+        put("iss", client.id)
+        put("sub", client.id)
+        put("aud", audience)
+        put("jti", random())
+        put("iat", now)
+        put("exp", now + client.lifetime.inWholeSeconds)
+    }
+    return Jwt.sign(JsonObject.serializer(), claims, client.key)
+}
+
+private const val JWT_BEARER = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+private const val DEVICE_CODE = "urn:ietf:params:oauth:grant-type:device_code"
+private const val EXPIRED_TOKEN = "expired_token"
+
+private fun said(
+    http: HttpClient,
+    client: ClientAuthentication,
+    tokenUrl: String,
+    authorizationUrl: String?,
+    issuer: String?,
+    issuerInRedirect: Boolean,
+    revocationUrl: String?,
+    deviceAuthorizationUrl: String?,
+    plainHttp: PlainHttpHosts,
+): Endpoints {
+    for ([name, url] in ["revocation" to revocationUrl, "device authorization" to deviceAuthorizationUrl]) {
+        if (url != null && "://" in url) unsafe(url, plainHttp)?.let { throw IllegalArgumentException("The $name endpoint $it") }
+    }
     if (authorizationUrl != null) unsafe(authorizationUrl, plainHttp)?.let { throw IllegalArgumentException("The authorization endpoint $it") }
     // TLS, because the secret of the client and its tokens go there (RFC 6749, 3.2). A path is of the origin of `http`, which the caller chose.
     if ("://" in tokenUrl) unsafe(tokenUrl, plainHttp)?.let { throw IllegalArgumentException("The token endpoint $it") }
     require(!issuerInRedirect || issuer != null) { "issuerInRedirect compares with an issuer, and none is said." }
-    return Endpoints(sender(http, client, tokenUrl), authorizationUrl, issuerInRedirect)
+    return Endpoints(
+        sender(http, client, tokenUrl, ::tokenAnswers), authorizationUrl, issuerInRedirect, null, audience(client, tokenUrl),
+        revocationUrl?.let { sender(http, client, it, ::revocations) }, deviceAuthorizationUrl?.let { sender(http, client, it, ::deviceAuthorizations) },
+    )
 }
 
 context(raise: Raise<OAuthProblem>)
@@ -336,6 +479,7 @@ private fun read(http: HttpClient, client: ClientAuthentication, metadata: Issue
         is ClientAuthentication.Basic -> "client_secret_basic"
         is ClientAuthentication.Post -> "client_secret_post"
         is ClientAuthentication.Public -> null
+        is ClientAuthentication.PrivateKeyJwt -> "private_key_jwt"
     }
     if (method != null && method !in metadata.clientAuthentications) {
         raise.raise(BadResponse("${metadata.issuer} takes ${metadata.clientAuthentications} of a client, and not $method."))
@@ -344,7 +488,16 @@ private fun read(http: HttpClient, client: ClientAuthentication, metadata: Issue
     if (metadata.codeChallenges.isNotEmpty() && "S256" !in metadata.codeChallenges) {
         raise.raise(BadResponse("${metadata.issuer} takes the code challenges ${metadata.codeChallenges}, and not S256."))
     }
-    return Endpoints(sender(http, client, tokenUrl), metadata.authorizationEndpoint, metadata.issuerInRedirect, metadata)
+    // Endpoints that take the secret of the client, or one of its tokens.
+    fun <A> other(name: String, url: String?, endpoint: (String) -> Secured<BasicCredentials?, ClientForm, OAuthError, A>) = url?.let {
+        if ("://" !in it) raise.raise(BadResponse("The $name of ${metadata.issuer} is no whole URL: `$it`."))
+        unsafe(it, plainHttp)?.let { why -> raise.raise(BadResponse("The $name of ${metadata.issuer} $why")) }
+        sender(http, client, it, endpoint)
+    }
+    return Endpoints(
+        sender(http, client, tokenUrl, ::tokenAnswers), metadata.authorizationEndpoint, metadata.issuerInRedirect, metadata, audience(client, tokenUrl),
+        other("revocation_endpoint", metadata.revocationEndpoint, ::revocations), other("device_authorization_endpoint", metadata.deviceAuthorizationEndpoint, ::deviceAuthorizations),
+    )
 }
 
 private val RESERVED = listOf("response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope")

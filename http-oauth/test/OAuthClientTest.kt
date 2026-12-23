@@ -150,7 +150,7 @@ class OAuthClientTest {
         var requests = 0
         val http = HttpClient { requests++; Response(Status(307), ["Location" to "https://evil.example.com/token"]) }
         val told = attempt { OAuthClient(http, ClientAuthentication.Basic("app", "s"), tokenUrl = "https://id.example.com/token").clientCredentials() }
-        assertEquals(Either.Left(BadResponse("The token endpoint answered a redirect (307), and a token request is sent to no other place than the one it was given (RFC 6749, 3.2).")), told)
+        assertEquals(Either.Left(BadResponse("The token endpoint answered a redirect (307), and a request to it is sent to no other place than the one it was given (RFC 6749, 3.2).")), told)
         assertEquals(1, requests)
     }
 

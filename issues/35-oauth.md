@@ -25,10 +25,10 @@ Check that diagnostics and request logs contain no credentials.
 | RFC 9700, security best current practice | PKCE always, no implicit and no password grant, the mix-up defence | Built as far as a client decides it. Open: refresh tokens that rotate are kept by the application |
 | RFC 9207, `iss` in the redirect | Another issuer than the expected one is refused | Built. A missing `iss` is refused once the metadata says that the issuer sends it |
 | RFC 8414, metadata of the issuer | `.well-known/oauth-authorization-server`: the endpoints, what the issuer supports | Next |
-| RFC 7523 with RFC 7521, `private_key_jwt` | A client that authenticates with a signed JWT (`kmp-jwt` signs it), which RFC 9700, 2.5 prefers to a secret | Next |
-| RFC 7009, revocation | Giving a token back at logout | Next |
+| RFC 7523 with RFC 7521, `private_key_jwt` | A client that authenticates with a signed JWT (`kmp-jwt` signs it), which RFC 9700, 2.5 prefers to a secret | Built: `ClientAuthentication.PrivateKeyJwt` |
+| RFC 7009, revocation | Giving a token back at logout | Built: `OAuthClient.revoke` |
 | RFC 8252, native apps | The loopback redirect of a command-line tool or a desktop app, with a port of its own | Later, with an example |
-| RFC 8628, device grant | A login on a device without a browser | Later |
+| RFC 8628, device grant | A login on a device without a browser | Built: `deviceAuthorization` and `deviceTokens` |
 | RFC 7662, introspection | An API that asks the issuer about an opaque token | Later, on the side of the API |
 | RFC 9068, JWT access tokens | `typ: at+jwt`, `aud`, `scope` | In `kmp-jwt` (`type` of the verifier) |
 | RFC 8707, resource indicators | `resource` in the requests | Later; `parameters` of `authorization` takes it today |
@@ -177,4 +177,10 @@ Each the simplest that can change.
 
 An independent review and what became of each finding: [35-oauth-review.md](35-oauth-review.md).
 
-Not built: `private_key_jwt`, revocation, the device grant.
+`private_key_jwt`, revocation and the device grant are built. Choices of mine in them:
+- A `private_key_jwt` is for the token endpoint (OpenID Connect Core, 9; what Okta, Microsoft and Google read), and `audience` says another. The draft
+  that follows RFC 7523 asks for the issuer's identifier alone, which Auth0 reads; when that is an RFC the default changes.
+- `http-oauth` depends on `kmp-jwt` for it, which knows no HTTP.
+- `deviceTokens` waits in the coroutine of its caller with `delay`, and counts the seconds that it waited against `expires_in`: no clock.
+- `revoke` and the device endpoints of a client whose endpoints are said are two more parameters, `revocationUrl` and `deviceAuthorizationUrl`.
+- One internal form, `ClientForm`, for the three endpoints of a client. `TokenRequest` stays what a server reads, without the new fields.

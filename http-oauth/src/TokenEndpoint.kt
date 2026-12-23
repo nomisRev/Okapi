@@ -89,12 +89,69 @@ private val refusals: Output<OAuthError> = oneOf(
 fun tokenEndpoint(path: String = "token"): Secured<BasicCredentials?, TokenRequest, OAuthError, Tokens> =
     Endpoint(POST, path, ok(oauthJson<Tokens>()), refusals) { form(fields) }.secured(clientBasic)
 
-// What the client reads: the same request, and an answer that is looked at before it is believed. A refusal with a 403 is read as
-// one with a 400: issuers answer it for a client that may not use a grant.
+// ---- What the client sends and reads. One form for its three endpoints, as it authenticates alike at each (RFC 7009, 2.1; RFC 8628, 3.1).
+
+/** Its text shows nothing: every member but the grant is a secret or leads to one. */
+internal data class ClientForm(
+    val grantType: String? = null,
+    val code: String? = null,
+    val redirectUri: String? = null,
+    val codeVerifier: String? = null,
+    val refreshToken: String? = null,
+    val scopes: Set<String> = emptySet(),
+    val clientId: String? = null,
+    val clientSecret: String? = null,
+    val clientAssertionType: String? = null,
+    val clientAssertion: String? = null,
+    val deviceCode: String? = null,
+    val token: String? = null,
+    val tokenTypeHint: String? = null,
+) {
+    override fun toString(): String = "ClientForm(grantType=$grantType)"
+}
+
+@OptIn(GeneratedApi::class)
+private val clientFields: Part<ClientForm, InForm> = record(
+    "ClientForm",
+    listOf("grantType", "code", "redirectUri", "codeVerifier", "refreshToken", "scopes", "clientId", "clientSecret", "clientAssertionType", "clientAssertion", "deviceCode", "token", "tokenTypeHint"),
+    listOf(
+        Field.string("grant_type").optional(),
+        Field.string("code").optional(),
+        Field.string("redirect_uri").optional(),
+        Field.string("code_verifier").optional(),
+        Field.string("refresh_token").optional(),
+        Field.string("scope").optional().transform({ it.scopes() }, { scopes: Set<String> -> scopes.takeIf { it.isNotEmpty() }?.joinToString(" ") }),
+        Field.string("client_id").optional(),
+        Field.string("client_secret").optional(),
+        Field.string("client_assertion_type").optional(),
+        Field.string("client_assertion").optional(),
+        Field.string("device_code").optional(),
+        Field.string("token").optional(),
+        Field.string("token_type_hint").optional(),
+    ),
+    take = { arrayOf(it.grantType, it.code, it.redirectUri, it.codeVerifier, it.refreshToken, it.scopes, it.clientId, it.clientSecret, it.clientAssertionType, it.clientAssertion, it.deviceCode, it.token, it.tokenTypeHint) },
+    build = {
+        @Suppress("UNCHECKED_CAST")
+        ClientForm(
+            it[0] as String?, it[1] as String?, it[2] as String?, it[3] as String?, it[4] as String?, it[5] as Set<String>, it[6] as String?,
+            it[7] as String?, it[8] as String?, it[9] as String?, it[10] as String?, it[11] as String?, it[12] as String?,
+        )
+    },
+)
+
+// An answer is looked at before it is believed. A refusal with a 403 is read as one with a 400: issuers answer it for a client that
+// may not use a grant.
 @OptIn(GeneratedApi::class)
 private val anyRefusal: Output<OAuthError> = oneOf(
     listOf<Case<OAuthError>>(case(Status.BadRequest, oauthJson()), case(Status.Unauthorized, oauthJson()), case(Status.Forbidden, oauthJson())),
 ) { if (it.error == OAuthError.INVALID_CLIENT) 1 else 0 }
 
-internal fun tokenAnswers(path: String): Secured<BasicCredentials?, TokenRequest, OAuthError, TokenAnswer> =
-    Endpoint(POST, path, ok(oauthJson<TokenAnswer>()), anyRefusal) { form(fields) }.secured(clientBasic)
+internal fun tokenAnswers(path: String): Secured<BasicCredentials?, ClientForm, OAuthError, TokenAnswer> =
+    Endpoint(POST, path, ok(oauthJson<TokenAnswer>()), anyRefusal) { form(clientFields) }.secured(clientBasic)
+
+/** A 200 says that the token is of no use now, also when it was not known (RFC 7009, 2.2). What comes with it is not read. */
+internal fun revocations(path: String): Secured<BasicCredentials?, ClientForm, OAuthError, Unit> =
+    Endpoint(POST, path, case(Status.Ok), anyRefusal) { form(clientFields) }.secured(clientBasic)
+
+internal fun deviceAuthorizations(path: String): Secured<BasicCredentials?, ClientForm, OAuthError, DeviceAnswer> =
+    Endpoint(POST, path, ok(oauthJson<DeviceAnswer>()), anyRefusal) { form(clientFields) }.secured(clientBasic)

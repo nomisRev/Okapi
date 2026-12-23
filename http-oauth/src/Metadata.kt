@@ -28,6 +28,7 @@ data class IssuerMetadata(
     @SerialName("userinfo_endpoint") val userinfoEndpoint: String? = null,
     @SerialName("revocation_endpoint") val revocationEndpoint: String? = null,
     @SerialName("end_session_endpoint") val endSessionEndpoint: String? = null,
+    @SerialName("device_authorization_endpoint") val deviceAuthorizationEndpoint: String? = null,
     @SerialName("scopes_supported") val scopes: Set<String> = emptySet(),
     /** Without it an issuer takes `client_secret_basic` (RFC 8414, 2). */
     @SerialName("token_endpoint_auth_methods_supported") val clientAuthentications: Set<String> = setOf("client_secret_basic"),

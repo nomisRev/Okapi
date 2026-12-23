@@ -6,6 +6,8 @@ product:
 
 dependencies:
   - ../http: exported
+  # A client that authenticates with a key signs a token (RFC 7523): `ClientAuthentication.PrivateKeyJwt`.
+  - ../kmp-jwt: exported
   # SHA-256 for the code challenge (RFC 7636, 4.2), and the random of the platform for `state` and the verifier.
   - dev.whyoleg.cryptography:cryptography-core:0.6.0
   - dev.whyoleg.cryptography:cryptography-random:0.6.0

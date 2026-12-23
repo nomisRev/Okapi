@@ -1,0 +1,156 @@
+package http.oauth
+
+import arrow.core.Either
+import arrow.core.raise.either
+import http.Content
+import http.HttpClient
+import http.Method.GET
+import http.Request
+import http.Response
+import http.Status
+import http.decodeToString
+import http.requestOrNull
+import io.github.nomisrev.jwt.Algorithm
+import io.github.nomisrev.jwt.Jwt
+import io.github.nomisrev.jwt.JwtProblem
+import io.github.nomisrev.jwt.KeySource
+import io.github.nomisrev.jwt.SigningKey
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+
+/** `private_key_jwt` (RFC 7523), revocation (RFC 7009) and the device grant (RFC 8628). */
+class GrantsTest {
+    private val basic = ClientAuthentication.Basic("app", "secret")
+    private val token = """{"access_token":"a","token_type":"Bearer"}"""
+
+    private fun json(text: String, status: Status = Status.Ok) = Response(status, ["Content-Type" to "application/json"], Content(text))
+
+    /** An issuer that keeps what it was sent, and answers what [answer] says to each form in turn. */
+    private class Asked(val answer: (Map<String, String>) -> Response) {
+        val forms = mutableListOf<Map<String, String>>()
+        val authorizations = mutableListOf<String?>()
+        val urls = mutableListOf<String>()
+        val http = HttpClient { request: Request ->
+            // A form is a query in a body.
+            val form = requestOrNull(GET, "/?" + request.body.decodeToString())!!.query.let { query -> (0 until query.size).associate { query.name(it) to query.value(it) } }
+            forms += form
+            authorizations += request.headers["Authorization"]
+            urls += "${request.origin}/${request.path.joinToString("/")}"
+            answer(form)
+        }
+    }
+
+    @Test
+    fun `a client with a key signs a token of a minute for the token endpoint`() = runTest {
+        val key = SigningKey.generate(Algorithm.ES256, "k1")
+        val issuer = Asked { json(token) }
+        val client = OAuthClient(issuer.http, ClientAuthentication.PrivateKeyJwt("app", key), tokenUrl = "https://id.example.com/token")
+        assertEquals(Either.Right(Tokens("a", "Bearer")), attempt { client.clientCredentials() })
+        attempt { client.clientCredentials() }
+
+        val form = issuer.forms[0]
+        assertEquals(setOf("grant_type", "client_id", "client_assertion_type", "client_assertion"), form.keys)
+        assertEquals("urn:ietf:params:oauth:client-assertion-type:jwt-bearer", form["client_assertion_type"])
+        assertEquals(listOf<String?>(null, null), issuer.authorizations)
+        val verifier = Jwt.verifier<JsonObject>(KeySource(key.verifyingKey), issuers = setOf("app"), audiences = setOf("https://id.example.com/token"))
+        val claims = either<JwtProblem, JsonObject> { verifier.verify(form.getValue("client_assertion")) }.getOrNull()!!
+        assertEquals("app", claims.getValue("sub").jsonPrimitive.content)
+        assertEquals(60, claims.getValue("exp").jsonPrimitive.long - claims.getValue("iat").jsonPrimitive.long)
+        // For one use: the next request has another.
+        val next = either<JwtProblem, JsonObject> { verifier.verify(issuer.forms[1].getValue("client_assertion")) }.getOrNull()!!
+        assertNotEquals(claims.getValue("jti"), next.getValue("jti"))
+    }
+
+    @Test
+    fun `a client with a key says whom its token is for or the token endpoint does`() = runTest {
+        val key = SigningKey.generate(Algorithm.ES256, "k1")
+        val issuer = Asked { json(token) }
+        val named = OAuthClient(issuer.http, ClientAuthentication.PrivateKeyJwt("app", key, audience = "https://id.example.com/"), tokenUrl = "token")
+        attempt { named.clientCredentials() }
+        val verifier = Jwt.verifier<JsonObject>(KeySource(key.verifyingKey), audiences = setOf("https://id.example.com/"))
+        assertEquals(true, either<JwtProblem, JsonObject> { verifier.verify(issuer.forms[0].getValue("client_assertion")) }.isRight())
+
+        // A path is no name of an issuer, and a secret is no private key.
+        assertFailsWith<IllegalArgumentException> { OAuthClient(issuer.http, ClientAuthentication.PrivateKeyJwt("app", key), tokenUrl = "token") }
+        assertFailsWith<IllegalArgumentException> { ClientAuthentication.PrivateKeyJwt("app", SigningKey.secret(Algorithm.HS256, ByteArray(32) { 1 })) }
+
+        // An issuer that does not take it is not asked with it.
+        val metadata = IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/token")
+        assertEquals(
+            Either.Left(BadResponse("https://id.example.com takes [client_secret_basic] of a client, and not private_key_jwt.")),
+            attempt { OAuthClient(issuer.http, ClientAuthentication.PrivateKeyJwt("app", key), metadata); Unit },
+        )
+    }
+
+    @Test
+    fun `a token is revoked where the issuer says and a refusal is told`() = runTest {
+        val issuer = Asked { form -> if (form["token"] == "saml") json("""{"error":"unsupported_token_type"}""", Status.BadRequest) else Response(Status.Ok) }
+        val metadata = IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/token", revocationEndpoint = "https://id.example.com/revoke")
+        val client = attempt { OAuthClient(issuer.http, basic, metadata) }.getOrNull()!!
+        assertEquals(Either.Right(Unit), attempt { client.revoke("r-1", hint = "refresh_token") })
+        assertEquals(mapOf("token" to "r-1", "token_type_hint" to "refresh_token"), issuer.forms[0])
+        assertEquals("https://id.example.com/revoke", issuer.urls[0])
+        assertEquals("Basic YXBwOnNlY3JldA==", issuer.authorizations[0])
+        assertEquals(Either.Left(OAuthError("unsupported_token_type")), attempt { client.revoke("saml") })
+
+        // A client that authenticates in the form does so here too.
+        val post = OAuthClient(issuer.http, ClientAuthentication.Post("app", "secret"), revocationUrl = "https://id.example.com/revoke")
+        attempt { post.revoke("a-1") }
+        assertEquals(mapOf("token" to "a-1", "client_id" to "app", "client_secret" to "secret"), issuer.forms.last())
+
+        // An issuer that is away has revoked nothing.
+        val away = OAuthClient(HttpClient { Response(Status.ServiceUnavailable) }, basic, revocationUrl = "https://id.example.com/revoke")
+        assertEquals(true, attempt { away.revoke("a-1") }.leftOrNull() is BadResponse)
+        // And one without the endpoint is not asked.
+        assertFailsWith<IllegalStateException> { attempt { OAuthClient(issuer.http, basic).revoke("a-1") } }
+        assertFailsWith<IllegalArgumentException> { OAuthClient(issuer.http, basic, revocationUrl = "http://id.example.com/revoke") }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a device waits for its user and asks less often when it is told to`() = runTest {
+        val answers = ArrayDeque(listOf(
+            // Google's `verification_url`, and a number in a string.
+            json("""{"device_code":"d-1","user_code":"WDJB-MJHT","verification_url":"https://id.example.com/device","expires_in":"1800","interval":5}"""),
+            json("""{"error":"authorization_pending"}""", Status.BadRequest),
+            json("""{"error":"slow_down"}""", Status.BadRequest),
+            json(token),
+        ))
+        val issuer = Asked { answers.removeFirst() }
+        val client = OAuthClient(issuer.http, ClientAuthentication.Public("tv"), tokenUrl = "https://id.example.com/token", deviceAuthorizationUrl = "https://id.example.com/device_authorization")
+        val device = attempt { client.deviceAuthorization(["profile"]) }.getOrNull()!!
+        assertEquals(DeviceAuthorization("d-1", "WDJB-MJHT", "https://id.example.com/device", null, 1800, 5), device)
+        assertEquals(mapOf("scope" to "profile", "client_id" to "tv"), issuer.forms[0])
+        assertEquals(false, "d-1" in device.toString())
+
+        val started = currentTime
+        assertEquals(Either.Right(Tokens("a", "Bearer")), attempt { client.deviceTokens(device) })
+        // Five seconds, five again, and ten after `slow_down`.
+        assertEquals(20_000, currentTime - started)
+        assertEquals(mapOf("grant_type" to "urn:ietf:params:oauth:grant-type:device_code", "device_code" to "d-1", "client_id" to "tv"), issuer.forms[1])
+        assertEquals(4, issuer.forms.size)
+    }
+
+    @Test
+    fun `a device stops waiting when the user refuses or the codes are over`() = runTest {
+        val client = { answer: String ->
+            Asked { json(answer, Status.BadRequest) }.let { it to OAuthClient(it.http, ClientAuthentication.Public("tv"), tokenUrl = "https://id.example.com/token", deviceAuthorizationUrl = "https://id.example.com/d") }
+        }
+        val device = DeviceAuthorization("d-1", "WDJB-MJHT", "https://id.example.com/device", null, expiresIn = 12, interval = 5)
+        val [_, refused] = client("""{"error":"access_denied"}""")
+        assertEquals(Either.Left(OAuthError("access_denied")), attempt { refused.deviceTokens(device) })
+        val [issuer, waiting] = client("""{"error":"authorization_pending"}""")
+        assertEquals(Either.Left(OAuthError("expired_token", "The user did not log in within 12 seconds.")), attempt { waiting.deviceTokens(device) })
+        assertEquals(2, issuer.forms.size)
+        // A login on a device is started where the issuer has it, or not at all.
+        assertFailsWith<IllegalStateException> { attempt { OAuthClient(issuer.http, basic).deviceAuthorization() } }
+    }
+}
