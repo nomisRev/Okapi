@@ -75,6 +75,7 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 - [ ] **Static files.**
 - [ ] **AsyncAPI.**
 - [ ] **Redoc and Swagger UI** on the OpenAPI document ([issue 37](issues/37-interactive-docs.md)).
+- [ ] **A documentation site** on GitHub Pages ([issue 43](issues/43-documentation-site.md)): MkDocs, with samples that `./kotlin test` compiles. The guides are up; the API reference waits for a Dokka that reads Kotlin 2.5.
 
 ## Parked
 
