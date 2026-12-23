@@ -27,10 +27,11 @@ The full run of every platform also found that WebCrypto fails with a bare `Thro
 
 ## Open
 
-- **An error with a 200** (GitHub) or a 403 is a `BadResponse` and not the `OAuthError` it says. Go reads `error` on any status.
-- **`expires_in` as a string or a float**, and Twitch's `scope` as a list, are `BadResponse`.
-- **A trailing slash** of a token URL is dropped (`/o/token/` of Django OAuth Toolkit).
-- **Redirects**: `okHttpClient` follows them, and sends the form again on a 307 (read). oauth4webapi follows none.
+- Fixed since: an answer with `error` is the `OAuthError` it says on a 200 (GitHub) and a 403; `expires_in` is read as a string and with
+  a fraction, and `scope` as a list (Twitch); the path of a token URL is asked as it is written, `/o/token/` with its slash.
+- **Redirects**: one of the token endpoint or of the metadata is refused where the client shows it. `okHttpClient` follows them itself,
+  and sends the form again on a 307: the documentation of `OAuthClient` says to build it with `followRedirects(false)`. Not built: a check
+  in `http-okhttp` that an engine cannot be asked for from `http`.
 - **Waiters do not share a failure**: ten callers of an issuer that refuses make ten requests, one after another. The clock of the wall is used, and not a monotonic one.
 - Fixed since: two `Cookie` lines and a comma in another cookie (`Cookie.string(name)` of `http` reads the session), and a session that a server can end (`SessionStore`).
 - **A failed callback** leaves the login cookie for its ten minutes. Taking it away would let a forged callback end the login of a user.

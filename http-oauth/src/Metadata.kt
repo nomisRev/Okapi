@@ -61,6 +61,8 @@ suspend fun issuerMetadata(http: HttpClient, issuer: String, plainHttp: PlainHtt
             read()
         } catch (e: UnexpectedStatus) {
             if (e.status.code == 404 && index < places.lastIndex) continue
+            // Not followed: the document of an issuer is at the place that its name gives (RFC 8414, 3.1).
+            if (e.status.code in 300..399) raise.raise(BadResponse("$place answered a redirect (${e.status.code}), and the metadata of an issuer is read at no other place (RFC 8414, 3.1)."))
             raise.raise(BadResponse("$place: ${e.message}"))
         } catch (e: Rejected) {
             raise.raise(BadResponse("$place: ${e.message}"))
@@ -134,7 +136,8 @@ internal class Place(val http: HttpClient, val path: String)
 internal fun HttpClient.at(url: String): Place {
     if ("://" !in url) return Place(this, url.removePrefix("/"))
     val parsed = requireNotNull(requestOrNull(Method.GET, url)?.takeIf { '#' !in url }) { "An endpoint is a URL of http or https without a fragment, and this is `$url`." }
-    // A query that the endpoint has is kept (RFC 6749, 3.1 and 3.2).
-    val there: Middleware = { next -> { request -> next(request.copy(origin = parsed.origin, query = parsed.query + request.query)) } }
-    return Place(with(there), parsed.path.joinToString("/"))
+    // A query that the endpoint has is kept (RFC 6749, 3.1 and 3.2), and so is its path as it is written: `/token/` is not `/token`,
+    // and a segment with `%2F` is one segment.
+    val there: Middleware = { next -> { request -> next(request.copy(path = parsed.path, origin = parsed.origin, query = parsed.query + request.query)) } }
+    return Place(with(there), "")
 }

@@ -88,3 +88,13 @@ private val refusals: Output<OAuthError> = oneOf(
  */
 fun tokenEndpoint(path: String = "token"): Secured<BasicCredentials?, TokenRequest, OAuthError, Tokens> =
     Endpoint(POST, path, ok(oauthJson<Tokens>()), refusals) { form(fields) }.secured(clientBasic)
+
+// What the client reads: the same request, and an answer that is looked at before it is believed. A refusal with a 403 is read as
+// one with a 400: issuers answer it for a client that may not use a grant.
+@OptIn(GeneratedApi::class)
+private val anyRefusal: Output<OAuthError> = oneOf(
+    listOf<Case<OAuthError>>(case(Status.BadRequest, oauthJson()), case(Status.Unauthorized, oauthJson()), case(Status.Forbidden, oauthJson())),
+) { if (it.error == OAuthError.INVALID_CLIENT) 1 else 0 }
+
+internal fun tokenAnswers(path: String): Secured<BasicCredentials?, TokenRequest, OAuthError, TokenAnswer> =
+    Endpoint(POST, path, ok(oauthJson<TokenAnswer>()), anyRefusal) { form(fields) }.secured(clientBasic)

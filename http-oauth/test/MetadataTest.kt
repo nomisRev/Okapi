@@ -80,6 +80,16 @@ class MetadataTest {
     }
 
     @Test
+    fun `metadata that is elsewhere is not followed`() = runTest {
+        val web = Web(mapOf("https://id.example.com/.well-known/openid-configuration" to Response(Status(302), ["Location" to "https://other.example.com/.well-known/openid-configuration"])))
+        assertEquals(
+            Either.Left(BadResponse("https://id.example.com/.well-known/openid-configuration answered a redirect (302), and the metadata of an issuer is read at no other place (RFC 8414, 3.1).")),
+            attempt { issuerMetadata(web.http, "https://id.example.com") },
+        )
+        assertEquals(1, web.asked.size)
+    }
+
+    @Test
     fun `metadata that is not of the issuer that was asked is refused`() = runTest {
         val place = "https://id.example.com/.well-known/openid-configuration"
         val answers = listOf(

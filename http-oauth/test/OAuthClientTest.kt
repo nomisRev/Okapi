@@ -12,6 +12,7 @@ import http.Request
 import http.Response
 import http.Security
 import http.Status
+import http.target
 import http.client
 import http.clientCredentials
 import http.decodeToString
@@ -94,8 +95,10 @@ class OAuthClientTest {
         val answers = listOf(
             Response(Status.InternalServerError) to "The response has the undeclared status 500",
             Response(Status.Ok, ["Content-Type" to "text/html"], Content("<html>")) to "The answer of the token endpoint is not the JSON of a token (RFC 6749, 5.1).",
-            Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"token_type":"Bearer"}""")) to "The answer of the token endpoint is not the JSON of a token (RFC 6749, 5.1).",
-            Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"","token_type":"Bearer"}""")) to "The answer of the token endpoint has an empty access_token (RFC 6749, 5.1).",
+            Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"token_type":"Bearer"}""")) to "The answer of the token endpoint has no access_token (RFC 6749, 5.1).",
+            Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"","token_type":"Bearer"}""")) to "The answer of the token endpoint has no access_token (RFC 6749, 5.1).",
+            Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"a"}""")) to "The answer of the token endpoint has no token_type (RFC 6749, 5.1).",
+            Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"a","token_type":"Bearer","expires_in":"soon"}""")) to "The answer of the token endpoint is not the JSON of a token (RFC 6749, 5.1).",
             Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"a","token_type":"mac"}""")) to "The token type is mac, and Bearer is expected.",
         )
         for ((answer, said) in answers) {
@@ -106,11 +109,43 @@ class OAuthClientTest {
 
     @Test
     fun `an answer that cannot be read does not show its tokens`() = runTest {
-        // Twitch answers its scopes as a list, and the decoder quotes what it could not read.
-        val answer = Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"SECRETTOKEN","token_type":"Bearer","refresh_token":"SECRETREFRESH","scope":["a","b"]}"""))
+        // The decoder quotes what it could not read.
+        val answer = Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"SECRETTOKEN","token_type":"Bearer","refresh_token":"SECRETREFRESH","scope":{"a":1}}"""))
         val tokens = OAuthClient(HttpClient { answer }, ClientAuthentication.Basic("app", "s")).clientCredentialsTokens()
         val thrown = assertFailsWith<OAuthException> { tokens.tokenOrThrow() }
         assertEquals("No access token: BadResponse(reason=The answer of the token endpoint is not the JSON of a token (RFC 6749, 5.1).)", thrown.message)
+    }
+
+    @Test
+    fun `the token endpoint is asked where it is written`() = runTest {
+        var asked: String? = null
+        val http = HttpClient { request -> asked = request.target(); Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"a","token_type":"Bearer"}""")) }
+        for (url in ["https://id.example.com/oauth/token/", "https://id.example.com/a%2Fb/token", "https://id.example.com/token?tenant=1", "https://id.example.com/"]) {
+            attempt { OAuthClient(http, ClientAuthentication.Basic("app", "s"), tokenUrl = url).clientCredentials() }
+            assertEquals(url.removePrefix("https://id.example.com"), asked)
+        }
+    }
+
+    @Test
+    fun `a redirect of the token endpoint is refused and not followed`() = runTest {
+        var requests = 0
+        val http = HttpClient { requests++; Response(Status(307), ["Location" to "https://evil.example.com/token"]) }
+        val told = attempt { OAuthClient(http, ClientAuthentication.Basic("app", "s"), tokenUrl = "https://id.example.com/token").clientCredentials() }
+        assertEquals(Either.Left(BadResponse("The token endpoint answered a redirect (307), and a token request is sent to no other place than the one it was given (RFC 6749, 3.2).")), told)
+        assertEquals(1, requests)
+    }
+
+    @Test
+    fun `what issuers answer besides the standard is read as what they mean`() = runTest {
+        fun client(status: Status, body: String) = OAuthClient(HttpClient { Response(status, ["Content-Type" to "application/json"], Content(body)) }, ClientAuthentication.Basic("app", "s"))
+        // `expires_in` in a string, and with a fraction; `scope` as a list (Twitch).
+        assertEquals(Either.Right(Tokens("a", "bearer", 3600, scope = "a b")), attempt { client(Status.Ok, """{"access_token":"a","token_type":"bearer","expires_in":"3600","scope":["a","b"]}""").clientCredentials() })
+        assertEquals(Either.Right(Tokens("a", "Bearer", 3599)), attempt { client(Status.Ok, """{"access_token":"a","token_type":"Bearer","expires_in":3599.9}""").clientCredentials() })
+        // A life that is no life is none that is known.
+        assertEquals(Either.Right(Tokens("a", "Bearer")), attempt { client(Status.Ok, """{"access_token":"a","token_type":"Bearer","expires_in":-5}""").clientCredentials() })
+        // GitHub answers a refusal with a 200, and others with a 403.
+        assertEquals(Either.Left(OAuthError("invalid_grant", "The code is over.")), attempt { client(Status.Ok, """{"error":"invalid_grant","error_description":"The code is over."}""").clientCredentials() })
+        assertEquals(Either.Left(OAuthError("unauthorized_client")), attempt { client(Status.Forbidden, """{"error":"unauthorized_client"}""").clientCredentials() })
     }
 
     @Test

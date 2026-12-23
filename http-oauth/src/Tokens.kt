@@ -3,7 +3,17 @@ package http.oauth
 import http.Format
 import http.MediaType
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.Json
 
 /**
@@ -17,10 +27,10 @@ data class Tokens(
     @SerialName("access_token") val accessToken: String,
     @SerialName("token_type") val tokenType: String,
     /** The seconds that [accessToken] lives from when it was answered. An issuer may leave it out. */
-    @SerialName("expires_in") val expiresIn: Long? = null,
+    @SerialName("expires_in") @Serializable(with = LenientSeconds::class) val expiresIn: Long? = null,
     @SerialName("refresh_token") val refreshToken: String? = null,
     /** The scopes of [accessToken], with a space between them. An issuer leaves it out when they are those that were asked for (RFC 6749, 3.3). */
-    val scope: String? = null,
+    @Serializable(with = LenientScope::class) val scope: String? = null,
     @SerialName("id_token") val idToken: String? = null,
 ) {
     /** [scope] as a set. Empty when the issuer did not say: then they are what was asked for. */
@@ -65,3 +75,43 @@ internal val oauthJson = Format(MediaType.Application.Json, Json { ignoreUnknown
 
 /** Scopes are words with a space between them (RFC 6749, 3.3). */
 internal fun String?.scopes(): Set<String> = this?.split(' ')?.filterTo(LinkedHashSet()) { it.isNotEmpty() } ?: emptySet()
+
+// What issuers answer besides what the standard says (RFC 6749, 5.1), read as what they mean. Go's `x/oauth2` reads the same.
+
+/** `expires_in` as a number, as a number in a string (PayPal), or with a fraction (`3600.0`). */
+internal object LenientSeconds : KSerializer<Long> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("http.oauth.Seconds", PrimitiveKind.LONG)
+    override fun serialize(encoder: Encoder, value: Long) = encoder.encodeLong(value)
+    override fun deserialize(decoder: Decoder): Long {
+        val text = (decoder as JsonDecoder).decodeJsonElement().let { (it as? JsonPrimitive)?.content ?: throw SerializationException("expires_in is no number") }
+        return text.toLongOrNull() ?: text.toDoubleOrNull()?.takeIf { it.isFinite() }?.toLong() ?: throw SerializationException("expires_in is no number")
+    }
+}
+
+/** `scope` as a string with spaces, or as a list (Twitch). */
+internal object LenientScope : KSerializer<String> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("http.oauth.Scope", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: String) = encoder.encodeString(value)
+    override fun deserialize(decoder: Decoder): String = when (val read = (decoder as JsonDecoder).decodeJsonElement()) {
+        is JsonArray -> read.joinToString(" ") { (it as? JsonPrimitive)?.content ?: throw SerializationException("scope is no list of strings") }
+        is JsonPrimitive -> read.content
+        else -> throw SerializationException("scope is no string")
+    }
+}
+
+/**
+ * What a token endpoint answers, before it is known to be tokens: GitHub answers a refusal with a 200, so `error` is looked at first,
+ * whatever the status was.
+ */
+@Serializable
+internal class TokenAnswer(
+    @SerialName("access_token") val accessToken: String? = null,
+    @SerialName("token_type") val tokenType: String? = null,
+    @SerialName("expires_in") @Serializable(with = LenientSeconds::class) val expiresIn: Long? = null,
+    @SerialName("refresh_token") val refreshToken: String? = null,
+    @Serializable(with = LenientScope::class) val scope: String? = null,
+    @SerialName("id_token") val idToken: String? = null,
+    val error: String? = null,
+    @SerialName("error_description") val errorDescription: String? = null,
+    @SerialName("error_uri") val errorUri: String? = null,
+)

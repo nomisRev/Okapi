@@ -119,6 +119,10 @@ val callback: Part<Callback, InRequest> = record(
  * `issuerInRedirect`, which the metadata of the issuer says, one that names none as well (RFC 9207, 2.4).
  *
  * A refusal is raised as an [OAuthProblem]. A network that fails is the `IOException` of the HTTP client, as for any call.
+ *
+ * A redirect of the token endpoint or of the metadata is refused, as a [BadResponse]: the client's secret goes to the place that was
+ * said. That holds for an [http] that shows redirects, as the JDK's and `fetch` on a server do. OkHttp follows them itself, and sends
+ * the form again for a 307: build the client of an issuer with `followRedirects(false)`.
  */
 class OAuthClient private constructor(
     known: Endpoints?,
@@ -253,15 +257,21 @@ class OAuthClient private constructor(
             is ClientAuthentication.Public -> request.copy(clientId = client.id)
         }
         val send = endpoints().send
-        val tokens = try {
+        val answer = try {
             raise.send(authenticated)
         } catch (e: UnexpectedStatus) {
+            // A redirect is not followed: it would send the client's secret and the code to a place that the configuration did not name.
+            if (e.status.code in 300..399) raise.raise(BadResponse("The token endpoint answered a redirect (${e.status.code}), and a token request is sent to no other place than the one it was given (RFC 6749, 3.2)."))
             raise.raise(BadResponse(e.message ?: "The response has an undeclared status"))
         } catch (_: Rejected) {
             // Not the decoder's message: it quotes the body, which has the tokens.
             raise.raise(BadResponse("The answer of the token endpoint is not the JSON of a token (RFC 6749, 5.1)."))
         }
-        if (tokens.accessToken.isEmpty()) raise.raise(BadResponse("The answer of the token endpoint has an empty access_token (RFC 6749, 5.1)."))
+        // GitHub says a refusal with a 200: an answer that has an `error` is one, whatever its status (RFC 6749, 5.2).
+        if (answer.error != null) raise.raise(OAuthError(answer.error, answer.errorDescription, answer.errorUri))
+        if (answer.accessToken.isNullOrEmpty()) raise.raise(BadResponse("The answer of the token endpoint has no access_token (RFC 6749, 5.1)."))
+        val tokenType = answer.tokenType ?: raise.raise(BadResponse("The answer of the token endpoint has no token_type (RFC 6749, 5.1)."))
+        val tokens = Tokens(answer.accessToken, tokenType, answer.expiresIn?.takeIf { it > 0 }, answer.refreshToken, answer.scope, answer.idToken)
         // A token of a type that the client does not know is not used (RFC 6749, 7.1). The type compares without case (5.1).
         if (!tokens.tokenType.equals("Bearer", ignoreCase = true)) raise.raise(BadResponse("The token type is ${tokens.tokenType}, and Bearer is expected."))
         return tokens
@@ -271,11 +281,11 @@ class OAuthClient private constructor(
 }
 
 /** Where a client sends, and what its issuer does. */
-private class Endpoints(val send: suspend Raise<OAuthError>.(TokenRequest) -> Tokens, val authorizationUrl: String?, val issuerInRedirect: Boolean)
+private class Endpoints(val send: suspend Raise<OAuthError>.(TokenRequest) -> TokenAnswer, val authorizationUrl: String?, val issuerInRedirect: Boolean)
 
-private fun sender(http: HttpClient, client: ClientAuthentication, tokenUrl: String): suspend Raise<OAuthError>.(TokenRequest) -> Tokens {
+private fun sender(http: HttpClient, client: ClientAuthentication, tokenUrl: String): suspend Raise<OAuthError>.(TokenRequest) -> TokenAnswer {
     val basic = (client as? ClientAuthentication.Basic)?.let { BasicCredentials(formEncoded(it.id), formEncoded(it.secret)) }
-    return http.at(tokenUrl).let { tokenEndpoint(it.path).client(it.http) { basic } }
+    return http.at(tokenUrl).let { tokenAnswers(it.path).client(it.http) { basic } }
 }
 
 private fun said(http: HttpClient, client: ClientAuthentication, tokenUrl: String, authorizationUrl: String?, issuer: String?, issuerInRedirect: Boolean, plainHttp: PlainHttpHosts): Endpoints {
