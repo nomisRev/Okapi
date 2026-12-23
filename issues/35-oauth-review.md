@@ -39,3 +39,23 @@ The full run of every platform also found that WebCrypto fails with a bare `Thro
 - **The sealed cookie is bound to its name only**: two services with one key and one name read each other's.
 - Fixed since: a login that asks for `openid` has a nonce, and `OpenIdClient` of `http-oidc` checks the ID token. An `OAuthClient` that asks for `openid` still reads no ID token: it has the nonce and nothing compares it.
 - Matters of taste: `clientBasic` gives a server the credentials still form-encoded; `http.at(url)` carries the client's middleware to the issuer; `Sessions.secure` defaults to `true` also where `OAuthLogin.secure` is `false`.
+
+## Second review (2026-12-23, of `3442b66..90e268e`)
+
+Of the code written after the first review: lazy discovery, `renewedOnce`, the typed store, `PlainHttpHosts`, cookies in `http`, the lenient
+answers, `http-oidc`, `private_key_jwt`, revocation and the device grant. No finding of high severity. Nothing found in the `https` rule, in
+`state`, the nonce and PKCE, in the check of an ID token, in what `toString` shows, in the device loop, in the lazy reads.
+
+| Finding | What was wrong | Now |
+|---|---|---|
+| A logout undone | A request that had read a session wrote its `seen` back after a logout removed it: a copy of the cookie worked again | `SessionStore.extend` writes only what is still kept |
+| `GET /login` and the store | Each new key walked all of `InMemorySessions` under its lock | It sweeps once a minute at most |
+| `renewedOnce` | A refused Bearer of another credential was sent again with these tokens; with no token to be had, the 401 became an exception | Only a token of these is replaced; the 401 is the answer |
+| A session without an end | `Duration.INFINITE` wrapped to a time before now | Refused where `Sessions` is made |
+| `Set-Cookie` read | A `Max-Age` that is no number, or a value in quotes, refused the whole response | Ignored, and read (RFC 6265, 5.2.2 and 4.1.1) |
+| `BadIdToken.reason` | It had the token's `iss`, `aud`, `kid`, and could quote a claim | A fixed sentence for each reason |
+
+Open after it:
+- **A `Set-Cookie` of another server with a space or a comma in its value** is still refused with its response: `SetCookie` holds what it reads to what it writes.
+- **A pending login is a row of the store** for ten minutes, for anyone who asks `GET /login`: a limit of requests is the application's.
+- **`expires_in` of zero or less** is read as a life that the issuer does not say: the token is used until an API refuses it.

@@ -40,7 +40,11 @@ internal fun cookiePairs(headers: Headers): List<Pair<String, String>> {
 /** A name is a token and a value has no character that ends it (RFC 6265, 4.1.1). */
 internal fun cookieName(name: String): Boolean = name.isNotEmpty() && name.all { it in '!'..'~' && it !in "()<>@,;:\\\"/[]?={}" }
 
-internal fun cookieValue(value: String): Boolean = value.all { it in '!'..'~' && it !in "\",;\\" }
+// A value may stand in quotes, which are part of it (RFC 6265, 4.1.1): `a="b"`.
+internal fun cookieValue(value: String): Boolean {
+    val inner = if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value.substring(1, value.length - 1) else value
+    return inner.all { it in '!'..'~' && it !in "\",;\\" }
+}
 
 /**
  * A cookie of a request, by its name: `Cookie.string("theme")`, a part as `Query` and `Header` have them.
@@ -115,7 +119,8 @@ internal fun setCookie(line: String): SetCookie {
         val name = piece.substringBefore('=').trim(' ', '\t').lowercase()
         val value = piece.substringAfter('=', "").trim(' ', '\t')
         when (name) {
-            "max-age" -> maxAge = requireNotNull(value.toLongOrNull()) { "Max-Age is `$value`" }.coerceAtLeast(0).seconds
+            // One that is no number is ignored, and the cookie is read without it (RFC 6265, 5.2.2).
+            "max-age" -> value.toLongOrNull()?.let { maxAge = it.coerceAtLeast(0).seconds }
             "path" -> path = value.takeIf { it.startsWith('/') }
             "domain" -> domain = value.removePrefix(".").ifEmpty { null }
             "secure" -> secure = true

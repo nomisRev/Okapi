@@ -154,7 +154,7 @@ class OpenIdClient<C>(
         val payload = recover({ verifier.verify(idToken) }) { problem ->
             when (problem) {
                 is JwtProblem.KeysUnavailable -> raise.raise(BadResponse("The keys of $issuer cannot be read: ${problem.reason}"))
-                else -> raise.raise(BadIdToken(problem.toString()))
+                else -> raise.raise(BadIdToken(said(problem)))
             }
         }
         // `sub` and `iat` are required of an ID token (OpenID Connect Core, 2). `exp`, `iss` and `aud` were required by the verifier.
@@ -167,7 +167,8 @@ class OpenIdClient<C>(
         return try {
             json.decodeFromJsonElement(claims, payload)
         } catch (e: SerializationException) {
-            raise.raise(BadIdToken("Its claims are not the expected ones: ${e.message.orEmpty().lineSequence().first()}"))
+            // Not the decoder's message: it quotes the claim that it could not read.
+            raise.raise(BadIdToken("Its claims are not the ones of the class that reads them."))
         }
     }
 
@@ -202,6 +203,23 @@ inline fun <reified C> OpenIdClient(
     leeway: Duration = 30.seconds,
     clock: Clock = Clock.System,
 ): OpenIdClient<C> = OpenIdClient(http, issuer, client, serializer<C>(), plainHttp, algorithms, leeway, clock)
+
+// Why a token is refused, without what the token says: its issuer, its audience and its key id are its own words.
+private fun said(problem: JwtProblem): String = when (problem) {
+    JwtProblem.Malformed -> "It is not a JWT."
+    is JwtProblem.AlgorithmNotAllowed -> "Its algorithm is not one that is taken."
+    is JwtProblem.UnknownKey -> "No key of the issuer has its key id."
+    JwtProblem.BadSignature -> "Its signature is not of a key of the issuer."
+    is JwtProblem.Expired -> "It has expired."
+    JwtProblem.NoExpiry -> "It does not say when it expires."
+    is JwtProblem.NotYetValid -> "It is not valid yet."
+    is JwtProblem.IssuedInTheFuture -> "It says that it was issued in the future."
+    is JwtProblem.WrongIssuer -> "It is of another issuer."
+    is JwtProblem.WrongAudience -> "It is for another client."
+    is JwtProblem.WrongType -> "It is a token of another type."
+    is JwtProblem.WrongClaims -> "Its claims are not the ones of the class that reads them."
+    is JwtProblem.KeysUnavailable -> "The keys of the issuer cannot be read."
+}
 
 // An issuer adds claims of its own, and a class names the ones that it reads.
 private val json = Json { ignoreUnknownKeys = true }

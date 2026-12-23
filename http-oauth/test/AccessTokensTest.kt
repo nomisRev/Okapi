@@ -11,6 +11,7 @@ import http.Content
 import http.Endpoint
 import http.HttpClient
 import http.Method.GET
+import http.Request
 import http.Response
 import http.Security
 import http.Status
@@ -248,6 +249,24 @@ class AccessTokensTest {
         sent.clear()
         assertEquals(Either.Left(Unit), either<Unit, String> { context(api) { secret() } })
         assertEquals(listOf<String?>("Bearer token-2", "Bearer token-3"), sent)
+    }
+
+    @Test
+    fun `a refused token of another credential is not replaced by this one`() = runTest {
+        val tokens = app.clientCredentialsTokens(clock = clock)
+        val sent = mutableListOf<String?>()
+        val api = HttpClient { request -> sent += request.headers["Authorization"]; Response(Status.Unauthorized) }.with(tokens.renewedOnce())
+        assertEquals(Status.Unauthorized, api(Request(GET, listOf("secret"), headers = ["Authorization" to "Bearer of-another"])).status)
+        assertEquals(listOf<String?>("Bearer of-another"), sent)
+        assertEquals(0, issuer.asked)
+    }
+
+    @Test
+    fun `a 401 is the answer when no new token can be had`() = runTest {
+        // The tokens of a user without a refresh token: nothing renews them.
+        val tokens = app.userTokens(Tokens("only", "Bearer"), clock.now(), clock = clock)
+        val api = HttpClient { Response(Status.Unauthorized) }.with(oauth, tokens)
+        assertEquals(Either.Left(Unit), either<Unit, String> { context(api) { secret() } })
     }
 
     @Test

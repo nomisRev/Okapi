@@ -192,7 +192,27 @@ class LoginTest {
         private val format = Stored.serializer(User.serializer())
         override suspend fun read(key: String): Stored<User>? = rows[key]?.let { Json.decodeFromString(format, it) }
         override suspend fun write(key: String, stored: Stored<User>, until: Instant) { rows[key] = Json.encodeToString(format, stored) }
+        override suspend fun extend(key: String, stored: Stored<User>, until: Instant) { if (key in rows) write(key, stored, until) }
         override suspend fun remove(key: String) { rows.remove(key) }
+    }
+
+    @Test
+    fun `a session that a logout ended is not written back by a request that read it before`() = runTest {
+        // A store whose read is slow: the logout comes between the read of a request and its write.
+        val inner = InMemorySessions<User>(clock)
+        var between: (suspend () -> Unit)? = null
+        val slow = object : SessionStore<User> by inner {
+            override suspend fun read(key: String): Stored<User>? = inner.read(key).also { between?.let { run -> between = null; run() } }
+        }
+        val sessions = Sessions(slow, clock = clock)
+        val cookie = sessions.start(User("joe", emptySet())).value
+        clock.instant += 10.minutes
+        between = { sessions.end(cookie) }
+        assertEquals(User("joe", emptySet()), sessions.read(cookie))
+        assertEquals(null, sessions.read(cookie))
+        assertEquals(0, inner.size())
+        // A time without an end is no life of a session.
+        assertFailsWith<IllegalArgumentException> { Sessions(inner, lifetime = kotlin.time.Duration.INFINITE, clock = clock) }
     }
 
     @Test

@@ -119,7 +119,7 @@ class OpenIdClientTest {
         }
         // No part of a token is in what is told.
         provider.sign(login, other)
-        assertEquals(Either.Left(BadIdToken("BadSignature")), openId.ended(login))
+        assertEquals(Either.Left(BadIdToken("Its signature is not of a key of the issuer.")), openId.ended(login))
         // An answer without an ID token is not a login with OpenID Connect.
         provider.idToken = null
         assertEquals(Either.Left(BadResponse("The answer of the token endpoint has no id_token (OpenID Connect Core, 3.1.3.3).")), openId.ended(login))

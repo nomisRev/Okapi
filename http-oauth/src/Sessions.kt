@@ -60,6 +60,12 @@ interface SessionStore<S> {
     /** [stored] is what is kept for [key] from now, and [until] is when the store may drop it. */
     suspend fun write(key: String, stored: Stored<S>, until: Instant)
 
+    /**
+     * As [write], when something is kept for [key], and nothing otherwise: a session that is used lives on, and one that a logout
+     * removed in the meantime does not come back. A store does this in one step: `UPDATE … WHERE key = ?`, `SET … XX` of Redis.
+     */
+    suspend fun extend(key: String, stored: Stored<S>, until: Instant)
+
     suspend fun remove(key: String)
 }
 
@@ -75,13 +81,21 @@ class InMemorySessions<S>(private val clock: Clock = Clock.System) : SessionStor
 
     override suspend fun read(key: String): Stored<S>? = lock.withLock { entries[key]?.takeIf { clock.now() < it.until }?.stored }
 
+    private var swept: Instant = Instant.DISTANT_PAST
+
     override suspend fun write(key: String, stored: Stored<S>, until: Instant) = lock.withLock {
-        // What is over goes when something new comes, so the memory holds what lives and little more.
-        if (key !in entries) {
-            val now = clock.now()
+        // What is over goes when something new comes, so the memory holds what lives and little more. Once a minute at most:
+        // a login that anyone can start writes here, and would otherwise walk all of it each time.
+        val now = clock.now()
+        if (key !in entries && now - swept >= 1.minutes) {
+            swept = now
             entries.values.removeAll { it.until <= now }
         }
         entries[key] = Entry(stored, until)
+    }
+
+    override suspend fun extend(key: String, stored: Stored<S>, until: Instant) = lock.withLock {
+        if (key in entries) entries[key] = Entry(stored, until)
     }
 
     override suspend fun remove(key: String) {
@@ -126,6 +140,12 @@ internal class KeptInStore<S, T>(
 ) : Kept<T> {
     override val name: String = if (secure) "__Host-$name" else name
 
+    init {
+        // A time without an end is no number of seconds to add to now.
+        require(lifetime.isFinite() && lifetime.isPositive()) { "A session lives for a time that ends, and this is $lifetime." }
+        require(idle == null || (idle.isFinite() && idle.isPositive())) { "A session is idle for a time that ends, or `null` for no such end, and this is $idle." }
+    }
+
     // The name is hashed in: an id of one cookie finds nothing of another.
     private suspend fun key(id: String?): String? {
         if (id == null || id.length != 43 || !id.all { it.isLetterOrDigit() && it < '\u0080' || it == '-' || it == '_' }) return null
@@ -144,7 +164,8 @@ internal class KeptInStore<S, T>(
             return null
         }
         // A session that is used lives on. It is written again when a tenth of its idle time has passed, and not at every request.
-        if (idle != null && now - read.seen >= idle.inWholeSeconds / 10) store.write(key, wrap(value, read.ends, now), end(read.ends, now))
+        // Only when it is still there: a logout that came in between has ended it.
+        if (idle != null && now - read.seen >= idle.inWholeSeconds / 10) store.extend(key, wrap(value, read.ends, now), end(read.ends, now))
         return value
     }
 

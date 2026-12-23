@@ -46,6 +46,12 @@ class AccessTokens internal constructor(
     @Volatile
     private var kept: Kept? = first?.let { keep(it, obtained) }
 
+    // The access token before the one that is kept: a call that was sent with it may still be answered.
+    private var before: String? = null
+
+    /** Whether [token] is the access token of these, the one that is kept or the one before it. */
+    internal suspend fun gave(token: String): Boolean = mutex.withLock { kept?.tokens?.accessToken == token || before == token }
+
     // An issuer that does not say how long a token lives is taken at its word: the token is used until an API refuses it (RFC 6749, 5.1), and then [forget].
     // The margin is at most half of the life of a token, or one of a minute would be asked for at every call.
     private fun keep(tokens: Tokens, obtained: Instant): Kept =
@@ -67,6 +73,7 @@ class AccessTokens internal constructor(
                 // An issuer that sends no new refresh token leaves the old one in use (RFC 6749, 6).
                 val tokens = if (answer.refreshToken == null && before?.refreshToken != null) answer.copy(refreshToken = before.refreshToken) else answer
                 // Kept first: when `renewed` throws, this call fails, and the next one still has the new refresh token.
+                this@AccessTokens.before = before?.accessToken
                 kept = keep(tokens, asked)
                 renewed(tokens)
                 tokens.accessToken
@@ -137,19 +144,22 @@ fun HttpClient.with(security: Security<String, Security.Kind>, tokens: AccessTok
  * A call that an API answers with a 401 is made once more, with a new token: the API no longer takes the one that was believed good,
  * revoked or run out by a clock that is ahead (RFC 6750, 3.1). The second answer is the answer, whatever it is.
  *
- * Only a request that carried the token as `Authorization: Bearer`, and whose body is not a stream, which is sent once.
- * A 401 whose body is a stream is given back as it is.
+ * Only a request that carried a token of these as `Authorization: Bearer`, and whose body is not a stream, which is sent once.
+ * A 401 whose body is a stream is given back as it is, and so is the 401 when no new token can be had: the call is answered
+ * what the API said.
  */
 fun AccessTokens.renewedOnce(): Middleware = { next ->
     { request ->
         val response = next(request)
         val sent = request.headers["Authorization"]?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)
-        if (response.status != Status.Unauthorized || sent == null || request.body is Content.Stream || response.body is Content.Stream) {
+        // A token of another credential is not these tokens' to replace: theirs would go to a call that it was not meant for.
+        if (response.status != Status.Unauthorized || sent == null || request.body is Content.Stream || response.body is Content.Stream || !gave(sent)) {
             response
         } else {
             // Another call may have renewed it already: then that token is tried, and the issuer is not asked again.
             forget(sent)
-            next(request.copy(headers = request.headers.without("Authorization") + ("Authorization" to "Bearer ${tokenOrThrow()}")))
+            val token = recover<OAuthProblem, String?>({ token() }) { null }
+            if (token == null) response else next(request.copy(headers = request.headers.without("Authorization") + ("Authorization" to "Bearer $token")))
         }
     }
 }

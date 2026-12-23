@@ -95,6 +95,9 @@ class CookiesTest {
             listOf(SetCookie("id", "7", path = null, domain = "example.com", httpOnly = false, sameSite = SameSite.None), SetCookie("a", "b", path = null, secure = false, httpOnly = false, sameSite = null)),
             read().second,
         )
+        // A value in quotes is a value, and a `Max-Age` that is no number is not there (RFC 6265, 4.1.1 and 5.2.2).
+        val loose = HttpClient { Response(Status.SeeOther, ["Location" to "/", "Set-Cookie" to "q=\"v\"; Max-Age=soon; Path=/"]) }
+        assertEquals(listOf(SetCookie("q", "\"v\"", secure = false, httpOnly = false, sameSite = null)), login.client(loose)().second)
         val broken = HttpClient { Response(Status.SeeOther, ["Location" to "/", "Set-Cookie" to "novalue"]) }
         assertFailsWith<Rejected> { login.client(broken)() }
         assertEquals("a=1", SetCookie("a", "1", path = null, secure = false, httpOnly = false, sameSite = null).render())
