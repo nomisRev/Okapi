@@ -158,6 +158,12 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 | A redirect with another `state` is refused before anything of it is believed, an error as well | RFC 6749, 10.12 and 4.1.2.1 | `exchange` in `http-oauth/src/OAuthClient.kt` |
 | A redirect that names another issuer is refused | RFC 9207, 2.4 | `exchange` in `http-oauth/src/OAuthClient.kt` |
 | The token request of a code says the `redirect_uri` of its login and the verifier | RFC 6749, 4.1.3; RFC 7636, 4.5 | `exchange` in `http-oauth/src/OAuthClient.kt` |
+| A redirect without `iss` is refused when the issuer's metadata says that it sends one | RFC 9207, 2.4 | `exchange` in `http-oauth/src/OAuthClient.kt` |
+| The metadata is read at `/.well-known/openid-configuration` after the issuer's path, then at `/.well-known/oauth-authorization-server` before it | OpenID Connect Discovery, 4.1; RFC 8414, 3.1 | `issuerMetadata` in `http-oauth/src/Metadata.kt` |
+| Metadata whose `issuer` is not the one asked for, character for character, is refused | RFC 8414, 3.3; OpenID Connect Discovery, 4.3 | `issuerMetadata` in `http-oauth/src/Metadata.kt` |
+| An issuer whose metadata names no `client_secret_basic` alternative takes `client_secret_basic` | RFC 8414, 2 | `IssuerMetadata` in `http-oauth/src/Metadata.kt` |
+| A refresh token that the answer does not repeat is kept, and a new one replaces it | RFC 6749, 6; RFC 9700, 2.2.2 | `AccessTokens` in `http-oauth/src/AccessTokens.kt` |
+| A cookie's name is a token and its value has no control, space, quote, comma, semicolon or backslash; a `__Host-` cookie is `Secure`, of `/`, without `Domain`; `SameSite=None` is `Secure` | RFC 6265, 4.1.1; draft-ietf-httpbis-rfc6265bis, 4.1.3.2 and 4.1.2.7 | `SetCookie` in `http-oauth/src/Cookies.kt` (a prototype) |
 | No implicit grant and no password grant | RFC 9700, 2.1.2 and 2.4 | `OAuthClient` in `http-oauth/src/OAuthClient.kt` |
 
 ## OpenAPI

@@ -51,43 +51,97 @@ the specifications are the OpenID Foundation's.
 
 ## Built (2026-12-23, branch `oauth`)
 
+Three layers. Each is written with the one under it, so the checks of a login are the same code at every height.
+
 ```kotlin
-val id = nettyClient("https://id.example.com")
-val app = OAuthClient(id, ClientAuthentication.Basic("app", secret), token = "oauth/token", issuer = "https://id.example.com")
+// 1. The least to write: the issuer's URL, and the routes of a login.
+val http = nettyClient()
+val id = OAuthClient.discover(http, "https://id.example.com", ClientAuthentication.Basic("app", secret))
 
-// A token for the client itself. In `context(Raise<OAuthProblem>)`.
-val tokens = app.clientCredentials(["users:read"])
-val api = nettyClient("https://api.example.com").with(oauth) { tokens.accessToken }
+val keys = CookieKeys(key)                                   // 32 bytes; CookieKeys(new, old) to rotate
+val sessions = Sessions<User>(keys)
+val login = OAuthLogin(id, "https://app.example.com/callback", keys, scopes = ["openid"])
+val me = Endpoint(GET, "me", ok(json<User>()), case(Status.Unauthorized)).secured(sessions.security)
 
-// The login of a user. `login` is kept by the application until the redirect comes back.
-val login = app.authorization("https://id.example.com/authorize", "https://app.example.com/callback", ["openid"])
-// … redirect the browser to login.url …
-val landing = Endpoint(GET, "callback", ok(text())) { callback }
-landing.server { callback -> app.exchange(login, callback).accessToken }
+routes(
+    login.start(),                                           // GET /login?return_to=/inbox
+    login.callback(sessions) { tokens -> User(tokens) },     // GET /callback, in Raise<OAuthProblem>
+    sessions.logout(),                                       // POST /logout
+    me.server(sessions.authentication(Unit)) { user -> user },
+)
 
-app.refresh(tokens.refreshToken)
+// … and a client of an API that always has a token.
+val tokens = id.clientCredentialsTokens(["users:read"])
+val api = nettyClient("https://api.example.com").with(oauth) { tokens.tokenOrThrow() }
+val asUser = id.userTokens(stored) { renewed -> store(renewed) }
+
+// 2. The steps, when the application keeps the login itself (a store, a mobile app, a CLI).
+val login = id.authorization("https://app.example.com/callback", ["openid"])   // url, state, verifier: serializable
+val tokens = id.exchange(login, callback)                    // `callback` is a part of an endpoint
+id.refresh(tokens.refreshToken); id.clientCredentials(scopes)
+
+// 3. The wire: `tokenEndpoint(path)` is an endpoint of this library, `issuerMetadata(http, issuer)` a function,
+//    `SealedCookie` and `SetCookie` values. An issuer of a test is `tokenEndpoint().server(…)`.
+val id = OAuthClient(http, client, tokenUrl = "https://id.example.com/token", authorizationUrl = "…", issuer = "…")
 ```
+
+What is safe without being asked for: PKCE `S256` and a new `state` on every login, `state` checked before anything of the redirect
+is believed, `iss` compared (and required when the metadata says that the issuer sends it), the issuer of the metadata equal to the one
+asked for, a login cookie that no script and no other site reads, a landing place on this site only, no credential in the text of a value.
+None of these has a switch yet. When one gets one it is a value with a name that says what is lost, as `nopkce` of openid-client, and
+never a `Boolean`.
 
 `tokenEndpoint(path)` is a `Secured` endpoint of this library: a form in, `Tokens` out, `OAuthError` for a 400 or a 401, and
 `clientBasic` (`Security.basic().optional()`) for the client. The issuer of the tests (`http-oauth/test/Issuer.kt`) serves it.
-`OAuthClientTest` has a rejected redirect, a failed token request, a call of an API with the token, and that the text of no value shows a credential.
 
-Choices of mine, each the simplest that can change, for the four that the issue asks to decide first:
+### What the others do
 
-- **The redirect session is the application's.** `authorization(…)` gives an `Authorization` (url, state, verifier, redirect), which is
-  serializable, and `exchange(login, callback)` takes it back. The library keeps nothing: it has no cookies and no sessions yet.
-- **Client authentication is a value given once**: `Basic` (every issuer takes it, RFC 6749, 2.3.1), `Post`, `Public`. `private_key_jwt` is next.
+Read from their sources on 2026-12-23.
+
+| | Keeps a token | Renews | Many callers | No `expires_in` | A refusal |
+|---|---|---|---|---|---|
+| Go `x/oauth2` | `ReuseTokenSource` | at the call, 10 s early | a mutex | for ever | the call fails |
+| Spring Security | `AuthorizedClientManager` | at the call, 60 s early | nothing: each asks | 1 s | an exception |
+| Duende `AccessTokenManagement` | a cache | at the call, 60 s early; once more on a 401 | one shared task, apart from the caller's cancellation | for ever | sends without a token |
+| Auth0, Okta, Google | a cache | 120 s; 3 min with the old one still served | a shared future | 24 h / for ever | varies |
+| Ktor client `Auth` | `BearerTokens` | on a 401 only | a mutex | not read | `null` sends without a token |
+| **here** | `AccessTokens` | at the call, 60 s early | a mutex | until `forget()` | raised, or `OAuthException` |
+
+| | Where the login is kept | PKCE | `state` | `iss` | Callback failure | Session |
+|---|---|---|---|---|---|---|
+| Ktor `auth-oidc` (new, experimental) | one AES-GCM cookie, Lax, 10 min | on | on | on | a challenge | its own cookie; the old session is dropped |
+| Ktor `oauth` (classic) | nothing | off | not checked by default | no | `null` principal | `Sessions`, unsigned unless `transform` |
+| Spring Security | the `HttpSession` | on | on | no | a redirect to `/login?error` | the servlet's |
+| http4k | cookies, "insecure" by its own name | off | on | no | a sealed `OAuthCallbackError` | none |
+| ASP.NET Core | protected `state` and two cookies, `SameSite=None` | on | on | no | "Correlation failed" | a protected cookie, cut in pieces of 4050 |
+| Go, Rust `openidconnect` | the application | by hand; Rust refuses the claims without the nonce by type | by hand | no | by hand | another crate |
+| openid-client 6, Auth.js | the application; three JWE cookies, Lax, 15 min | on; `nopkce` to opt out | on | on when the metadata says | a typed error | a JWE cookie in pieces, keys in a list |
+| **here** | one AES-GCM cookie, Lax, 10 min | always | always | on; required when the metadata says | a 400 with a sentence; no login (`NoLogin`) apart from another one's (`BadCallback`) | a sealed cookie, `__Host-`, keys in a list |
+
+### Choices of mine
+
+Each the simplest that can change. None is Simon's yet.
+
+- **The redirect session.** `authorization(…)` gives a serializable `Authorization` and `exchange(login, callback)` takes it back; `OAuthLogin`
+  keeps it in a sealed cookie. A store on the server is the same two calls.
+- **Client authentication is a value given once**: `Basic` (RFC 6749, 2.3.1), `Post`, `Public`. `private_key_jwt` is next.
 - **Scopes are a `Set<String>` of each call.**
-- **Refresh is a call**, `refresh(token)`. Nothing keeps a token and renews it yet.
+- **`discover` is a suspend function** that reads the metadata once, and fails there. Lazy reading at the first use is what Spring and Duende do.
+- **A kept token**: renewed at the call 60 s early, one request for many callers by a mutex (a cancelled caller leaves the next one to ask),
+  a refusal is not remembered, no `expires_in` means until `forget()`, a refresh token that the answer does not repeat is kept (RFC 6749, 6),
+  and nothing asks again on a 401: `forget()` is the call for it.
+- **`tokenOrThrow()` and `OAuthException`** for the block of `client.with(oauth) { … }`, which raises nothing. It is an `Exception`, neither of the two families.
+- **`userTokens(tokens, obtained) { renewed -> }`** is how a rotated refresh token is stored.
+- **`http` is not refused** for an issuer or a token endpoint. oauth4webapi refuses it unless `allowInsecureRequests`; I would refuse all but loopback.
+- **The session is the cookie**: AES-256-GCM with the name as associated data, `__Host-`, `Secure`, `HttpOnly`, `SameSite=Lax`, 24 hours from the login and no
+  idle time, refused over 4096 bytes and not cut in pieces. A store on the server, with an id in the cookie, is the other half and is not built.
+- **Cookies live in `http-oauth` for now.** They belong in `http` (an `In.Cookie`, a `Cookie` part and a `Security.cookie`), and sealing in a module of its own.
+  Without them `sessions.security` is an API key in the `Cookie` header, one endpoint reads that header once, and `authentication(unauthenticated)` needs the error said.
+- One `TokenRequest` for every grant; `tokenEndpoint` builds its record by hand under `GeneratedApi`.
+- A status that the standard does not have, or a body that is not the JSON asked for, is `BadResponse(reason)`; a network that fails stays the client's `IOException`.
+- The names: `OAuthClient`, `discover`, `ClientAuthentication`, `Authorization`, `Callback`, `callback`, `Tokens`, `OAuthProblem`, `OAuthError`, `BadResponse`,
+  `BadCallback`, `clientBasic`, `IssuerMetadata`, `issuerMetadata`, `AccessTokens`, `clientCredentialsTokens`, `userTokens`, `LoginOver`, `OAuthException`,
+  `OAuthLogin`, `Sessions`, `NoLogin`, `SealedCookie`, `CookieKeys`, `SetCookie`, `SameSite`.
 
-And besides:
-
-- `OAuthClient(http, …)` takes the HTTP client of the issuer's host and the path of the token endpoint, as `Jwks(issuer, path)`, and
-  the authorization endpoint is a whole URL, because the browser goes there and not our client. The URLs of `Security.oauth2(…)` are not read.
-- One `TokenRequest` for every grant, as the form is one, and not a sealed type of grants.
-- `tokenEndpoint` builds its record with `record(…)` by hand, opted in to `GeneratedApi`: KSP is not set up for a KMP library module.
-- A status that the standard does not have, or a body that is not the JSON of a token, is `BadResponse(reason)`; a network that fails stays the `IOException` of the client.
-- The names: `OAuthClient`, `ClientAuthentication`, `Authorization`, `Callback`, `callback`, `Tokens`, `OAuthProblem`, `OAuthError`, `BadResponse`, `BadCallback`, `clientBasic`.
-
-Not built: a token that is kept until it runs out and renewed for `client.with(oauth) { … }` (it needs a word on what the credential
-of a client does when the issuer refuses), the metadata, cancellation in the tests, and no independent review yet.
+Not built: OpenID Connect (`http-oidc`: a nonce with `openid`, the ID token verified with `Jwks(metadata.jwksUri)`, and its claims only out of that
+check), `private_key_jwt`, revocation, the device grant, a session store on the server, an idle time, logging out at the issuer.
