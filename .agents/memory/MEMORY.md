@@ -16,4 +16,4 @@
 - [uring-bench prototype](uring-bench-prototype.md) — our KMP io_uring core vs Kronos/Netty/Wasm; JVM+FFM fastest
 - [Strictness needs a standard](strictness-needs-a-standard.md) — refuse input beyond the platform only with an RFC or a real defect; compare frameworks first
 - [Pass to the engines](pass-to-the-engines.md) — don't rebuild in http what an engine already does (header trim/charset/validation); document differences instead. Caught 3 times
-- [Documentation site](documentation-site.md) — endpoint4k on Pages: motto "Endpoint as a value", MkDocs + docs-samples, blog voice, Dokka blocked
+- [Documentation site](documentation-site.md) — endpoint4k on Pages: motto "Endpoint as a value", MkDocs + docs-samples, blog voice, Dokka via tools/ port
