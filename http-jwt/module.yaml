@@ -17,3 +17,7 @@ settings:
     # Both are experimental in 2.5.0, and both leave the binaries as they are: they are not pre-release.
     freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
     serialization: enabled
+
+# The API reference on the documentation site: tools/dokka-mkdocs.
+plugins:
+  dokka-mkdocs: enabled
