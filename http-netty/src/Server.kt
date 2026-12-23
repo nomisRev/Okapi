@@ -67,6 +67,7 @@ import io.netty.util.ReferenceCountUtil
 import io.netty.util.concurrent.GlobalEventExecutor
 import io.netty.util.concurrent.ScheduledFuture
 import java.net.InetSocketAddress
+import java.time.ZoneId
 import java.util.Date
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -290,6 +291,9 @@ private class Listening(
             configure: ServerBootstrap.() -> Unit,
             connection: ChannelPipeline.(exchanges: Job, stopping: AtomicBoolean) -> Unit,
         ): Listening {
+            // The first line that is logged reads the time zones of the JDK from a file. A server that has run out of descriptors cannot open it: the
+            // logger throws an Error, and that ends the event loop that accepts connections.
+            ZoneId.systemDefault().rules
             val bootstrap = ServerBootstrap().childOption(ChannelOption.TCP_NODELAY, true).apply(configure)
             // Netty refuses a second group and a second channel: these are for a bootstrap that was given none.
             if (bootstrap.config().channelFactory() == null) bootstrap.channel(NioServerSocketChannel::class.java)
