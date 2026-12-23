@@ -66,7 +66,8 @@ routes(login.start(), login.callback { signedIn -> User(signedIn.claims.subject,
 - Choices of mine: the names `OpenIdClient`, `OpenIdTokens`, `StandardClaims`, `LoginClient`, `BadIdToken`, `logoutUrl`, `HttpClient.at(url, plainHttp)`;
   the nonce is made by `http-oauth` for the scope `openid`, as Spring makes it; `at_hash` is not compared (optional in the code flow, 3.1.3.8);
   an audience of several without `azp` is taken (3.1.3.7, 4 is a SHOULD); an issuer of a template, as Microsoft's `{tenantid}`, is not read.
-- Simon, 2026-12-23: "OAuthClient should check id token for openid." So the check is `OAuthClient.idTokenClaims`, in `http-oauth`, which
+- Simon asked, 2026-12-23: "OAuthClient should check id token for openid. Do these primitives not allow this composition/setup?" It was a
+  question, and moving the check is my recommendation, not yet his decision (`62f23d2` is the one commit that does it). The check is `OAuthClient.idTokenClaims`, in `http-oauth`, which
   depends on `http-jwt` for it. `exchange` and `refresh` check an ID token that the answer has, with the nonce of the login; a login with
   `openid` that is answered none is refused; a client that knows no keys (`jwksUrl`, or the issuer's `jwks_uri`) cannot ask for `openid`, and
   an ID token that it is answered all the same is not given. `OpenIdClient<C>` is what is left on top: the claims as a class.
