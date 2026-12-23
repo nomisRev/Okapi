@@ -173,6 +173,11 @@ private const val PIECE = 16 * 1024
  *   of a body that the handler reads, and to take more of a response. It is not a limit on a whole request or response. Behind a proxy or a load
  *   balancer it is longer than theirs, or the server can close a connection as they send a request on it: 75 seconds is longer than the 60 that
  *   many have. `Duration.INFINITE` for no limit.
+ * @param bodyMemory how many bytes of the bodies of requests the server holds at most, over all of its connections: a quarter of the heap unless given,
+ *   and `Long.MAX_VALUE` for no limit. Past it the server lives on and takes less: it reads nothing ahead of a handler, and answers 503 to a body that has
+ *   to be held whole, by the engine or by an endpoint. A handler that reads a stream goes on, in small pieces. It is not counted what a handler makes of a
+ *   body, what it collects of a stream itself, or a response. Without a limit enough clients fill the heap, and an event loop that runs out of memory
+ *   ends for good.
  * @param clock the time that a response says it was made at, in `Date`. A handler that sets a `Date` of its own keeps it. The timeouts do not use this clock:
  *   they measure how long something takes.
  * @param bootstrap options of the sockets, or an event loop group or a channel of your own. A channel of another transport needs the
@@ -189,7 +194,7 @@ private const val PIECE = 16 * 1024
  * @param pipeline the handlers of a connection of HTTP/1.1, and of each request of HTTP/2, which has a pipeline of its own. It is called when the engine has
  *   added its own: `tls`, with [tls] and HTTP/1.1, then `codec`, `continue` and `http`. `http` takes every message, so a handler of yours comes before it, and one that is added last sees nothing:
  *   `{ addBefore("http", "mine", Mine()) }`. It has to pass on the reads and the messages one by one, as they come.
- * @throws IllegalArgumentException when a timeout is not more than zero, [ssl] comes without [tls], or [h2c] comes with [tls] or without [http2].
+ * @throws IllegalArgumentException when a timeout or [bodyMemory] is not more than zero, [ssl] comes without [tls], or [h2c] comes with [tls] or without [http2].
  */
 context(resources: ResourceScope)
 suspend fun nettyServer(
@@ -201,6 +206,7 @@ suspend fun nettyServer(
     tls: Certificate? = null,
     headersTimeout: Duration = Duration.INFINITE,
     idleTimeout: Duration = 75.seconds,
+    bodyMemory: Long = Runtime.getRuntime().maxMemory() / 4,
     clock: Clock = Clock.System,
     bootstrap: ServerBootstrap.() -> Unit = {},
     ssl: (SslContextBuilder.() -> Unit)? = null,
@@ -211,6 +217,7 @@ suspend fun nettyServer(
 ): Server {
     require(headersTimeout.isPositive()) { "headersTimeout is $headersTimeout. It is more than zero, and Duration.INFINITE for none." }
     require(idleTimeout.isPositive()) { "idleTimeout is $idleTimeout. It is more than zero, and Duration.INFINITE for none." }
+    require(bodyMemory > 0) { "bodyMemory is $bodyMemory. It is more than zero, and Long.MAX_VALUE for no limit." }
     require(ssl == null || tls != null) { "ssl configures the TLS of a server that has a certificate: give tls = Certificate(…) too." }
     require(!h2c || (tls == null && http2 != null)) { "h2c is HTTP/2 without TLS: it goes with neither tls = Certificate(…) nor http2 = null." }
     // As `flowOn` refuses one. It would be the parent of the exchanges in place of the server's supervisor: cancelling it ends them without their grace,
@@ -223,8 +230,9 @@ suspend fun nettyServer(
     }.build() }
     val parser = HttpDecoderConfig().apply(decoder)
     val date = DateHeader(clock)
+    val memory = ServerMemory(bodyMemory)
     val listening = resources.install({
-        Listening.start(host, port?.number ?: 0, bootstrap) { exchanges, stopping ->
+        Listening.start(host, port?.number ?: 0, { childOption(ChannelOption.RECVBUF_ALLOCATOR, memory.reads()).bootstrap() }) { exchanges, stopping ->
             val scheme = if (secure != null) Scheme.Https else Scheme.Http
             fun ChannelPipeline.serve(connection: ServerConnection): ServerConnection {
                 addLast("continue", HttpServerExpectContinueHandler())
@@ -234,7 +242,7 @@ suspend fun nettyServer(
             }
             fun ChannelPipeline.http1(): ServerConnection {
                 addLast("codec", HttpServerCodec(parser))
-                return serve(ServerConnection(handler, exchanges, context, stopping, date, scheme, headersTimeout, idleTimeout))
+                return serve(ServerConnection(handler, exchanges, context, stopping, date, memory, scheme, headersTimeout, idleTimeout))
             }
             if (secure != null) addLast("tls", secure.newHandler(channel().alloc()))
             if (http2 == null || (secure == null && !h2c)) {
@@ -243,7 +251,7 @@ suspend fun nettyServer(
                 val versions = Versions(minOf(headersTimeout, idleTimeout), stopping, http1 = { spent -> http1().start(spent) }, http2 = {
                     http2(idleTimeout, parser.maxHeaderSize, http2) {
                         addStreamCodec()
-                        serve(ServerConnection(handler, exchanges, context, stopping, date, scheme, idleTimeout = idleTimeout, stream = true))
+                        serve(ServerConnection(handler, exchanges, context, stopping, date, memory, scheme, idleTimeout = idleTimeout, stream = true))
                     }
                 })
                 addLast("version", if (secure != null) AgreedOverTls(versions) else KnownByPreface(versions))
@@ -352,6 +360,7 @@ internal class ServerConnection(
     private val context: CoroutineContext,
     private val stopping: AtomicBoolean,
     private val date: DateHeader,
+    private val memory: ServerMemory,
     /** What the connection speaks, for the origin of its requests. */
     private val scheme: Scheme = Scheme.Http,
     private val headersTimeout: Duration = Duration.INFINITE,
@@ -370,6 +379,9 @@ internal class ServerConnection(
     /** What arrived for the next exchanges while this one is not over: [HttpRequest] and [Chunk]. */
     private val later = ArrayDeque<Any>()
     private var replaying = false
+
+    /** The bytes of bodies that are here: of [current], in its [Exchange.held], and of [later]. */
+    private var held = 0L
 
     /** The connection is ending: nothing more is read or answered. */
     private var over = false
@@ -428,6 +440,9 @@ internal class ServerConnection(
         /** Bytes of the body that were read before the handler asked for them. */
         var ahead = 0L
         var dropped = 0L
+
+        /** Bytes of the body that are here, those that the handler works on included: until it asks for more, or the exchange is over. */
+        var held = 0L
 
         /** A short body of which the length is said is waited for, so that the handler gets it whole. */
         val waitsForWhole: Boolean = !HttpUtil.isTransferEncodingChunked(head) && HttpUtil.getContentLength(head, -1L) in 0..WHOLE_AT_MOST
@@ -538,6 +553,7 @@ internal class ServerConnection(
 
     private fun accept(event: Any) {
         if (over) return
+        if (event is Chunk) hold(event.bytes.size.toLong())
         // One exchange at a time, in the order of the requests. A client that does not wait for a response is made to.
         if (later.isNotEmpty() || (event is HttpRequest && current != null)) later += event else process(event)
     }
@@ -549,6 +565,7 @@ internal class ServerConnection(
                 val now = current
                 // Netty takes a head that ends its stream and has no `:method` for trailers. Without a request before it, the request is malformed (RFC 9113,
                 // 8.3.1), and its stream ends with PROTOCOL_ERROR (8.1.1).
+                if (now != null && !now.answered) now.held += event.bytes.size else letGo(event.bytes.size.toLong())
                 when {
                     now != null -> take(now, event)
                     refused -> drop(event)
@@ -556,6 +573,23 @@ internal class ServerConnection(
                 }
             }
         }
+    }
+
+    private fun hold(bytes: Long) {
+        held += bytes
+        memory.add(bytes)
+    }
+
+    private fun letGo(bytes: Long) {
+        held -= bytes
+        memory.remove(bytes)
+    }
+
+    /** The handler is done with what it was given of [exchange]. What this read brought and it was not offered yet stays. */
+    private fun letGo(exchange: Exchange) {
+        val left = exchange.arrived.sumOf { it.size.toLong() }
+        letGo(exchange.held - left)
+        exchange.held = left
     }
 
     private fun begin(head: HttpRequest) {
@@ -594,6 +628,10 @@ internal class ServerConnection(
 
     /** A request that this engine cannot read is not a request for the handler. */
     private fun refuse(status: HttpResponseStatus) {
+        current?.let {
+            it.early = ArrayList(0)
+            letGo(it)
+        }
         val response = DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, Unpooled.EMPTY_BUFFER)
         response.headers().set(HttpHeaderNames.DATE, date.text()).set(HttpHeaderNames.CONTENT_LENGTH, 0).set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE)
         if (!stream) {
@@ -645,6 +683,9 @@ internal class ServerConnection(
                 if (chunk.last) {
                     exchange.received = true
                     if (!exchange.dispatched) dispatch(exchange, whole(exchange.early))
+                } else if (exchange.waitsForWhole && memory.full) {
+                    // Enough clients that stop just before the end of a short body hold as much as they like (RFC 9110, 15.6.4).
+                    refuse(HttpResponseStatus.SERVICE_UNAVAILABLE)
                 }
             }
             else -> {
@@ -688,7 +729,8 @@ internal class ServerConnection(
             now.received -> later.isEmpty()
             // A body that the handler does not ask for is read ahead, up to 64 KiB, so that a client that goes away is seen
             // then too (S9). A client that has sent more than that is held back until the handler reads (B4).
-            else -> now.wanting || now.answered || now.ahead < WHOLE_AT_MOST
+            // While the memory is full nothing is read ahead: that a client goes away is seen later then.
+            else -> now.wanting || now.answered || (now.ahead < WHOLE_AT_MOST && !memory.full)
         }
         if (read) ctx.read()
     }
@@ -697,6 +739,7 @@ internal class ServerConnection(
         val inbound = Inbound(
             ctx.executor(),
             more = {
+                if (current === exchange && !over) letGo(exchange)
                 if (current === exchange && !exchange.received && !over) {
                     exchange.ahead = 0
                     exchange.wanting = true
@@ -705,7 +748,12 @@ internal class ServerConnection(
                 }
             },
             // A handler that stopped reading, and does something else, does not wait for the client any more.
-            ended = { ctx.executor().onLoop { exchange.wanting = false } },
+            ended = { complete ->
+                ctx.executor().onLoop {
+                    exchange.wanting = false
+                    if (complete && current === exchange && !over) letGo(exchange)
+                }
+            },
         )
         if (exchange.early.isNotEmpty()) inbound.offer(joined(exchange.early))
         exchange.early = ArrayList(0)
@@ -716,7 +764,20 @@ internal class ServerConnection(
     private fun dispatch(exchange: Exchange, body: Content) {
         exchange.dispatched = true
         val request = if (body === Content.Empty) exchange.request else exchange.request.copy(body = body)
-        exchange.job = scope.launch(start = if (inline) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) { answer(exchange, request) }
+        val start = if (inline) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT
+        if (body !is Content.Stream) {
+            exchange.job = scope.launch(start = start) { answer(exchange, request) }
+            return
+        }
+        // An endpoint can read the stream whole, and what it holds then is known only to it.
+        val whole = memory.OfExchange()
+        exchange.job = scope.launch(whole, start) {
+            try {
+                answer(exchange, request)
+            } finally {
+                whole.release()
+            }
+        }
     }
 
     private suspend fun answer(exchange: Exchange, request: Request) {
@@ -861,6 +922,8 @@ internal class ServerConnection(
         exchange.answered = true
         moved()
         exchange.body?.drop(StreamOver(ANSWERED))
+        if (exchange.arrived.isNotEmpty()) exchange.arrived = ArrayList(0)
+        letGo(exchange)
         when {
             // A stream ends by itself when both sides are done.
             stream && exchange.received -> over = true
@@ -924,6 +987,8 @@ internal class ServerConnection(
             }
         }
         later.clear()
+        current?.held = 0
+        letGo(held)
         ctx.fireChannelInactive()
     }
 

@@ -81,8 +81,11 @@ suspend fun Content.discard() {
 
 internal class TooLarge(val limit: Long) : Exception()
 
-/** The content with all of its bytes here. A stream is read to its end, and not past [limit]. */
-internal suspend fun Content.whole(limit: Long): Content = when (this) {
+/** The server has no room for this body now. It is nothing that the request did wrong, so it is no [Problem]. */
+internal class NoRoom : Exception()
+
+/** The content with all of its bytes here. A stream is read to its end, and not past [limit], nor past what [memory] has room for. */
+internal suspend fun Content.whole(limit: Long, memory: BodyMemory? = null): Content = when (this) {
     Content.Empty -> this
     is Content.Bytes -> if (bytes.size > limit) throw TooLarge(limit) else this
     is Content.Stream -> {
@@ -91,6 +94,7 @@ internal suspend fun Content.whole(limit: Long): Content = when (this) {
         val all = ByteStringBuilder()
         chunks.collect { chunk ->
             if (all.size + chunk.size.toLong() > limit) throw TooLarge(limit)
+            if (memory != null && !memory.hold(chunk.size)) throw NoRoom()
             all.append(chunk)
         }
         Content.Bytes(all.toByteString())
