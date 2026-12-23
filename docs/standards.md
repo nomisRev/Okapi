@@ -161,6 +161,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | Behaviour | Standard | Where |
 |---|---|---|
 | String lengths count Unicode code points and regular expressions match substrings unless explicitly anchored | [JSON Schema Validation 2020-12, 6.3.1–6.3.3](https://json-schema.org/draft/2020-12/json-schema-validation#section-6.3) | `http/src/Validation.kt`, `http/test/ValidationTest.kt` |
+| A body in a media type that is refused gets 415, and is not read first | RFC 9110, 15.5.16 | `receiver` in `http/src/Readings.kt`, `http/test/FormatTest.kt` |
 | A request above the declared byte maximum gets 413 | RFC 9110, 15.5.14 | `ByteSize` in `http/src/Validation.kt`, `http/test/ValidationTest.kt` |
 
 ## Forms

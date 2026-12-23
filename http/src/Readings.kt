@@ -5,6 +5,7 @@ import arrow.core.raise.Raise
 import arrow.core.raise.either
 import kotlin.jvm.JvmName
 import kotlinx.coroutines.flow.Flow
+import kotlinx.io.bytestring.ByteString
 
 // An endpoint is read in three ways: as a server, as a client, and as documentation (`describe`).
 // The law that ties the first two: the client of the server of a function is that function.
@@ -27,17 +28,32 @@ internal fun <A> Part<A, InRequest>.readOrRefuse(message: Incoming): A = try {
 /**
  * How a server reads an input. A body that is read whole is read to its end first, and not past its limit:
  * a part reads a message that is here. A stream is handed over as it is.
+ *
+ * A body in a media type that the part refuses is not read: the part says 415 of the headers alone (RFC 9110, 15.5.16), and a client
+ * does not have the server hold what it is going to refuse. A charset is left to the part, which can read more of them than it declares.
  */
 internal fun <A> Part<A, InRequest>.receiver(): suspend (Incoming) -> A {
-    val limit = docs.firstOrNull { it.location == In.Body && !it.streamed }?.let { it.limit ?: Body.DEFAULT_LIMIT }
+    val body = docs.firstOrNull { it.location == In.Body && !it.streamed }
+    val limit = body?.let { it.limit ?: Body.DEFAULT_LIMIT }
+    val mediaTypes = body?.mediaTypes.orEmpty().map { it.without("charset") }
     return { message ->
         val here = try {
-            if (limit == null) message else message.with(message.body.whole(limit))
+            when {
+                limit == null -> message
+                message.body is Content.Stream && refused(message.headers, mediaTypes) -> message.with(Content.Bytes(ByteString()))
+                else -> message.with(message.body.whole(limit))
+            }
         } catch (e: TooLarge) {
             throw Unreadable(listOf(tooLarge(e.limit)))
         }
         readOrRefuse(here)
     }
+}
+
+private fun refused(headers: Headers, mediaTypes: List<MediaType>): Boolean {
+    val text = headers[CONTENT_TYPE] ?: return false
+    val said = MediaType.parseOrNull(text)
+    return mediaTypes.isNotEmpty() && (said == null || mediaTypes.none { it.accepts(said) })
 }
 
 internal fun <E, O> Endpoint<*, E, O>.route(operation: Operation = this, handler: suspend Raise<E>.(Incoming) -> O): Route = Route(operation) { request ->

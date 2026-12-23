@@ -189,4 +189,21 @@ class FormatTest {
         val refused = assertFailsWith<IllegalStateException> { Parts.Pair(Header.string("content-type"), json<Point>()) }
         assertEquals("A record reads the header 'Content-Type', and that is the media type of its body: the body reads and writes it.", refused.message)
     }
+
+    // RFC 9110, 15.5.16.
+    @Test
+    fun `a body in a media type that is refused is not read`() = runTest {
+        var read = false
+        val body = Content(flow { read = true; emit("é".encodeToByteString()) })
+        val latin = Content(flow { emit(ByteString(0xE9.toByte())) })
+        suspend fun answer(part: Part<*, InRequest>, type: String, content: Content): Pair<Status, String> =
+            routes(Endpoint(POST, "x", ok(text())) { part }.server { "$it" })(Request(POST, listOf("x"), headers = ["Content-Type" to type], body = content)).let { it.status to it.body.decodeToString() }
+        for (part in listOf(json<Point>(), json<Point>().optional(), form(Field.string("a")), multipart(Field.string("a")))) for (type in listOf("text/csv", "nonsense")) {
+            assertEquals(Status.UnsupportedMediaType, answer(part, type, body).first)
+        }
+        assertEquals(false, read)
+        // `text()` declares UTF-8 and reads other charsets too.
+        assertEquals(Status.Ok to "é", answer(text(), "text/plain; charset=iso-8859-1", latin))
+        assertEquals(Status.UnsupportedMediaType, answer(text(), "text/plain; charset=koi8-r", latin).first)
+    }
 }
