@@ -24,7 +24,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -130,6 +129,18 @@ class LoginTest {
         val forced = browser.ask("/logout", POST)
         assertEquals(Status.SeeOther, forced.status)
         assertEquals(emptyList(), forced.headers.all("Set-Cookie"))
+    }
+
+    @Test
+    fun `the cookie of a session is found among the others and on a line of its own`() = runTest {
+        val browser = Browser().also { it.login() }
+        val id = browser.cookies["__Host-session"]!!
+        // HTTP/2 may send each cookie as a header (RFC 9113, 8.2.3), and other cookies have what they like in them.
+        for (headers in listOf<http.Headers>(["Cookie" to "theme=a,b", "Cookie" to "__Host-session=$id"], ["Cookie" to "x=\"1, 2\"; __Host-session=$id; y"])) {
+            assertEquals(Status.Ok, onServer.handler(requestOrNull(GET, "/me", headers)!!).status, headers.toString())
+        }
+        // The description says where the session is.
+        assertEquals("apiKey in cookie __Host-session", onServer.sessions.security.toString())
     }
 
     @Test
@@ -303,24 +314,5 @@ class LoginTest {
         // Without TLS the name has no prefix, and the cookie is not marked secure.
         val plain = SealedCookie("a", CookieKeys(old), User.serializer(), 1.hours, secure = false, clock = clock).set(joe)
         assertEquals(true, plain.render().startsWith("a=") && plain.render().endsWith("; Max-Age=3600; Path=/; HttpOnly; SameSite=Lax"), plain.render())
-    }
-
-    @Test
-    fun `cookies are read and written as the standard says`() {
-        assertEquals(mapOf("a" to "1", "b" to "x=y", "c" to "\"quoted\""), cookies("a=1; b=x=y;\tc=\"quoted\" ; a=2; novalue; =x"))
-        // No other character than a space and a tab is taken off a name, so nothing passes for a `__Host-` cookie.
-        assertEquals("VICTIM", cookies("\u00A0__Host-session=ATTACKER; \u000B__Host-session=X; __Host-session=VICTIM")["__Host-session"])
-        assertEquals("a=1; Max-Age=1; Path=/; Secure; HttpOnly; SameSite=Lax", SetCookie("a", "1", 500.milliseconds).render())
-        assertFailsWith<IllegalArgumentException> { SetCookie("a", "1", path = "/; Domain=evil.example.com") }
-        assertFailsWith<IllegalArgumentException> { SetCookie("a", "1", domain = "x\r\nSet-Cookie: b=c") }
-        assertFailsWith<IllegalArgumentException> { SetCookie("__host-a", "1", domain = "example.com") }
-        assertFailsWith<IllegalArgumentException> { SetCookie("__Secure-a", "1", secure = false) }
-        assertEquals(emptyMap(), cookies(null))
-        assertEquals("id=7; Max-Age=60; Domain=example.com; Path=/app; SameSite=Strict", SetCookie("id", "7", 1.minutes, "/app", "example.com", secure = false, httpOnly = false, sameSite = SameSite.Strict).render())
-        assertFailsWith<IllegalArgumentException> { SetCookie("a b", "1") }
-        assertFailsWith<IllegalArgumentException> { SetCookie("a", "1;2") }
-        assertFailsWith<IllegalArgumentException> { SetCookie("__Host-a", "1", path = "/app") }
-        assertFailsWith<IllegalArgumentException> { SetCookie("a", "1", secure = false, sameSite = SameSite.None) }
-        assertFailsWith<IllegalArgumentException> { CookieKeys(ByteArray(16)) }
     }
 }

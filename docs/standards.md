@@ -166,7 +166,9 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 | A login is ended by the client and for the issuer that started it; a parameter of a login comes once, and a scope has no space | RFC 9700, 4.4; RFC 6749, 3.1 and 3.3 | `exchange` and `authorization` in `http-oauth/src/OAuthClient.kt` |
 | A request of new tokens that was sent is finished when its caller is cancelled, so a rotated refresh token is not lost | RFC 9700, 2.2.2 | `AccessTokens.token` in `http-oauth/src/AccessTokens.kt` |
 | A refresh token that the answer does not repeat is kept, and a new one replaces it | RFC 6749, 6; RFC 9700, 2.2.2 | `AccessTokens` in `http-oauth/src/AccessTokens.kt` |
-| A cookie's name is a token; its value, its path and its domain have no character that ends them; a `__Host-` cookie is `Secure`, of `/`, without `Domain`, and `SameSite=None` is `Secure`; a request's cookies lose only a space and a tab around them | RFC 6265, 4.1.1 and 5.2; draft-ietf-httpbis-rfc6265bis, 4.1.3 | `SetCookie` and `cookies` in `http-oauth/src/Cookies.kt` (a prototype) |
+| A cookie's name is a token; its value, its path and its domain have no character that ends them; a `__Host-` cookie is `Secure`, of `/`, without `Domain`, and `SameSite=None` is `Secure`; a request's cookies lose only a space and a tab around them | RFC 6265, 4.1.1 and 5.2; draft-ietf-httpbis-rfc6265bis, 4.1.3 | `SetCookie` and `cookies` in `http/src/Cookies.kt` |
+| A request's cookies are one list, whether they came in one header or in several; of a name that comes twice the first is read; a client writes them in one header | RFC 9113, 8.2.3; RFC 6265, 5.4 | `cookiePairs` in `http/src/Cookies.kt`; `Parameter.read` in `http/src/Part.kt`; `Headers.Builder.cookie` in `http/src/Headers.kt` |
+| A cookie is a parameter `in: cookie`, and a security in one an API key `in: cookie` | OpenAPI 3.2, 4.12.1 and 4.27.1 | `isParameter` in `http-openapi/src/Parameters.kt`; `http-openapi/src/SecuritySchemes.kt` |
 | No implicit grant and no password grant | RFC 9700, 2.1.2 and 2.4 | `OAuthClient` in `http-oauth/src/OAuthClient.kt` |
 
 ## OpenAPI

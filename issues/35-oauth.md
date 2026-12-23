@@ -140,14 +140,16 @@ Each the simplest that can change.
 - **`tokenOrThrow()` and `OAuthException`** for the block of `client.with(oauth) { … }`, which raises nothing. It is an `Exception`, neither of the two families.
 - **`userTokens(tokens, obtained) { renewed -> }`** is how a rotated refresh token is stored. `obtained` has no default: stored tokens are older than they look.
 - **A request of new tokens is finished when its caller is cancelled**, so the caller waits for it, up to the timeout of the HTTP client.
-- **`http` is refused** for an issuer and its endpoints, but on `localhost`, `127.0.0.1` and `[::1]` (RFC 8414, 2; RFC 6749, 3.1 and 3.2). oauth4webapi has `allowInsecureRequests` for the rest; here nothing has.
-- **A `SessionStore` keeps text for a key until a time**, and not a typed session, so one store holds sessions and logins, and a table or Redis is three
-  functions. The key is the SHA-256 of the cookie's name and id, so who reads the store takes no session over. The id is 256 random bits, new at every login.
+- **`http` is refused** for an issuer and its endpoints, but on this machine and on the hosts of `plainHttp = ["keycloak"]` (Simon: a named list of hosts, a type of its own).
+  The name `PlainHttpHosts` is mine.
+- **A `SessionStore<User>` keeps `Stored<User>`** (Simon: typed), the session with its times, and a login that has not come back is a `Stored` without a session,
+  so one store holds both. The key is the SHA-256 of the cookie's name and id, so who reads the store takes no session over. The id is 256 random bits, new at every login.
 - **A session lasts 24 hours and 30 minutes unused**; it is written again when a tenth of the idle time has passed, not at every request.
 - **`Sessions.secure` is `true`**, and `OAuthLogin` follows it: `secure = false` is said for `http://localhost`.
 - **The sealed cookie** is AES-256-GCM with the name as associated data, refused over 4096 bytes and not cut in pieces.
-- **Cookies live in `http-oauth` for now.** They belong in `http` (an `In.Cookie`, a `Cookie` part and a `Security.cookie`), and sealing in a module of its own.
-  Without them `sessions.security` is an API key in the `Cookie` header, one endpoint reads that header once, and `authentication(unauthenticated)` needs the error said.
+- **Cookies are in `http`** (Simon: "Feel free to move Cookie to http module"): `Cookie.string("theme")` is a part as `Query` and `Header` have them, `In.Cookie`,
+  and `Security.apiKey(Cookie.string("session"))` secures with one; `SetCookie` is there too. Mine: of a name that comes twice the first is read, and not refused;
+  no `Security.cookie` of its own; setting a cookie is still a `Set-Cookie` header written by hand, and not a part of a response. Sealing stays in `http-oauth`.
 - One `TokenRequest` for every grant; `tokenEndpoint` builds its record by hand under `GeneratedApi`.
 - A status that the standard does not have, or a body that is not the JSON asked for, is `BadResponse(reason)`; a network that fails stays the client's `IOException`.
 - The names: `OAuthClient`, `discover`, `ClientAuthentication`, `Authorization`, `Callback`, `callback`, `Tokens`, `OAuthProblem`, `OAuthError`, `BadResponse`,

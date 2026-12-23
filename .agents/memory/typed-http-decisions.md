@@ -115,5 +115,9 @@ The code shows each of these, and this note keeps who decided and why. All are f
   names. We just need decent documentation around it." Discovery as `Jwks`: "I like A but maybe we can use the same solution as with Jwks?
   First read but have suspend fun to read/discover explicitly." A 401 of an API: "I like the idea of a client middleware."
   ID token claims only out of a check that takes the nonce, as Rust's `openidconnect`: "sounds good to me". "Names are fine."
-  Cookies and sessions are prototyped on the branch, not on main: "main is busy". Open: an opt-out for plain `http` to an issuer that is
-  not on this machine; he likes it explicit and worries that it reaches production.
+  Cookies and sessions are prototyped on the branch, not on main: "main is busy", and then "Feel free to move Cookie to http module".
+  The store of sessions is typed: "Why is server-side session untyped? We should be able to type it just fine. Actually isn't 'how they are
+  send / stored' an implementation detail here?" I had made it a store of text; do not offer that again.
+  Plain `http` to an issuer: a named opt-out that lists hosts, "a combination of B and C. Instead of set let's use a 'custom collection
+  type' (value class wrapper with private constructor and operator of collection literal syntax". He worried that a switch reaches
+  production. The same shape fits wherever a list is also a permission.

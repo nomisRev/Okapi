@@ -27,12 +27,12 @@ The full run of every platform also found that WebCrypto fails with a bare `Thro
 
 ## Open
 
-- **Two `Cookie` lines** are a 400, and a comma-joined one a 401: the header is read with `Header.string("Cookie")`. It goes with cookies moving into `http`.
 - **An error with a 200** (GitHub) or a 403 is a `BadResponse` and not the `OAuthError` it says. Go reads `error` on any status.
 - **`expires_in` as a string or a float**, and Twitch's `scope` as a list, are `BadResponse`.
 - **A trailing slash** of a token URL is dropped (`/o/token/` of Django OAuth Toolkit).
 - **Redirects**: `okHttpClient` follows them, and sends the form again on a 307 (read). oauth4webapi follows none.
 - **Waiters do not share a failure**: ten callers of an issuer that refuses make ten requests, one after another. The clock of the wall is used, and not a monotonic one.
+- Fixed since: two `Cookie` lines and a comma in another cookie (`Cookie.string(name)` of `http` reads the session), and a session that a server can end (`SessionStore`).
 - **A failed callback** leaves the login cookie for its ten minutes. Taking it away would let a forged callback end the login of a user.
 - **A session larger than a cookie** (tokens with a JWT in it) throws at the callback, after the code is spent.
 - **The sealed cookie is bound to its name only**: two services with one key and one name read each other's.

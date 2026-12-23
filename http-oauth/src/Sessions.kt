@@ -5,7 +5,11 @@ import dev.whyoleg.cryptography.algorithms.SHA256
 import dev.whyoleg.cryptography.random.CryptographyRandom
 import http.Authentication
 import http.Endpoint
-import http.Header
+import http.Cookie
+import http.InRequest
+import http.Parameter
+import http.SameSite
+import http.SetCookie
 import http.Method.POST
 import http.Route
 import http.Security
@@ -23,7 +27,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.serializer
 
-// A PROTOTYPE, with `Cookies.kt` and `Login.kt`: sessions that the server keeps.
+// A PROTOTYPE, with `Login.kt`: sessions that the server keeps.
 
 /**
  * What a server keeps for one browser: the session of a user, with its times. A store keeps it as it is, or writes it with
@@ -87,19 +91,23 @@ class InMemorySessions<S>(private val clock: Clock = Clock.System) : SessionStor
 
 /** A value that is kept for a browser under the name of a cookie: in the cookie itself, sealed, or on the server. */
 internal interface Kept<T> {
-    /** What the browser of these [cookies] has, or `null`. */
-    suspend fun read(cookies: String?): T?
+    /** The name of the cookie. */
+    val name: String
 
-    /** [value] in the place of what the browser of these [cookies] had, which is over. */
-    suspend fun set(value: T, cookies: String?): SetCookie
+    /** What the browser with this [cookie] has, or `null`. */
+    suspend fun read(cookie: String?): T?
 
-    suspend fun clear(cookies: String?): SetCookie
+    /** [value] in the place of what the browser with this [cookie] had, which is over. */
+    suspend fun set(value: T, cookie: String?): SetCookie
+
+    suspend fun clear(cookie: String?): SetCookie
 }
 
-internal class KeptInCookie<T>(private val cookie: SealedCookie<T>) : Kept<T> {
-    override suspend fun read(cookies: String?): T? = cookie.read(cookies)
-    override suspend fun set(value: T, cookies: String?): SetCookie = cookie.set(value)
-    override suspend fun clear(cookies: String?): SetCookie = cookie.clear()
+internal class KeptInCookie<T>(private val sealed: SealedCookie<T>) : Kept<T> {
+    override val name: String get() = sealed.name
+    override suspend fun read(cookie: String?): T? = sealed.open(cookie)
+    override suspend fun set(value: T, cookie: String?): SetCookie = sealed.set(value)
+    override suspend fun clear(cookie: String?): SetCookie = sealed.clear()
 }
 
 /**
@@ -116,7 +124,7 @@ internal class KeptInStore<S, T>(
     private val secure: Boolean,
     private val clock: Clock,
 ) : Kept<T> {
-    private val name: String = if (secure) "__Host-$name" else name
+    override val name: String = if (secure) "__Host-$name" else name
 
     // The name is hashed in: an id of one cookie finds nothing of another.
     private suspend fun key(id: String?): String? {
@@ -124,12 +132,10 @@ internal class KeptInStore<S, T>(
         return storeBase64.encode(sha256.hasher().hash("$name=$id".encodeToByteArray()))
     }
 
-    private suspend fun keyOf(cookies: String?): String? = key(cookies(cookies)[name])
-
     private fun end(ends: Long, seen: Long): Instant = Instant.fromEpochSeconds(if (idle == null) ends else minOf(ends, seen + idle.inWholeSeconds))
 
-    override suspend fun read(cookies: String?): T? {
-        val key = keyOf(cookies) ?: return null
+    override suspend fun read(cookie: String?): T? {
+        val key = key(cookie) ?: return null
         val read = store.read(key) ?: return null
         val value = unwrap(read) ?: return null
         val now = clock.now().epochSeconds
@@ -142,8 +148,8 @@ internal class KeptInStore<S, T>(
         return value
     }
 
-    override suspend fun set(value: T, cookies: String?): SetCookie {
-        keyOf(cookies)?.let { store.remove(it) }
+    override suspend fun set(value: T, cookie: String?): SetCookie {
+        key(cookie)?.let { store.remove(it) }
         val id = storeBase64.encode(CryptographyRandom.nextBytes(32))
         val now = clock.now().epochSeconds
         val ends = now + lifetime.inWholeSeconds
@@ -151,8 +157,8 @@ internal class KeptInStore<S, T>(
         return SetCookie(name, id, lifetime, secure = secure)
     }
 
-    override suspend fun clear(cookies: String?): SetCookie {
-        keyOf(cookies)?.let { store.remove(it) }
+    override suspend fun clear(cookie: String?): SetCookie {
+        key(cookie)?.let { store.remove(it) }
         return SetCookie(name, "", Duration.ZERO, secure = secure)
     }
 }
@@ -218,29 +224,32 @@ class Sessions<S> private constructor(
 
     internal fun login(name: String, lifetime: Duration): Kept<PendingLogin> = make.login(name, lifetime)
 
-    /** What an endpoint is secured with: the cookies of the request. */
-    val security: Security<String, Security.Required> = Security.apiKey(Header.string("Cookie"))
+    /** The cookie of a session, as a part: `sessions.cookie.optional()` in an endpoint that a visitor may ask as well, with [read]. */
+    val cookie: Parameter<String, InRequest> = Cookie.string(kept.name)
+
+    /** What an endpoint is secured with: the cookie of the session. */
+    val security: Security<String, Security.Required> = Security.apiKey(cookie)
 
     /** The session of a request is its principal. A request without one is answered with [unauthenticated]. */
     fun <E> authentication(unauthenticated: E): Authentication<String, S, E> =
-        Authentication(security, { unauthenticated }) { cookies -> kept.read(cookies) ?: raise(unauthenticated) }
+        Authentication(security, { unauthenticated }) { cookie -> kept.read(cookie) ?: raise(unauthenticated) }
 
-    /** The session in a `Cookie` header, or `null`. */
-    suspend fun read(cookies: String?): S? = kept.read(cookies)
+    /** The session that [cookie], the value of the cookie, is of, or `null`. */
+    suspend fun read(cookie: String?): S? = kept.read(cookie)
 
-    /** The cookie that starts a session. The one that the browser of these [cookies] had is over, and its id is not used again. */
-    suspend fun start(session: S, cookies: String? = null): SetCookie = kept.set(session, cookies)
+    /** The cookie that starts a session. The session of [cookie], which the browser had, is over, and its id is not used again. */
+    suspend fun start(session: S, cookie: String? = null): SetCookie = kept.set(session, cookie)
 
-    /** The session of these [cookies] is over, and the cookie that takes it from the browser. */
-    suspend fun end(cookies: String? = null): SetCookie = kept.clear(cookies)
+    /** The session of [cookie] is over, and the cookie that takes it from the browser. */
+    suspend fun end(cookie: String? = null): SetCookie = kept.clear(cookie)
 
     /**
      * `POST /logout`: the session is over, and the browser is sent to [to]. A `POST`, so that no link of another site logs a user out,
      * and only of a request that has the session: the form of another site comes without it (`SameSite=Lax`), and ends nothing.
      */
     fun logout(path: String = "logout", to: String = "/"): Route =
-        Endpoint(POST, path, redirect) { Header.string("Cookie").optional() }.server { cookies ->
-            Redirect(to, if (kept.read(cookies) != null) listOf(end(cookies).render()) else emptyList())
+        Endpoint(POST, path, redirect) { cookie.optional() }.server { cookie ->
+            Redirect(to, if (kept.read(cookie) != null) listOf(end(cookie).render()) else emptyList())
         }
 }
 

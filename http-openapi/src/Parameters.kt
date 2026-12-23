@@ -9,7 +9,7 @@ import kotlinx.serialization.json.*
 // OpenAPI 3.2, 4.12.2. These header parameters would be ignored by consumers.
 internal fun Doc.isParameter(): Boolean = when (location) {
     In.Header -> name.lowercase() !in setOf("accept", "content-type", "authorization")
-    In.Path, In.Query -> true
+    In.Path, In.Query, In.Cookie -> true
     else -> false
 }
 

@@ -2,7 +2,9 @@ package http.oauth
 
 import arrow.core.raise.Raise
 import arrow.core.raise.recover
+import http.Cookie
 import http.Endpoint
+import http.Triple
 import http.GeneratedApi
 import http.Header
 import http.Method.GET
@@ -86,10 +88,10 @@ class OAuthLogin<S>(
 
     /** `GET /login?return_to=/inbox`: the browser is sent to the issuer. After the login it lands on `return_to`, a path of this site, or on `/`. */
     fun start(path: String = "login"): Route =
-        Endpoint(GET, path, redirect, case(Status.BadGateway, text())) { Parts.Pair(Query.string("return_to").optional(), Header.string("Cookie").optional()) }.server { [returnTo, cookies] ->
+        Endpoint(GET, path, redirect, case(Status.BadGateway, text())) { Parts.Pair(Query.string("return_to").optional(), Cookie.string(pending.name).optional()) }.server { [returnTo, before] ->
             // The issuer could not be asked where its login is (RFC 9110, 15.6.3).
             val authorization = recover({ client.authorization(redirectUri, scopes, parameters) }) { raise("The login is not available now.") }
-            Redirect(authorization.url, listOf(pending.set(PendingLogin(authorization, local(returnTo)), cookies).render()))
+            Redirect(authorization.url, listOf(pending.set(PendingLogin(authorization, local(returnTo)), before).render()))
         }
 
     /**
@@ -99,12 +101,14 @@ class OAuthLogin<S>(
      * A login that fails is answered with [failed]: a 400 with a text by default. [session] can refuse a user too, by raising.
      */
     fun callback(failed: (OAuthProblem) -> String = ::describe, session: suspend Raise<OAuthProblem>.(Tokens) -> S): Route =
-        Endpoint(GET, callbackPath, redirect, case(Status.BadRequest, text())) { Parts.Pair(callback, Header.string("Cookie").optional()) }.server { [callback, cookies] ->
+        Endpoint(GET, callbackPath, redirect, case(Status.BadRequest, text())) {
+            Parts.Triple(callback, Cookie.string(pending.name).optional(), sessions.cookie.optional())
+        }.server { [callback, cookie, before] ->
             recover({
-                val login = pending.read(cookies) ?: raise(NoLogin)
+                val login = pending.read(cookie) ?: raise(NoLogin)
                 val tokens = client.exchange(login.authorization, callback)
                 val user = session(tokens)
-                Redirect(login.returnTo, listOf(pending.clear(cookies).render(), sessions.start(user, cookies).render()))
+                Redirect(login.returnTo, listOf(pending.clear(cookie).render(), sessions.start(user, before).render()))
             }) { problem -> raise(failed(problem)) }
         }
 }

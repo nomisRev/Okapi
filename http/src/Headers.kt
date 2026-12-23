@@ -64,6 +64,13 @@ value class Headers private constructor(@PublishedApi internal val flat: List<St
             flat.add(value)
         }
 
+        /** One more cookie of a request, in its one `Cookie` header (RFC 6265, 5.4). */
+        internal fun cookie(name: String, value: String): Builder = apply {
+            check(!built) { "This builder has built its headers already." }
+            val at = (0 until flat.size step 2).firstOrNull { flat[it].equals("Cookie", ignoreCase = true) }
+            if (at == null) add("Cookie", "$name=$value") else flat[at + 1] = "${flat[at + 1]}; $name=$value"
+        }
+
         fun addAll(headers: Headers): Builder = apply {
             check(!built) { "This builder has built its headers already." }
             flat.addAll(headers.flat)

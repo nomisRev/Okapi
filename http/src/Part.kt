@@ -103,7 +103,7 @@ class Scalar<A> internal constructor(
     }
 }
 
-enum class In { Path, Query, Header, Body, Field }
+enum class In { Path, Query, Header, Cookie, Body, Field }
 
 /** What a part says about itself, for documentation and for the checks made when an endpoint is created. */
 data class Doc(
@@ -291,6 +291,10 @@ class Parameter<A, out W : Place> internal constructor(
     internal val scalar: Scalar<A>,
     private val description: String? = null,
 ) : Part<A, W>, Validatable<A, Parameter<A, W>> {
+    init {
+        require(location != In.Cookie || cookieName(name)) { "The name of a cookie is a token (RFC 6265, 4.1.1), and this is `$name`." }
+    }
+
     override fun validate(rule: Rule<A>): Parameter<A, W> = Parameter(location, name, scalar.validate(rule), description)
 
     fun description(text: String): Parameter<A, W> = Parameter(location, name, scalar, text)
@@ -299,8 +303,11 @@ class Parameter<A, out W : Place> internal constructor(
         Doc(location, name, scalar.type, true, constraints = scalar.constraints, schema = scalar.schema, description = description),
     )
 
-    private fun values(message: Incoming): List<String> =
-        if (location == In.Header) message.headers.all(name) else message.query.all(name)
+    private fun values(message: Incoming): List<String> = when (location) {
+        In.Header -> message.headers.all(name)
+        In.Cookie -> cookiePairs(message.headers).mapNotNull { [cookie, value] -> value.takeIf { cookie == name } }
+        else -> message.query.all(name)
+    }
 
     // A header that comes more than once can arrive as one, with its values after each other and a comma between them:
     // a proxy may do that, and `fetch` always does. A query or a form keeps its values separate.
@@ -308,12 +315,21 @@ class Parameter<A, out W : Place> internal constructor(
 
     private fun add(value: A, message: Outgoing) {
         val raw = checked(location, name) { scalar.render(value) }
-        if (location == In.Header) message.headers.add(name, raw) else message.query.add(name, raw)
+        when (location) {
+            In.Header -> message.headers.add(name, raw)
+            In.Cookie -> {
+                // A `;` in a value would be the start of another cookie (RFC 6265, 4.1.1).
+                require(cookieValue(raw)) { "The value of the cookie $name has a character that a cookie cannot carry (RFC 6265, 4.1.1)." }
+                message.headers.cookie(name, raw)
+            }
+            else -> message.query.add(name, raw)
+        }
     }
 
     override fun read(message: Incoming): A {
         val values = values(message)
-        if (values.size > 1) throw Rejected(listOf(Problem(location, name, false, "has ${values.size} values, and one is expected")))
+        // Of a cookie that comes twice the first is the one (RFC 6265, 5.4): a browser sends both when two paths have the name.
+        if (values.size > 1 && location != In.Cookie) throw Rejected(listOf(Problem(location, name, false, "has ${values.size} values, and one is expected")))
         return scalar.parse(location, name, values.firstOrNull())
     }
 
@@ -376,7 +392,7 @@ class Parameter<A, out W : Place> internal constructor(
     fun <B> transform(to: (A) -> B, from: (B) -> A): Parameter<B, W> = Parameter(location, name, scalar.transform(to, from), description)
 }
 
-/** A query, headers or a form, with a function for each scalar of the standard library. */
+/** A query, headers, cookies or a form, with a function for each scalar of the standard library. */
 sealed class Parameters<out W : Place>(private val location: In) {
     /** With a scalar of your own: `Query("since", myDate)`. */
     operator fun <A> invoke(name: String, scalar: Scalar<A>): Parameter<A, W> = Parameter(location, name, scalar)

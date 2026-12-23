@@ -1,0 +1,77 @@
+package http
+
+import arrow.core.Either
+import arrow.core.raise.either
+import http.Method.GET
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+
+class CookiesTest {
+    @Test
+    fun `cookies are read and written as the standard says`() {
+        assertEquals(mapOf("a" to "1", "b" to "x=y", "c" to "\"quoted\""), cookies("a=1; b=x=y;\tc=\"quoted\" ; a=2; novalue; =x"))
+        // No other character than a space and a tab is taken off a name, so nothing passes for a `__Host-` cookie.
+        assertEquals("VICTIM", cookies("\u00A0__Host-session=ATTACKER; \u000B__Host-session=X; __Host-session=VICTIM")["__Host-session"])
+        assertEquals("a=1; Max-Age=1; Path=/; Secure; HttpOnly; SameSite=Lax", SetCookie("a", "1", 500.milliseconds).render())
+        assertFailsWith<IllegalArgumentException> { SetCookie("a", "1", path = "/; Domain=evil.example.com") }
+        assertFailsWith<IllegalArgumentException> { SetCookie("a", "1", domain = "x\r\nSet-Cookie: b=c") }
+        assertFailsWith<IllegalArgumentException> { SetCookie("__host-a", "1", domain = "example.com") }
+        assertFailsWith<IllegalArgumentException> { SetCookie("__Secure-a", "1", secure = false) }
+        assertEquals(emptyMap(), cookies(null))
+        assertEquals("id=7; Max-Age=60; Domain=example.com; Path=/app; SameSite=Strict", SetCookie("id", "7", 1.minutes, "/app", "example.com", secure = false, httpOnly = false, sameSite = SameSite.Strict).render())
+        assertFailsWith<IllegalArgumentException> { SetCookie("a b", "1") }
+        assertFailsWith<IllegalArgumentException> { SetCookie("a", "1;2") }
+        assertFailsWith<IllegalArgumentException> { SetCookie("__Host-a", "1", path = "/app") }
+        assertFailsWith<IllegalArgumentException> { SetCookie("a", "1", secure = false, sameSite = SameSite.None) }
+    }
+
+    // ---- A cookie as a part of a request
+
+    private val theme = Endpoint(GET, "theme", ok(text())) { Parts.Pair(Cookie.string("theme").default("light"), Cookie.int("visits").optional()) }
+    private val server = routes(theme.server { [theme, visits] -> "$theme $visits" })
+
+    private suspend fun ask(vararg headers: Pair<String, String>): String =
+        server(requestOrNull(GET, "/theme", Headers.of(*headers))!!).let { "${it.status.code} ${it.body.decodeToString()}" }
+
+    @Test
+    fun `a cookie is a part of a request by its name`() = runTest {
+        assertEquals("200 light null", ask())
+        assertEquals("200 dark 3", ask("Cookie" to "other=1; theme=dark; visits=3"))
+        // HTTP/2 may send each cookie as a header of its own (RFC 9113, 8.2.3).
+        assertEquals("200 dark 3", ask("Cookie" to "theme=dark", "cookie" to "visits=3"))
+        // Of a name that comes twice, the first (RFC 6265, 5.4). A name is its letters, in their case.
+        assertEquals("200 dark null", ask("Cookie" to "theme=dark; theme=pink; Visits=3"))
+        assertEquals("400 cookie 'visits': \"many\" is not an integer", ask("Cookie" to "visits=many").substringBefore('\n'))
+    }
+
+    @Test
+    fun `a client writes its cookies in one header`() = runTest {
+        val seen = mutableListOf<Headers>()
+        val client = HttpClient { request -> seen += request.headers; server(request) }
+        val call: suspend (Pair<String, Int?>) -> String = theme.client(client)
+        assertEquals("dark 3", call("dark" to 3))
+        assertEquals(listOf("theme=dark; visits=3"), seen.last().all("Cookie"))
+        assertEquals("dark null", call("dark" to null))
+        assertEquals(listOf("theme=dark"), seen.last().all("Cookie"))
+        // A value that would be the start of another cookie is not sent.
+        assertFailsWith<IllegalArgumentException> { call("dark; admin=1" to null) }
+        assertFailsWith<IllegalArgumentException> { Cookie.string("a b") }
+    }
+
+    @Test
+    fun `an endpoint is secured with a cookie`() = runTest {
+        val session = Security.apiKey(Cookie.string("session"))
+        val me = Endpoint(GET, "me", ok(text()), case(Status.Unauthorized)).secured(session)
+        val app = routes(me.server(Authentication(session, { }) { id -> if (id == "s-1") "joe" else raise(Unit) }) { user -> user })
+        assertEquals(Status.Unauthorized, app(requestOrNull(GET, "/me")!!).status)
+        assertEquals(Status.Unauthorized, app(requestOrNull(GET, "/me", ["Cookie" to "session=s-2"])!!).status)
+        assertEquals("joe", app(requestOrNull(GET, "/me", ["Cookie" to "a=b; session=s-1"])!!).body.decodeToString())
+        val client = HttpClient(app).with(session) { "s-1" }
+        assertEquals(Either.Right("joe"), either<Unit, String> { context(client) { me() } })
+        assertEquals("apiKey in cookie session", session.toString())
+    }
+}

@@ -38,6 +38,19 @@ class SecurityTest {
     }
 
     @Test
+    fun `a session in a cookie is an API key in a cookie and a cookie is a parameter`() {
+        val session = Security.apiKey(Cookie.string("session"))
+        val me = Endpoint(GET, "me", noContent()) { Cookie.string("theme").optional() }.secured(session)
+        val doc = openApi(info, [me])
+        // OpenAPI 3.2, 4.27.1 and 4.12.1.
+        assertEquals(Json.parseToJsonElement("""{"type":"apiKey","in":"cookie","name":"session"}"""), doc.at("components","securitySchemes")["apiKey_session"])
+        val parameter = (doc.at("paths","/me","get")["parameters"] as kotlinx.serialization.json.JsonArray).single() as kotlinx.serialization.json.JsonObject
+        assertEquals(JsonPrimitive("theme"), parameter["name"])
+        assertEquals(JsonPrimitive("cookie"), parameter["in"])
+        assertEquals(JsonPrimitive(false), parameter["required"])
+    }
+
+    @Test
     fun `API keys distinguish locations and share equivalent headers without documenting credentials twice`() {
         val header = Security.apiKey(Header.string("Key"))
         val query = Security.apiKey(Query.string("Key"))
