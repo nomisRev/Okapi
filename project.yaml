@@ -1,5 +1,6 @@
 modules:
   - arena
+  - docs-samples
   - example
   - example-compose-html/server
   - example-compose-html/views
