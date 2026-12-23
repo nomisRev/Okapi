@@ -38,7 +38,7 @@ class NettyTlsTest : TlsContract() {
     override suspend fun <A> servedOverTls(handler: HttpHandler, certificate: Certificate, trusted: Boolean, block: suspend (HttpClient) -> A): A =
         resourceScope {
             val server = nettyServer(handler, host = "127.0.0.1", tls = certificate)
-            block(nettyClient("https://127.0.0.1:${server.port}", trust = if (trusted) listOf(TestCertificates.authority) else emptyList()))
+            block(nettyClient("https://127.0.0.1:${server.port}", trust = if (trusted) [TestCertificates.authority] else []))
         }
 }
 
@@ -66,12 +66,12 @@ class NettyClientHttp2Test : SocketContract() {
 
     override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A = resourceScope {
         val server = nettyServer(handler, host = "127.0.0.1", context = context, tls = TestCertificates.localhost)
-        block(nettyClient("https://127.0.0.1:${server.port}", trust = listOf(TestCertificates.authority)))
+        block(nettyClient("https://127.0.0.1:${server.port}", trust = [TestCertificates.authority]))
     }
 
     override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A = resourceScope {
         val port = resourceScope { nettyServer({ Response(Status.NoContent) }, host = "127.0.0.1").port }
-        block(nettyClient("https://127.0.0.1:$port", trust = listOf(TestCertificates.authority)))
+        block(nettyClient("https://127.0.0.1:$port", trust = [TestCertificates.authority]))
     }
 }
 

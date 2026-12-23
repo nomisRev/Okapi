@@ -26,7 +26,7 @@ class MisuseTest {
     }
 
     private fun right(name: String, code: () -> String) {
-        uses += Use(name, code(), emptyList())
+        uses += Use(name, code(), [])
     }
 
     init {
@@ -902,7 +902,7 @@ class MisuseTest {
         dynamicTest(use.name) {
             val said = errors[index].orEmpty()
             if (System.getenv("MISUSE_PRINT") != null) println("${use.name}\n" + said.joinToString("\n") { "    $it" })
-            if (use.messages.isEmpty()) assertEquals(emptyList(), said, "should compile")
+            if (use.messages.isEmpty()) assertEquals([], said, "should compile")
             else {
                 assertTrue(said.isNotEmpty(), "should not compile")
                 for (message in use.messages) assertTrue(said.any { message in it }, "expected \"$message\" in:\n" + said.joinToString("\n"))

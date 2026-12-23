@@ -47,22 +47,22 @@ fun run(name: String, iterations: Int, allocated: () -> Long?) {
     val requests = lines.map { it.request }.toTypedArray()
     val whole = server(lines)
     val one = server(lines.take(1))
-    val nowhere = Request(Method.GET, listOf("nowhere", "at", "all"))
+    val nowhere = Request(Method.GET, ["nowhere", "at", "all"])
     val wrapped = routes(lines.mapIndexed { index, line -> route(line, index.toString()).around { { next -> next } } })
-    val users = listOf(Line(Method.GET, listOf("users", "{id:int}")), Line(Method.GET, listOf("users", "{name:string}")))
+    val users = [Line(Method.GET, ["users", "{id:int}"]), Line(Method.GET, ["users", "{name:string}"])]
     val fall = server(users)
-    val ada = Request(Method.GET, listOf("users", "ada"))
-    val four = Line(Method.GET, listOf("a", "{w:int}", "b", "{x:int}", "c", "{y:string}", "d", "{z:string}"))
-    val caps = server(listOf(four))
-    val two = Line(Method.GET, listOf("orgs", "{org:uuid}", "repos", "{repo:uuid}"))
-    val uuids = server(listOf(two))
+    val ada = Request(Method.GET, ["users", "ada"])
+    val four = Line(Method.GET, ["a", "{w:int}", "b", "{x:int}", "c", "{y:string}", "d", "{z:string}"])
+    val caps = server([four])
+    val two = Line(Method.GET, ["orgs", "{org:uuid}", "repos", "{repo:uuid}"])
+    val uuids = server([two])
     val noop: (http.Operation) -> http.Middleware = { { next -> next } }
-    val wuuids = routes(listOf(route(two, "0").around(noop)))
-    val words = Line(Method.GET, listOf("orgs", "x", "repos", "y"))
-    val plain = server(listOf(words))
-    val wplain = routes(listOf(route(words, "0").around(noop)))
+    val wuuids = routes([route(two, "0").around(noop)])
+    val words = Line(Method.GET, ["orgs", "x", "repos", "y"])
+    val plain = server([words])
+    val wplain = routes([route(words, "0").around(noop)])
     var next = 0
-    val results = listOf(
+    val results = [
         "one" to measure(iterations, allocated) { one.now(requests[0]) },
         "first" to measure(iterations, allocated) { whole.now(requests[0]) },
         "all" to measure(iterations, allocated) { whole.now(requests[next]).also { next = (next + 1) % requests.size } },
@@ -74,7 +74,7 @@ fun run(name: String, iterations: Int, allocated: () -> Long?) {
         "wuuids" to measure(iterations, allocated) { wuuids.now(two.request) },
         "plain" to measure(iterations, allocated) { plain.now(words.request) },
         "wplain" to measure(iterations, allocated) { wplain.now(words.request) },
-    )
+    ]
     // One line per scenario, for the table in README.md: table, routes, scenario, ns, bytes.
     for ([scenario, m] in results) {
         val bytes = m.bytes?.let { "${fixed(it, 0).padStart(7)} B" } ?: ""

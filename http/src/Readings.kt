@@ -42,7 +42,7 @@ internal fun <A> Part<A, InRequest>.receiver(): suspend (Incoming) -> A {
                 else -> message.with(message.body.whole(limit))
             }
         } catch (e: TooLarge) {
-            throw Unreadable(listOf(tooLarge(e.limit)))
+            throw Unreadable([tooLarge(e.limit)])
         }
         readOrRefuse(here)
     }

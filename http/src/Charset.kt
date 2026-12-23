@@ -39,6 +39,6 @@ internal fun ByteString.decodeText(charset: String?): String = when (charset) {
         if (byte in 0x80..0x9F) WINDOWS_1252_HIGH[byte - 0x80] else byte.toChar()
     }.concatToString()
     else -> throw Rejected(
-        listOf(Problem(In.Body, "body", false, "is in the charset $charset, and utf-8, iso-8859-1 or windows-1252 is expected", status = Status.UnsupportedMediaType)),
+        [Problem(In.Body, "body", false, "is in the charset $charset, and utf-8, iso-8859-1 or windows-1252 is expected", status = Status.UnsupportedMediaType)],
     )
 }

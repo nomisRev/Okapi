@@ -112,16 +112,16 @@ class MiddlewareTest {
         val call = greet.client(HttpClient(server).with(logged { seen += "client: $it" }))
         val answer: Either<TooMany, String> = either { call("Ada") }
         assertEquals(Either.Right("Hello, Ada"), answer)
-        assertEquals(listOf("server: GET /hello/Ada 200", "client: GET /hello/Ada 200"), seen)
+        assertEquals(["server: GET /hello/Ada 200", "client: GET /hello/Ada 200"], seen)
     }
 
     @Test
     fun `the first middleware sees a request first and its response last`() = runTest {
         val seen = ArrayList<String>()
         fun named(name: String): Middleware = { next -> { request -> seen += "$name: request"; next(request).also { seen += "$name: response" } } }
-        val response = routes(hello).with(named("first"), named("second"))(Request(GET, listOf("hello", "Ada")))
+        val response = routes(hello).with(named("first"), named("second"))(Request(GET, ["hello", "Ada"]))
         assertEquals(Status.Ok, response.status)
-        assertEquals(listOf("first: request", "second: request", "second: response", "first: response"), seen)
+        assertEquals(["first: request", "second: request", "second: response", "first: response"], seen)
     }
 
     @Test
@@ -131,12 +131,12 @@ class MiddlewareTest {
         val network: HttpHandler = { request ->
             if (failures-- > 0) throw ConnectionFailed("The network is down", null)
             seen += request
-            if (request.path.take(1) == listOf("v2")) routes(hello)(request.copy(path = request.path.drop(1))) else Response(Status.NotFound)
+            if (request.path.take(1) == ["v2"]) routes(hello)(request.copy(path = request.path.drop(1))) else Response(Status.NotFound)
         }
         val call = greet.client(HttpClient(network).with(under("v2"), header("User-Agent", "test/1"), retried(2)))
         val answer: Either<TooMany, String> = either { call("Ada") }
         assertEquals(Either.Right("Hello, Ada"), answer)
-        assertEquals(listOf("v2", "hello", "Ada"), seen.single().path)
+        assertEquals(["v2", "hello", "Ada"], seen.single().path)
         assertEquals(["test/1"], seen.single().headers.all("User-Agent"))
     }
 
@@ -169,9 +169,9 @@ class MiddlewareTest {
             { request -> next(request).also { counts["$operation ${it.status}"] = (counts["$operation ${it.status}"] ?: 0) + 1 } }
         }
         val health = Endpoint(GET, "health", ok(json<String>()))
-        val server = routes(listOf(hello, health.server { "up" }).around(::counted))
-        val paths = listOf(listOf("hello", "Ada"), listOf("hello", "Grace"), listOf("hello", "Nobody"), listOf("health"), listOf("nowhere"))
-        assertEquals(listOf(Status.Ok, Status.Ok, Status.TooManyRequests, Status.Ok, Status.NotFound), paths.map { server(Request(GET, it)).status })
+        val server = routes([hello, health.server { "up" }].around(::counted))
+        val paths = [["hello", "Ada"], ["hello", "Grace"], ["hello", "Nobody"], ["health"], ["nowhere"]]
+        assertEquals([Status.Ok, Status.Ok, Status.TooManyRequests, Status.Ok, Status.NotFound], paths.map { server(Request(GET, it)).status })
         // One line for each operation and status, however many names there were. A request for no route is counted by no route.
         assertEquals(mapOf("GET /hello/{name} 200" to 2, "GET /hello/{name} 429" to 1, "GET /health 200" to 1), counts)
     }
@@ -182,16 +182,16 @@ class MiddlewareTest {
         fun watched(operation: Operation): Middleware = { next -> { request -> seen += "$operation"; next(request) } }
         val byId = Endpoint(GET, "users" / Path.int("id"), ok(json<String>())).server { id -> "id $id" }
         val byName = Endpoint(GET, "users" / Path.string("name"), ok(json<String>())).server { name -> "name $name" }
-        val server = routes(listOf(byId.around(::watched), byName))
-        assertEquals(listOf(Status.Ok, Status.Ok), listOf("7", "ada").map { server(Request(GET, listOf("users", it))).status })
+        val server = routes([byId.around(::watched), byName])
+        assertEquals([Status.Ok, Status.Ok], ["7", "ada"].map { server(Request(GET, ["users", it])).status })
         // `ada` is not an Int: for the route of {id} it is another path, and its middleware never hears of it.
-        assertEquals(listOf("GET /users/{id}"), seen)
+        assertEquals(["GET /users/{id}"], seen)
     }
 
     private enum class Refusal { Unauthorized, Forbidden }
 
     @OptIn(GeneratedApi::class)
-    private val refusal: Output<Refusal> = oneOf(listOf(only(case(Status.Unauthorized), Refusal.Unauthorized), only(case(Status.Forbidden), Refusal.Forbidden))) { it.ordinal }
+    private val refusal: Output<Refusal> = oneOf([only(case(Status.Unauthorized), Refusal.Unauthorized), only(case(Status.Forbidden), Refusal.Forbidden)]) { it.ordinal }
 
     @Test
     fun `a middleware around a route reads what the operation declares`() = runTest {
@@ -205,10 +205,10 @@ class MiddlewareTest {
             if (operation !is Secured<*, *, *, *> || operation.scopes.isEmpty()) { next -> next }
             else { next -> { request -> next(request).also { audit += "$operation ${operation.scopes} -> ${it.status}" } } }
 
-        val server = routes(listOf(hello, remove.server(users) { _, _ -> }).around(::audited))
-        val requests = listOf(Request(GET, listOf("hello", "Ada")), remove.encode(7, "token"), Request(DELETE, listOf("users", "7")))
-        assertEquals(listOf(Status.Ok, Status.NoContent, Status.Unauthorized), requests.map { server(it).status })
-        assertEquals(listOf("DELETE /users/{id} [users:write] -> 204", "DELETE /users/{id} [users:write] -> 401"), audit)
+        val server = routes([hello, remove.server(users) { _, _ -> }].around(::audited))
+        val requests = [Request(GET, ["hello", "Ada"]), remove.encode(7, "token"), Request(DELETE, ["users", "7"])]
+        assertEquals([Status.Ok, Status.NoContent, Status.Unauthorized], requests.map { server(it).status })
+        assertEquals(["DELETE /users/{id} [users:write] -> 204", "DELETE /users/{id} [users:write] -> 401"], audit)
     }
 
     // 3. Around the function of a handler.
@@ -221,10 +221,10 @@ class MiddlewareTest {
             if (name == "Nobody") raise(TooMany(1))
             "Hello, $name"
         }))))
-        val answers: List<Either<TooMany, String>> = listOf(either { call("Ada") }, either { call("Nobody") })
-        assertEquals(listOf(Either.Right("Hello, Ada"), Either.Left(TooMany(1))), answers)
+        val answers: List<Either<TooMany, String>> = [either { call("Ada") }, either { call("Nobody") }]
+        assertEquals([Either.Right("Hello, Ada"), Either.Left(TooMany(1))], answers)
         // An error that the handler raises is a rollback, like one that it throws.
-        assertEquals(listOf("begin", "insert Ada", "commit", "begin", "insert Nobody", "rollback"), log)
+        assertEquals(["begin", "insert Ada", "commit", "begin", "insert Nobody", "rollback"], log)
     }
 
     @Test
@@ -233,10 +233,10 @@ class MiddlewareTest {
         val route = greet.server { name -> "Hello, $name, in ${currentCoroutineContext()[RequestId]?.value ?: "no request that I know of"}" }
         val with = greet.client(HttpClient(routes(route).with(requestIds { "r-1" })))
         val without = greet.client(HttpClient(routes(route)))
-        val answers: List<Either<TooMany, String>> = listOf(either { with("Ada") }, either { without("Ada") })
-        assertEquals(listOf(Either.Right("Hello, Ada, in r-1"), Either.Right("Hello, Ada, in no request that I know of")), answers)
+        val answers: List<Either<TooMany, String>> = [either { with("Ada") }, either { without("Ada") }]
+        assertEquals([Either.Right("Hello, Ada, in r-1"), Either.Right("Hello, Ada, in no request that I know of")], answers)
         // And the id is on the response, which is what the wire is for.
-        assertEquals("r-1", routes(route).with(requestIds { "r-1" })(Request(GET, listOf("hello", "Ada"))).headers["X-Request-Id"])
+        assertEquals("r-1", routes(route).with(requestIds { "r-1" })(Request(GET, ["hello", "Ada"])).headers["X-Request-Id"])
     }
 
     // 4. What the client has to know.
@@ -246,9 +246,9 @@ class MiddlewareTest {
         var permits = 1
         val limited: Middleware = { next -> { request -> if (permits-- > 0) next(request) else tooMany.response(TooMany(30), accept = request.accept) } }
         val call = greet.client(HttpClient(routes(hello).with(limited)))
-        val answers: List<Either<TooMany, String>> = listOf(either { call("Ada") }, either { call("Ada") })
+        val answers: List<Either<TooMany, String>> = [either { call("Ada") }, either { call("Ada") }]
         // Not an unexpected status: the error of the endpoint, as a value.
-        assertEquals(listOf(Either.Right("Hello, Ada"), Either.Left(TooMany(30))), answers)
+        assertEquals([Either.Right("Hello, Ada"), Either.Left(TooMany(30))], answers)
     }
 
     @OptIn(ExperimentalSerializationApi::class)
@@ -258,7 +258,7 @@ class MiddlewareTest {
         val busy = case(Status.TooManyRequests, either<TooMany>())
         fun mediaType(vararg accept: String): String =
             busy.response(TooMany(30), accept = accept.toList()).headers.single()
-        assertEquals(listOf("application/json", "application/cbor"), listOf(mediaType(), mediaType("application/cbor")))
+        assertEquals(["application/json", "application/cbor"], [mediaType(), mediaType("application/cbor")])
         assertEquals(jsonResponse(Status.TooManyRequests, """{"retryAfter":30}"""), busy.response(TooMany(30)))
     }
 }

@@ -36,7 +36,7 @@ abstract class TlsContract {
     fun `a request over TLS arrives as it was sent and its origin says https`() = live {
         val origins = mutableListOf<Origin?>()
         val sent = bytes(65_537)
-        fun pieces() = listOf(sent.substring(0, 1), sent.substring(1, 16_385), sent.substring(16_385, sent.size)).asFlow()
+        fun pieces() = [sent.substring(0, 1), sent.substring(1, 16_385), sent.substring(16_385, sent.size)].asFlow()
         servedOverTls({ request ->
             origins += request.origin
             // The request is read whole before the answer: sending and reading at once is a rule of its own (C3), tested in SocketContract.
@@ -45,11 +45,11 @@ abstract class TlsContract {
         }, TestCertificates.localhost, trusted = true) { http ->
             // A body larger than a record of TLS, both ways, in pieces of every size, and again on the same connection.
             repeat(2) {
-                val response = http(Request(POST, listOf("echo"), body = Content(pieces())))
+                val response = http(Request(POST, ["echo"], body = Content(pieces())))
                 assertEquals(Status.Ok, response.status)
                 assertEquals(sent, response.body.toByteString())
             }
-            assertEquals("", http(Request(GET, listOf("x"))).body.decodeToString())
+            assertEquals("", http(Request(GET, ["x"])).body.decodeToString())
         }
         assertEquals(3, origins.size)
         assertEquals(Scheme.Https to "127.0.0.1", assertNotNull(origins.first()).let { it.scheme to it.host })
@@ -59,7 +59,7 @@ abstract class TlsContract {
     fun `a client does not believe a server whose CA it does not trust`() = live {
         val reached = CompletableDeferred<Unit>()
         servedOverTls({ reached.complete(Unit); Response(Status.Ok) }, TestCertificates.localhost, trusted = false) { http ->
-            assertFailsWith<ConnectionFailed> { http(Request(GET, listOf("x"))) }
+            assertFailsWith<ConnectionFailed> { http(Request(GET, ["x"])) }
         }
         assertEquals(false, reached.isCompleted)
     }
@@ -68,7 +68,7 @@ abstract class TlsContract {
     fun `a client does not believe a certificate of another host`() = live {
         val reached = CompletableDeferred<Unit>()
         servedOverTls({ reached.complete(Unit); Response(Status.Ok) }, TestCertificates.elsewhere, trusted = true) { http ->
-            assertFailsWith<ConnectionFailed> { http(Request(GET, listOf("x"))) }
+            assertFailsWith<ConnectionFailed> { http(Request(GET, ["x"])) }
         }
         assertEquals(false, reached.isCompleted)
     }

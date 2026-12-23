@@ -33,7 +33,7 @@ data class Joe(val iss: String, val exp: Long, @SerialName("http://example.com/i
 
 class JwtTest {
     @Serializable
-    data class Claims(val iss: String, val sub: String, val exp: Long, val nbf: Long? = null, val aud: List<String> = emptyList())
+    data class Claims(val iss: String, val sub: String, val exp: Long, val nbf: Long? = null, val aud: List<String> = [])
 
     @Serializable
     data class OneAudience(val iss: String, val aud: String)
@@ -46,7 +46,7 @@ class JwtTest {
     private val rs256 = Key.jwk(Rfc7515.A2_KEY)
     private val es256 = Key.jwk(Rfc7515.A3_KEY)
 
-    private fun joes(keys: KeySource, clock: Clock = then) = Jwt.verifier<Joe>(keys, issuers = setOf("joe"), clock = clock)
+    private fun joes(keys: KeySource, clock: Clock = then) = Jwt.verifier<Joe>(keys, issuers = ["joe"], clock = clock)
 
     private fun with(key: String, vararg members: Pair<String, String>): String =
         JsonObject(parser.parseToJsonElement(key).jsonObject + members.map { [name, value] -> name to JsonPrimitive(value) }).toString()
@@ -111,7 +111,7 @@ class JwtTest {
         // Signed, and its payload is not an object of claims.
         val signer = SigningKey.secret(Algorithm.HS256, ByteArray(32) { it.toByte() })
         assertEquals(Either.Left(JwtProblem.Malformed), joes(signer.verifyingKey).read(Jwt.sign("Payload", signer)))
-        assertEquals(Either.Left(JwtProblem.Malformed), joes(signer.verifyingKey).read(Jwt.sign(listOf(joe), signer)))
+        assertEquals(Either.Left(JwtProblem.Malformed), joes(signer.verifyingKey).read(Jwt.sign([joe], signer)))
     }
 
     /** A token of [signer] with these texts as its header and as its claims: the signature is right. */
@@ -144,7 +144,7 @@ class JwtTest {
 
         // What the parser reads into a tree is not what decides (RFC 7515, 10.12): a member that nothing reads is enough.
         assertEquals(Either.Left(JwtProblem.Malformed), verifier.read(signed("""{"alg":"HS256","note":abc}""", claims(""))))
-        for (more in listOf(""","note":abc""", ""","note":01""", ""","note":NaN""", ""","note":0x10""", ""","note":'x'""", ",\"note\":\"a\nb\"", ",\"note\":\"a\u0001b\"")) {
+        for (more in [""","note":abc""", ""","note":01""", ""","note":NaN""", ""","note":0x10""", ""","note":'x'""", ",\"note\":\"a\nb\"", ",\"note\":\"a\u0001b\""]) {
             assertEquals(Either.Left(JwtProblem.Malformed), verifier.read(signed(header, claims(more))), more)
         }
         // A time with a letter after its digits, which was read as a number.
@@ -196,34 +196,34 @@ class JwtTest {
         assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("HS256")), joes(rs256).read(forged))
         // An RSA key without `alg` verifies RS256, or the one algorithm that is said for it: a key is used with one
         // (RFC 8725, 3.1). A key that says its algorithm verifies that one.
-        assertEquals(setOf(Algorithm.RS256), rs256.algorithms)
+        assertEquals([Algorithm.RS256], rs256.algorithms)
         val ps256 = Key.jwk(Rfc7515.A2_KEY, rsa = Algorithm.PS256)
-        assertEquals(setOf(Algorithm.PS256), ps256.algorithms)
+        assertEquals([Algorithm.PS256], ps256.algorithms)
         assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), joes(ps256).read(Rfc7515.A2_TOKEN))
-        assertEquals(setOf(Algorithm.RS384), Key.jwk(with(Rfc7515.A2_KEY, "alg" to "RS384"), rsa = Algorithm.PS256).algorithms)
-        for (other in listOf(Algorithm.ES256, Algorithm.HS256, Algorithm.EdDSA)) {
+        assertEquals([Algorithm.RS384], Key.jwk(with(Rfc7515.A2_KEY, "alg" to "RS384"), rsa = Algorithm.PS256).algorithms)
+        for (other in [Algorithm.ES256, Algorithm.HS256, Algorithm.EdDSA]) {
             val refused = "$other is not an algorithm of an RSA key: RS256, RS384, RS512, PS256, PS384 or PS512."
             assertEquals(refused, assertFailsWith<IllegalArgumentException> { Key.jwk(Rfc7515.A2_KEY, rsa = other) }.message)
             assertEquals(refused, assertFailsWith<IllegalArgumentException> { Key.jwks("""{"keys":[]}""", rsa = other) }.message)
             assertEquals(refused, assertFailsWith<IllegalArgumentException> { Jwks(rsa = other) { "" } }.message)
         }
-        assertEquals(setOf(Algorithm.ES256), es256.algorithms)
+        assertEquals([Algorithm.ES256], es256.algorithms)
 
         // A verifier that names its algorithms takes no other, of whatever its keys verify (RFC 8725, 3.1).
         val several = KeySource(es256, rs256, hs256)
-        val asymmetric = Jwt.verifier<Joe>(several, algorithms = setOf(Algorithm.ES256, Algorithm.RS256), clock = then)
+        val asymmetric = Jwt.verifier<Joe>(several, algorithms = [Algorithm.ES256, Algorithm.RS256], clock = then)
         assertEquals(Either.Right(joe), asymmetric.read(Rfc7515.A2_TOKEN))
         assertEquals(Either.Right(joe), asymmetric.read(Rfc7515.A3_TOKEN))
         assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("HS256")), asymmetric.read(Rfc7515.A1_TOKEN))
-        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), Jwt.verifier<Joe>(several, algorithms = setOf(Algorithm.PS256), clock = then).read(Rfc7515.A2_TOKEN))
+        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), Jwt.verifier<Joe>(several, algorithms = [Algorithm.PS256], clock = then).read(Rfc7515.A2_TOKEN))
         // The algorithms of the verifier take away from those of the keys, and add none.
-        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), Jwt.verifier<Joe>(es256, algorithms = setOf(Algorithm.RS256), clock = then).read(Rfc7515.A2_TOKEN))
+        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), Jwt.verifier<Joe>(es256, algorithms = [Algorithm.RS256], clock = then).read(Rfc7515.A2_TOKEN))
         // The same for a payload that is not claims.
-        val payload: Either<JwtProblem, ByteArray> = either { Key.jwk(Rfc7515.A4_KEY).payload(Rfc7515.A4_TOKEN, algorithms = setOf(Algorithm.ES256)) }
+        val payload: Either<JwtProblem, ByteArray> = either { Key.jwk(Rfc7515.A4_KEY).payload(Rfc7515.A4_TOKEN, algorithms = [Algorithm.ES256]) }
         assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("ES512")), payload)
         // A token of another algorithm is refused before a key is looked for: the keys of the issuer are not read for it.
         var reads = 0
-        val remote = Jwt.verifier<Joe>(Jwks(clock = then) { reads++; """{"keys":[${Rfc7515.A3_KEY}]}""" }, algorithms = setOf(Algorithm.ES256), clock = then)
+        val remote = Jwt.verifier<Joe>(Jwks(clock = then) { reads++; """{"keys":[${Rfc7515.A3_KEY}]}""" }, algorithms = [Algorithm.ES256], clock = then)
         assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("HS256")), remote.read(Rfc7515.A1_TOKEN))
         assertEquals(0, reads)
         assertEquals(Either.Right(joe), remote.read(Rfc7515.A3_TOKEN))
@@ -231,7 +231,7 @@ class JwtTest {
 
         // An algorithm is one of the list, in the letters of the list.
         val rest = Rfc7515.A1_TOKEN.substringAfter('.')
-        for ([header, said] in listOf("{}" to null, """{"alg":5}""" to "5", """{"alg":"hs256"}""" to "hs256", """{"alg":"HS256 "}""" to "HS256 ", """{"alg":"RS1"}""" to "RS1")) {
+        for ([header, said] in ["{}" to null, """{"alg":5}""" to "5", """{"alg":"hs256"}""" to "hs256", """{"alg":"HS256 "}""" to "HS256 ", """{"alg":"RS1"}""" to "RS1"]) {
             assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed(said)), joes(hs256).read("${part(header)}.$rest"), header)
         }
     }
@@ -243,37 +243,37 @@ class JwtTest {
         assertEquals(Either.Right(joe), joes(rs256, clock = Now(expires + 20.seconds)).read(Rfc7515.A2_TOKEN))
         assertEquals(Either.Left(JwtProblem.Expired(expires)), joes(rs256, clock = Now(expires + 40.seconds)).read(Rfc7515.A2_TOKEN))
         assertEquals(Either.Left(JwtProblem.Expired(expires)), Jwt.verifier<Joe>(rs256, leeway = 0.seconds, clock = Now(expires)).read(Rfc7515.A2_TOKEN))
-        assertEquals(Either.Left(JwtProblem.WrongIssuer("joe")), Jwt.verifier<Joe>(rs256, issuers = setOf("jane"), clock = then).read(Rfc7515.A2_TOKEN))
+        assertEquals(Either.Left(JwtProblem.WrongIssuer("joe")), Jwt.verifier<Joe>(rs256, issuers = ["jane"], clock = then).read(Rfc7515.A2_TOKEN))
         // A token that is not signed by the key is not told what else is wrong with it.
-        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), Jwt.verifier<Joe>(es256, issuers = setOf("jane")).read(Rfc7515.A2_TOKEN))
+        assertEquals(Either.Left(JwtProblem.AlgorithmNotAllowed("RS256")), Jwt.verifier<Joe>(es256, issuers = ["jane"]).read(Rfc7515.A2_TOKEN))
 
         val signer = SigningKey.generate(Algorithm.ES256, kid = "k1")
         val now = Now(Instant.parse("2026-12-19T12:00:00Z"))
-        val claims = Claims("me", "ada", now.instant.epochSeconds + 600, now.instant.epochSeconds + 300, listOf("a", "b"))
+        val claims = Claims("me", "ada", now.instant.epochSeconds + 600, now.instant.epochSeconds + 300, ["a", "b"])
         val token = Jwt.sign(claims, signer)
-        fun verifier(audience: String, clock: Clock = Now(now.instant + 5.minutes)) = Jwt.verifier<Claims>(signer.verifyingKey, setOf("me"), setOf(audience), clock = clock)
+        fun verifier(audience: String, clock: Clock = Now(now.instant + 5.minutes)) = Jwt.verifier<Claims>(signer.verifyingKey, ["me"], [audience], clock = clock)
         assertEquals(Either.Right(claims), verifier("b").read(token))
-        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a", "b"))), verifier("c").read(token))
+        assertEquals(Either.Left(JwtProblem.WrongAudience(["a", "b"])), verifier("c").read(token))
         assertEquals(Either.Left(JwtProblem.NotYetValid(now.instant + 5.minutes)), verifier("a", now).read(token))
         // One audience is a string, and the claims are any class.
         val one = Jwt.sign(OneAudience("me", "a"), signer)
-        assertEquals(Either.Right(OneAudience("me", "a")), Jwt.verifier<OneAudience>(signer.verifyingKey, audiences = setOf("a"), requireExpiry = false).read(one))
-        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a"))), Jwt.verifier<OneAudience>(signer.verifyingKey, audiences = setOf("b"), requireExpiry = false).read(one))
-        assertEquals(Either.Left(JwtProblem.WrongAudience(emptyList())), Jwt.verifier<Joe>(rs256, audiences = setOf("a"), clock = then).read(Rfc7515.A2_TOKEN))
-        assertEquals(Either.Left(JwtProblem.WrongIssuer(null)), Jwt.verifier<JsonObject>(signer.verifyingKey, issuers = setOf("me"), requireExpiry = false).read(Jwt.sign(mapOf("sub" to "ada"), signer)))
+        assertEquals(Either.Right(OneAudience("me", "a")), Jwt.verifier<OneAudience>(signer.verifyingKey, audiences = ["a"], requireExpiry = false).read(one))
+        assertEquals(Either.Left(JwtProblem.WrongAudience(["a"])), Jwt.verifier<OneAudience>(signer.verifyingKey, audiences = ["b"], requireExpiry = false).read(one))
+        assertEquals(Either.Left(JwtProblem.WrongAudience([])), Jwt.verifier<Joe>(rs256, audiences = ["a"], clock = then).read(Rfc7515.A2_TOKEN))
+        assertEquals(Either.Left(JwtProblem.WrongIssuer(null)), Jwt.verifier<JsonObject>(signer.verifyingKey, issuers = ["me"], requireExpiry = false).read(Jwt.sign(mapOf("sub" to "ada"), signer)))
         // A token for an audience is refused by a verifier that names none: it is meant for another service.
-        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a", "b"))), Jwt.verifier<Claims>(signer.verifyingKey, setOf("me"), clock = Now(now.instant + 5.minutes)).read(token))
-        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("a"))), Jwt.verifier<OneAudience>(signer.verifyingKey, requireExpiry = false).read(one))
+        assertEquals(Either.Left(JwtProblem.WrongAudience(["a", "b"])), Jwt.verifier<Claims>(signer.verifyingKey, ["me"], clock = Now(now.instant + 5.minutes)).read(token))
+        assertEquals(Either.Left(JwtProblem.WrongAudience(["a"])), Jwt.verifier<OneAudience>(signer.verifyingKey, requireExpiry = false).read(one))
         // A token without one is taken by it.
         assertEquals(Either.Right(joe), Jwt.verifier<Joe>(rs256, clock = then).read(Rfc7515.A2_TOKEN))
 
         // The signature is right, and the claims are not of the expected class: a claim without a default is one that a token must have.
-        assertEquals(true, Jwt.verifier<Claims>(signer.verifyingKey, audiences = setOf("a"), requireExpiry = false).read(one).leftOrNull() is JwtProblem.WrongClaims)
+        assertEquals(true, Jwt.verifier<Claims>(signer.verifyingKey, audiences = ["a"], requireExpiry = false).read(one).leftOrNull() is JwtProblem.WrongClaims)
         // A time can have a fraction, and a time that is not a number is not left unchecked.
         val fraction = Jwt.sign(JsonObject.serializer(), parser.parseToJsonElement("""{"exp":1300819380.5}""").jsonObject, signer)
         assertEquals(Either.Left(JwtProblem.Expired(Instant.fromEpochMilliseconds(1300819380500))), Jwt.verifier<JsonObject>(signer.verifyingKey).read(fraction))
         assertEquals(true, Jwt.verifier<JsonObject>(signer.verifyingKey, clock = then).read(fraction).isRight())
-        for (exp in listOf("\"1300819380\"", "true", "[1]", "{}")) {
+        for (exp in ["\"1300819380\"", "true", "[1]", "{}"]) {
             val odd = Jwt.sign(JsonObject.serializer(), parser.parseToJsonElement("""{"exp":$exp}""").jsonObject, signer)
             assertEquals(Either.Left(JwtProblem.Malformed), Jwt.verifier<JsonObject>(signer.verifyingKey, clock = then).read(odd), exp)
         }
@@ -296,15 +296,15 @@ class JwtTest {
     @Test
     fun `a verifier of several issuers and audiences takes a token of any of them`() = runTest {
         val signer = SigningKey.generate(Algorithm.EdDSA)
-        val verifier = Jwt.verifier<JsonObject>(signer.verifyingKey, issuers = setOf("eu", "us"), audiences = setOf("api", "https://api.example.com"), requireExpiry = false)
+        val verifier = Jwt.verifier<JsonObject>(signer.verifyingKey, issuers = ["eu", "us"], audiences = ["api", "https://api.example.com"], requireExpiry = false)
         suspend fun token(iss: String, vararg aud: String) = Jwt.sign(JsonObject(mapOf("iss" to JsonPrimitive(iss), "aud" to JsonArray(aud.map(::JsonPrimitive)))), signer)
         assertEquals(true, verifier.read(token("eu", "api")).isRight())
         assertEquals(true, verifier.read(token("us", "https://api.example.com")).isRight())
         // One audience of the verifier in the token is enough: it is for this service, and for others as well.
         assertEquals(true, verifier.read(token("us", "billing", "api")).isRight())
         assertEquals(Either.Left(JwtProblem.WrongIssuer("asia")), verifier.read(token("asia", "api")))
-        assertEquals(Either.Left(JwtProblem.WrongAudience(listOf("billing"))), verifier.read(token("eu", "billing")))
-        assertEquals(Either.Left(JwtProblem.WrongAudience(emptyList())), verifier.read(Jwt.sign(mapOf("iss" to "eu"), signer)))
+        assertEquals(Either.Left(JwtProblem.WrongAudience(["billing"])), verifier.read(token("eu", "billing")))
+        assertEquals(Either.Left(JwtProblem.WrongAudience([])), verifier.read(Jwt.sign(mapOf("iss" to "eu"), signer)))
     }
 
     @Test
@@ -355,7 +355,7 @@ class JwtTest {
             for (other in signers) if (other !== signer) assertEquals(true, joes(other.verifyingKey).read(token).isLeft(), "$name by ${other.algorithm}")
         }
         // Another key of the same algorithm.
-        for (algorithm in listOf(Algorithm.HS256, Algorithm.ES256, Algorithm.EdDSA)) {
+        for (algorithm in [Algorithm.HS256, Algorithm.ES256, Algorithm.EdDSA]) {
             val token = Jwt.sign(claims, signers.first { it.algorithm == algorithm })
             assertEquals(Either.Left(JwtProblem.BadSignature), joes(SigningKey.generate(algorithm).verifyingKey).read(token), algorithm.name)
         }
@@ -377,7 +377,7 @@ class JwtTest {
             val token = Jwt.sign(claims, signer)
             assertEquals(size, base64.decode(token.substringAfterLast('.')).size, algorithm.name)
             val signed = token.substringBeforeLast('.')
-            val not = listOf(ByteArray(0), ByteArray(1), ByteArray(size - 1) { 1 }, ByteArray(size + 1) { 1 }, ByteArray(2 * size) { 1 }, ByteArray(size), ByteArray(size) { -1 }, ByteArray(size) { 1 })
+            val not = [ByteArray(0), ByteArray(1), ByteArray(size - 1) { 1 }, ByteArray(size + 1) { 1 }, ByteArray(2 * size) { 1 }, ByteArray(size), ByteArray(size) { -1 }, ByteArray(size) { 1 }]
             for (signature in not) {
                 val forged = "$signed.${base64.encode(signature)}"
                 assertEquals(Either.Left(JwtProblem.BadSignature), joes(signer.verifyingKey).read(forged), "$algorithm with ${signature.size} bytes of ${signature.firstOrNull()}")
@@ -462,7 +462,7 @@ class JwtTest {
         val small = """{"kty":"RSA","kid":"small","n":"${base64.encode(ByteArray(128) { 0x81.toByte() })}","e":"AQAB"}"""
         val almost = """{"kty":"RSA","n":"${base64.encode(ByteArray(256) { 0x7f })}","e":"AQAB"}"""
         val because = "This JWK is not a key that verifies: "
-        val useless = listOf(
+        val useless = [
             small to "it has 1024 bits, and an RSA key has 2048 or more.",
             """{"kty":"RSA","n":"${base64.encode(ByteArray(2049) { 1 })}","e":"AQAB"}""" to "it has 16385 bits, and an RSA key has 16384 or fewer.",
             almost to "it has 2047 bits, and an RSA key has 2048 or more.",
@@ -482,24 +482,24 @@ class JwtTest {
             """{"kty":"oct","alg":"HS256","k":"AAAA"}""" to "its secret has 3 bytes, and HS256 needs 32 or more.",
             """{"kty":"XYZ"}""" to "its kty XYZ is not RSA, EC, OKP or oct.",
             """{"kty":"EC","crv":"P-256","x":"AA","y":"AA","key_ops":["sign"]}""" to "its key_ops do not have verify.",
-        )
+        ]
         for ([key, reason] in useless) assertEquals(because + reason, refused { Key.jwk(key) }, key.take(60))
         assertEquals("A JWK is a JSON object.", refused { Key.jwk("[]") })
         assertEquals("A JWK is a JSON object.", refused { Key.jwk("-----BEGIN PUBLIC KEY-----") })
 
         // In the document of an issuer such a key is left out, and it is not an error: the issuer may use it for something else.
         val document = """{"keys":[$small,${with(Rfc7515.A2_KEY, "kid" to "good")},{"kty":"XYZ","kid":"x"},{"kty":"RSA","use":"enc","kid":"e","n":"AQAB","e":"AQAB"},7]}"""
-        assertEquals(listOf("good"), Key.jwks(document).map { it.kid })
+        assertEquals(["good"], Key.jwks(document).map { it.kid })
         assertEquals("A JWKS document has its keys under \"keys\".", refused { Key.jwks(Rfc7515.A2_KEY) })
     }
 
     @Test
     fun `the key sets that issuers publish are read`() = runTest {
         // Google, Apple and GitHub say the algorithm of each key. Microsoft does not, and adds members of its own.
-        for ([issuer, document, count] in listOf(Triple("google", Published.google, 2), Triple("microsoft", Published.microsoft, 8), Triple("apple", Published.apple, 3), Triple("github", Published.github, 4))) {
+        for ([issuer, document, count] in [Triple("google", Published.google, 2), Triple("microsoft", Published.microsoft, 8), Triple("apple", Published.apple, 3), Triple("github", Published.github, 4)]) {
             val keys = Key.jwks(document)
             assertEquals(count, keys.size, issuer)
-            for (key in keys) assertEquals(setOf(Algorithm.RS256), key.algorithms, issuer)
+            for (key in keys) assertEquals([Algorithm.RS256], key.algorithms, issuer)
             // A token with the `kid` of a key and a signature that is not its own.
             val forged = part("""{"alg":"RS256","kid":"${keys.first().kid}"}""") + ".e30." + base64.encode(ByteArray(256))
             assertEquals(Either.Left(JwtProblem.BadSignature), Jwt.verifier<Joe>(KeySource(keys)).read(forged), issuer)

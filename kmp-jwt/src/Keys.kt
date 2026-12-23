@@ -94,8 +94,8 @@ internal class Memo<A : Any>(private val make: suspend () -> A) {
 
 // What the members of a key are, by its `kty`. Only these go to the cryptography of the platform:
 // a browser refuses a key whose `alg`, `use` or `key_ops` is not what it is asked to do with it.
-private val publicMembers = mapOf("RSA" to listOf("n", "e"), "EC" to listOf("crv", "x", "y"), "OKP" to listOf("crv", "x"))
-private val privateMembers = mapOf("RSA" to listOf("d", "p", "q", "dp", "dq", "qi"), "EC" to listOf("d"), "OKP" to listOf("d"))
+private val publicMembers = mapOf("RSA" to ["n", "e"], "EC" to ["crv", "x", "y"], "OKP" to ["crv", "x"])
+private val privateMembers = mapOf("RSA" to ["d", "p", "q", "dp", "dq", "qi"], "EC" to ["d"], "OKP" to ["d"])
 
 private fun JsonObject.only(members: List<String>): JsonObject = buildJsonObject {
     put("kty", string("kty"))
@@ -211,7 +211,7 @@ private fun Raise<String>.described(key: JsonObject, rsa: Algorithm, hmac: Algor
         }
         "EC" -> {
             val algorithm = (curves[key.string("crv")] ?: raise("its curve ${key.string("crv")} is not P-256, P-384 or P-521")).first
-            for (coordinate in listOf("x", "y")) {
+            for (coordinate in ["x", "y"]) {
                 val size = bytes(coordinate)?.size ?: raise("it has no $coordinate")
                 if (size != algorithm.coordinateSize) raise("its $coordinate has $size bytes, and a coordinate of ${key.string("crv")} has ${algorithm.coordinateSize}")
             }
@@ -267,7 +267,7 @@ class Key internal constructor(val kid: String?, internal val verifiers: Map<Alg
     internal fun signs(kid: String?): Boolean = kid == null || this.kid == null || this.kid == kid
 
     context(raise: Raise<JwtProblem>)
-    override suspend fun find(kid: String?): List<Key> = if (signs(kid)) listOf(this) else emptyList()
+    override suspend fun find(kid: String?): List<Key> = if (signs(kid)) [this] else []
 
     override fun toString(): String = "Key(kid=$kid, algorithms=$algorithms)"
 

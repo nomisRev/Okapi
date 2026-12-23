@@ -1,6 +1,5 @@
 package io.github.nomisrev.config
 
-import arrow.core.nonEmptyListOf
 import arrow.core.raise.Raise
 import arrow.core.raise.context.raise
 import http.HttpClient
@@ -22,11 +21,11 @@ internal suspend inline fun <A> acquire(provider: String, read: () -> A): A = tr
 } catch (e: CancellationException) {
     throw e
 } catch (_: Exception) {
-    raise(nonEmptyListOf(Problem.UnavailableSource(provider)))
+    raise([Problem.UnavailableSource(provider)])
 }
 
 context(_: Raise<Problems>)
-internal fun malformed(provider: String): Nothing = raise(nonEmptyListOf(Problem.Malformed(provider)))
+internal fun malformed(provider: String): Nothing = raise([Problem.Malformed(provider)])
 
 context(_: Raise<Problems>)
 internal fun JsonObject.text(field: String, provider: String): String =
@@ -37,7 +36,7 @@ internal suspend fun HttpClient.read(provider: String, request: Request, limit: 
     require(limit > 0) { "A secret response limit must be positive" }
     val bytes = acquire(provider) {
         exchange(request) { response ->
-            if (response.status != Status.Ok) raise(nonEmptyListOf(Problem.UnavailableSource(provider)))
+            if (response.status != Status.Ok) raise([Problem.UnavailableSource(provider)])
             val buffer = ByteStringBuilder()
             response.body.chunks().collect { chunk ->
                 if (chunk.size > limit - buffer.size) malformed(provider)

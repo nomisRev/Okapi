@@ -21,9 +21,9 @@ class Capture<A>(val name: String, internal val scalar: Scalar<A>, private val d
 
     fun description(text: String): Capture<A> = Capture(name, scalar, text)
 
-    operator fun div(next: String): Path1<A> = Path1(listOf<Any>(this) + words(next), this)
+    operator fun div(next: String): Path1<A> = Path1([this] + words(next), this)
 
-    operator fun <B> div(next: Capture<B>): Path2<A, B> = Path2(listOf(this, next), this, next)
+    operator fun <B> div(next: Capture<B>): Path2<A, B> = Path2([this, next], this, next)
 
     /**
      * The same segment, seen as another type: `Path.string("owner").transform(::Owner, Owner::value)`.
@@ -35,7 +35,7 @@ class Capture<A>(val name: String, internal val scalar: Scalar<A>, private val d
     fun <B> map(to: (A) -> B): Capture<B> = throw UnsupportedOperationException()
 
     internal fun part(): Part<A, InRequest> = PartOf(
-        listOf(Doc(In.Path, name, scalar.type, true, constraints = scalar.constraints, schema = scalar.schema, description = description)),
+        [Doc(In.Path, name, scalar.type, true, constraints = scalar.constraints, schema = scalar.schema, description = description)],
         { message ->
             // A capture that a router matched was parsed then: its value is kept, and not parsed again.
             val captures = message.captures

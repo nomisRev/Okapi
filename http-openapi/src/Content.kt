@@ -89,7 +89,7 @@ internal fun JsonSchemas.responses(endpoint: Endpoint<*, *, *>, security: Securi
         put(case.status.code.toString(), response(case.description ?: case.status.reason.orEmpty(), case.docs, challenge))
     }
     if (security?.required == true && cases.none { it.status == Status.Unauthorized }) {
-        put("401", response("Unauthorized", emptyList(), security.hasChallenge))
+        put("401", response("Unauthorized", [], security.hasChallenge))
     }
     // Mirror Endpoint.answer and Part.receiver. A capture that cannot parse misses the route.
     fun automatic(status: Status) {

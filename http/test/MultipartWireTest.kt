@@ -28,7 +28,7 @@ class MultipartWireTest {
         val chars = "A0 '()+_,-./:=?z"
         assertEquals(chars, parse(chars))
         assertEquals("a".repeat(70), parse("a".repeat(70)))
-        for (invalid in listOf("", " ", "trailing ", "A@", "ä", "x".repeat(71))) refuse { parse(invalid) }
+        for (invalid in ["", " ", "trailing ", "A@", "ä", "x".repeat(71)]) refuse { parse(invalid) }
         refuse { multipartBoundary(MediaType.Multipart.FormData) }
         refuse(Status.UnsupportedMediaType) { multipartBoundary(null) }
         refuse(Status.UnsupportedMediaType) { multipartBoundary(MediaType.Multipart.Mixed) }
@@ -100,16 +100,16 @@ class MultipartWireTest {
     @Test
     fun `malformed fields and truncated bodies fail with a body problem`() {
         val disposition = "Content-Disposition: form-data; name=q"
-        for (fields in listOf(
+        for (fields in [
             "X: y", "Content-Disposition: attachment; name=q", "Content-Disposition: form-data",
             "Content-Disposition: form-data; name=\"oops", "$disposition; NaMe=x", "$disposition\r\n$disposition",
             "$disposition\r\nContent-Type: broken", "$disposition\r\nContent-Type: a/b\r\nContent-Type: a/c",
             "$disposition\nX: y", "$disposition\r\nBad Header: y",
-        )) refuse { read("--Ab\r\n$fields\r\n\r\ndata$last".encodeToByteString()) }
+        ]) refuse { read("--Ab\r\n$fields\r\n\r\ndata$last".encodeToByteString()) }
         refuse { read("--Ab\r\n$disposition; filename=\"".encodeToByteString(), ByteString(-1), "\"\r\n\r\n$last".encodeToByteString()) }
         val complete = first + "data" + last
         for (i in complete.indices) refuse { read(complete.take(i).encodeToByteString()) }
-        for (suffix in listOf("\r", "x", "\n")) refuse { read((complete + suffix).encodeToByteString()) }
+        for (suffix in ["\r", "x", "\n"]) refuse { read((complete + suffix).encodeToByteString()) }
     }
 
     @Test

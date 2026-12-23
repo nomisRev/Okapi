@@ -22,7 +22,7 @@ class NestedNamesTest {
     fun `two nested classes of one simple name do not clash`() {
         val signup = Cases.Signup(created = case(Status.Created, Parts.Signup.Created(id = Header.int("X-Id"))), pending = case(Status.Accepted))
         val saved = case(Status.Created, Parts.Saved.Created(user = json(), location = Header.string("Location")))
-        assertEquals(listOf(Status.Created, Status.Accepted), signup.cases.map { it.status })
-        assertEquals(listOf(Status.Created), saved.cases.map { it.status })
+        assertEquals([Status.Created, Status.Accepted], signup.cases.map { it.status })
+        assertEquals([Status.Created], saved.cases.map { it.status })
     }
 }

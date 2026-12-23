@@ -44,7 +44,7 @@ class Line(val method: Method, val segments: List<String>) {
 }
 
 /** The names of the route tables, smallest first. */
-val tables: List<String> = listOf("qualtrics", "twitter", "github")
+val tables: List<String> = ["qualtrics", "twitter", "github"]
 
 /** The route table of [name]: `src/tables/<name>.kt`. */
 fun table(name: String): List<Line> =

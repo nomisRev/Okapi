@@ -28,7 +28,7 @@ class BodyTest {
         val save = Endpoint(POST, "tree", ok(json<Node>()), case(Status.Conflict, json<Other>())) { json<Node>() }
         val document = openApi(ApiInfo("Tree", "1"), [save])
         val schemas = document.at("components", "schemas")
-        assertEquals(setOf("Node", "Node2"), schemas.keys)
+        assertEquals(["Node", "Node2"], schemas.keys)
         val node = schemas.at("Node")
         assertEquals(Json.parseToJsonElement("""["id","next","names"]"""), node["required"])
         val properties = node.at("properties")
@@ -48,7 +48,7 @@ class BodyTest {
     @Test
     fun `encoded JSON includes required nullable fields and omits defaults`() = runTest {
         val save = Endpoint(POST, "tree", noContent()) { json<Node>() }
-        val value = Node(Id(1), null, listOf("root", null))
+        val value = Node(Id(1), null, ["root", null])
         val encoded = Json.parseToJsonElement(save.encode(value).body.decodeToString()).jsonObject
         val node = openApi(ApiInfo("Tree", "1"), [save]).at("components", "schemas", "Node")
         assertEquals(node.getValue("required").jsonArray.map { it.jsonPrimitive.content }.toSet(), encoded.keys)
@@ -75,7 +75,7 @@ class BodyTest {
             assertEquals(ref, mapping[tag.content])
             tag
         }
-        val values = listOf(Reply.Found(2), Reply.Missing)
+        val values = [Reply.Found(2), Reply.Missing]
         assertEquals(values.map { codec.encodeToJsonElement<Reply>(it).jsonObject.getValue("kind") }.toSet(), tags.toSet())
         assertFalse("kind" in schemas.at("found","properties"))
     }
@@ -106,7 +106,7 @@ class BodyTest {
         val response = operation.at("responses","201")
         assertEquals(JsonPrimitive("Saved"), response["description"])
         assertEquals(JsonPrimitive("string"), response.at("headers","Location","schema")["type"])
-        assertEquals(setOf("application/json","application/cbor"), request.at("content").keys)
+        assertEquals(["application/json","application/cbor"], request.at("content").keys)
         assertEquals(request["content"], response["content"])
         assertEquals(request.at("content","application/json"), request.at("content","application/cbor"))
     }

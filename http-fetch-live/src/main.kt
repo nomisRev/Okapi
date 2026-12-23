@@ -354,8 +354,8 @@ private fun readsTheAbsoluteFormAndRefusesOtherTargets(): TestResult = runTest {
         val path = raw(port, "GET /x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await<JsString>().toString()
         check(path.startsWith("HTTP/1.1 200")) { path }
     }
-    val expected = listOf(listOf("x") to "http://elsewhere.example", listOf("x") to "https://elsewhere.example") +
-        (if (deno) listOf(listOf("*") to "http://x") else emptyList()) + listOf(listOf("x") to "http://x")
+    val expected = [["x"] to "http://elsewhere.example", ["x"] to "https://elsewhere.example"] +
+        (if (deno) listOf(["*"] to "http://x") else emptyList()) + listOf(["x"] to "http://x")
     check(called == expected) { "$called" }
 }
 
@@ -428,12 +428,12 @@ private fun keepAliveOf(server: JsAny): Int = js("server.keepAliveTimeout")
 
 /** There is no page here, so a client without an origin has none. */
 private fun refusesWithoutAnOrigin(): TestResult = runTest {
-    val refused = runCatching { fetchClient()(Request(GET, listOf("x"))) }.exceptionOrNull()
+    val refused = runCatching { fetchClient()(Request(GET, ["x"])) }.exceptionOrNull()
     check(refused is IllegalArgumentException && "origin" in refused.message!!) { "$refused" }
 }
 
 /** The tests of [SocketContract] with [e], each named with [prefix]. */
-private fun contract(e: SocketContract, prefix: String): List<Pair<String, () -> TestResult>> = listOf(
+private fun contract(e: SocketContract, prefix: String): List<Pair<String, () -> TestResult>> = [
         "a request arrives as it was sent" to e::`a request arrives as it was sent`,
         "a form keeps its text separate from the query of the same name" to e::`a form keeps its text separate from the query of the same name`,
         "bounded and streaming uploads carry the same binary file across engine buffers" to e::`bounded and streaming uploads carry the same binary file across engine buffers`,
@@ -486,7 +486,7 @@ private fun contract(e: SocketContract, prefix: String): List<Pair<String, () ->
         "a request whose stream fails after its response began fails the response with its exception" to e::`a request whose stream fails after its response began fails the response with its exception`,
         "the stream of a request is read in the context of its call" to e::`the stream of a request is read in the context of its call`,
         "a server refuses a job in its context" to e::`a server refuses a job in its context`,
-).map { [name, test] -> prefix + name to test }
+].map { [name, test] -> prefix + name to test }
 
 @OptIn(DelicateCoroutinesApi::class)
 fun main() {
@@ -501,7 +501,7 @@ fun main() {
         "a target in the absolute form is read with its own host and any other that is not a path is refused" to ::readsTheAbsoluteFormAndRefusesOtherTargets,
         "a request that arrives while the server stops is answered or not taken" to ::givesGraceToARequestThatArrivesWhileStopping,
         "the options of the runtime reach it" to ::takesTheOptionsOfTheRuntime,
-        *(if (deno) emptyArray() else arrayOf("a client of HTTP/1.1 over TLS is held to the limits of Node" to ::holdsAClientOfHttp1OverTlsToTheLimitsOfNode)),
+        *(if (deno) emptyArray() else ["a client of HTTP/1.1 over TLS is held to the limits of Node" to ::holdsAClientOfHttp1OverTlsToTheLimitsOfNode]),
         "the client of the server of a function is that function" to endpoints::`the client of the server of a function is that function`,
         "a query and a header that is a list arrive as they were given" to endpoints::`a query and a header that is a list arrive as they were given`,
         "a HEAD is answered by the route of a GET without a body and a DELETE by 405" to endpoints::`a HEAD is answered by the route of a GET without a body and a DELETE by 405`,

@@ -179,7 +179,7 @@ private fun List<String>.all(name: String, ignoreCase: Boolean): List<String> {
         if (this[i].equals(name, ignoreCase)) (found ?: ArrayList<String>(2).also { found = it }).add(this[i + 1])
         i += 2
     }
-    return found ?: emptyList()
+    return found ?: []
 }
 
 private fun List<String>.without(name: String, ignoreCase: Boolean): List<String> {

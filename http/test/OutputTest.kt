@@ -17,7 +17,7 @@ class OutputTest {
     private data object Dot : Shape
 
     @OptIn(GeneratedApi::class)
-    private val shape: Output<Shape> = oneOf(listOf(case(Status.Ok, json<Int>()).transform(::Circle, Circle::radius), only(case(Status.NoContent), Dot))) {
+    private val shape: Output<Shape> = oneOf([case(Status.Ok, json<Int>()).transform(::Circle, Circle::radius), only(case(Status.NoContent), Dot)]) {
         when (it) {
             is Circle -> 0
             Dot -> 1
@@ -26,13 +26,13 @@ class OutputTest {
 
     @Test
     fun `a response reads back the case that it writes`() = runTest {
-        for (value in listOf(Circle(2), Dot)) assertEquals(value, shape.decode(shape.encode(value)))
+        for (value in [Circle(2), Dot]) assertEquals(value, shape.decode(shape.encode(value)))
     }
 
     @Test
     fun `the errors say which of them answers a request that cannot be read`() = runTest {
         val problems = case(Status.UnprocessableContent, json<List<String>>())
-        val request = Request(GET, listOf("users"), query = ["page" to "x"])
+        val request = Request(GET, ["users"], query = ["page" to "x"])
         suspend fun answer(errors: Output<List<String>>): Response =
             routes(Endpoint(GET, "users", ok(json<String>()), errors) { Query.int("page") }.server { "page $it" })(request)
 
@@ -40,9 +40,9 @@ class OutputTest {
         // Without it the answer is a 400 with the problems as text.
         assertEquals(Response(Status.BadRequest, ["Content-Type" to "text/plain; charset=utf-8"], Content("""query 'page': "x" is not an integer""")), answer(problems))
         // The errors are the same ones otherwise.
-        val same = problems.malformed { emptyList() }
-        assertEquals(problems.encode(listOf("a")), same.encode(listOf("a")))
-        assertEquals(listOf("a"), same.decoder(Status.UnprocessableContent)?.invoke(Response(Status.UnprocessableContent, body = Content("""["a"]"""))))
+        val same = problems.malformed { [] }
+        assertEquals(problems.encode(["a"]), same.encode(["a"]))
+        assertEquals(["a"], same.decoder(Status.UnprocessableContent)?.invoke(Response(Status.UnprocessableContent, body = Content("""["a"]"""))))
         assertEquals(problems.cases.map { it.status }, same.cases.map { it.status })
     }
 
@@ -82,7 +82,7 @@ class OutputTest {
 
     @Test
     fun `a status without a body cannot be declared with one`() {
-        for (status in listOf(Status.NoContent, Status.NotModified, Status.ResetContent, Status.Continue)) {
+        for (status in [Status.NoContent, Status.NotModified, Status.ResetContent, Status.Continue]) {
             assertFailsWith<IllegalArgumentException>(status.toString()) { case(status, json<String>()) }
             assertFailsWith<IllegalArgumentException>(status.toString()) { case(status, text()) }
         }

@@ -12,10 +12,10 @@ class JsonTest {
         val db = config(int("SIZE").required(), list(string, "NAMES").required(), ::Pair).prefixed("DB")
         val file = json("{\"DB\":{\"SIZE\":3,\"NAMES\":[\"a,b\",\"c\"]}}", "file")
         val loaded = db.load(file)
-        assertEquals(3 to listOf("a,b", "c"), loaded.value)
-        assertEquals(listOf("file", "file"), loaded.origins.map { it.source })
-        val args = arguments(arrayOf("--DB_SIZE=5"))
-        assertEquals(5 to listOf("a,b", "c"), db.load(args overrides file).value)
+        assertEquals(3 to ["a,b", "c"], loaded.value)
+        assertEquals(["file", "file"], loaded.origins.map { it.source })
+        val args = arguments(["--DB_SIZE=5"])
+        assertEquals(5 to ["a,b", "c"], db.load(args overrides file).value)
     }) { errors: Problems -> fail(errors.report()) }
 
     @Test fun syntaxErrorsDoNotEchoValues() {
@@ -29,7 +29,7 @@ class JsonTest {
 
     @Test fun nullAndObjectsCannotSelectADefault() = recover({
         val file = json("""{"A":null,"B":{},"C":[]}""")
-        assertEquals(emptyList(), list(string, "C").required().load(file).value)
+        assertEquals([], list(string, "C").required().load(file).value)
         val pair = config(string("A").optional(), string("B").default("value"), ::Pair)
         val problems = recover({ pair.load(file); fail() }) { e: Problems -> e }
         assertEquals(2, problems.size)

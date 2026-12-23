@@ -188,7 +188,7 @@ object Fields : Candidate<List<Field>>("fields", "List<Field(HeaderName, String)
     private fun all(headers: List<Field>, name: HeaderName): List<String> {
         var found: ArrayList<String>? = null
         for (field in headers) if (field.name == name) (found ?: ArrayList<String>(2).also { found = it }).add(field.value)
-        return found ?: emptyList()
+        return found ?: []
     }
     override fun lookup(headers: List<Field>) = score(
         first(headers, HeaderName.ContentType), all(headers, HeaderName.Accept), first(headers, HeaderName.Authorization),
@@ -225,7 +225,7 @@ object Multimap : Candidate<LinkedHashMap<HeaderName, ArrayList<String>>>("map",
         return map
     }
     override fun lookup(headers: LinkedHashMap<HeaderName, ArrayList<String>>) = score(
-        headers[HeaderName.ContentType]?.first(), headers[HeaderName.Accept] ?: emptyList(), headers[HeaderName.Authorization]?.first(),
+        headers[HeaderName.ContentType]?.first(), headers[HeaderName.Accept] ?: [], headers[HeaderName.Authorization]?.first(),
         HeaderName.IfNoneMatch in headers,
     )
     override fun respond(requestId: String) = LinkedHashMap<HeaderName, ArrayList<String>>(8).apply {
@@ -240,9 +240,9 @@ object Multimap : Candidate<LinkedHashMap<HeaderName, ArrayList<String>>>("map",
         return n
     }
     override fun first(headers: LinkedHashMap<HeaderName, ArrayList<String>>, name: String) = headers[HeaderName(name)]?.first()
-    override fun all(headers: LinkedHashMap<HeaderName, ArrayList<String>>, name: String): List<String> = headers[HeaderName(name)] ?: emptyList()
+    override fun all(headers: LinkedHashMap<HeaderName, ArrayList<String>>, name: String): List<String> = headers[HeaderName(name)] ?: []
     // A map groups the values of a name: the order between names that interleave is lost.
     override fun fields(headers: LinkedHashMap<HeaderName, ArrayList<String>>) = headers.flatMap { [name, values] -> values.map { name.text to it } }
 }
 
-val candidates: List<Candidate<*>> = listOf(Before, Pairs, Flat, Fields, Multimap)
+val candidates: List<Candidate<*>> = [Before, Pairs, Flat, Fields, Multimap]

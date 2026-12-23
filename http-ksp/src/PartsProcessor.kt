@@ -30,7 +30,7 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
     private lateinit var resolver: Resolver
 
     /** What was deferred in the last round, with the warning for it if it is still deferred when KSP finishes. */
-    private var waiting: List<Pair<KSClassDeclaration, String>> = emptyList()
+    private var waiting: List<Pair<KSClassDeclaration, String>> = []
 
     /**
      * A class whose types do not resolve yet, as one that another processor makes, waits for the next round.
@@ -101,7 +101,7 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
         val types = parameters.map { it.type.resolve().render() }
         val signature = names.zip(types).joinToString { [name, type] -> "$name: http.Part<$type, W>" }
         val build = types.withIndex().joinToString { [index, type] -> "it[$index] as $type" }
-        write(type, "PartsOf", listOf("http.record", "$name as Record"), "UNCHECKED_CAST") {
+        write(type, "PartsOf", ["http.record", "$name as Record"], "UNCHECKED_CAST") {
             "@http.PartsConstructor\n" +
                 "${visibility}fun <W : http.Place> ${receiver}.${type.simpleName.asString()}($signature): http.Part<$name, W> =\n" +
                 "    record(\"${nested(type)}\", listOf(${parameters.joinToString { "\"${it.name!!.asString()}\"" }}), " +
@@ -135,7 +135,7 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
         }
         val branches = names.withIndex().joinToString("\n") { [index, subclass] -> "            is $subclass -> $index" }
         val objects = subclasses.indices.filter(::isObject).map { index -> "${names[index]} as Case$index" }
-        write(type, "CasesOf", listOf("http.oneOf", "http.only") + objects) {
+        write(type, "CasesOf", ["http.oneOf", "http.only"] + objects) {
             "${visibility}fun http.Cases.Companion.${type.simpleName.asString()}($signature): http.Output<$name> =\n" +
                 "    oneOf(listOf($cases)) {\n        when (it) {\n$branches\n        }\n    }\n"
         }
@@ -158,7 +158,7 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
             "            is Variant$i -> ${parameters[i]}.write($subject.$property)"
         }
         val variants = names.mapIndexed { i, case -> "$case as Variant$i" }
-        write(type, "SectionsOf", listOf("http.SectionCases") + variants) {
+        write(type, "SectionsOf", ["http.SectionCases"] + variants) {
             "${visibility}fun http.Cases.Companion.${type.simpleName.asString()}($codecs): http.SectionCases<$name> =\n" +
                 "    SectionCases<$name>(listOf($readers)) { $subject ->\n        when ($subject) {\n$writers\n        }\n    }\n"
         }
@@ -248,7 +248,7 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
     private fun KSType.render(): String {
         val arguments = if (arguments.isEmpty()) "" else arguments.joinToString(", ", "<", ">") { argument ->
             if (argument.variance == Variance.STAR) "*"
-            else listOf(argument.variance.label, argument.type!!.resolve().render()).filter { it.isNotEmpty() }.joinToString(" ")
+            else [argument.variance.label, argument.type!!.resolve().render()].filter { it.isNotEmpty() }.joinToString(" ")
         }
         return declaration.qualifiedName!!.asString() + arguments + if (isMarkedNullable) "?" else ""
     }

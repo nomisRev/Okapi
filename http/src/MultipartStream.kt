@@ -38,9 +38,9 @@ class MultipartStream<A : Any> internal constructor(
     private val limit: Long? = null,
 ) : Part<Multipart<A>, InRequest> {
     private val type = MediaType.Multipart.FormData
-    override val docs = listOf(Doc(
-        In.Body, "body", type.text, true, listOf(type), limit, streamed = true, fields = fields.values.map { it.doc },
-    ))
+    override val docs = [Doc(
+        In.Body, "body", type.text, true, [type], limit, streamed = true, fields = fields.values.map { it.doc },
+    )]
 
     /** Bound the entire incoming message, including unknown sections, without buffering it. */
     fun limit(bytes: Long): MultipartStream<A> {
@@ -143,7 +143,7 @@ private fun <A : Any> Incoming.readMultipart(
                     remaining -= chunk.size
                     if (remaining < 0) {
                         // RFC 9110, 15.5.14. Count the encoded body before discarding unknown parts.
-                        throw refused(listOf(Problem(In.Body, "body", false, "more than $limit bytes", Status.ContentTooLarge)))
+                        throw refused([Problem(In.Body, "body", false, "more than $limit bytes", Status.ContentTooLarge)])
                     }
                     decoding { parser.feed(chunk) { emit(it) } }
                 }

@@ -31,7 +31,7 @@ private val HOST = ('a'..'z') + ('A'..'Z') + ('0'..'9') + "-._~!$&'()*+,;=%".toL
 
 private fun lastLabel(host: String): String = host.trimEnd('.').substringAfterLast('.')
 
-private val differences = listOf(
+private val differences = [
     Difference("userinfo", "`user@` is not in `Host` (RFC 9110, 7.2), and a sender must not write it in an http URI (RFC 9110, 4.2.4)") { authority, ours, _ ->
         '@' in authority && ours == null
     },
@@ -48,7 +48,7 @@ private val differences = listOf(
     Difference("port 0", "a port is 1 to 65535 (Port.valid): no request is sent to port 0") { _, ours, theirs ->
         ours == null && theirs != null && theirs.endsWith(":0")
     },
-)
+]
 
 private val ABSOLUTE = Regex("^([Hh][Tt][Tt][Pp][Ss]?)://([^/?#]*)")
 
@@ -71,7 +71,7 @@ class WptTest {
             val origin = case.origin!!
             unexplained(origin.substringAfter("://"), originOrNull(origin)?.toString(), origin)
         }
-        assertEquals(emptyList(), wrong)
+        assertEquals([], wrong)
     }
 
     @Test
@@ -86,13 +86,13 @@ class WptTest {
             val ours = originOrNull(Scheme.of(match.groupValues[1])!!, authority)?.toString()
             unexplained(authority, ours, if (case.failure) null else case.origin)
         }
-        assertEquals(emptyList(), wrong)
+        assertEquals([], wrong)
     }
 
     @Test
     fun `a host of IDNA reads as WHATWG writes it but for the differences`() {
         val wrong = wptHosts.mapNotNull { case -> unexplained(case.input, originOrNull(Scheme.Http, case.input)?.host, case.output) }
-        assertEquals(emptyList(), wrong)
+        assertEquals([], wrong)
     }
 
     @Test
@@ -111,7 +111,7 @@ class WptTest {
             val expected = case.decodedPath?.let { it to case.decodedQuery!! }
             if (ours == expected) null else "$target: ours $ours, expected $expected"
         }
-        assertEquals(emptyList(), wrong)
+        assertEquals([], wrong)
     }
 
     @Test
@@ -128,6 +128,6 @@ class WptTest {
                 else -> "${case.input}: ours $ours, WHATWG ${case.output}"
             }
         }
-        assertEquals(emptyList(), wrong)
+        assertEquals([], wrong)
     }
 }

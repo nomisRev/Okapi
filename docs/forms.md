@@ -26,7 +26,7 @@ val save = Endpoint(POST, "projects" / Path.int("id").min(1) / "drafts", ok(text
 
 val route = save.server { request -> request.draft.title }
 val send = save.client(http)
-val title = send(SaveDraft(42, true, Draft("A + B", listOf("one", "two"), null)))
+val title = send(SaveDraft(42, true, Draft("A + B", ["one", "two"], null)))
 ```
 
 The client posts to `/projects/42/drafts?preview=true` with the body
@@ -49,7 +49,7 @@ val submission = multipart(Parts.Submission(
 val submit = Endpoint(POST, "files", ok(text())) { submission }
 val route = submit.server { value -> "${value.files.size} files for ${value.title}" }
 val send = submit.client(http)
-val result = send(Submission("Chart", null, listOf(Upload("chart.png", MediaType.Image.Png, png))))
+val result = send(Submission("Chart", null, [Upload("chart.png", MediaType.Image.Png, png)]))
 ```
 
 `Upload` holds a nullable filename, a nullable media type and a `ByteString`. A file field

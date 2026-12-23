@@ -91,7 +91,7 @@ class FetchEngineTest : EngineContract() {
         served({ request ->
             seen.complete(connection() to request.origin)
             Response(Status.NoContent)
-        }) { http -> assertEquals(Status.NoContent, http(Request(GET, listOf("x"))).status) }
+        }) { http -> assertEquals(Status.NoContent, http(Request(GET, ["x"])).status) }
         assertEquals(null to Origin("https://service.example"), seen.await())
         assertEquals(true, seen.await().second?.secure)
     }
@@ -103,11 +103,11 @@ class FetchEngineTest : EngineContract() {
         val scope = CoroutineScope(Job() + Dispatchers.Default + CoroutineExceptionHandler { _, failure -> reported.complete(failure) })
         try {
             val http = fetchClient("https://service.example", fetch = withoutNetwork(fetchHandler(scope) { request ->
-                if (request.path == listOf("fails")) error("the handler failed") else Response(Status.NoContent)
+                if (request.path == ["fails"]) error("the handler failed") else Response(Status.NoContent)
             }))
-            assertEquals(Status.InternalServerError, http(Request(GET, listOf("fails"))).status)
+            assertEquals(Status.InternalServerError, http(Request(GET, ["fails"])).status)
             assertEquals("the handler failed", reported.await().message)
-            assertEquals(Status.NoContent, http(Request(GET, listOf("fine"))).status)
+            assertEquals(Status.NoContent, http(Request(GET, ["fine"])).status)
             assertTrue(scope.isActive)
         } finally {
             scope.cancel()
@@ -122,13 +122,13 @@ class FetchEngineTest : EngineContract() {
             val http = fetchClient(fetch = withoutNetwork(fetchHandler(scope) { request -> seen.complete(request.origin); Response(Status.NoContent) }))
             val page = pageOrigin()
             if (page == null) {
-                assertTrue("origin" in assertFailsWith<IllegalArgumentException> { http(Request(GET, listOf("x"))) }.message!!)
+                assertTrue("origin" in assertFailsWith<IllegalArgumentException> { http(Request(GET, ["x"])) }.message!!)
             } else {
-                assertEquals(Status.NoContent, http(Request(GET, listOf("x"))).status)
+                assertEquals(Status.NoContent, http(Request(GET, ["x"])).status)
                 assertEquals(Origin(page), seen.await())
             }
             // A request that says it is sent there, with or without a page.
-            assertEquals(Status.NoContent, http(Request(GET, listOf("x"), origin = Origin("https://elsewhere.example:8443"))).status)
+            assertEquals(Status.NoContent, http(Request(GET, ["x"], origin = Origin("https://elsewhere.example:8443"))).status)
         } finally {
             scope.cancel()
         }
@@ -138,8 +138,8 @@ class FetchEngineTest : EngineContract() {
     fun `a response that the runtime decoded does not say the length and the coding of what was sent`() = runTest {
         // What `fetch` hands over for a response with a coding: the bytes after the coding is undone, and the headers of before.
         val gzipped: JsAny = decoded("hello, hello, hello", "gzip", 39)
-        val response = fetchClient("https://service.example", fetch = gzipped)(Request(GET, listOf("x")))
-        assertEquals(listOf("text/plain"), response.headers.all("content-type"))
+        val response = fetchClient("https://service.example", fetch = gzipped)(Request(GET, ["x"]))
+        assertEquals(["text/plain"], response.headers.all("content-type"))
         assertFalse("content-encoding" in response.headers || "content-length" in response.headers)
         assertEquals("hello, hello, hello", response.body.decodeToString())
     }
@@ -149,7 +149,7 @@ class FetchEngineTest : EngineContract() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val http = fetchClient("https://service.example", fetch = binding(withoutNetwork(fetchHandler(scope) { Response(Status.NoContent) })))
-            assertEquals(Status.NoContent, http(Request(GET, listOf("x"))).status)
+            assertEquals(Status.NoContent, http(Request(GET, ["x"])).status)
         } finally {
             scope.cancel()
         }
@@ -162,14 +162,14 @@ class FetchEngineTest : EngineContract() {
             var called = 0
             val http = fetchClient("https://service.example", fetch = withoutNetwork(fetchHandler(scope) { called++; Response(Status.NoContent) }))
             // A URL removes them, and the request would go to `/secret`.
-            for (segment in listOf(".", "..")) assertFailsWith<IllegalArgumentException>(segment) { http(Request(GET, listOf("files", segment, "secret"))) }
-            for (method in listOf(GET, HEAD)) {
-                assertFailsWith<IllegalArgumentException>("$method") { http(Request(method, listOf("x"), body = Content("a body"))) }
-                assertFailsWith<IllegalArgumentException>("$method") { http(Request(method, listOf("x"), body = Content(flowOf("a body".encodeToByteString())))) }
+            for (segment in [".", ".."]) assertFailsWith<IllegalArgumentException>(segment) { http(Request(GET, ["files", segment, "secret"])) }
+            for (method in [GET, HEAD]) {
+                assertFailsWith<IllegalArgumentException>("$method") { http(Request(method, ["x"], body = Content("a body"))) }
+                assertFailsWith<IllegalArgumentException>("$method") { http(Request(method, ["x"], body = Content(flowOf("a body".encodeToByteString())))) }
             }
             assertEquals(0, called)
             // Three dots, and dots in a longer segment, are nothing special to a URL.
-            assertEquals(Status.NoContent, http(Request(GET, listOf("...", "../a"))).status)
+            assertEquals(Status.NoContent, http(Request(GET, ["...", "../a"])).status)
         } finally {
             scope.cancel()
         }
@@ -178,7 +178,7 @@ class FetchEngineTest : EngineContract() {
     @Test
     fun `nobody who listens is a connection that failed`() = runTest {
         // The `fetch` of the browser, and a port where nothing listens.
-        withContext(Dispatchers.Default) { assertFailsWith<ConnectionFailed> { fetchClient("http://127.0.0.1:9")(Request(GET, listOf("x"))) } }
+        withContext(Dispatchers.Default) { assertFailsWith<ConnectionFailed> { fetchClient("http://127.0.0.1:9")(Request(GET, ["x"])) } }
     }
 }
 

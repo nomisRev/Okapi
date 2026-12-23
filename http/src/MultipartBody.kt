@@ -12,14 +12,14 @@ fun <A> multipart(fields: Part<A, InMultipart>, limits: MultipartLimits = Multip
 class FileField internal constructor(
     private val name: String,
     private val size: ByteSize? = null,
-    private val rules: List<Rule<Upload>> = emptyList(),
+    private val rules: List<Rule<Upload>> = [],
 ) : Part<Upload, InMultipart>, Validatable<Upload, FileField> {
     private fun doc(count: Repetition? = null) = Doc(
         In.Field, name, "file", required = count == null || count.min > 0,
         constraints = rules.constraints() + listOfNotNull(size), occurrences = count, file = true,
     )
 
-    override val docs = listOf(doc())
+    override val docs = [doc()]
 
     override fun validate(rule: Rule<Upload>): FileField = FileField(name, size, rules + rule)
 
@@ -37,12 +37,12 @@ class FileField internal constructor(
     override fun read(message: Incoming): Upload {
         val files = message.files[name].orEmpty()
         return files.singleOrNull()?.also(::verify)
-            ?: throw Rejected(listOf(Problem(In.Field, name, files.isEmpty(), "expected one file, received ${files.size}")))
+            ?: throw Rejected([Problem(In.Field, name, files.isEmpty(), "expected one file, received ${files.size}")])
     }
 
     override fun write(value: Upload, message: Outgoing) {
         verify(value)
-        message.files = message.files + (name to listOf(value))
+        message.files = message.files + (name to [value])
     }
 
     fun nullable(): Part<Upload?, InMultipart> = PartOf(
@@ -59,7 +59,7 @@ class FileField internal constructor(
             return files.onEach(::verify)
         }
         return PartOf(
-            listOf(doc(count)),
+            [doc(count)],
             { check(it.files[name].orEmpty()) },
             { files, out -> out.files = out.files + (name to check(files)) },
         )
@@ -112,7 +112,7 @@ private fun MultipartLimits.readSections(bytes: ByteString, type: MediaType?, do
                     files.getOrPut(head.name) { mutableListOf() }.add(Upload(head.filename, head.type, value))
                 } else {
                     // RFC 7578, 4.4–4.5. Honor a text part's charset.
-                    if (head.filename != null) throw Rejected(listOf(Problem(In.Field, head.name, false, "expected text")))
+                    if (head.filename != null) throw Rejected([Problem(In.Field, head.name, false, "expected text")])
                     text.add(head.name, value.decodeText(head.type?.parameter("charset")))
                 }
             }

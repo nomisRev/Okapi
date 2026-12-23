@@ -17,8 +17,8 @@ class Scalar<A> internal constructor(
     // where a capture that does not parse is common and an exception records its stack. `null` for a scalar of your own:
     // then [accepts] catches. [Refused] and not `null`, since a transform can read a segment as `null`.
     private val fast: ((String) -> Any?)?,
-    private val prior: List<Constraint> = emptyList(),
-    private val rules: List<Rule<A>> = emptyList(),
+    private val prior: List<Constraint> = [],
+    private val rules: List<Rule<A>> = [],
     original: Scalar<*>? = null,
     val schema: Schema = original?.schema ?: Schema.Primitive(Schema.Type.String),
 ) : Validatable<A, Scalar<A>> {
@@ -112,17 +112,17 @@ data class Doc(
     val type: String,
     val required: Boolean,
     /** Of a body: the media types that it can be in, the preferred one first. */
-    val mediaTypes: List<MediaType> = emptyList(),
+    val mediaTypes: List<MediaType> = [],
     /** The explicit read ceiling in bytes for this body or text section. */
     val limit: Long? = null,
     /** Of a body: it is read as it arrives, and not whole. */
     val streamed: Boolean = false,
     /** Of the value itself. For a repeated name, these apply to each member. */
-    val constraints: List<Constraint> = emptyList(),
+    val constraints: List<Constraint> = [],
     /** For a repeated parameter or a multipart section. */
     val occurrences: Repetition? = null,
     /** The fields of a form body, in declaration order. */
-    val fields: List<Doc> = emptyList(),
+    val fields: List<Doc> = [],
     /** Whether this field carries a file, even when the sender omits its filename. */
     val file: Boolean = false,
     val schema: Schema = if (file) Schema.Binary else Schema.Any,
@@ -169,7 +169,7 @@ class Incoming internal constructor(
  * A message as a part writes it. [accept] is what the other side said that it reads, in its `Accept` headers:
  * a response is written for the request that asked for it.
  */
-class Outgoing(val accept: List<String> = emptyList()) {
+class Outgoing(val accept: List<String> = []) {
     val captures: MutableMap<String, String> = LinkedHashMap()
     val query: QueryParameters.Builder = QueryParameters.Builder()
     val headers: Headers.Builder = Headers.Builder()
@@ -239,11 +239,11 @@ internal fun Scalar<*>.accepts(raw: String): Boolean {
 }
 
 internal fun <A> Scalar<A>.parse(location: In, name: String, raw: String?): A {
-    raw ?: throw Rejected(listOf(Problem(location, name, true, "missing")))
+    raw ?: throw Rejected([Problem(location, name, true, "missing")])
     return try {
         parse(raw)
     } catch (e: IllegalArgumentException) {
-        throw Rejected(listOf(Problem(location, name, false, e.message ?: "invalid")))
+        throw Rejected([Problem(location, name, false, e.message ?: "invalid")])
     }
 }
 
@@ -296,9 +296,9 @@ class Parameter<A, out W : Place> internal constructor(
 
     fun description(text: String): Parameter<A, W> = Parameter(location, name, scalar, text)
 
-    override val docs: List<Doc> get() = listOf(
+    override val docs: List<Doc> get() = [
         Doc(location, name, scalar.type, true, constraints = scalar.constraints, schema = scalar.schema, description = description),
-    )
+    ]
 
     private fun values(message: Incoming): List<String> =
         if (location == In.Header) message.headers.all(name) else message.query.all(name)
@@ -314,7 +314,7 @@ class Parameter<A, out W : Place> internal constructor(
 
     override fun read(message: Incoming): A {
         val values = values(message)
-        if (values.size > 1) throw Rejected(listOf(Problem(location, name, false, "has ${values.size} values, and one is expected")))
+        if (values.size > 1) throw Rejected([Problem(location, name, false, "has ${values.size} values, and one is expected")])
         return scalar.parse(location, name, values.firstOrNull())
     }
 
@@ -355,7 +355,7 @@ class Parameter<A, out W : Place> internal constructor(
             schema = Schema.Array(scalar.schema, count.distinct),
         )
         return PartOf(
-            listOf(doc),
+            [doc],
             { message -> decode(listed(message)) },
             { values, message ->
                 if (checkHeaders) {
@@ -420,7 +420,7 @@ fun <A : Any, W : Place> Parameter<A, W>.nullable(): Part<A?, W> = optional()
 /** Absent is [value], and [value] is not sent. Check a constrained default once at declaration. */
 fun <A, W : Place> Parameter<A, W>.default(value: A): Part<A, W> {
     val doc = docs.single().copy(required = false, default = scalar.render(value))
-    return PartOf(listOf(doc), { orElse({ value }) { read(it) } }, { it, out -> if (it != value) write(it, out) })
+    return PartOf([doc], { orElse({ value }) { read(it) } }, { it, out -> if (it != value) write(it, out) })
 }
 
 // The two below are never called: a wrong use resolves to them, and their message is what the compiler then says.
@@ -466,4 +466,4 @@ internal const val BOTH_DIRECTIONS = "its type changes in both directions: trans
 fun <A, B, W : Place> Part<A, W>.map(to: (A) -> B): Part<B, W> = throw UnsupportedOperationException()
 
 /** A part that is not on the wire. */
-internal fun <A> constant(value: A): Part<A, Anywhere> = PartOf(emptyList(), { value }, { _, _ -> })
+internal fun <A> constant(value: A): Part<A, Anywhere> = PartOf([], { value }, { _, _ -> })

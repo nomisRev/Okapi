@@ -33,7 +33,7 @@ class ParameterTest {
             ]
         """)
         assertEquals(expected, operationOf(read)["parameters"])
-        assertEquals("/repos/2?state=Open&state=Closed", read.encode(Triple("2", setOf(State.Open, State.Closed), listOf("ada")), 1).target())
+        assertEquals("/repos/2?state=Open&state=Closed", read.encode(Triple("2", [State.Open, State.Closed], ["ada"]), 1).target())
     }
 
     @Test

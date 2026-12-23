@@ -41,7 +41,7 @@ private fun escapesNotUtf8(target: String): Boolean = target.split('/', '?', '&'
     runCatching { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())) }.isFailure
 }
 
-private val readerDifferences = listOf(
+private val readerDifferences = [
     ReaderDifference("fragment or backslash", "both", "refused (RFC 9112, 3.2): OkHttp and Netty cut at `#`, OkHttp makes `\\` a `/` (requestOrNull)") { target, ours, _ ->
         ours == null && ('#' in target || '\\' in target)
     },
@@ -66,7 +66,7 @@ private val readerDifferences = listOf(
     ReaderDifference("no name", "Netty", "`=v` is the name \"\" and the value v, as in URLSearchParams; Netty takes v as the name") { target, ours, _ ->
         ours != null && query(target).split('&').any { it.startsWith('=') }
     },
-)
+]
 
 private val printable: Gen<String> = Gen.element(
     (0x21..0x7E).map { it.toChar().toString() } +
@@ -80,12 +80,12 @@ private fun ours(target: String): ReadTarget? =
     requestOrNull(GET, target)?.let { request -> ReadTarget(request.path, (0 until request.query.size).map { request.query.name(it) to request.query.value(it) }) }
 
 private fun okHttp(target: String): ReadTarget? = "http://x.example$target".toHttpUrlOrNull()?.let { url ->
-    ReadTarget(url.pathSegments.let { if (it == listOf("")) [] else it }, (0 until url.querySize).map { url.queryParameterName(it).let { name -> name to (url.queryParameterValue(it) ?: if (name.isEmpty()) "\u0000" else "") } })
+    ReadTarget(url.pathSegments.let { if (it == [""]) [] else it }, (0 until url.querySize).map { url.queryParameterName(it).let { name -> name to (url.queryParameterValue(it) ?: if (name.isEmpty()) "\u0000" else "") } })
 }
 
 private fun netty(target: String): ReadTarget? = runCatching {
     val decoder = QueryStringDecoder(target)
-    ReadTarget(decoder.path().split('/').drop(1).let { if (it == listOf("")) [] else it }, decoder.parameters().flatMap { [name, values] -> values.map { name to it } })
+    ReadTarget(decoder.path().split('/').drop(1).let { if (it == [""]) [] else it }, decoder.parameters().flatMap { [name, values] -> values.map { name to it } })
 }.getOrNull()
 
 class OthersTest {
@@ -98,7 +98,7 @@ class OthersTest {
         repeat(20_000) {
             val target = targets.next(random)
             val ours = ours(target)
-            for ([reader, theirs] in listOf("OkHttp" to okHttp(target), "Netty" to netty(target))) {
+            for ([reader, theirs] in ["OkHttp" to okHttp(target), "Netty" to netty(target)]) {
                 // Netty's decoder reads what it is given: a target that this library refuses is not compared with it.
                 if (reader == "Netty" && ours == null) continue
                 // `?a` is the pair a and "", as in URLSearchParams: OkHttp's value null is "" but for an empty pair.

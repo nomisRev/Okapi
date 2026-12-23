@@ -24,7 +24,7 @@ internal fun OkHttpClient.Builder.trusting() {
         setCertificateEntry("ca", CertificateFactory.getInstance("X.509").generateCertificate(TestCertificates.authority.byteInputStream()))
     }
     val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }.trustManagers.single() as X509TrustManager
-    sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory, trust)
+    sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, [trust], null) }.socketFactory, trust)
 }
 
 /** All that an engine does, with OkHttp against Netty's server, without TLS: HTTP/1.1. The contract wants a redirect as it was sent. */

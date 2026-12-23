@@ -69,7 +69,7 @@ fun <G, I, E, O> Given<G, I, E, O>.server(handler: suspend Raise<E>.(G, I) -> O)
     val receive = endpoint.input.receiver()
     return endpoint.route(this) { message ->
         // Everything that cannot be read is told at once: what is given, and the input.
-        var problems: List<Problem> = emptyList()
+        var problems: List<Problem> = []
         val given = try {
             part.read(message)
         } catch (e: Rejected) {

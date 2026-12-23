@@ -192,7 +192,7 @@ fun requestOrNull(method: Method, target: String, headers: Headers = Headers.Emp
         if (mark < 0) return null
         val scheme = Scheme.of(target.substring(0, mark)) ?: return null
         val start = mark + 3
-        val end = target.indexOfAny(charArrayOf('/', '?'), start).let { if (it < 0) target.length else it }
+        val end = target.indexOfAny(['/', '?'], start).let { if (it < 0) target.length else it }
         val named = originOrNull(scheme, target.substring(start, end)) ?: return null
         val rest = target.substring(end)
         return requestOrNull(method, if (rest.startsWith('/')) rest else "/$rest", headers, body, named)

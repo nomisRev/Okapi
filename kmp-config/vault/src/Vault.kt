@@ -25,7 +25,7 @@ suspend fun hashicorpVault(
     val headers = Headers.Builder().add("Authorization", "Bearer ${token.reveal()}")
     if (namespace != null) headers.add("X-Vault-Namespace", namespace)
     val query: QueryParameters = if (version == null) QueryParameters.Empty else ["version" to version.toString()]
-    val segments = listOf("v1") + mount.split('/') + "data" + path.split('/')
+    val segments = ["v1"] + mount.split('/') + "data" + path.split('/')
     require(segments.none { it.isEmpty() || it == "." || it == ".." }) { "Expected a relative Vault mount and path" }
     val response = client.read(VAULT, Request(GET, segments, query, headers.build()), limit)
     val data = response["data"] as? JsonObject ?: malformed(VAULT)

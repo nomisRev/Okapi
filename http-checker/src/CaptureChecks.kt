@@ -50,7 +50,7 @@ private val CAPTURE_RULES = setOf("min", "max", "range", "length", "pattern", "s
 
 internal class CaptureChecks(session: FirSession) : FirAdditionalCheckersExtension(session) {
     override val expressionCheckers: ExpressionCheckers = object : ExpressionCheckers() {
-        override val functionCallCheckers: Set<FirFunctionCallChecker> = setOf(EndpointBlock)
+        override val functionCallCheckers: Set<FirFunctionCallChecker> = [EndpointBlock]
     }
 }
 
@@ -66,7 +66,7 @@ private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
         val parameters = lambda.anonymousFunction.valueParameters
         if (parameters.isEmpty()) return
         // Known when the path is written in the call, or is a `val` of this module. Otherwise only the uses are counted.
-        val captures = argument("path")?.let { captureNames(it, emptySet()) }?.takeIf { it.size == parameters.size }
+        val captures = argument("path")?.let { captureNames(it, []) }?.takeIf { it.size == parameters.size }
 
         val block = Block(parameters.map { it.symbol })
         lambda.anonymousFunction.body?.accept(block)
@@ -115,7 +115,7 @@ private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
  * the path through a branch is its subject, the conditions up to its own, and its result.
  */
 private class Block(parameters: List<FirCallableSymbol<*>>) : FirVisitorVoid() {
-    var uses: Map<FirCallableSymbol<*>, List<FirQualifiedAccessExpression>> = parameters.associateWith { emptyList() }
+    var uses: Map<FirCallableSymbol<*>, List<FirQualifiedAccessExpression>> = parameters.associateWith { [] }
         private set
     val calls = LinkedHashSet<FirFunctionCall>()
 
@@ -158,7 +158,7 @@ private fun FirExpression.capture(): FirCallableSymbol<*>? {
  */
 private fun captureNames(path: FirExpression, seen: Set<FirPropertySymbol>): List<String>? {
     val expression = path.unwrapArgument()
-    if (expression.resolvedType.classId == StandardClassIds.String) return emptyList()
+    if (expression.resolvedType.classId == StandardClassIds.String) return []
     return when (expression) {
         is FirFunctionCall -> {
             val callee = expression.calleeReference.toResolvedCallableSymbol() ?: return null

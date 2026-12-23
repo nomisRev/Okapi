@@ -60,7 +60,7 @@ suspend fun main() {
     println(list(Page(size = 2)))
     println(either { get(9) }.mapLeft { it.show() })
 
-    for (input in listOf(SaveUser(1, user = NewUser("Ada L.")), SaveUser(7, user = NewUser("Barbara")), SaveUser(1, "old", NewUser("x")))) {
+    for (input in [SaveUser(1, user = NewUser("Ada L.")), SaveUser(7, user = NewUser("Barbara")), SaveUser(1, "old", NewUser("x"))]) {
         val text = either {
             when (val result = save(input)) {
                 is Updated -> "updated ${result.user}"
@@ -75,7 +75,7 @@ suspend fun main() {
     println(tags(Tags(Owner("kotlin"), Repository("kotlinx.coroutines"))))
     println(either { me() })
     // A token with the scope of the endpoint, one without it, and a text that is not a token.
-    val tokens = listOf(issuer.token("ci", "audit:read", "audit:write"), issuer.token("dashboard", "audit:read"), "nobody")
+    val tokens = [issuer.token("ci", "audit:read", "audit:write"), issuer.token("dashboard", "audit:read"), "nobody"]
     for (token in tokens) println(either { purgeAs(token)(1) }.mapLeft { it.show() })
     println(export { users -> users.toList() })
     val kilobyte = ByteString(ByteArray(1024))
@@ -94,21 +94,21 @@ suspend fun main() {
 
     println("--- on the wire")
     println(UserApi.save.encode(SaveUser(1, ifMatch = "Ada", user = NewUser("Ada"))))
-    println(server(Request(PUT, listOf("users", "1"), body = Content("""{"name":"Ada"}"""))))
-    println(server(Request(PUT, listOf("users", "8"), body = Content("""{"name":"Hedy"}"""))))
-    println(server(Request(PUT, listOf("users", "8"), headers = ["If-Match" to "x"], body = Content("{}"))))
-    println(server(Request(PUT, listOf("users", "8"), headers = ["Content-Type" to "text/xml"], body = Content("<user/>"))))
-    println(server(Request(GET, listOf("users"), query = ["page" to "x", "size" to "y"])))
-    println(server(Request(GET, listOf("users", "one"))))
+    println(server(Request(PUT, ["users", "1"], body = Content("""{"name":"Ada"}"""))))
+    println(server(Request(PUT, ["users", "8"], body = Content("""{"name":"Hedy"}"""))))
+    println(server(Request(PUT, ["users", "8"], headers = ["If-Match" to "x"], body = Content("{}"))))
+    println(server(Request(PUT, ["users", "8"], headers = ["Content-Type" to "text/xml"], body = Content("<user/>"))))
+    println(server(Request(GET, ["users"], query = ["page" to "x", "size" to "y"])))
+    println(server(Request(GET, ["users", "one"])))
     println(RepositoryApi.branches.encode(Branches("kotlin", "kotlinx.coroutines", prefix = "dev")))
     println(search.encode(Search("ada", Page(2))))
-    println(events.encode(Events(7, levels = setOf(Level.Warning, Level.Error))))
+    println(events.encode(Events(7, levels = [Level.Warning, Level.Error])))
     println(UserApi.delete.encode(2, "s3cret"))
-    println(server(Request(GET, listOf("me"))))
+    println(server(Request(GET, ["me"])))
     val exported = server(UserApi.export.encode(Unit))
     println(exported)
     print(exported.body.decodeToString())
 
     println("--- as documentation")
-    listOf(UserApi.list, UserApi.get, UserApi.save, RepositoryApi.branches, events, UserApi.delete, purge, UserApi.export, UserApi.avatar, health).forEach { println(it.describe()) }
+    [UserApi.list, UserApi.get, UserApi.save, RepositoryApi.branches, events, UserApi.delete, purge, UserApi.export, UserApi.avatar, health].forEach { println(it.describe()) }
 }

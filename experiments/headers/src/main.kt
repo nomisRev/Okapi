@@ -8,7 +8,7 @@ import io.netty.handler.codec.http.HttpRequestDecoder
 import java.lang.management.ManagementFactory
 
 /** A request of an API client, as it comes over the wire: 12 fields, `Accept` twice. */
-val REQUEST: String = listOf(
+val REQUEST: String = [
     "POST /users/7/orders HTTP/1.1",
     "Host: api.example.com",
     "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
@@ -22,7 +22,7 @@ val REQUEST: String = listOf(
     "Connection: keep-alive",
     "X-Request-Id: 4bf92f35-77b3-4da6-a3ce-929d0e0e4736",
     "Traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-).joinToString("\r\n", postfix = "\r\n\r\n")
+].joinToString("\r\n", postfix = "\r\n\r\n")
 
 /** The headers as Netty's own decoder makes them, with its names and its values. */
 fun decoded(): HttpHeaders {
@@ -81,13 +81,13 @@ private fun <H> run(candidate: Candidate<H>, iterations: Int) {
     val copied = candidate.copy(wire)
     val response = candidate.respond("r-1")
     // `respond` and `lookup` go through `H` as well: for `flat`, `respond` boxes on the way out (16 B), and `lookup` takes the box.
-    val results = listOf(
+    val results = [
         "copy" to measure(iterations) { candidate.keep(wire) },
         "lookup" to measure(iterations) { candidate.lookup(copied) },
         "respond" to measure(iterations) { candidate.respond("r-1") },
         "write" to measure(iterations) { candidate.write(response) },
         "exchange" to measure(iterations) { candidate.exchange(wire) },
-    )
+    ]
     // One line per operation, for the table in README.md: candidate, operation, ns, bytes.
     for ([operation, m] in results) println("%-8s %-9s %8.1f ns %7.0f B".format(candidate.name, operation, m.nanos, m.bytes))
 }

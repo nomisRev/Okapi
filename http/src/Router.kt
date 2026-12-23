@@ -125,7 +125,7 @@ internal class Router(private val routes: Array<out Route>) {
             if (!has(roots[index], path)) continue
             (allowed ?: ArrayList<Method>().also { allowed = it }) += Method(methods[index])
         }
-        val found = allowed ?: return emptyList()
+        val found = allowed ?: return []
         val get = found.indexOf(Method.GET)
         if (get >= 0 && Method.HEAD !in found) found.add(get + 1, Method.HEAD)
         return found
@@ -159,10 +159,10 @@ internal class Router(private val routes: Array<out Route>) {
 
     companion object {
         /** The scalars of the standard library that take the same segment: `7` is each of them. */
-        private val NUMBERS: Set<Scalar<*>> = setOf(
+        private val NUMBERS: Set<Scalar<*>> = [
             Scalar.byte, Scalar.short, Scalar.int, Scalar.long, Scalar.ubyte, Scalar.ushort, Scalar.uint, Scalar.ulong,
             Scalar.float, Scalar.double, Scalar.char,
-        )
+        ]
 
         const val NONE = -1
         const val SEVERAL = -2

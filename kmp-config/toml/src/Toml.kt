@@ -1,6 +1,5 @@
 package io.github.nomisrev.config
 
-import arrow.core.nonEmptyListOf
 import arrow.core.raise.Raise
 import arrow.core.raise.context.raise
 import dev.eav.tomlkt.Toml
@@ -15,7 +14,7 @@ fun toml(text: String, name: String = "toml"): Source {
     val root = try {
         Toml.parseToTomlTable(text)
     } catch (_: IllegalArgumentException) {
-        raise(nonEmptyListOf(Problem.Malformed(name)))
+        raise([Problem.Malformed(name)])
     }
     return document(name, root.input())
 }

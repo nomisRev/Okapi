@@ -50,11 +50,11 @@ data class Section(val name: String, val filename: String?, val mediaType: Media
 
 // RFC 7578, 4.4–4.5. A text part can name its charset. Never interpret an explicit file as text.
 private suspend fun Section.text(limit: Long): String {
-    if (filename != null) throw Rejected(listOf(Problem(In.Field, name, false, "expected text")))
+    if (filename != null) throw Rejected([Problem(In.Field, name, false, "expected text")])
     val data = try {
         Content(bytes).whole(limit).toByteString()
     } catch (_: TooLarge) {
-        throw Rejected(listOf(Problem(In.Field, name, false, "more than $limit bytes", Status.ContentTooLarge)))
+        throw Rejected([Problem(In.Field, name, false, "more than $limit bytes", Status.ContentTooLarge)])
     }
     return data.decodeText(mediaType?.parameter("charset"))
 }
@@ -87,7 +87,7 @@ abstract class SingleSection<A> internal constructor(
 }
 
 class FileSection internal constructor(
-    private val name: String, private val size: ByteSize? = null, private val rules: List<Rule<FilePart>> = emptyList(),
+    private val name: String, private val size: ByteSize? = null, private val rules: List<Rule<FilePart>> = [],
 ) : SingleSection<FilePart>(
     Doc(In.Field, name, "file", true, streamed = true, constraints = rules.constraints() + listOfNotNull(size), file = true),
     { checked(In.Field, name) { rules.check(FilePart(it.filename, it.mediaType, it.bytes)) } },

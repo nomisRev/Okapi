@@ -33,20 +33,20 @@ class GivenTest {
         val http = HttpClient(server)
         val hello = greet.client(http) { 2 }
         val future = greet.client(http) { 3 }
-        val answers: List<Either<Refusal, String>> = listOf(either { hello("Ada") }, either { future("Ada") })
-        assertEquals(listOf(Either.Right("Hello, Ada, from v2"), Either.Left(Refusal.Forbidden)), answers)
-        assertEquals(Request(GET, listOf("hello", "Ada"), headers = ["Api-Version" to "2", acceptsJson]), greet.encode("Ada", 2))
+        val answers: List<Either<Refusal, String>> = [either { hello("Ada") }, either { future("Ada") }]
+        assertEquals([Either.Right("Hello, Ada, from v2"), Either.Left(Refusal.Forbidden)], answers)
+        assertEquals(Request(GET, ["hello", "Ada"], headers = ["Api-Version" to "2", acceptsJson]), greet.encode("Ada", 2))
     }
 
     @Test
     fun `a request that lacks what is given and what is input is told both`() = runTest {
         val search = Endpoint(GET, "search", ok(json<String>()), refusal) { Query.int("page") }.given(version)
         val server = routes(search.server { version, page -> "v$version page $page" })
-        assertEquals(jsonResponse(Status.Ok, "\"v2 page 3\""), server(Request(GET, listOf("search"), query = ["page" to "3"], headers = ["Api-Version" to "2"])))
-        val neither = server(Request(GET, listOf("search"), query = ["page" to "x"]))
+        assertEquals(jsonResponse(Status.Ok, "\"v2 page 3\""), server(Request(GET, ["search"], query = ["page" to "3"], headers = ["Api-Version" to "2"])))
+        val neither = server(Request(GET, ["search"], query = ["page" to "x"]))
         assertEquals(Status.BadRequest, neither.status)
         val said = neither.body.decodeToString()
-        assertEquals(listOf(true, true), listOf("Api-Version", "page").map { it in said }, said)
+        assertEquals([true, true], ["Api-Version", "page"].map { it in said }, said)
     }
 
     @Test
@@ -65,13 +65,13 @@ class GivenTest {
         val counting = count.client(http) { 2 }
         val watching = watch.client(http) { 2 }
         val block = count.streaming(http) { 3 }
-        val answers: List<Either<Refusal, Any>> = listOf(
+        val answers: List<Either<Refusal, Any>> = [
             either { pinged() },
             either { counting(3) { it.toList() } },
             either { watching { it.toList() } },
             either { block(3) { it.toList() } },
-        )
-        assertEquals(listOf(Either.Right(2), Either.Right(listOf(0, 2, 4)), Either.Right(listOf(2)), Either.Right(listOf(0, 3, 6))), answers)
+        ]
+        assertEquals([Either.Right(2), Either.Right([0, 2, 4]), Either.Right([2]), Either.Right([0, 3, 6])], answers)
     }
 
     @Test

@@ -31,8 +31,8 @@ class ClientClosedTest {
     fun `a server that is not believed is a connection that failed`() = runBlocking(Late) {
         resourceScope {
             val server = nettyServer({ Response(Status.Ok) }, host = "127.0.0.1", tls = TestCertificates.localhost)
-            val http = nettyClient("https://127.0.0.1:${server.port}", trust = emptyList())
-            repeat(5) { assertFailsWith<ConnectionFailed>("attempt $it") { http(Request(GET, listOf("x"))) } }
+            val http = nettyClient("https://127.0.0.1:${server.port}", trust = [])
+            repeat(5) { assertFailsWith<ConnectionFailed>("attempt $it") { http(Request(GET, ["x"])) } }
         }
     }
 
@@ -43,7 +43,7 @@ class ClientClosedTest {
         resourceScope {
             val server = nettyServer({ ports += connection()?.port; Response(Status.Ok) }, host = "127.0.0.1")
             val http = nettyClient("http://127.0.0.1:${server.port}")
-            repeat(5) { http(Request(GET, listOf("x"))) }
+            repeat(5) { http(Request(GET, ["x"])) }
         }
         assertEquals(1, ports.toSet().size, "$ports")
     }

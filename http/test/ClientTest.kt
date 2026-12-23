@@ -114,7 +114,7 @@ class ClientTest {
         assertEquals(Either.Right("Hello, Ada") to 0, answer to network.held)
 
         // Without an endpoint too. A body that arrives as a stream is whole as well when it is asked for like this.
-        assertEquals(Content("0\n1\n2\n") to 0, client(Request(GET, listOf("count", "3"))).body to network.held)
+        assertEquals(Content("0\n1\n2\n") to 0, client(Request(GET, ["count", "3"])).body to network.held)
     }
 
     @Test
@@ -122,14 +122,14 @@ class ClientTest {
         // `Streaming<Int, TooMany, Flow<Int>>`: the compiler takes the client of a stream, because the response of `count` is a `Flow`.
         val counting = count.client(client)
         val first: Either<TooMany, List<Int>> = either { counting(1_000_000) { numbers -> numbers.take(3).toList() } }
-        assertEquals(Either.Right(listOf(0, 1, 2)) to 0, first to network.held)
+        assertEquals(Either.Right([0, 1, 2]) to 0, first to network.held)
         // The compiler finds the error type of `either` by itself, as it does for a client that is a function.
         val inferred = either { counting(2) { numbers -> numbers.toList() } }
         val typed: Either<TooMany, List<Int>> = inferred
-        assertEquals(Either.Right(listOf(0, 1)), typed)
+        assertEquals(Either.Right([0, 1]), typed)
 
         // Without an endpoint: the response as it arrives.
-        val status = client.exchange(Request(GET, listOf("count", "1000000"))) { response ->
+        val status = client.exchange(Request(GET, ["count", "1000000"])) { response ->
             assertIs<Content.Stream>(response.body)
             response.status to response.body.chunks().take(1).toList().size
         }
@@ -140,7 +140,7 @@ class ClientTest {
     fun `an endpoint that cannot fail and has no input is called with the block alone`() = runTest {
         val watching = watch.client(client)
         // No `Raise` and no argument: `Streaming<Unit, Nothing, Flow<Int>>`.
-        assertEquals(listOf(1) to 0, watching { numbers -> numbers.take(1).toList() } to network.held)
+        assertEquals([1] to 0, watching { numbers -> numbers.take(1).toList() } to network.held)
     }
 
     @Test
@@ -179,7 +179,7 @@ class ClientTest {
         // The block hands its stream to a coroutine that lives longer than it does.
         watching { numbers ->
             backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { ended.complete(runCatching { numbers.collect { seen += it } }.exceptionOrNull()) }
-            assertEquals(listOf(1) to 1, seen to network.held)
+            assertEquals([1] to 1, seen to network.held)
         }
         // The server would have gone on for good. The connection is back when the call returns, and the collector is told why.
         assertEquals(0, network.held)
@@ -217,7 +217,7 @@ class ClientTest {
         val network = Network(routes(secured.server(anyone) { _, upTo -> flow { repeat(upTo) { emit(it) } } }))
         val counting = secured.client(HttpClient(network.handler)) { "token" }
         val numbers: Either<TooMany, List<Int>> = either { counting(1_000_000) { it.take(2).toList() } }
-        assertEquals(Either.Right(listOf(0, 1)) to 0, numbers to network.held)
+        assertEquals(Either.Right([0, 1]) to 0, numbers to network.held)
     }
 
     @Test
@@ -228,8 +228,8 @@ class ClientTest {
         val hello = greet.client(client)
         val counting = count.client(client)
         val answers: Pair<Either<TooMany, String>, Either<TooMany, List<Int>>> = either { hello("Ada") } to either { counting(2) { it.toList() } }
-        assertEquals(Either.Right("Hello, Ada") to Either.Right(listOf(0, 1)), answers)
-        assertEquals(listOf("/hello/Ada 200", "/count/2 200"), seen)
+        assertEquals(Either.Right("Hello, Ada") to Either.Right([0, 1]), answers)
+        assertEquals(["/hello/Ada 200", "/count/2 200"], seen)
     }
 
     @Test
@@ -251,7 +251,7 @@ class ClientTest {
     fun `a middleware that calls on from a coroutine of its own is told so`() = runTest {
         // The call is in the coroutine. A coroutine that is not a child of the call has none, so nothing would end what it opens.
         val elsewhere: Middleware = { next -> { request -> CoroutineScope(Dispatchers.Unconfined).async { next(request) }.await() } }
-        val failure = assertFailsWith<IllegalStateException> { client.with(elsewhere)(Request(GET, listOf("hello", "Ada"))) }
+        val failure = assertFailsWith<IllegalStateException> { client.with(elsewhere)(Request(GET, ["hello", "Ada"])) }
         assertEquals(
             "A client was called from a coroutine that is not a part of its call. " +
                 "A middleware calls the handler that comes after it in the coroutine that it was called in, or in a child of it.",
@@ -271,7 +271,7 @@ class ClientTest {
                 next(request)
             }
         }
-        client.with(keeping)(Request(GET, listOf("hello", "Ada")))
+        client.with(keeping)(Request(GET, ["hello", "Ada"]))
         val late = later!!()
         assertEquals(2 to 0, network.opened to network.held)
         val failure = assertFailsWith<IllegalStateException> { late.body.toByteString() }
@@ -283,7 +283,7 @@ class ClientTest {
         // No network: the client of the server of a function is still that function.
         val memory = HttpClient(routes(count.server { upTo -> flowOf(upTo) }))
         val answer: Either<TooMany, List<Int>> = either { count.client(memory)(7) { it.toList() } }
-        assertEquals(Either.Right(listOf(7)), answer)
+        assertEquals(Either.Right([7]), answer)
     }
 
     @Test
@@ -332,7 +332,7 @@ class ClientTest {
             val typed: Either<TooMany, String> = inferred
             assertEquals(Either.Right("Hello, Ada. Hello, Grace") to 0, typed to network.held)
             val all: Either<TooMany, List<String>> = either { greetings("Ada", "Grace") }
-            assertEquals(Either.Right(listOf("Hello, Ada", "Hello, Grace")), all)
+            assertEquals(Either.Right(["Hello, Ada", "Hello, Grace"]), all)
         }
     }
 
@@ -359,9 +359,9 @@ class ClientTest {
     fun `a call with a block reads its stream inside it`() = runTest {
         context(client) {
             val first: Either<TooMany, List<Int>> = either { count(1_000_000) { numbers -> numbers.take(3).toList() } }
-            assertEquals(Either.Right(listOf(0, 1, 2)) to 0, first to network.held)
+            assertEquals(Either.Right([0, 1, 2]) to 0, first to network.held)
             // No `Raise` and no argument.
-            assertEquals(listOf(1) to 0, watch { numbers -> numbers.take(1).toList() } to network.held)
+            assertEquals([1] to 0, watch { numbers -> numbers.take(1).toList() } to network.held)
             // A stream inside a larger value is read in the block as well.
             val read = download("cat.png") { [name, bytes] -> "$name: ${bytes.toList().sumOf(ByteString::size)} bytes" }
             assertEquals("cat.png: 4 bytes" to 0, read to network.held)

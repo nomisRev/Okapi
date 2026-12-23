@@ -72,8 +72,8 @@ class NettyConfigurationTest {
         val own = "Mon, 01 Jan 2024 00:00:00 GMT"
         val handler: HttpHandler = { request ->
             when (request.path) {
-                listOf("own") -> Response(Status.Ok, ["Date" to own])
-                listOf("fails") -> error("no")
+                ["own"] -> Response(Status.Ok, ["Date" to own])
+                ["fails"] -> error("no")
                 else -> Response(Status.Ok)
             }
         }
@@ -87,16 +87,16 @@ class NettyConfigurationTest {
             fun get(path: String) = "GET /$path HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"
             withContext(Dispatchers.IO) {
                 val first = "Sun, 06 Nov 1994 08:49:37 GMT"
-                assertEquals(listOf(first), dates(get("x")))
-                assertEquals(listOf(own), dates(get("own")))
-                assertEquals(listOf(first), dates(get("fails")))
+                assertEquals([first], dates(get("x")))
+                assertEquals([own], dates(get("own")))
+                assertEquals([first], dates(get("fails")))
                 // Refused by the engine: no `Host`.
-                assertEquals(listOf(first), dates("GET /x HTTP/1.1\r\n\r\n"))
+                assertEquals([first], dates("GET /x HTTP/1.1\r\n\r\n"))
                 now += 1.seconds
-                assertEquals(listOf("Sun, 06 Nov 1994 08:49:38 GMT"), dates(get("x")))
+                assertEquals(["Sun, 06 Nov 1994 08:49:38 GMT"], dates(get("x")))
             }
             val http = nettyClient("http://127.0.0.1:${server.port}", h2c = true)
-            assertEquals("Sun, 06 Nov 1994 08:49:38 GMT", http(Request(GET, listOf("x"))).headers["Date"])
+            assertEquals("Sun, 06 Nov 1994 08:49:38 GMT", http(Request(GET, ["x"])).headers["Date"])
         }
     }
 
@@ -117,7 +117,7 @@ class NettyConfigurationTest {
                 decoder = { setMaxHeaderSize(64 * 1024) },
                 pipeline = { addBefore("http", "counting", Counting(HttpResponse::class.java, answered)) },
             )
-            fun request(port: Any) = Request(GET, listOf("x"), headers = ["X-Long" to long], origin = Origin("http://127.0.0.1:$port"))
+            fun request(port: Any) = Request(GET, ["x"], headers = ["X-Long" to long], origin = Origin("http://127.0.0.1:$port"))
             assertEquals(Status(431), http(request(strict.port)).status)
             assertEquals(long, http(request(server.port)).headers["X-Long"])
             assertEquals(1 to 2, asked.get() to answered.get())
@@ -137,9 +137,9 @@ class NettyConfigurationTest {
                     pipeline = { reads += channel().config().isAutoRead },
                 )
                 val http = nettyClient("http://127.0.0.1:${server.port}", bootstrap = { group(group).option(ChannelOption.AUTO_READ, true) }, pipeline = { reads += channel().config().isAutoRead })
-                assertEquals("yes", http(Request(GET, listOf("x"))).body.decodeToString())
+                assertEquals("yes", http(Request(GET, ["x"])).body.decodeToString())
             }
-            assertEquals(listOf(false, false), reads)
+            assertEquals([false, false], reads)
             assertEquals(1, threads.size)
             assertFalse(group.isShuttingDown)
         } finally {
@@ -153,12 +153,12 @@ class NettyConfigurationTest {
         resourceScope {
             val server = nettyServer(ok, host = "127.0.0.1", tls = TestCertificates.localhost, ssl = { trustManager(InsecureTrustManagerFactory.INSTANCE).clientAuth(ClientAuth.REQUIRE) })
             val origin = "https://127.0.0.1:${server.port}"
-            val trust = listOf(TestCertificates.authority)
+            val trust = [TestCertificates.authority]
             val known = nettyClient(origin, trust, ssl = {
                 keyManager(TestCertificates.localhost.chain.byteInputStream(), TestCertificates.localhost.privateKey.byteInputStream())
             })
-            assertEquals(Status.Ok, known(Request(GET, listOf("x"))).status)
-            assertFailsWith<ConnectionFailed> { nettyClient(origin, trust)(Request(GET, listOf("x"))) }
+            assertEquals(Status.Ok, known(Request(GET, ["x"])).status)
+            assertFailsWith<ConnectionFailed> { nettyClient(origin, trust)(Request(GET, ["x"])) }
         }
     }
 
@@ -210,7 +210,7 @@ class NettyConfigurationTest {
         resourceScope {
             val limits = ArrayList<Duration>()
             val server = nettyServer(ok, host = "127.0.0.1", pipeline = { limits += (get("http") as ServerConnection).idleTimeout })
-            assertEquals(Status.Ok, nettyClient("http://127.0.0.1:${server.port}")(Request(GET, listOf("x"))).status)
+            assertEquals(Status.Ok, nettyClient("http://127.0.0.1:${server.port}")(Request(GET, ["x"])).status)
             assertEquals([75.seconds], limits)
         }
     }
@@ -268,7 +268,7 @@ class NettyConfigurationTest {
                 }
             }, host = "127.0.0.1", idleTimeout = 300.milliseconds)
             val http = nettyClient("http://127.0.0.1:${server.port}")
-            suspend fun ask(path: String, body: Content = Content.Empty) = http(Request(POST, listOf(path), body = body)).body.toByteString().toByteArray().decodeToString()
+            suspend fun ask(path: String, body: Content = Content.Empty) = http(Request(POST, [path], body = body)).body.toByteString().toByteArray().decodeToString()
             assertEquals("slow", ask("slow"))
             assertEquals("ab", ask("quiet"))
             assertEquals("gave up", ask("gives-up", Content(flow { emit(ByteString(1)); delay(5.seconds) })))
@@ -280,7 +280,7 @@ class NettyConfigurationTest {
     fun `a client that stops reading its response is closed and one that reads slowly is not`() = live {
         val size = 24_000_000
         resourceScope {
-            for (whole in listOf(true, false)) {
+            for (whole in [true, false]) {
                 val server = nettyServer({
                     val piece = ByteString(ByteArray(1_000_000))
                     Response(Status.Ok, body = if (whole) Content(ByteString(ByteArray(size))) else Content(flow { repeat(24) { emit(piece) } }))

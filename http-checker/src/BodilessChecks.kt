@@ -56,7 +56,7 @@ private val STREAMS = setOf("stream", "lines", "events")
 
 internal class BodilessChecks(session: FirSession) : FirAdditionalCheckersExtension(session) {
     override val expressionCheckers: ExpressionCheckers = object : ExpressionCheckers() {
-        override val functionCallCheckers: Set<FirFunctionCallChecker> = setOf(BodilessCase)
+        override val functionCallCheckers: Set<FirFunctionCallChecker> = [BodilessCase]
     }
 }
 

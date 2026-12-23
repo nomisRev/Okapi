@@ -46,7 +46,7 @@ private val FLOW = ClassId(FqName("kotlinx.coroutines.flow"), Name.identifier("F
 
 internal class StreamChecks(session: FirSession) : FirAdditionalCheckersExtension(session) {
     override val expressionCheckers: ExpressionCheckers = object : ExpressionCheckers() {
-        override val functionCallCheckers: Set<FirFunctionCallChecker> = setOf(StreamWithoutBlock)
+        override val functionCallCheckers: Set<FirFunctionCallChecker> = [StreamWithoutBlock]
     }
 }
 

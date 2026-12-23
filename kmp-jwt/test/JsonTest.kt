@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 class JsonTest {
     @Test
     fun `a text of the grammar of RFC 8259 is JSON`() {
-        val texts = listOf(
+        val texts = [
             "{}", "[]", " { } ", "[ ]", "null", "true", "false", "\"\"", "0", "-0", "7", "-12", "10", "0.5", "-0.0", "1e9", "1E9", "1e+9", "1.25E-3",
             """{"alg":"HS256"}""", "{\"typ\":\"JWT\",\r\n \"alg\":\"HS256\"}", "\t{\n\"a\" : 1 ,\r\"b\":[ ] }\n",
             """{"a":{"b":{"c":[1,[2,[3,{}]],{"d":null}]}},"e":[true,false,null,"x",-1.5e2]}""",
@@ -14,13 +14,13 @@ class JsonTest {
             """"\" \\ \/ \b \f \n \r \t \u00e9 \uD83D\uDE00 \uAbCd"""", "\"é 😀 \u007F\"", """[""]""", """[[[[[[]]]]]]""",
             // Deeper than a parser that recurses can go.
             "[".repeat(100_000) + "]".repeat(100_000),
-        )
-        assertEquals(emptyList(), texts.filterNot(::isJson))
+        ]
+        assertEquals([], texts.filterNot(::isJson))
     }
 
     @Test
     fun `a text that is not of the grammar is not JSON`() {
-        val texts = listOf(
+        val texts = [
             "", " ", "{", "}", "[", "]", "{]", "[}", "{}{}", "{} x", "[] []", "\uFEFF{}", "{}\u00A0", "\u000B{}", "\u000C[]",
             // What kotlinx.serialization reads into a tree.
             """{"a":abc}""", """{"a":01}""", """{"a":+1}""", """{"a":1.}""", """{"a":.5}""", """{"a":NaN}""", """{"a":Infinity}""",
@@ -37,7 +37,7 @@ class JsonTest {
             """{"a":1 "b":2}""", """{"a":1,,"b":2}""", """{"a":[1}""", """["a":1]""", "[1]]", """{"a":1}}""", """{"a":1/*c*/}""", """{"a":1}//c""", """{"a":1 #c
             }""",
             "[".repeat(100_000),
-        )
-        assertEquals(emptyList(), texts.filter(::isJson))
+        ]
+        assertEquals([], texts.filter(::isJson))
     }
 }

@@ -16,7 +16,7 @@ internal fun Headers.single(): String {
     return value(0)
 }
 
-internal fun <A> Part<A, *>.sent(value: A, accept: List<String> = emptyList()): Outgoing = Outgoing(accept).also { write(value, it) }
+internal fun <A> Part<A, *>.sent(value: A, accept: List<String> = []): Outgoing = Outgoing(accept).also { write(value, it) }
 
 internal fun Outgoing.arrives(): Incoming = Incoming(captures, query.build(), headers.build(), body)
 

@@ -35,7 +35,7 @@ class GeneratorTest {
             val warned = ArrayList<String>()
             val config = KSPJvmConfig.Builder().apply {
                 moduleName = "probe"
-                sourceRoots = listOf(sources)
+                sourceRoots = [sources]
                 libraries = classpath
                 jdkHome = File(System.getProperty("java.home"))
                 jvmTarget = System.getProperty("java.specification.version")
@@ -49,10 +49,10 @@ class GeneratorTest {
                 javaOutputDir = File(directory, "out/java")
                 resourceOutputDir = File(directory, "out/resources")
             }.build()
-            KotlinSymbolProcessing(config, listOf(PartsProvider()), Logger(refused, warned)).execute()
+            KotlinSymbolProcessing(config, [PartsProvider()], Logger(refused, warned)).execute()
             val files = directory.walk().filter { it.isFile && it.extension == "kt" }.toList()
             val written = files.filter { it.name != "Source.kt" }.associate { it.name to it.readText() }
-            if (refused.isNotEmpty()) return Result(refused, warned, written, emptyList())
+            if (refused.isNotEmpty()) return Result(refused, warned, written, [])
 
             val output = ByteArrayOutputStream()
             K2JVMCompiler().exec(
@@ -65,7 +65,7 @@ class GeneratorTest {
                 *files.map { it.path }.toTypedArray(),
             )
             val found = Regex("""([^/\\]+\.kt):(\d+):\d+: error: (.*)""")
-            return Result(emptyList(), warned, written, output.toString().lines().mapNotNull { found.find(it) }.map { "${it.groupValues[1]}:${it.groupValues[2]}: ${it.groupValues[3]}" })
+            return Result([], warned, written, output.toString().lines().mapNotNull { found.find(it) }.map { "${it.groupValues[1]}:${it.groupValues[2]}: ${it.groupValues[3]}" })
         } finally {
             directory.deleteRecursively()
         }
@@ -92,7 +92,7 @@ class GeneratorTest {
     /** A message is at the line of the class it is about: the snippet starts at line 5 of its file. */
     private fun refused(code: String, vararg messages: String) {
         val result = generate(code)
-        assertEquals(emptyList(), result.compiled, "the generator wrote code that does not compile")
+        assertEquals([], result.compiled, "the generator wrote code that does not compile")
         assertEquals(messages.toList(), result.refused)
     }
 
@@ -103,7 +103,7 @@ class GeneratorTest {
     /** What the generator wrote, by file name, for code that compiles with it. */
     private fun written(code: String): Map<String, String> {
         val result = generate(code)
-        assertEquals(emptyList(), result.refused + result.compiled)
+        assertEquals([], result.refused + result.compiled)
         return result.written
     }
 
@@ -249,15 +249,15 @@ class GeneratorTest {
             }
             """,
         )
-        assertEquals(emptyList(), result.refused)
+        assertEquals([], result.refused)
         assertEquals(
-            listOf(
+            [
                 "6: @Parts wrote nothing for probe.Broken: the type of 'a' does not resolve.",
                 "9: @Cases wrote nothing for probe.Answer: the type of 'Wrong.a' does not resolve.",
-            ),
+            ],
             result.warned,
         )
-        assertEquals(emptySet(), result.written.keys)
+        assertEquals([], result.written.keys)
         assertTrue(result.compiled.isNotEmpty() && result.compiled.all { it.startsWith("Source.kt:") && "unresolved reference" in it }, result.compiled.toString())
     }
 

@@ -32,9 +32,9 @@ class OperationTest {
             GET to "get", PUT to "put", POST to "post", DELETE to "delete", OPTIONS to "options",
             HEAD to "head", PATCH to "patch", TRACE to "trace", QUERY to "query",
         )
-        val extra = listOf(CONNECT, Method("M-SEARCH"), Method("get"), Method("Get"), Method("query"), Method("additionalOperations"))
+        val extra = [CONNECT, Method("M-SEARCH"), Method("get"), Method("Get"), Method("query"), Method("additionalOperations")]
         val methods = fixed.keys + extra
-        val paths = listOf("/", "/users", "/other")
+        val paths = ["/", "/users", "/other"]
         // Interleave paths. A transposition of two methods or paths must change the result.
         val operations = methods.flatMapIndexed { i, method ->
             paths.mapIndexed { j, path -> Endpoint(method, path, case(Status(250 + i * paths.size + j))) }
@@ -59,7 +59,7 @@ class OperationTest {
 
     @Test
     fun `duplicates are refused across wrappers and equivalent spellings of a path`() {
-        for (method in listOf(GET, QUERY, Method("PURGE"), Method("get"))) {
+        for (method in [GET, QUERY, Method("PURGE"), Method("get")]) {
             val read = Endpoint(method, "/users//active/", noContent()).given(Header.int("Version"))
             val other = Endpoint(method, "users/active", case(Status.Ok)).secured(Security.bearer())
             assertFailsWith<IllegalArgumentException> { openApi(info, [read, read]) }
@@ -87,8 +87,8 @@ class OperationTest {
     @OptIn(GeneratedApi::class)
     @Test
     fun `all success and error cases are documented without choosing a response`() {
-        val success = oneOf(listOf(case(Status.Created), noContent(), case(Status.NotModified))) { error("No success value") }
-        val errors = oneOf(listOf(case(Status.NotFound), case(Status.UnprocessableContent), case(Status(599)))) {
+        val success = oneOf([case(Status.Created), noContent(), case(Status.NotModified)]) { error("No success value") }
+        val errors = oneOf([case(Status.NotFound), case(Status.UnprocessableContent), case(Status(599))]) {
             error("No error value")
         }.malformed { error("No request") }
         val update = Endpoint(PUT, "files", success, errors)
@@ -117,7 +117,7 @@ class OperationTest {
         for (code in 100..599) {
             val operation = paths.getValue("/status/$code").jsonObject.getValue("get").jsonObject
             val responses = operation.getValue("responses").jsonObject
-            assertEquals(setOf("$code"), responses.keys, "GET /status/$code")
+            assertEquals(["$code"], responses.keys, "GET /status/$code")
             assertEquals(JsonPrimitive(Status(code).reason.orEmpty()), responses.getValue("$code").jsonObject["description"], "$code")
         }
     }

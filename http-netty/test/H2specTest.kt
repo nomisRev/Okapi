@@ -28,7 +28,7 @@ class H2specTest {
             val server = nettyServer({ request -> request.body.toByteString(); Response(Status.Ok, body = Content("hello")) },
                 host = "127.0.0.1", h2c = !tls, tls = if (tls) TestCertificates.localhost else null)
             Testcontainers.exposeHostPorts(server.port.number)
-            val command = listOf("-h", "host.testcontainers.internal", "-p", "${server.port.number}", "-o", "3") + if (tls) listOf("-t", "-k") else listOf()
+            val command = ["-h", "host.testcontainers.internal", "-p", "${server.port.number}", "-o", "3"] + if (tls) listOf("-t", "-k") else listOf()
             val output = withContext(Dispatchers.IO) {
                 H2spec().use {
                     it.withCommand(*command.toTypedArray()).withStartupCheckStrategy(Exited).start()

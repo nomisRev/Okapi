@@ -35,7 +35,7 @@ data class Repetition(val min: Int, val max: Int?, val distinct: Boolean) {
     init { validCount(min, max) }
 
     internal fun check(location: In, name: String, size: Int) {
-        problem(location, name, size)?.let { throw Rejected(listOf(it)) }
+        problem(location, name, size)?.let { throw Rejected([it]) }
     }
 
     internal fun problem(location: In, name: String, size: Int): Problem? {
@@ -60,7 +60,7 @@ internal fun <A : Comparable<A>> least(a: A?, b: A?): A? = when {
 
 /** The documentation keeps the tightest bounds. The checks still run in declaration order. */
 internal fun List<Rule<*>>.constraints(): List<Constraint> {
-    if (isEmpty()) return emptyList()
+    if (isEmpty()) return []
     val result = mutableListOf<Constraint>()
     for (rule in this) {
         val next = rule.constraint
@@ -100,7 +100,7 @@ internal class Violation(val reason: String) : IllegalArgumentException(reason)
 internal inline fun <A> checked(place: In, name: String, run: () -> A): A = try {
     run()
 } catch (e: Violation) {
-    throw Rejected(listOf(Problem(place, name, false, e.reason)))
+    throw Rejected([Problem(place, name, false, e.reason)])
 }
 
 fun <A, S> Validatable<A, S>.validate(reason: String, accepts: (A) -> Boolean): S =
@@ -174,8 +174,8 @@ data class ByteSize(val min: Long, val max: Long?) : Constraint {
 
     internal fun check(n: Long, end: Boolean, refused: (List<Problem>) -> Exception, location: In = In.Body, name: String = "body") {
         // RFC 9110, 15.5.14: content larger than the server is willing to process.
-        if (max != null && n > max) throw refused(listOf(Problem(location, name, false, "more than $max bytes", Status.ContentTooLarge)))
-        if (end && n < min) throw refused(listOf(Problem(location, name, false, "fewer than $min bytes")))
+        if (max != null && n > max) throw refused([Problem(location, name, false, "more than $max bytes", Status.ContentTooLarge)])
+        if (end && n < min) throw refused([Problem(location, name, false, "fewer than $min bytes")])
     }
 }
 

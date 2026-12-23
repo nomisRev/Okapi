@@ -76,7 +76,7 @@ class NettyServerTest {
                 Response(Status.Ok, body = Content(request.body.toByteString()))
             }, host = "127.0.0.1")
             val http = nettyClient("http://127.0.0.1:${server.port}")
-            repeat(5) { assertEquals("n$it", http(Request(POST, listOf("x"), body = Content("n$it"))).body.decodeToString()) }
+            repeat(5) { assertEquals("n$it", http(Request(POST, ["x"], body = Content("n$it"))).body.decodeToString()) }
         }
         assertEquals(5, ports.size)
         assertEquals(1, ports.toSet().size, "$ports")
@@ -90,7 +90,7 @@ class NettyServerTest {
             Response(Status.Ok, body = Content(request.path.last()))
         }
         val answer = exchange(slowFirst, "GET /n/1 HTTP/1.1\r\nHost: x\r\n\r\nGET /n/2 HTTP/1.1\r\nHost: x\r\n\r\nGET /n/3 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
-        assertEquals(listOf("1", "2", "3"), Regex("content-length: 1\r\n(?:.*\r\n)*?\r\n(\\d)", RegexOption.IGNORE_CASE).findAll(answer).map { it.groupValues[1] }.toList(), answer)
+        assertEquals(["1", "2", "3"], Regex("content-length: 1\r\n(?:.*\r\n)*?\r\n(\\d)", RegexOption.IGNORE_CASE).findAll(answer).map { it.groupValues[1] }.toList(), answer)
         assertEquals(3, Regex("HTTP/1.1 200 OK").findAll(answer).count(), answer)
     }
 
@@ -136,8 +136,8 @@ class NettyServerTest {
         resourceScope {
             val server = nettyServer({ request -> lengths.send(request.body.toByteString().size); Response(Status.NoContent) }, host = "127.0.0.1")
             val http = nettyClient("http://127.0.0.1:${server.port}")
-            for (method in listOf(GET, Method.HEAD)) for (body in listOf(Content("a body"), Content(flowOf("a body".encodeToByteString())))) {
-                assertEquals(Status.NoContent, http(Request(method, listOf("x"), body = body)).status, "$method")
+            for (method in [GET, Method.HEAD]) for (body in [Content("a body"), Content(flowOf("a body".encodeToByteString()))]) {
+                assertEquals(Status.NoContent, http(Request(method, ["x"], body = body)).status, "$method")
                 assertEquals(6, lengths.receive(), "$method")
             }
         }
@@ -147,7 +147,7 @@ class NettyServerTest {
     fun `a header value that Netty refuses is answered with 500`() = live {
         // A space at the start, a control character and DEL: Netty refuses each when it is added. Nothing is sent yet, so
         // the response is a 500, as Ktor and Spring answer on Netty, and not a connection that ends (issue 18).
-        for (value in listOf(" a", "\ta", "a\u0001b", "a\u000Bb", "a\u007Fb", "a\r\nb", "a\u0000b", "a\n")) {
+        for (value in [" a", "\ta", "a\u0001b", "a\u000Bb", "a\u007Fb", "a\r\nb", "a\u0000b", "a\n"]) {
             val writing: HttpHandler = { Response(Status.Ok, ["X" to value], Content("ok")) }
             // The failure goes to the scope as one of the handler, after the response: one that is not caught would fail a test that comes later.
             val reported = CompletableDeferred<Throwable>()
@@ -169,7 +169,7 @@ class NettyServerTest {
         assertTrue(exchange(telling, "GET /a HTTP/1.1\r\nHost: Example.COM:8080\r\nConnection: close\r\n\r\n").startsWith("HTTP/1.1 200 OK"))
         assertTrue(exchange(telling, "GET /a HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n").startsWith("HTTP/1.1 200 OK"))
         assertTrue(exchange(telling, "GET /a HTTP/1.1\r\nHost: [::1]:9000\r\nConnection: close\r\n\r\n").startsWith("HTTP/1.1 200 OK"))
-        assertEquals(listOf(Origin("http://example.com:8080"), Origin("http://example.com"), Origin(Scheme.Http, "::1", Port(9000))), origins.toList())
+        assertEquals([Origin("http://example.com:8080"), Origin("http://example.com"), Origin(Scheme.Http, "::1", Port(9000))], origins.toList())
         // No host, two of them, and one that is not a host: the handler is not called.
         assertTrue(exchange(telling, "GET /a HTTP/1.1\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
         assertTrue(exchange(telling, "GET /a HTTP/1.1\r\nHost: a.example\r\nHost: b.example\r\n\r\n").startsWith("HTTP/1.1 400 Bad Request"))
@@ -189,15 +189,15 @@ class NettyServerTest {
             val first = Origin(Scheme.Http, "127.0.0.1", nettyServer(named("first"), host = "127.0.0.1").port)
             val second = Origin(Scheme.Http, "127.0.0.1", nettyServer(named("second"), host = "127.0.0.1").port)
             val http = nettyClient()
-            val answers = listOf(first, second, first, second, first).map { http(Request(GET, listOf("x"), origin = it)).body.decodeToString() }
-            assertEquals(listOf("first", "second", "first", "second", "first"), answers)
+            val answers = [first, second, first, second, first].map { http(Request(GET, ["x"], origin = it)).body.decodeToString() }
+            assertEquals(["first", "second", "first", "second", "first"], answers)
             // An origin has connections of its own, and they are kept for its next request.
             assertEquals(1, ports.filter { it.first == "first" }.map { it.second }.toSet().size, "$ports")
             assertEquals(1, ports.filter { it.first == "second" }.map { it.second }.toSet().size, "$ports")
             assertEquals(2, ports.map { it.second }.toSet().size, "$ports")
-            assertTrue("origin" in assertFailsWith<IllegalArgumentException> { http(Request(GET, listOf("x"))) }.message!!)
+            assertTrue("origin" in assertFailsWith<IllegalArgumentException> { http(Request(GET, ["x"])) }.message!!)
             // An origin of https is reached over TLS: nothing listens there.
-            assertFailsWith<ConnectionFailed> { http(Request(GET, listOf("x"), origin = Origin("https://127.0.0.1:1"))) }
+            assertFailsWith<ConnectionFailed> { http(Request(GET, ["x"], origin = Origin("https://127.0.0.1:1"))) }
         }
     }
 
@@ -248,14 +248,14 @@ class NettyServerTest {
             val [http, answer] = resourceScope {
                 val server = nettyServer(slow, host = "127.0.0.1")
                 val http = context(clients) { nettyClient("http://127.0.0.1:${server.port}") }
-                val answer = async { http(Request(GET, listOf("slow"))).body.decodeToString() }
+                val answer = async { http(Request(GET, ["slow"])).body.decodeToString() }
                 arrived.await()
                 http to answer
                 // The scope of the server ends here, with the request still being answered.
             }
             assertEquals("done", answer.await())
             // And it does not listen any more.
-            assertFailsWith<ConnectionFailed> { http(Request(GET, listOf("x"))) }
+            assertFailsWith<ConnectionFailed> { http(Request(GET, ["x"])) }
         }
     }
 
@@ -270,7 +270,7 @@ class NettyServerTest {
                 val http = context(clients) { nettyClient("http://127.0.0.1:${server.port}") }
                 // A body of a length that is said is waited for whole: the handler is not called before the rest arrives.
                 val body = Content(flow { emit("hello".encodeToByteString()); rest.await(); emit(" world".encodeToByteString()) }, length = 11)
-                val answer = outer.async { http(Request(POST, listOf("x"), body = body)).body.decodeToString() }
+                val answer = outer.async { http(Request(POST, ["x"], body = body)).body.decodeToString() }
                 delay(200.milliseconds)
                 // The rest arrives after the server began to stop, and well within its grace.
                 outer.launch { delay(300.milliseconds); rest.complete(Unit) }
@@ -328,7 +328,7 @@ class NettyServerTest {
             resourceScope {
                 val server = nettyServer(waiting, host = "127.0.0.1", grace = 200.milliseconds)
                 val http = context(clients) { nettyClient("http://127.0.0.1:${server.port}") }
-                outer.launch { runCatching { http(Request(GET, listOf("x"))) } }
+                outer.launch { runCatching { http(Request(GET, ["x"])) } }
                 arrived.await()
             }
             // The scope of the server has ended: the exchange was cancelled after its grace, and waited for.
@@ -353,7 +353,7 @@ class NettyServerTest {
                 }
             }
             val http = nettyClient("http://127.0.0.1:${port.await()}")
-            val answer = async { http(Request(GET, listOf("slow"))).body.decodeToString() }
+            val answer = async { http(Request(GET, ["slow"])).body.decodeToString() }
             arrived.await()
             starter.cancel()
             // S5: the handler is not a child of the starter. It is let finish, within the grace of the stop.
@@ -370,8 +370,8 @@ class NettyServerTest {
             val server = nettyServer({ ports += connection()?.port; Response(Status.Ok) }, host = "127.0.0.1")
             val http = nettyClient("http://127.0.0.1:${server.port}")
             // Half a megabyte is under the 1 MiB that is dropped: the connection goes on.
-            assertEquals(Status.Ok, http(Request(POST, listOf("a"), body = Content(ByteString(ByteArray(512 * 1024))))).status)
-            assertEquals(Status.Ok, http(Request(GET, listOf("b"))).status)
+            assertEquals(Status.Ok, http(Request(POST, ["a"], body = Content(ByteString(ByteArray(512 * 1024))))).status)
+            assertEquals(Status.Ok, http(Request(GET, ["b"])).status)
         }
         assertEquals(2, ports.size, "$ports")
         assertEquals(ports[0], ports[1], "$ports")
@@ -411,10 +411,10 @@ class NettyServerTest {
             resourceScope {
                 val port = server.address.port
                 val http = nettyClient("http://127.0.0.1:$port")
-                assertEquals("GET /users/a%20b?q=1%2B1  host=127.0.0.1:$port", http(Request(GET, listOf("users", "a b"), ["q" to "1+1"])).body.decodeToString())
-                assertEquals("POST /chunks hello host=127.0.0.1:$port", http(Request(POST, listOf("chunks"), body = Content("hello"))).body.decodeToString())
+                assertEquals("GET /users/a%20b?q=1%2B1  host=127.0.0.1:$port", http(Request(GET, ["users", "a b"], ["q" to "1+1"])).body.decodeToString())
+                assertEquals("POST /chunks hello host=127.0.0.1:$port", http(Request(POST, ["chunks"], body = Content("hello"))).body.decodeToString())
                 val streamed = Content(flow { repeat(3) { emit("part $it,".encodeToByteString()) } })
-                val response = http(Request(POST, listOf("chunks"), body = streamed))
+                val response = http(Request(POST, ["chunks"], body = streamed))
                 assertEquals("POST /chunks part 0,part 1,part 2, host=127.0.0.1:$port", response.body.chunks().let { Content(it).toByteString() }.let { Content(it).toString() })
             }
         } finally {

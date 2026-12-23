@@ -30,7 +30,7 @@ class LibraryTest {
     fun `a request is laid out as declared`() {
         assertEquals(
             // A body says its media type, and a client says which ones it reads in the responses.
-            Request(PUT, listOf("users", "7", "name"), headers = ["If-Match" to "v1", asJson, acceptsJson], body = Content("\"Ada\"")),
+            Request(PUT, ["users", "7", "name"], headers = ["If-Match" to "v1", asJson, acceptsJson], body = Content("\"Ada\"")),
             rename.encode(Triple(7, "v1", "Ada")),
         )
     }
@@ -40,9 +40,9 @@ class LibraryTest {
         val get = Endpoint(GET, "users" / Path.int("id"), ok(json<String>()))
         val active = Endpoint(GET, "users/active", ok(json<String>()))
         val server = routes(get.server { "user $it" }, active.server { "the active ones" })
-        assertEquals(Content("\"user 3\""), server(Request(GET, listOf("users", "3"))).body)
-        assertEquals(Content("\"the active ones\""), server(Request(GET, listOf("users", "active"))).body)
-        assertEquals(Status.NotFound, server(Request(GET, listOf("users", "3", "x"))).status)
+        assertEquals(Content("\"user 3\""), server(Request(GET, ["users", "3"])).body)
+        assertEquals(Content("\"the active ones\""), server(Request(GET, ["users", "active"])).body)
+        assertEquals(Status.NotFound, server(Request(GET, ["users", "3", "x"])).status)
     }
 }
 

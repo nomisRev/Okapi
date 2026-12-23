@@ -74,7 +74,7 @@ internal val spellings: Gen<Pair<Origin, String>> = Gen({ random ->
         else -> pieces.next(random).let { canonical(it) to "[" + spelled(it, random) + "]" }
     }
     val portText = when {
-        port == scheme.defaultPort.number && random.nextBoolean() -> listOf("", ":").random(random)
+        port == scheme.defaultPort.number && random.nextBoolean() -> ["", ":"].random(random)
         else -> ":" + port.toString().padStart(random.nextInt(1, 8), '0')
     }
     Origin(scheme, host, Port(port)) to (if (random.nextBoolean()) scheme.text.uppercase() else scheme.text) + "://" + written + portText
@@ -83,7 +83,7 @@ internal val spellings: Gen<Pair<Origin, String>> = Gen({ random ->
 private val origins: Gen<Origin> = spellings.map { it.first }
 
 /** Any text, often with what matters in a URL or a header, and now and then a lone surrogate. */
-internal val anything: Gen<String> = Gen.string(Gen.oneOf(piece, piece, unit, Gen.element(listOf("://", "http", "https", "[", "]:", ":80", "\"", ";", "q="))), max = 24)
+internal val anything: Gen<String> = Gen.string(Gen.oneOf(piece, piece, unit, Gen.element(["://", "http", "https", "[", "]:", ":80", "\"", ";", "q="])), max = 24)
 
 /** A member of a list header: a token, then perhaps a quoted string that holds commas, quotes and backslashes. */
 private val member: Gen<String> = Gen({ random ->
@@ -92,7 +92,7 @@ private val member: Gen<String> = Gen({ random ->
         append(Gen.element(UNRESERVED).next(random)).append(token.next(random))
         if (random.nextBoolean()) {
             append('"')
-            repeat(random.nextInt(6)) { append(Gen.element(listOf(",", " ", "a", "\\\"", "\\\\", ";", "é")).next(random)) }
+            repeat(random.nextInt(6)) { append(Gen.element([",", " ", "a", "\\\"", "\\\\", ";", "é"]).next(random)) }
             append('"')
         }
     }
@@ -130,7 +130,7 @@ internal fun readsBack(path: List<String>, query: List<Pair<String, String>>) {
 internal fun escapesBack(text: String) {
     val written = StringBuilder().escaped(text).toString()
     assertTrue(onlyUnreservedAndEscapes(written), written)
-    assertEquals(if (text.isEmpty()) emptyList() else listOf(text), requestOrNull(GET, "/$written")?.path, written)
+    assertEquals(if (text.isEmpty()) [] else [text], requestOrNull(GET, "/$written")?.path, written)
 }
 
 /** `*( unreserved / "%" HEXDIG HEXDIG )` with capitals. Not a regex: Java's recurses for each character, and overflows the stack on a long text. */
@@ -147,19 +147,19 @@ private fun onlyUnreservedAndEscapes(text: String): Boolean {
     return true
 }
 
-private val offered = listOf(MediaType.parseOrNull("application/json")!!, MediaType.parseOrNull("text/plain")!!)
+private val offered = [MediaType.parseOrNull("application/json")!!, MediaType.parseOrNull("text/plain")!!]
 
 /** Law 4: no reader throws for any text. A credential that cannot be read is a 400, raised as [Rejected], and nothing else. */
 internal fun neverThrows(text: String, more: List<String>) {
-    for (method in listOf(GET, Method.OPTIONS)) requestOrNull(method, text)
+    for (method in [GET, Method.OPTIONS]) requestOrNull(method, text)
     requestOrNull(GET, "/$text")
     originOrNull(text)
     for (scheme in Scheme.entries) originOrNull(scheme, text)?.authority
     MediaType.parseOrNull(text)
     members(text)
-    preferred(listOf(text) + more, offered)
+    preferred([text] + more, offered)
     val message = Incoming(emptyMap(), [], ["Authorization" to text], Content.Empty)
-    for (security in listOf(Security.bearer(), Security.basic())) try {
+    for (security in [Security.bearer(), Security.basic()]) try {
         security.read(message)
     } catch (_: Rejected) {
     }
@@ -219,8 +219,8 @@ class LawsTest {
     @Test
     fun `a lone surrogate is written as U+FFFD on every platform`() = forAll(Gen.pair(Gen.string(piece), Gen.string(piece))) { [before, after] ->
         // WHATWG URL reads a scalar value string, in which a lone surrogate is U+FFFD.
-        for (lone in listOf("\uD800", "\uDBFF", "\uDC00", "\uDFFF")) {
-            assertEquals(Request(GET, listOf("$before\uFFFD$after")).target(), Request(GET, listOf("$before$lone$after")).target())
+        for (lone in ["\uD800", "\uDBFF", "\uDC00", "\uDFFF"]) {
+            assertEquals(Request(GET, ["$before\uFFFD$after"]).target(), Request(GET, ["$before$lone$after"]).target())
         }
     }
 }

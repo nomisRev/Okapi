@@ -25,18 +25,18 @@ class CrossOriginTest {
 
     @Test
     fun `a safe method goes to the routes whatever it says`() = runTest {
-        for (method in listOf(GET, HEAD, OPTIONS, Method.TRACE, Method.QUERY)) {
+        for (method in [GET, HEAD, OPTIONS, Method.TRACE, Method.QUERY]) {
             assertEquals(Status.Ok, protected.status(request(method, HeaderName.SecFetchSite to "cross-site", HeaderName.Origin to "https://evil.example.com")), method.name)
         }
     }
 
     @Test
     fun `Sec-Fetch-Site decides when it is there`() = runTest {
-        for (site in listOf("same-origin", "none")) {
+        for (site in ["same-origin", "none"]) {
             // Origin: null is what a page of the same origin sends under Referrer-Policy: no-referrer.
             assertEquals(Status.Ok, protected.status(request(POST, HeaderName.SecFetchSite to site, HeaderName.Origin to "null")), site)
         }
-        for (site in listOf("same-site", "cross-site", "anything")) {
+        for (site in ["same-site", "cross-site", "anything"]) {
             // Origin is not looked at: Sec-Fetch-Site says more.
             val response = protected(request(PUT, HeaderName.SecFetchSite to site, HeaderName.Origin to own.toString()))
             assertEquals(Status.Forbidden, response.status, site)
@@ -51,7 +51,7 @@ class CrossOriginTest {
         assertEquals(Status.Ok, protected.status(request(POST, HeaderName.Origin to "https://api.example.com")))
         // Behind a proxy that ends TLS the server sees http: the scheme is not compared, as in Go.
         assertEquals(Status.Ok, protected.status(request(POST, HeaderName.Origin to "https://api.example.com", origin = Origin("http://api.example.com"))))
-        for (origin in listOf("https://evil.example.com", "https://api.example.com:8443", "null", "capacitor://localhost")) {
+        for (origin in ["https://evil.example.com", "https://api.example.com:8443", "null", "capacitor://localhost"]) {
             assertEquals(Status.Forbidden, protected.status(request(DELETE, HeaderName.Origin to origin)), origin)
         }
         assertEquals(Status.Forbidden, protected.status(request(POST, HeaderName.Origin to "https://api.example.com", origin = null)))

@@ -26,9 +26,9 @@ class FormBody<A> internal constructor(
     private val encode: (Outgoing, Outgoing, List<Doc>) -> Unit,
     limit: Long? = null,
 ) : Part<A, InRequest> {
-    private val mediaTypes = listOf(type)
+    private val mediaTypes = [type]
     private val fieldDocs = fields.docs
-    override val docs = listOf(Doc(In.Body, "body", type.text, true, mediaTypes, limit, fields = fieldDocs))
+    override val docs = [Doc(In.Body, "body", type.text, true, mediaTypes, limit, fields = fieldDocs)]
 
     /** The most bytes the server reads of the complete encoded form. The default is [Body.DEFAULT_LIMIT]. */
     fun limit(bytes: Long): FormBody<A> {
@@ -43,7 +43,7 @@ class FormBody<A> internal constructor(
         val bytes = when (val body = message.body) {
             is Content.Bytes -> body.bytes
             // An empty form may have only defaulted or nullable fields. Some engines give no bytes for it.
-            Content.Empty -> if (said != null) ByteString() else throw Rejected(listOf(Problem(In.Body, "body", true, "missing")))
+            Content.Empty -> if (said != null) ByteString() else throw Rejected([Problem(In.Body, "body", true, "missing")])
             is Content.Stream -> error("A form needs all of its bytes: Content.toByteString() reads a stream to its end.")
         }
         return fields.read(decode(bytes, said, fieldDocs))
@@ -59,7 +59,7 @@ class FormBody<A> internal constructor(
 private fun readForm(bytes: ByteString, said: MediaType?): Incoming {
     val charset = said?.parameter("charset")
     if (charset != null && !utf8(charset)) {
-        throw Rejected(listOf(Problem(In.Body, "body", false, "expected UTF-8", Status.UnsupportedMediaType)))
+        throw Rejected([Problem(In.Body, "body", false, "expected UTF-8", Status.UnsupportedMediaType)])
     }
     return Incoming(emptyMap(), decodeForm(bytes.toByteArray()), Headers.Empty, Content.Empty)
 }

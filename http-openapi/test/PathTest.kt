@@ -66,7 +66,7 @@ class PathTest {
         val paths = openApi(info, [first, second, literal, both]).getValue("paths").jsonObject
         val prefix = "/caf%C3%A9"
         assertEquals(
-            setOf("$prefix/%7Bid%7D/%7Bid%7D", "$prefix/{id}/%7Bid%7D", "$prefix/%7Bid%7D/{id}", "$prefix/{id}/{ID}"),
+            ["$prefix/%7Bid%7D/%7Bid%7D", "$prefix/{id}/%7Bid%7D", "$prefix/%7Bid%7D/{id}", "$prefix/{id}/{ID}"],
             paths.keys,
         )
         assertCaptures(paths.getValue("$prefix/{id}/{ID}").jsonObject.getValue("get").jsonObject, "id", "ID")
@@ -112,7 +112,7 @@ class PathTest {
         val read = Endpoint(GET, "users" / Path.int("id"), noContent())
         val purge = Endpoint(Method("PURGE"), "users" / Path.string("id"), noContent())
         val paths = openApi(info, [purge, read]).getValue("paths").jsonObject
-        assertEquals(setOf("/users/{id}"), paths.keys)
+        assertEquals(["/users/{id}"], paths.keys)
         val item = paths.getValue("/users/{id}").jsonObject
         assertCaptures(item.getValue("get").jsonObject, "id")
         assertCaptures(item.getValue("additionalOperations").jsonObject.getValue("PURGE").jsonObject, "id")
@@ -123,7 +123,7 @@ class PathTest {
         val read = Endpoint(GET, "repos" / Path.string("owner") / Path.int("id"), noContent())
         val remove = Endpoint(DELETE, "repos" / Path.string("owner") / Path.string("name"), noContent())
         val other = Endpoint(GET, "repos/latest", noContent())
-        for (operations in listOf(listOf(read, other, remove), listOf(remove, other, read))) {
+        for (operations in [[read, other, remove], [remove, other, read]]) {
             val failure = assertFailsWith<IllegalArgumentException> { openApi(info, operations) }
             assertContains(failure.message.orEmpty(), "/repos/{owner}/{id}")
             assertContains(failure.message.orEmpty(), "/repos/{owner}/{name}")
@@ -143,7 +143,7 @@ class PathTest {
 
     @Test
     fun `empty names and embedded braces are invalid even in later captures`() {
-        for (name in listOf("", "a{b", "a}b", "a}/{b")) {
+        for (name in ["", "a{b", "a}b", "a}/{b"]) {
             // `Capture` refuses the name already (OpenAPI 3.2, 4.8.2), before an endpoint or a document holds it.
             val failure = assertFailsWith<IllegalArgumentException> { Endpoint(GET, "users" / Path.int("id") / Path.string(name), noContent()) }
             assertContains(failure.message.orEmpty(), "`$name`")

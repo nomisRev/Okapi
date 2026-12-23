@@ -116,7 +116,7 @@ private fun Document.operation(operation: Operation): JsonObject = buildJsonObje
     val extra = when (operation) {
         is Given<*, *, *, *> -> operation.part.docs
         is Secured<*, *, *, *> -> operation.security.parameters
-        is Endpoint<*, *, *> -> emptyList()
+        is Endpoint<*, *, *> -> []
     }
     if (secured != null) put("security", security.requirements(secured))
     val inputs = endpoint.input.docs + extra

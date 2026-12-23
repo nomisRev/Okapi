@@ -52,7 +52,7 @@ def kt(text):
 
 
 def kt_list(items):
-    return "null" if items is None else "listOf(" + ", ".join(items) + ")"
+    return "null" if items is None else "[" + ", ".join(items) + "]"
 
 
 BAD_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")

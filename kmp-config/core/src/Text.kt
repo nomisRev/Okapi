@@ -1,6 +1,5 @@
 package io.github.nomisrev.config
 
-import arrow.core.nonEmptyListOf
 import arrow.core.raise.Raise
 import arrow.core.raise.context.raise
 
@@ -12,11 +11,11 @@ fun arguments(args: Array<String>): Source {
     while (index < args.size) {
         val token = args[index++]
         val key = token.removePrefix("--").substringBefore('=')
-        if (!token.startsWith("--") || key.isBlank()) raise(nonEmptyListOf(Problem.Malformed("arguments")))
+        if (!token.startsWith("--") || key.isBlank()) raise([Problem.Malformed("arguments")])
         values[key] = when {
             '=' in token -> token.substringAfter('=')
             index < args.size && !args[index].startsWith("--") -> args[index++]
-            else -> raise(nonEmptyListOf(Problem.Malformed("arguments")))
+            else -> raise([Problem.Malformed("arguments")])
         }
     }
     return source("arguments", values)
@@ -30,11 +29,11 @@ fun dotenv(text: String, name: String = ".env"): Source {
         val line = raw.trim()
         if (line.isEmpty() || line.startsWith('#')) return@forEachIndexed
         val key = line.substringBefore('=').trim()
-        if ('=' !in line || key.isEmpty()) raise(nonEmptyListOf(Problem.Malformed(name, index + 1)))
+        if ('=' !in line || key.isEmpty()) raise([Problem.Malformed(name, index + 1)])
         val value = line.substringAfter('=').trim()
         val quote = value.firstOrNull()
         values[key] = if (quote == '"' || quote == '\'') {
-            if (value.length < 2 || value.last() != quote) raise(nonEmptyListOf(Problem.Malformed(name, index + 1)))
+            if (value.length < 2 || value.last() != quote) raise([Problem.Malformed(name, index + 1)])
             value.substring(1, value.lastIndex)
         } else value
     }

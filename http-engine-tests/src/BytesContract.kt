@@ -42,7 +42,7 @@ abstract class BytesContract {
         val wrong = answers.filter { [name, answer] -> answer != (differences[name] ?: expected.getValue(name)) }
         assertEquals("", wrong.joinToString("\n") { [name, answer] -> "$name: $answer, not ${differences[name] ?: expected.getValue(name)}" })
         // A difference that no engine shows any more is taken out.
-        assertEquals(emptySet(), differences.keys - cases.keys)
+        assertEquals([], differences.keys - cases.keys)
     }
 
     companion object {

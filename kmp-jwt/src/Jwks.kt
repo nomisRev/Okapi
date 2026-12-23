@@ -68,7 +68,7 @@ class Jwks internal constructor(
     private val mutex = Mutex()
 
     @Volatile
-    private var state = State(emptyList(), null, null, attempts, null)
+    private var state = State([], null, null, attempts, null)
 
     /** The reads that the bucket has at [now]: one comes back every [retry], and it holds no more than [attempts]. */
     private fun State.reads(now: Instant): Int {

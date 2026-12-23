@@ -21,9 +21,9 @@ class PartTest {
 
     private enum class Sort { Name, Age }
 
-    private fun Outgoing.wire(): List<Any?> = listOf(captures, query.build(), headers.build(), body)
+    private fun Outgoing.wire(): List<Any?> = [captures, query.build(), headers.build(), body]
 
-    private fun Part<*, *>.documented(): List<List<Any>> = docs.map { listOf(it.location, it.name, it.type, it.required) }
+    private fun Part<*, *>.documented(): List<List<Any>> = docs.map { [it.location, it.name, it.type, it.required] }
 
     private fun <A> Part<A, *>.readsBack(value: A): Boolean = read(sent(value).arrives()) == value
 
@@ -38,13 +38,13 @@ class PartTest {
 
     @Test
     fun `a part reads back what it writes`() {
-        for (value in listOf(0, 7, -3)) assertEquals(true, Query.int("page").readsBack(value))
-        for (value in listOf("", "a b")) assertEquals(true, Header.string("X-Name").readsBack(value))
-        for (value in listOf(emptyList(), listOf(1, 2))) assertEquals(true, json<List<Int>>().readsBack(value))
-        for (value in listOf(1, 42)) assertEquals(true, Path.int("id").part().readsBack(value))
-        for (value in listOf(null, 5)) assertEquals(true, Query.int("page").optional().readsBack(value))
-        for (value in listOf(1, 9)) assertEquals(true, Query.int("page").default(1).readsBack(value))
-        for (value in listOf(null, "x")) assertEquals(true, json<String>().optional().readsBack(value))
+        for (value in [0, 7, -3]) assertEquals(true, Query.int("page").readsBack(value))
+        for (value in ["", "a b"]) assertEquals(true, Header.string("X-Name").readsBack(value))
+        for (value in [[], [1, 2]]) assertEquals(true, json<List<Int>>().readsBack(value))
+        for (value in [1, 42]) assertEquals(true, Path.int("id").part().readsBack(value))
+        for (value in [null, 5]) assertEquals(true, Query.int("page").optional().readsBack(value))
+        for (value in [1, 9]) assertEquals(true, Query.int("page").default(1).readsBack(value))
+        for (value in [null, "x"]) assertEquals(true, json<String>().optional().readsBack(value))
     }
 
     @Test
@@ -112,7 +112,7 @@ class PartTest {
     fun `an instant is read as ISO 8601 with an offset and a fraction of a second`() {
         // Many texts are one instant (RFC 3339, 5.6): a rule in front of the server that keys on the text can tell them apart.
         val instant = Instant.parse("2026-12-19T10:15:30Z")
-        for (text in listOf("2026-12-19T10:15:30Z", "2026-12-19T11:15:30+01:00", "2026-12-19T10:15:30.000Z", "2026-12-19t10:15:30z")) {
+        for (text in ["2026-12-19T10:15:30Z", "2026-12-19T11:15:30+01:00", "2026-12-19T10:15:30.000Z", "2026-12-19t10:15:30z"]) {
             assertEquals(instant, Scalar.instant.parse(text), text)
         }
         assertEquals("2026-12-19T10:15:30Z", Scalar.instant.render(instant))
@@ -121,33 +121,33 @@ class PartTest {
     @Test
     fun `a parameter that comes more than once is a list`() {
         val tags = Query.string("tag").list()
-        assertEquals(["tag" to "a", "tag" to "b"], tags.sent(listOf("a", "b")).query.build())
-        assertEquals(true, tags.readsBack(listOf("a", "b")))
-        assertEquals(listOf(listOf<Any>(In.Query, "tag", "list of string", false)), tags.documented())
+        assertEquals(["tag" to "a", "tag" to "b"], tags.sent(["a", "b"]).query.build())
+        assertEquals(true, tags.readsBack(["a", "b"]))
+        assertEquals([[In.Query, "tag", "list of string", false]], tags.documented())
 
         // No value is the empty list, and the empty list sends none.
-        assertEquals(emptyList(), tags.read(Outgoing().arrives()))
-        assertEquals(Outgoing().wire(), tags.sent(emptyList()).wire())
+        assertEquals([], tags.read(Outgoing().arrives()))
+        assertEquals(Outgoing().wire(), tags.sent([]).wire())
 
         // A set is a list without its order and without a value twice.
         val ids = Query.int("id")
-        assertEquals(setOf(1, 2), ids.set().read(ids.list().sent(listOf(1, 2, 1)).arrives()))
+        assertEquals([1, 2], ids.set().read(ids.list().sent([1, 2, 1]).arrives()))
 
         // Every value that does not parse is a problem.
-        val wrong = tags.sent(listOf("1", "x", "y")).arrives().let { Incoming(it.captures, QueryParameters.Builder().apply { it.query.forEach { _, value -> add("id", value) } }.build(), it.headers, it.body) }
+        val wrong = tags.sent(["1", "x", "y"]).arrives().let { Incoming(it.captures, QueryParameters.Builder().apply { it.query.forEach { _, value -> add("id", value) } }.build(), it.headers, it.body) }
         assertEquals("""query 'id': "x" is not an integer; query 'id': "y" is not an integer""", assertFailsWith<Rejected> { ids.list().read(wrong) }.message)
 
         // A parameter that is not a list has one value.
-        val twice = assertFailsWith<Rejected> { ids.read(ids.list().sent(listOf(1, 2)).arrives()) }
+        val twice = assertFailsWith<Rejected> { ids.read(ids.list().sent([1, 2]).arrives()) }
         assertEquals("query 'id': has 2 values, and one is expected", twice.message)
-        assertEquals("query 'id': has 2 values, and one is expected", assertFailsWith<Rejected> { ids.optional().read(ids.list().sent(listOf(1, 2)).arrives()) }.message)
+        assertEquals("query 'id': has 2 values, and one is expected", assertFailsWith<Rejected> { ids.optional().read(ids.list().sent([1, 2]).arrives()) }.message)
     }
 
     @Test
     fun `the name of a header is the same name in any case`() {
         val message = Incoming(emptyMap(), [], ["if-match" to "v1", "ACCEPT" to "a", "accept" to "b"], Content.Empty)
         assertEquals("v1", Header.string("If-Match").read(message))
-        assertEquals(listOf("a", "b"), Header.string("Accept").list().read(message))
+        assertEquals(["a", "b"], Header.string("Accept").list().read(message))
         // A query parameter is another one in another case.
         assertEquals(null, Query.string("Page").optional().read(Incoming(emptyMap(), ["page" to "1"], [], Content.Empty)))
     }
@@ -157,14 +157,14 @@ class PartTest {
         fun arrives(vararg lines: String) = Incoming(emptyMap(), [], Headers.of(*lines.map { "Accept" to it }.toTypedArray()), Content.Empty)
         val accept = Header.string("Accept").list()
         // Two lines, and the one line that `fetch` and a proxy make of them.
-        assertEquals(listOf("a", "b"), accept.read(arrives("a", "b")))
-        assertEquals(listOf("a", "b"), accept.read(arrives("a, b")))
-        assertEquals(listOf("a", "b", "c", "d"), accept.read(arrives("a,b", " c ", ",d,,")))
+        assertEquals(["a", "b"], accept.read(arrives("a", "b")))
+        assertEquals(["a", "b"], accept.read(arrives("a, b")))
+        assertEquals(["a", "b", "c", "d"], accept.read(arrives("a,b", " c ", ",d,,")))
         // A comma inside quotes is a character of its value, and the quotes are too.
-        assertEquals(listOf("\"a,b\"", "W/\"c\\\",d\"", "e"), accept.read(arrives("\"a,b\", W/\"c\\\",d\",e")))
+        assertEquals(["\"a,b\"", "W/\"c\\\",d\"", "e"], accept.read(arrives("\"a,b\", W/\"c\\\",d\",e")))
         // A header that is one value is the whole line, and a query is never cut.
         assertEquals("a, b", Header.string("Accept").read(arrives("a, b")))
-        assertEquals(listOf("a,b"), Query.string("tag").list().read(Incoming(emptyMap(), ["tag" to "a,b"], [], Content.Empty)))
+        assertEquals(["a,b"], Query.string("tag").list().read(Incoming(emptyMap(), ["tag" to "a,b"], [], Content.Empty)))
     }
 
     @Test
@@ -185,7 +185,7 @@ class PartTest {
         // Two in a row are one, of the two functions after each other.
         val text: (Int) -> String = Int::toString
         val number: (String) -> Int = String::toInt
-        for (part in listOf<Part<Int, *>>(Query.int("n"), json<Int>(), Path.int("n").part(), Query.int("n").default(0))) {
+        for (part in [Query.int("n"), json<Int>(), Path.int("n").part(), Query.int("n").default(0)]) {
             assertAlike(
                 part.transform(text, number).transform(::Name, Name::value),
                 part.transform({ Name(text(it)) }, { number(it.value) }),
@@ -223,8 +223,8 @@ class PartTest {
     @Test
     fun `a segment that transform refuses is another path`() {
         val even = Path.int("n").transform({ require(it % 2 == 0); it }, { it })
-        assertEquals(mapOf("n" to "4"), ("numbers" / even).match(listOf("numbers", "4")))
-        assertEquals(null, ("numbers" / even).match(listOf("numbers", "3")))
+        assertEquals(mapOf("n" to "4"), ("numbers" / even).match(["numbers", "4"]))
+        assertEquals(null, ("numbers" / even).match(["numbers", "3"]))
     }
 
     @Test
@@ -253,14 +253,14 @@ class PartTest {
     fun `a record reads all of its parts`() {
         val both = Parts.Pair(Query.int("a"), Query.int("b"))
         val wrong = Parts.Pair(Query.string("a"), Query.string("b")).sent("x" to "y").arrives()
-        assertEquals(listOf("a", "b"), assertFailsWith<Rejected> { both.read(wrong) }.problems.map { it.name })
-        assertEquals(listOf("a", "b"), assertFailsWith<Rejected> { both.read(Outgoing().arrives()) }.problems.map { it.name })
+        assertEquals(["a", "b"], assertFailsWith<Rejected> { both.read(wrong) }.problems.map { it.name })
+        assertEquals(["a", "b"], assertFailsWith<Rejected> { both.read(Outgoing().arrives()) }.problems.map { it.name })
     }
 
     @Test
     fun `more than three parts are a tuple that is read and written by position`() {
         val four = Parts.Tuple4(Query.int("a"), Header.string("b"), Query.boolean("c"), json<String>())
-        assertEquals(listOf("a", "b", "c", "body"), four.docs.map { it.label.substringAfter(' ') })
+        assertEquals(["a", "b", "c", "body"], four.docs.map { it.label.substringAfter(' ') })
         assertEquals(true, four.readsBack(Tuple4(1, "x", true, "y")))
         // The same wire as the pairs that it could be nested from.
         val nested = Parts.Pair(Parts.Pair(Query.int("a"), Header.string("b")), Parts.Pair(Query.boolean("c"), json<String>()))
