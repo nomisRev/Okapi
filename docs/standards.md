@@ -75,6 +75,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 |---|---|---|
 | A request that is not safe goes through when `Sec-Fetch-Site` is `same-origin` or `none`, and is refused with 403 for any other value (a departure, below) | Fetch Metadata, 2.3; RFC 9110, 9.2.1; RFC 10008, 2 | `crossOriginProtection` in `http/src/CrossOrigin.kt` |
 | Without `Sec-Fetch-Site`, one with no `Origin` or an `Origin` of the request's host and port goes through, and any other is refused with 403: Go's rule, as browsers since 2023 send `Sec-Fetch-Site` | Fetch, 3.2 (when `Origin` is sent) | `crossOriginProtection` in `http/src/CrossOrigin.kt` |
+| An endpoint whose credential is a cookie applies these rules itself, with the origins that its security trusts: nothing is added for it | Fetch Metadata, 2.3 and 5; RFC 9110, 9.2.1 | `ApiKey.refusal` in `http/src/Security.kt` |
 
 ## Paths and queries (RFC 3986)
 

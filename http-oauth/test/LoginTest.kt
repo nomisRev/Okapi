@@ -62,8 +62,9 @@ class LoginTest {
         val cookies = LinkedHashMap<String, String>()
         val set = mutableListOf<String>()
 
-        suspend fun ask(target: String, method: Method = GET): Response {
-            val headers: http.Headers = if (cookies.isEmpty()) http.Headers.Empty else ["Cookie" to cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }]
+        suspend fun ask(target: String, method: Method = GET, site: String? = null): Response {
+            var headers: http.Headers = if (cookies.isEmpty()) http.Headers.Empty else ["Cookie" to cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }]
+            if (site != null) headers += "Sec-Fetch-Site" to site
             val response = app.handler(requestOrNull(method, target, headers)!!)
             for (cookie in response.headers.all("Set-Cookie")) {
                 set += cookie
@@ -117,7 +118,10 @@ class LoginTest {
         val copy = Browser().also { it.cookies += browser.cookies }
         assertEquals(Status.Ok, copy.ask("/me").status)
         assertEquals(Status.MethodNotAllowed, browser.ask("/logout").status)
-        val out = browser.ask("/logout", POST)
+        // The page of another origin of the same site has the cookie (`SameSite=Lax`), and logs nobody out.
+        assertEquals(Status.Forbidden, browser.ask("/logout", POST, site = "same-site").status)
+        assertEquals(Status.Ok, browser.ask("/me").status)
+        val out = browser.ask("/logout", POST, site = "same-origin")
         assertEquals(Status.SeeOther, out.status)
         assertEquals("/", out.headers["Location"])
         assertEquals(emptySet(), browser.cookies.keys)

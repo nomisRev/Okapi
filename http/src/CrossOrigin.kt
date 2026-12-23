@@ -39,13 +39,17 @@ import kotlinx.io.bytestring.encodeToByteString
  *
  * An empty `Sec-Fetch-Site` or `Origin` is as none, as Go reads them. The answer to a refused request is a 403 that says why,
  * with `X-Content-Type-Options: nosniff`, as Go's `http.Error`. It reaches no route.
+ *
+ * An endpoint that is secured with a cookie applies the same rules by itself, without this: see [Security.apiKey]. This is for
+ * what else a browser sends by itself (`Basic`, a client certificate, an address that only the user's network reaches), and for
+ * the routes that read a cookie as a part.
  */
 fun crossOriginProtection(trusted: Set<Origin> = [], exempt: Set<Operation> = []): Middleware = { next ->
     { request -> if (crossSite(request) && !excused(request, trusted, exempt)) refused(request) else next(request) }
 }
 
 /** Whether [request] is not safe, and a browser said that it comes from a page of another origin. */
-private fun crossSite(request: Request): Boolean {
+internal fun crossSite(request: Request): Boolean {
     if (request.method.safe) return false
     when (request.headers[SecFetchSite]?.takeIf { it.isNotEmpty() }) {
         null -> {}
@@ -58,9 +62,12 @@ private fun crossSite(request: Request): Boolean {
 }
 
 private fun excused(request: Request, trusted: Set<Origin>, exempt: Set<Operation>): Boolean =
-    exempt.any { it.answers(request) } || request.headers[HeaderName.Origin]?.let(::originOrNull)?.let { it in trusted } == true
+    exempt.any { it.answers(request) } || trusted(request, trusted)
 
-private fun refused(request: Request): Response {
+internal fun trusted(request: Request, trusted: Set<Origin>): Boolean =
+    request.headers[HeaderName.Origin]?.let(::originOrNull)?.let { it in trusted } == true
+
+internal fun refused(request: Request): Response {
     val why = if (!request.headers[SecFetchSite].isNullOrEmpty()) {
         "A cross-origin request, as Sec-Fetch-Site says."
     } else {

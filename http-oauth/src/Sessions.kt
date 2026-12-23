@@ -11,6 +11,8 @@ import http.Parameter
 import http.SameSite
 import http.SetCookie
 import http.Method.POST
+import http.Origin
+import http.secured
 import http.Route
 import http.Security
 import http.optional
@@ -207,6 +209,7 @@ private val storeBase64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT
 class Sessions<S> private constructor(
     private val kept: Kept<S>,
     private val make: Maker,
+    trusted: Set<Origin>,
 ) {
     /** How another value is kept the same way as the sessions: the login of [OAuthLogin]. */
     internal interface Maker {
@@ -220,12 +223,15 @@ class Sessions<S> private constructor(
         idle: Duration? = 30.minutes,
         secure: Boolean = true,
         clock: Clock = Clock.System,
+        /** The origins whose pages may make a browser send a request with the session that is not safe: a front end on another origin. */
+        trusted: Set<Origin> = [],
     ) : this(
         KeptInStore(name, store, { session, ends, seen -> Stored(session, null, ends, seen) }, { it.session }, lifetime, idle, secure, clock),
         object : Maker {
             override fun login(name: String, lifetime: Duration): Kept<PendingLogin> =
                 KeptInStore(name, store, { login, ends, seen -> Stored(null, login, ends, seen) }, { it.login }, lifetime, null, secure, clock)
         },
+        trusted,
     )
 
     constructor(
@@ -235,12 +241,14 @@ class Sessions<S> private constructor(
         lifetime: Duration = 24.hours,
         secure: Boolean = true,
         clock: Clock = Clock.System,
+        trusted: Set<Origin> = [],
     ) : this(
         KeptInCookie(SealedCookie(name, keys, serializer, lifetime, secure, SameSite.Lax, clock)),
         object : Maker {
             override fun login(name: String, lifetime: Duration): Kept<PendingLogin> =
                 KeptInCookie(SealedCookie(name, keys, PendingLogin.serializer(), lifetime, secure, SameSite.Lax, clock))
         },
+        trusted,
     )
 
     internal fun login(name: String, lifetime: Duration): Kept<PendingLogin> = make.login(name, lifetime)
@@ -248,8 +256,15 @@ class Sessions<S> private constructor(
     /** The cookie of a session, as a part: `sessions.cookie.optional()` in an endpoint that a visitor may ask as well, with [read]. */
     val cookie: Parameter<String, InRequest> = Cookie.string(kept.name)
 
-    /** What an endpoint is secured with: the cookie of the session. */
-    val security: Security<String, Security.Required> = Security.apiKey(cookie)
+    /**
+     * What an endpoint is secured with: the cookie of the session. A request with it that is not safe, and that a page of another
+     * origin made the browser send, is refused with 403 before the session is read ([Security.apiKey]): no endpoint with a session
+     * is open to cross-site request forgery, and nothing is added for that.
+     */
+    val security: Security<String, Security.Required> = Security.apiKey(cookie, trusted)
+
+    /** The cookie as it is, for the routes of this library that a visitor may ask as well: they are held to the same rule. */
+    internal val visitor: Authentication<String?, String?, Nothing> = Authentication(security.optional()) { cookie -> cookie }
 
     /** The session of a request is its principal. A request without one is answered with [unauthenticated]. */
     fun <E> authentication(unauthenticated: E): Authentication<String, S, E> =
@@ -267,12 +282,19 @@ class Sessions<S> private constructor(
     /**
      * `POST /logout`: the session is over, and the browser is sent to [to]. A `POST`, so that no link of another site logs a user out,
      * and only of a request that has the session: the form of another site comes without it (`SameSite=Lax`), and ends nothing.
+     * The form of another origin of the same site is refused, as for every endpoint with the session.
      */
     fun logout(path: String = "logout", to: String = "/"): Route =
-        Endpoint(POST, path, redirect) { cookie.optional() }.server { cookie ->
+        Endpoint(POST, path, redirect).secured(security.optional()).server(visitor) { cookie ->
             Redirect(to, if (kept.read(cookie) != null) listOf(end(cookie)) else emptyList())
         }
 }
 
-inline fun <reified S> Sessions(keys: CookieKeys, name: String = "session", lifetime: Duration = 24.hours, secure: Boolean = true, clock: Clock = Clock.System): Sessions<S> =
-    Sessions(keys, serializer<S>(), name, lifetime, secure, clock)
+inline fun <reified S> Sessions(
+    keys: CookieKeys,
+    name: String = "session",
+    lifetime: Duration = 24.hours,
+    secure: Boolean = true,
+    clock: Clock = Clock.System,
+    trusted: Set<Origin> = [],
+): Sessions<S> = Sessions(keys, serializer<S>(), name, lifetime, secure, clock, trusted)

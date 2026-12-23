@@ -102,4 +102,32 @@ class CrossOriginTest {
         assertEquals(Status.Ok, handler.with(cors(origins = [app], methods = [PUT]), crossOriginProtection(trusted = [app])).status(write))
         assertEquals(1, reached)
     }
+
+    @Test
+    fun `an endpoint that is secured with a cookie refuses what another site made the browser send`() = runTest {
+        val session = Security.apiKey(Cookie.string("session"))
+        val users = Authentication<String, String, Nothing>(session) { cookie -> cookie }
+        val remove = Endpoint(DELETE, "users", case(Status.NoContent)).secured(session).server(users) { _ -> reached++ }
+        val list = Endpoint(GET, "users", case(Status.NoContent)).secured(session).server(users) { _ -> reached++ }
+        val app = routes(remove, list)
+        val cookie = "Cookie" to "session=s1"
+        assertEquals(Status.Forbidden, app.status(request(DELETE, cookie, HeaderName.SecFetchSite to "cross-site")))
+        assertEquals(Status.Forbidden, app.status(request(DELETE, cookie, HeaderName.SecFetchSite to "same-site")))
+        assertEquals(Status.Forbidden, app.status(request(DELETE, cookie, HeaderName.Origin to "https://evil.example.com")))
+        assertEquals(0, reached)
+        // The page of the server itself, a client that is no browser, and a request that is safe.
+        assertEquals(Status.NoContent, app.status(request(DELETE, cookie, HeaderName.SecFetchSite to "same-origin")))
+        assertEquals(Status.NoContent, app.status(request(DELETE, cookie)))
+        assertEquals(Status.NoContent, app.status(request(GET, cookie, HeaderName.SecFetchSite to "cross-site")))
+        assertEquals(3, reached)
+        // An origin that is trusted may. A key in a header is not sent by a browser itself, and has no such rule.
+        val front = Security.apiKey(Cookie.string("session"), trusted = [Origin("https://app.example.com")])
+        val trusting = routes(Endpoint(DELETE, "users", case(Status.NoContent)).secured(front).server(Authentication<String, String, Nothing>(front) { it }) { _ -> })
+        assertEquals(Status.NoContent, trusting.status(request(DELETE, cookie, HeaderName.SecFetchSite to "same-site", HeaderName.Origin to "https://app.example.com")))
+        assertEquals(Status.Forbidden, trusting.status(request(DELETE, cookie, HeaderName.SecFetchSite to "same-site", HeaderName.Origin to "https://evil.example.com")))
+        val key = Security.apiKey(Header.string("X-Api-Key"))
+        val keyed = routes(Endpoint(DELETE, "users", case(Status.NoContent)).secured(key).server(Authentication<String, String, Nothing>(key) { it }) { _ -> })
+        assertEquals(Status.NoContent, keyed.status(request(DELETE, "X-Api-Key" to "k", HeaderName.SecFetchSite to "cross-site")))
+        assertEquals(true, runCatching { Security.apiKey(Header.string("X-Api-Key"), trusted = [own]) }.exceptionOrNull() is IllegalArgumentException)
+    }
 }

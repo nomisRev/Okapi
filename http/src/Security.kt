@@ -67,6 +67,9 @@ sealed class Security<C, out K : Security.Kind> {
     /** What a 401 says in `WWW-Authenticate`, when the scheme has a name there. */
     internal abstract val challenge: String?
 
+    /** The answer to a request that this scheme does not take, whatever its credential is, or `null`: a cookie that another site made the browser send. */
+    internal open fun refusal(request: Request): Response? = null
+
     /**
      * What a call sends for this security when its client was given no credential for it: see [HttpClient.with].
      * `null` when there is nothing that it can send, and the call is refused.
@@ -88,8 +91,15 @@ sealed class Security<C, out K : Security.Kind> {
         /** `Authorization: Basic <user:password in base64>`. A 401 names the [realm]. */
         fun basic(realm: String = "api"): Security<BasicCredentials, Required> = Basic(realm)
 
-        /** A key in a header or in the query: `Security.apiKey(Header.string("X-Api-Key"))`. */
-        fun <C> apiKey(key: Parameter<C, InRequest>): Security<C, Required> = ApiKey(key)
+        /**
+         * A key in a header, in the query or in a cookie: `Security.apiKey(Header.string("X-Api-Key"))`.
+         *
+         * A cookie is what a browser sends by itself, also for the page of another site. So an endpoint whose key is a cookie
+         * refuses, with 403, a request that is not safe and that a page of another origin made the browser send: the rules of
+         * [crossOriginProtection], which nobody has to add. [trusted] are the origins whose pages may: the application's own
+         * front end on another origin. A key in a header has no such rule, and takes no [trusted]: a page cannot make a browser write it.
+         */
+        fun <C> apiKey(key: Parameter<C, InRequest>, trusted: Set<Origin> = []): Security<C, Required> = ApiKey(key, trusted)
 
         /** OAuth 2. On the wire it is a bearer token, and the flows say where a client gets one. */
         fun oauth2(flow: OAuthFlow, vararg flows: OAuthFlow): OAuth2 = OAuth2(listOf(flow) + flows)
@@ -191,11 +201,20 @@ data class Basic(val realm: String) : Security<BasicCredentials, Security.Requir
     }
 }
 
-class ApiKey<C> internal constructor(val key: Parameter<C, InRequest>) : Security<C, Security.Required>() {
+class ApiKey<C> internal constructor(val key: Parameter<C, InRequest>, private val trusted: Set<Origin> = []) : Security<C, Security.Required>() {
     override val scheme: Security<*, *> get() = this
     override val docs: List<Doc> get() = key.docs
     override val challenge: String? get() = null
     private val place: String = key.docs.single().label
+    private val cookie: Boolean = key.docs.single().location == In.Cookie
+
+    init {
+        require(cookie || trusted.isEmpty()) { "Only a key in a cookie is sent by a browser itself, and has origins to trust: $place is none." }
+    }
+
+    // Protection against cross-site request forgery where the credential is: no endpoint with a cookie is without it.
+    override fun refusal(request: Request): Response? =
+        if (cookie && crossSite(request) && !trusted(request, trusted)) refused(request) else null
 
     // The name of a header is the same name in any case.
     private val same: String = if (key.docs.single().location == In.Header) Headers.key(place) else place
@@ -505,6 +524,7 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     val invalid = if (challenge == "Bearer") "Bearer error=\"invalid_request\"" else null
     return Route(this) { request ->
         val message = endpoint.match(request) ?: return@Route null
+        security.scheme.refusal(request)?.let { return@Route it }
         var broken = false
         val response = endpoint.answer(request.accept) {
             val credential = try {

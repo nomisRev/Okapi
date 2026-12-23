@@ -2,6 +2,7 @@ package http.oidc
 
 import arrow.core.raise.Raise
 import arrow.core.raise.recover
+import http.Authentication
 import http.Endpoint
 import http.Field
 import http.Header
@@ -37,6 +38,7 @@ import http.oauth.Tokens
 import http.oauth.at
 import http.ok
 import http.optional
+import http.secured
 import http.server
 import http.setCookies
 import http.target
@@ -229,7 +231,7 @@ class OpenIdClient<C>(
      * As `sessions.logout()`, only a request that has the session ends it.
      */
     fun <S> logout(sessions: Sessions<S>, path: String = "logout", returnTo: String? = null, otherwise: String = "/", idToken: (S) -> String? = { null }): Route =
-        Endpoint(POST, path, case(Status.SeeOther, Parts.Pair(Header.string("Location"), setCookies))) { sessions.cookie.optional() }.server { cookie ->
+        Endpoint(POST, path, case(Status.SeeOther, Parts.Pair(Header.string("Location"), setCookies))).secured(sessions.security.optional()).server(Authentication<String?, String?, Nothing>(sessions.security.optional()) { cookie -> cookie }) { cookie ->
             val session = sessions.read(cookie)
             if (session == null) {
                 otherwise to emptyList()
