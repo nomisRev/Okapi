@@ -15,27 +15,38 @@ file outside `docs/` (`../http/src/Part.kt`) at GitHub, so the same Markdown rea
 - [x] Landing page, Getting started and Endpoint as a value, with their samples in `docs-samples`.
 - [x] The existing pages as Guides (forms, validation, OpenAPI, Compose HTML) and Reference (engines, standards).
 - [x] The workflow: test the samples, build with `--strict`, deploy to Pages.
+- [x] API reference with Dokka for MkDocs (OpenSavvy), its Gradle plugin ported to the Toolchain in `tools/`, below.
 
 ## Open
 
 - [ ] Simon's own words for "why" on the page Endpoint as a value: the placeholder under its title.
 - [ ] The guides in the voice of the new pages. They are in the terse voice of the code.
 - [ ] Guides for errors, security (bearer, OAuth, JWT), streaming, engines and kmp-config.
-- [ ] API reference with Dokka for MkDocs (OpenSavvy, `dev.opensavvy.dokka.mkdocs`), below.
+- [ ] More modules on the reference: `http-netty`, `http-jwt`, `kmp-jwt`, `http-java`, `http-okhttp`. Each needs `dokka-mkdocs: enabled`
+      and its name in the `modules` of `docs-samples/module.yaml`.
+- [ ] Only the JVM sources and API of a module: Dokka gets one source set, `jvm`. `expect`/`actual` per platform waits.
+- [ ] Delete `tools/dokka-analysis-patch` when Dokka passes the language features of a module to its analysis
+      (Kotlin/dokka#4644, #4665).
 - [ ] Material for MkDocs ends its life on 2027-05-05. Zensical, its successor, reads the same `mkdocs.yml`; move when
       Dokka for MkDocs supports it.
 
-## API reference: blocked on Dokka
+## API reference: Dokka for MkDocs on the Toolchain
 
-Dokka for MkDocs is a Gradle plugin, and this build has no Gradle. Its renderer is a plain Dokka plugin
-(`dev.opensavvy.dokka.mkdocs:renderer-jvm:0.6.4`), and Dokka's own CLI loads it. Tried on 2026-12-23 on `http`, with the
-classpath of `scripts/jvm-classpath.py`:
+Dokka for MkDocs is a Gradle plugin, and this build has no Gradle. Its renderer and aggregator are plain Dokka plugins, which
+Dokka's CLI loads, so `tools/` ports the Gradle part to two plugins of the Toolchain:
 
-- Dokka 2.3.1 and the dev build 2.3.0-dev-457 both fail with `TranslatorError` on `http/src/Format.kt:258`,
-  `bytes`: "anonymous function Wire@… not analyzed". The function body is `Body([Wire(…)], null)`, a collection literal.
-- Dokka's analysis has no way to turn on a language feature (`-XXLanguage:+CollectionLiterals`, `+CompanionBlocks`),
-  and every module of ours uses both.
+- `tools/dokka-mkdocs`, enabled in `http` and `http-openapi`: the task `document` runs Dokka's CLI with the renderer on the module,
+  into `build/dokka-mkdocs/modules/<module>`, templates left for the next step. `./kotlin do dokka -m http` runs it alone.
+- `tools/dokka-mkdocs-site`, enabled in `docs-samples` with the list of modules: `publish` puts them together with the aggregator,
+  and `embed` copies the pages into `docs/api` (git ignores it) and writes their nav between the `EMBEDDED DOKKA` markers of
+  `mkdocs.yml`. `./kotlin do embedDokka -m docs-samples` runs all three; `./kotlin do removeDokka -m docs-samples` undoes the
+  last two, so that `mkdocs.yml` is the committed one again. The nav is OpenSavvy's code, ported (Apache 2.0).
 
-So the reference waits for a Dokka that analyses Kotlin 2.5 with these features. When it does: run the CLI for each module with
-the renderer, then `aggregator-jvm` for the multi-module step, and let it write between the `EMBEDDED DOKKA` markers that
-`mkdocs.yml` already has (`use_directory_urls: false` is set for it).
+Dokka 2.3.1 alone fails on our code: `TranslatorError` on the collection literal of `http/src/Format.kt:258`. Its analysis
+turns on no language feature but `MultiPlatformProjects`, and the compiler arguments of a module do not reach it
+(Kotlin/dokka#4644, #4665). `tools/dokka-analysis-patch` is Dokka's `KotlinAnalysis.kt` with one change: it also turns on the
+features of the system property `dokka.languageFeatures`. Its class comes first on Dokka's plugin classpath, so it replaces
+Dokka's own, and `document` sets the property from the module's `freeCompilerArgs`.
+
+`scripts/docs_links.py` writes a link of an API page to a declaration without a page (an `internal` one, named by KDoc) as text,
+as Dokka's HTML does: the renderer writes a link that leads nowhere, and `--strict` fails on it.

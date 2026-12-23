@@ -21,3 +21,9 @@ settings:
       processors:
         - ../http-ksp
 # --8<-- [end:module]
+
+# The API reference of the site: `./kotlin do embedDokka -m docs-samples` documents these modules with Dokka, into docs/api and mkdocs.yml.
+plugins:
+  dokka-mkdocs-site:
+    enabled: true
+    modules: [http, http-openapi]

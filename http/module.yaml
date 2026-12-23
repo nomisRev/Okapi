@@ -29,3 +29,7 @@ settings:
     # `(a, b) = x` reads the properties `a` and `b` of `x`, and `[a, b] = x` its first and second component.
     freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
     serialization: enabled
+
+# The API reference on the documentation site: tools/dokka-mkdocs.
+plugins:
+  dokka-mkdocs: enabled
