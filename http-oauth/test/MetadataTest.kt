@@ -11,6 +11,7 @@ import http.target
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class MetadataTest {
     private val basic = ClientAuthentication.Basic("app", "secret")
@@ -38,13 +39,34 @@ class MetadataTest {
         ))
         val app = attempt { OAuthClient.discover(web.http, "https://id.example.com", basic) }.getOrNull()!!
         assertEquals("https://id.example.com", app.issuer)
-        assertEquals(true, app.authorization("https://app.example.com/callback").url.startsWith("https://id.example.com/authorize?response_type=code&client_id=app&"))
+        assertEquals(true, app.started("https://app.example.com/callback").url.startsWith("https://id.example.com/authorize?response_type=code&client_id=app&"))
         // The token endpoint is on another host than the issuer, and has a query of its own: both are kept.
         assertEquals(Either.Right(Tokens("a", "Bearer")), attempt { app.clientCredentials() })
         assertEquals(listOf("https://id.example.com/.well-known/openid-configuration", "https://tokens.example.com/v2/token?tenant=a"), web.asked)
         // And the issuer said that it names itself in a redirect, so one without a name is not its own.
-        val login = app.authorization("https://app.example.com/callback")
+        val login = app.started("https://app.example.com/callback")
         assertEquals(Either.Left(BadCallback("The issuer is null, and https://id.example.com is expected.")), attempt { app.exchange(login, Callback("c", login.state)) })
+    }
+
+    @Test
+    fun `the metadata is read by the first call that needs it and once`() = runTest {
+        val pages = mutableMapOf("https://id.example.com/token" to json("""{"access_token":"a","token_type":"Bearer"}"""))
+        val web = Web(pages)
+        // Nothing is asked when the client is made, so an application starts while its issuer is away.
+        val app = OAuthClient(web.http, "https://id.example.com", basic)
+        assertEquals(emptyList(), web.asked)
+        // A read that fails is raised to the call, and not remembered.
+        assertEquals(true, attempt { app.clientCredentials() }.leftOrNull() is BadResponse)
+        assertEquals(true, attempt { app.discover() }.isLeft())
+        pages["https://id.example.com/.well-known/openid-configuration"] =
+            json("""{"issuer":"https://id.example.com","authorization_endpoint":"https://id.example.com/authorize","token_endpoint":"https://id.example.com/token"}""")
+        web.asked.clear()
+        assertEquals(Either.Right(Tokens("a", "Bearer")), attempt { app.clientCredentials() })
+        assertEquals(true, app.started("https://app.example.com/callback").url.startsWith("https://id.example.com/authorize?"))
+        assertEquals(true, attempt { app.discover() }.isRight())
+        assertEquals(1, web.asked.count { it.endsWith("/.well-known/openid-configuration") })
+        // An issuer that is no URL of https is refused when the client is made.
+        assertFailsWith<IllegalArgumentException> { OAuthClient(web.http, "http://id.example.com", basic) }
     }
 
     @Test

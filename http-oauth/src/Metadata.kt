@@ -47,9 +47,7 @@ private const val DOCUMENT_LIMIT = 256L * 1024
  */
 context(raise: Raise<OAuthProblem>)
 suspend fun issuerMetadata(http: HttpClient, issuer: String): IssuerMetadata {
-    // An issuer is a URL of https without a query or a fragment (RFC 8414, 2).
-    require('?' !in issuer) { "An issuer has no query (RFC 8414, 2), and this is `$issuer`." }
-    unsafe(issuer)?.let { throw IllegalArgumentException("The issuer $it") }
+    requireIssuer(issuer)
     val asked = issuer.removeSuffix("/")
     val mark = asked.indexOf('/', asked.indexOf("://") + 3)
     val host = if (mark < 0) asked else asked.substring(0, mark)
@@ -73,6 +71,12 @@ suspend fun issuerMetadata(http: HttpClient, issuer: String): IssuerMetadata {
         return metadata
     }
     error("unreachable: the last place answers or raises")
+}
+
+/** An issuer is a URL of https without a query or a fragment (RFC 8414, 2). */
+internal fun requireIssuer(issuer: String) {
+    require('?' !in issuer) { "An issuer has no query (RFC 8414, 2), and this is `$issuer`." }
+    unsafe(issuer)?.let { throw IllegalArgumentException("The issuer $it") }
 }
 
 /**

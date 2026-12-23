@@ -2,6 +2,11 @@ package http.oauth
 
 import arrow.core.raise.Raise
 import arrow.core.raise.recover
+import http.Content
+import http.HttpClient
+import http.Middleware
+import http.Security
+import http.Status
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -116,3 +121,35 @@ fun OAuthClient.userTokens(
 ): AccessTokens = AccessTokens(tokens, obtained, margin, clock, { before ->
     refresh(before?.refreshToken ?: contextOf<Raise<OAuthProblem>>().raise(LoginOver))
 }, renewed)
+
+/**
+ * This client with the token of [tokens] as the credential of [security], and with [renewedOnce] around it:
+ * `nettyClient("https://api.example.com").with(oauth, tokens)`.
+ *
+ * It is `with(tokens.renewedOnce()).with(security) { tokens.tokenOrThrow() }`: a call fails with an [OAuthException] when no token can
+ * be had. Where a call has a `Raise<OAuthProblem>` of its own, the credential can raise there instead:
+ * `client.with(oauth) { tokens.token() }`, for calls that are made inside that `Raise`.
+ */
+fun HttpClient.with(security: Security<String, Security.Kind>, tokens: AccessTokens): HttpClient =
+    with(tokens.renewedOnce()).with(security) { tokens.tokenOrThrow() }
+
+/**
+ * A call that an API answers with a 401 is made once more, with a new token: the API no longer takes the one that was believed good,
+ * revoked or run out by a clock that is ahead (RFC 6750, 3.1). The second answer is the answer, whatever it is.
+ *
+ * Only a request that carried the token as `Authorization: Bearer`, and whose body is not a stream, which is sent once.
+ * A 401 whose body is a stream is given back as it is.
+ */
+fun AccessTokens.renewedOnce(): Middleware = { next ->
+    { request ->
+        val response = next(request)
+        val sent = request.headers["Authorization"]?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)
+        if (response.status != Status.Unauthorized || sent == null || request.body is Content.Stream || response.body is Content.Stream) {
+            response
+        } else {
+            // Another call may have renewed it already: then that token is tried, and the issuer is not asked again.
+            forget(sent)
+            next(request.copy(headers = request.headers.without("Authorization") + ("Authorization" to "Bearer ${tokenOrThrow()}")))
+        }
+    }
+}

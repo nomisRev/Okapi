@@ -2,6 +2,10 @@ package http.oauth
 
 import arrow.core.Either
 import arrow.core.raise.either
+import arrow.core.raise.recover
+import http.case
+import http.text
+import http.with
 import http.Authentication
 import http.Content
 import http.Endpoint
@@ -72,7 +76,6 @@ class AccessTokensTest {
 
     @Test
     fun `a client of an API sends the token that is kept`() = runTest {
-        val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
         val me = Endpoint(GET, "me", ok(json<String>())).secured(oauth, "a")
         val api = HttpClient(routes(me.server(Authentication(oauth) { token, _ -> token }) { token -> token }))
         val tokens = app.clientCredentialsTokens(clock = clock)
@@ -218,5 +221,46 @@ class AccessTokensTest {
         assertEquals(Either.Right("token-1"), attempt { tokens.token() })
         tokens.forget()
         assertEquals(Either.Right("token-2"), attempt { tokens.token() })
+    }
+
+    // ---- A client of an API
+
+    private val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
+    private val secret = Endpoint(GET, "secret", ok(text()), case(Status.Unauthorized)).secured(oauth, "a")
+
+    @Test
+    fun `an API that no longer takes the token is asked once more with a new one`() = runTest {
+        val tokens = app.clientCredentialsTokens(clock = clock)
+        var good = "token-2"
+        val sent = mutableListOf<String?>()
+        val api = HttpClient { request ->
+            sent += request.headers["Authorization"]
+            if (request.headers["Authorization"] == "Bearer $good") Response(Status.Ok, ["Content-Type" to "text/plain"], Content("hello")) else Response(Status.Unauthorized)
+        }.with(oauth, tokens)
+        assertEquals(Either.Right("hello"), either<Unit, String> { context(api) { secret() } })
+        assertEquals(listOf<String?>("Bearer token-1", "Bearer token-2"), sent)
+        assertEquals(2, issuer.asked)
+        // The token that was renewed is the one that is kept.
+        assertEquals(Either.Right("hello"), either<Unit, String> { context(api) { secret() } })
+        assertEquals(2, issuer.asked)
+        // An API that takes no token of this client is asked twice, and its answer is given.
+        good = "none"
+        sent.clear()
+        assertEquals(Either.Left(Unit), either<Unit, String> { context(api) { secret() } })
+        assertEquals(listOf<String?>("Bearer token-2", "Bearer token-3"), sent)
+    }
+
+    @Test
+    fun `a credential raises where the call has a Raise for it`() = runTest {
+        val tokens = app.clientCredentialsTokens(clock = clock)
+        issuer.answer = { _, _ -> Response(Status.Unauthorized, ["Content-Type" to "application/json"], Content("""{"error":"invalid_client"}""")) }
+        val reached = mutableListOf<String>()
+        val wire = HttpClient { request -> reached += request.method.toString(); Response(Status.Ok, ["Content-Type" to "text/plain"], Content("hello")) }
+        val answer: Either<OAuthProblem, String> = attempt {
+            val api = wire.with(oauth) { tokens.token() }
+            recover({ context(api) { secret() } }) { _: Unit -> "refused" }
+        }
+        assertEquals(Either.Left(OAuthError("invalid_client")), answer)
+        assertEquals(emptyList(), reached)
     }
 }

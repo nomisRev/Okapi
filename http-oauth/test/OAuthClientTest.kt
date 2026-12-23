@@ -116,10 +116,10 @@ class OAuthClientTest {
     @Test
     fun `a login writes its own parameters once and its scopes as words`() = runTest {
         for (name in listOf("state", "code_challenge_method", "redirect_uri", "scope")) {
-            assertFailsWith<IllegalArgumentException>(name) { app.authorization(redirect, parameters = [name to "x"]) }
+            assertFailsWith<IllegalArgumentException>(name) { app.started(redirect, parameters = [name to "x"]) }
         }
-        for (scope in listOf("a b", "")) assertFailsWith<IllegalArgumentException> { app.authorization(redirect, setOf(scope)) }
-        assertEquals("consent", query(app.authorization(redirect, parameters = ["prompt" to "consent"]).url).query["prompt"])
+        for (scope in listOf("a b", "")) assertFailsWith<IllegalArgumentException> { app.started(redirect, setOf(scope)) }
+        assertEquals("consent", query(app.started(redirect, parameters = ["prompt" to "consent"]).url).query["prompt"])
     }
 
     @Test
@@ -138,7 +138,7 @@ class OAuthClientTest {
 
     @Test
     fun `a login is ended by the client that started it`() = runTest {
-        val login = app.authorization(redirect)
+        val login = app.started(redirect)
         val callback = Callback(code = issuer.login(query(login.url).query["code_challenge"]!!, redirect), state = login.state)
         val other = OAuthClient(http, ClientAuthentication.Public("device"), authorizationUrl = authorize, issuer = "https://id.example.com")
         val elsewhere = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = authorize, issuer = "https://other.example.com")
@@ -149,7 +149,7 @@ class OAuthClientTest {
         assertEquals(before, issuer.asked)
         // A client that knows no issuer believes no redirect that names one (RFC 9207, 2.4).
         val nameless = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = authorize)
-        val theirs = nameless.authorization(redirect)
+        val theirs = nameless.started(redirect)
         assertEquals(
             Either.Left(BadCallback("The issuer is https://evil.example.com, and null is expected.")),
             attempt { nameless.exchange(theirs, Callback(code = "c", state = theirs.state, issuer = "https://evil.example.com")) }.map { },
@@ -171,7 +171,7 @@ class OAuthClientTest {
     @Test
     fun `a login is started with state and a challenge and ended with the code`() = runTest {
         val login = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = "$authorize?tenant=a b", issuer = "https://id.example.com")
-            .authorization(redirect, ["openid", "profile"], ["nonce" to "n-1"])
+            .started(redirect, ["openid", "profile"], ["nonce" to "n-1"])
         val sent = query(login.url)
         assertEquals(listOf("authorize"), sent.path)
         assertEquals(
@@ -197,8 +197,8 @@ class OAuthClientTest {
 
     @Test
     fun `each login has its own state and verifier`() = runTest {
-        val first = app.authorization(redirect)
-        val second = app.authorization(redirect)
+        val first = app.started(redirect)
+        val second = app.started(redirect)
         assertNotEquals(first.state, second.state)
         assertNotEquals(first.codeVerifier, second.codeVerifier)
         assertNotEquals(first.state, first.codeVerifier)
@@ -213,7 +213,7 @@ class OAuthClientTest {
     @Test
     fun `a client without a secret says its id and is held by the verifier`() = runTest {
         val device = OAuthClient(http, ClientAuthentication.Public("device"), authorizationUrl = authorize)
-        val login = device.authorization("http://127.0.0.1:7777/callback")
+        val login = device.started("http://127.0.0.1:7777/callback")
         val code = issuer.login(challenge(login.codeVerifier), login.redirectUri)
         assertEquals("access-of-user", attempt { device.exchange(login, Callback(code, login.state)) }.getOrNull()?.accessToken)
         val [basic, request] = issuer.asked.single()
@@ -228,7 +228,7 @@ class OAuthClientTest {
 
     @Test
     fun `a redirect that is not the answer to this login asks the issuer nothing`() = runTest {
-        val login = app.authorization(redirect)
+        val login = app.started(redirect)
         val callbacks = listOf(
             // The state of another login, or none: it was not made for this user (RFC 6749, 10.12).
             Callback("code", "another") to BadCallback("The state is not the one of this login."),
@@ -280,7 +280,7 @@ class OAuthClientTest {
 
     @Test
     fun `the text of a value shows no credential`() = runTest {
-        val login = app.authorization(redirect)
+        val login = app.started(redirect)
         val texts = listOf(
             Tokens("ACCESS", "Bearer", 60, "REFRESH", "a", "IDTOKEN").toString(),
             TokenRequest("authorization_code", "CODE", redirect, "VERIFIER", "REFRESH", clientId = "app", clientSecret = "SECRET").toString(),

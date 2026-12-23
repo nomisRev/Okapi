@@ -147,8 +147,9 @@ class OAuthLogin(
 
     /** `GET /login?return_to=/inbox`: the browser is sent to the issuer. After the login it lands on `return_to`, a path of this site, or on `/`. */
     fun start(path: String = "login"): Route =
-        Endpoint(GET, path, redirect) { Query.string("return_to").optional() }.server { returnTo ->
-            val authorization = client.authorization(redirectUri, scopes, parameters)
+        Endpoint(GET, path, redirect, case(Status.BadGateway, text())) { Query.string("return_to").optional() }.server { returnTo ->
+            // The issuer could not be asked where its login is (RFC 9110, 15.6.3).
+            val authorization = recover({ client.authorization(redirectUri, scopes, parameters) }) { raise("The login is not available now.") }
             Redirect(authorization.url, listOf(pending.set(Pending(authorization, local(returnTo))).render()))
         }
 
