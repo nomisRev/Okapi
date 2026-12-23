@@ -10,6 +10,7 @@ import http.Response
 import http.Status
 import http.oauth.Authorization
 import http.oauth.BadIdToken
+import http.oauth.IdTokenChecks
 import http.oauth.BadResponse
 import http.oauth.Callback
 import http.oauth.ClientAuthentication
@@ -23,7 +24,9 @@ import http.requestOrNull
 import http.routes
 import http.target
 import io.github.nomisrev.jwt.Algorithm
+import io.github.nomisrev.jwt.DecryptionKey
 import io.github.nomisrev.jwt.Jwt
+import io.github.nomisrev.jwt.encrypt
 import io.github.nomisrev.jwt.SigningKey
 import io.github.nomisrev.jwt.jwkSet
 import kotlinx.coroutines.test.runTest
@@ -253,6 +256,36 @@ class OpenIdClientTest {
         provider.sign(recent)
         assertEquals(Either.Left(BadIdToken("It does not say when the user logged in, and the login asked with max_age.")), openId.ended(recent).map { })
         assertEquals(true, runCatching { attempt { openId.authorization("https://app.example.com/callback", emptySet(), ["max_age" to "soon"]) } }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
+    fun `an ID token that the provider encrypted for this client is decrypted and then checked`() = runTest {
+        val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
+        val key = DecryptionKey.generate(kid = "enc-1")
+        val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client, idTokens = IdTokenChecks(decryption = key))
+        val login = openId.started()
+        // The hash of the access token is of the signed token inside.
+        provider.sign(login) { put("at_hash", "sda5G2fCr6XjIpiNlGJjjQ") }
+        val signed = provider.idToken!!
+        provider.idToken = Jwt.encrypt(signed, key.jwk)
+        assertEquals("user-1", openId.ended(login).getOrNull()!!.claims.subject)
+
+        // A client that registered a key does not take an ID token that is not encrypted, nor one for another key.
+        provider.idToken = signed
+        assertEquals(Either.Left(BadIdToken("It is not encrypted, and this client registered a key for its ID tokens.")), openId.ended(login).map { })
+        provider.idToken = Jwt.encrypt(signed, DecryptionKey.generate().jwk)
+        assertEquals(Either.Left(BadIdToken("The key of this client does not decrypt it.")), openId.ended(login).map { })
+        // What is inside is held to everything that a signed token is.
+        provider.sign(login, SigningKey.generate(Algorithm.ES256, "k1"))
+        provider.idToken = Jwt.encrypt(provider.idToken!!, key.jwk)
+        assertEquals(Either.Left(BadIdToken("Its signature is not of a key of the issuer.")), openId.ended(login).map { })
+
+        // And a client without a key says so of an encrypted one.
+        val plain = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
+        val other = plain.started()
+        provider.sign(other)
+        provider.idToken = Jwt.encrypt(provider.idToken!!, key.jwk)
+        assertEquals(Either.Left(BadIdToken("It is encrypted, and this client has no key that decrypts it.")), plain.ended(other).map { })
     }
 
     @Test

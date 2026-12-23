@@ -56,6 +56,9 @@ sealed interface JwtProblem {
      * an API answers it as a service that is not available, and not as a caller that is not let in.
      */
     data class KeysUnavailable(val reason: String) : JwtProblem
+
+    /** An encrypted token that its reader's key does not open: [DecryptionKey.decrypt]. Why is not said (RFC 7516, 11.5). */
+    data object NotDecrypted : JwtProblem
 }
 
 private class Signed(val header: JsonObject, val payload: ByteArray)

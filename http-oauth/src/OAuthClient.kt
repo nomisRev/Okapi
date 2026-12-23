@@ -21,6 +21,7 @@ import http.Rejected
 import http.Secured
 import http.jwt.Jwks
 import io.github.nomisrev.jwt.Algorithm
+import io.github.nomisrev.jwt.DecryptionKey
 import io.github.nomisrev.jwt.Jwt
 import io.github.nomisrev.jwt.JwtProblem
 import io.github.nomisrev.jwt.JwtVerifier
@@ -114,8 +115,17 @@ sealed interface ClientAuthentication {
 /**
  * How the tokens that an issuer signs are checked: an ID token, a logout token. [algorithms] are the ones that are taken, and without
  * them the keys of the issuer say; a clock that is off by [leeway] is no reason to refuse. They are those of `Jwt.verifier`.
+ *
+ * [decryption] is the key of a client that registered one with its issuer, for tokens that the issuer encrypts for it (OpenID
+ * Connect Core, 10.2): a token that is encrypted is decrypted with it and then checked as any other, and an ID token that is
+ * not encrypted is then refused (3.1.3.7, 1). Its public part, `decryption.jwk`, is what the issuer is given.
  */
-class IdTokenChecks(val algorithms: Set<Algorithm> = emptySet(), val leeway: Duration = 30.seconds, val clock: Clock = Clock.System)
+class IdTokenChecks(
+    val algorithms: Set<Algorithm> = emptySet(),
+    val leeway: Duration = 30.seconds,
+    val clock: Clock = Clock.System,
+    val decryption: DecryptionKey? = null,
+)
 
 /**
  * A login that was started (RFC 6749, 4.1.1): the browser of the user is sent to [url], and this is kept until the issuer
@@ -465,8 +475,8 @@ class OAuthClient private constructor(
     // The ID token of an answer of the token endpoint: [idTokenClaims], and what ties it to the answer and to the login.
     context(raise: Raise<OAuthProblem>)
     private suspend fun answered(tokens: Tokens, nonce: String?, maxAge: Long?) {
-        val idToken = tokens.idToken!!
-        val payload = idTokenClaims(idToken, nonce)
+        val idToken = opened(tokens.idToken!!, required = true)
+        val payload = checked(idToken, nonce)
         // The hash is not required of the code flow, and compared when it is there (OpenID Connect Core, 3.1.3.8).
         val hash = (payload["at_hash"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         if (hash != null && hash != accessTokenHash(idToken, tokens.accessToken)) raise.raise(BadIdToken("Its at_hash is not of the access token that came with it."))
@@ -486,7 +496,23 @@ class OAuthClient private constructor(
      * UserInfo (OpenID Connect Core, 5.3.2). One that does say is still held to it.
      */
     context(raise: Raise<OAuthProblem>)
-    suspend fun signedClaims(token: String, expires: Boolean = true): JsonObject {
+    suspend fun signedClaims(token: String, expires: Boolean = true): JsonObject = verified(opened(token, required = false), expires)
+
+    // The signed token inside one that the issuer encrypted for this client (OpenID Connect Core, 10.2), or the token itself.
+    // [required] is of an ID token, which a client with a key for it does not take without encryption (3.1.3.7, 1).
+    context(raise: Raise<OAuthProblem>)
+    private suspend fun opened(token: String, required: Boolean): String {
+        val key = idTokens.decryption
+        if (token.count { it == '.' } != 4) {
+            if (required && key != null) raise.raise(BadIdToken("It is not encrypted, and this client registered a key for its ID tokens."))
+            return token
+        }
+        if (key == null) raise.raise(BadIdToken("It is encrypted, and this client has no key that decrypts it."))
+        return recover({ key.decrypt(token) }) { raise.raise(BadIdToken(said(it))) }
+    }
+
+    context(raise: Raise<OAuthProblem>)
+    private suspend fun verified(token: String, expires: Boolean): JsonObject {
         val verifier = endpoints().verifiers?.let { if (expires) it.expiring else it.lasting } ?: raise.raise(BadResponse("This client knows no keys of its issuer."))
         return recover({ verifier.verify(token) }) { problem ->
             when (problem) {
@@ -505,8 +531,12 @@ class OAuthClient private constructor(
      * same answer (3.1.3.8), and after a login with `max_age` its `auth_time` is not longer ago (3.1.3.7, 13).
      */
     context(raise: Raise<OAuthProblem>)
-    suspend fun idTokenClaims(idToken: String, nonce: String?): JsonObject {
-        val payload = signedClaims(idToken)
+    suspend fun idTokenClaims(idToken: String, nonce: String?): JsonObject = checked(opened(idToken, required = true), nonce)
+
+    // [idTokenClaims] of a token that is not encrypted, or not any more.
+    context(raise: Raise<OAuthProblem>)
+    private suspend fun checked(idToken: String, nonce: String?): JsonObject {
+        val payload = verified(idToken, expires = true)
         // The issuer signs other tokens for this client with the same keys, and they are not the login of a user: an access token says
         // its type (RFC 9068, 2.1), a logout token has `events` (OpenID Connect Back-Channel Logout 1.0, 2.4).
         if (type(idToken).let { it == "at+jwt" || it == "logout+jwt" } || "events" in payload) raise.raise(BadIdToken("It is a token of another type."))
@@ -579,6 +609,7 @@ private fun said(problem: JwtProblem): String = when (problem) {
     is JwtProblem.WrongType -> "It is a token of another type."
     is JwtProblem.WrongClaims -> "Its claims are not the expected ones."
     is JwtProblem.KeysUnavailable -> "The keys of the issuer cannot be read."
+    JwtProblem.NotDecrypted -> "The key of this client does not decrypt it."
 }
 
 private fun <A> sender(
