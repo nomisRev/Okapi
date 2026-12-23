@@ -54,6 +54,9 @@ internal val scalar: Gen<String> = Gen({ random ->
     codePoint(code)
 })
 
+/** Any UTF-16 code unit, lone surrogates included: text that no one would send, for laws that hold for any string. */
+internal val unit: Gen<String> = Gen({ random -> random.nextInt(0x10000).toChar().toString() })
+
 /** A piece of text that is often one that matters. */
 internal val piece: Gen<String> = Gen.oneOf(Gen.element(TROUBLE), Gen.element(UNRESERVED), scalar)
 

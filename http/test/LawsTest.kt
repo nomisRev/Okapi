@@ -35,6 +35,42 @@ private val origins: Gen<Origin> = Gen({ random ->
     Origin(scheme, host, Port(if (random.nextInt(4) == 0) scheme.defaultPort.number else random.nextInt(1, 65536)))
 })
 
+/** Any text, often with what matters in a URL or a header, and now and then a lone surrogate. */
+private val anything: Gen<String> = Gen.string(Gen.oneOf(piece, piece, unit, Gen.element(listOf("://", "http", "https", "[", "]:", ":80", "\"", ";", "q="))), max = 24)
+
+/** A member of a list header: a token, then perhaps a quoted string that holds commas, quotes and backslashes. */
+private val member: Gen<String> = Gen({ random ->
+    val token = Gen.string(Gen.element((('a'..'z') + ('A'..'Z') + ('0'..'9') + "!#$%&'*+-.^_`|~/=;".toList()).map(Char::toString)), max = 8)
+    buildString {
+        append(Gen.element(UNRESERVED).next(random)).append(token.next(random))
+        if (random.nextBoolean()) {
+            append('"')
+            repeat(random.nextInt(6)) { append(Gen.element(listOf(",", " ", "a", "\\\"", "\\\\", ";", "é")).next(random)) }
+            append('"')
+        }
+    }
+})
+
+private val captured: Gen<List<String>> = Gen.list(Gen.string(piece).map { it.ifEmpty { "x" } }, max = 4)
+
+/** [text] in a spelling that RFC 3986, 6.2.2, calls the same: an unreserved character may be escaped, and an escape in either case. */
+private fun respelled(text: String, random: kotlin.random.Random): String = buildString {
+    var index = 0
+    while (index < text.length) {
+        val char = text[index]
+        when {
+            char == '%' -> {
+                append('%').append(text.substring(index + 1, index + 3).let { if (random.nextBoolean()) it.lowercase() else it })
+                index += 3
+                continue
+            }
+            (char.isLetterOrDigit() && char.code < 0x80 || char in "-._~") && random.nextInt(3) == 0 -> append('%').append(char.code.toString(16).padStart(2, '0').let { if (random.nextBoolean()) it.uppercase() else it })
+            else -> append(char)
+        }
+        index++
+    }
+}
+
 class LawsTest {
     @Test
     fun `a request reads back from the target that it writes`() = forAll(requests) { (path, query) ->
@@ -55,6 +91,63 @@ class LawsTest {
         assertEquals(origin, originOrNull(origin.scheme, origin.authority), origin.authority)
         // RFC 3986, 6.2.2.1: the scheme and the host are of any case.
         assertEquals(origin, originOrNull(origin.toString().uppercase()), origin.toString().uppercase())
+    }
+
+    @Test
+    fun `no reader throws for any text`() = forAll(Gen.pair(anything, Gen.list(anything, max = 3))) { (text, more) ->
+        for (method in listOf(GET, Method.OPTIONS)) requestOrNull(method, text)
+        requestOrNull(GET, "/$text")
+        originOrNull(text)
+        for (scheme in Scheme.entries) originOrNull(scheme, text)?.authority
+        MediaType.parseOrNull(text)
+        members(text)
+        preferred(listOf(text) + more, listOf(MediaType.parseOrNull("application/json")!!, MediaType.parseOrNull("text/plain")!!))
+        // A credential that cannot be read is a 400, raised as [Rejected], and nothing else.
+        val message = Incoming(emptyMap(), [], ["Authorization" to text], Content.Empty)
+        for (security in listOf(Security.bearer(), Security.basic())) try {
+            security.read(message)
+        } catch (_: Rejected) {
+        }
+    }
+
+    @Test
+    fun `two spellings that RFC 3986 calls the same read as the same path and query`() = forAll(Gen.pair(segments, pairs)) { (path, query) ->
+        val target = Request(GET, path, QueryParameters.of(*query.toTypedArray())).target()
+        val random = kotlin.random.Random(target.hashCode())
+        // RFC 3986, 6.2.2.1 and 6.2.2.2: `%7e` is `%7E`, and `~`.
+        val other = respelled(target, random)
+        assertEquals(requestOrNull(GET, target), requestOrNull(GET, other), "$target and $other")
+    }
+
+    @Test
+    fun `two spellings that RFC 3986 calls the same are the same origin`() = forAll(origins) { origin ->
+        val default = origin.port == origin.scheme.defaultPort
+        val spellings = buildList {
+            // RFC 3986, 6.2.2.1: the case of the scheme and the host.
+            add(origin.scheme.text.uppercase() + "://" + origin.authority.uppercase())
+            // RFC 3986, 6.2.3: the port of the scheme said or not, and an empty port.
+            if (default) add("${origin.scheme.text}://${origin.authority}:${origin.port.number}".takeIf { ':' !in origin.host } ?: "${origin.scheme.text}://[${origin.host}]:${origin.port.number}")
+            if (default) add("${origin.scheme.text}://${origin.authority}:")
+        }
+        for (spelling in spellings) assertEquals(origin, originOrNull(spelling), spelling)
+    }
+
+    @Test
+    fun `a path matches what it renders after the wire`() = forAll(Gen.pair(Gen.list(Gen.string(piece).map { it.replace("/", "") }.map { it.ifEmpty { "w" } }, max = 3), captured)) { (words, values) ->
+        val segments: List<Any> = words + values.indices.map { Capture("c$it", Scalar.string) }
+        val path = Path0(segments)
+        val captures = values.indices.associate { "c$it" to values[it] }
+        val sent = Request(GET, path.render(captures)).target()
+        val arrived = requestOrNull(GET, sent)!!.path
+        assertEquals(captures, path.match(arrived)?.let { match -> captures.keys.associateWith { match[it] } }, sent)
+        assertTrue(path.matches(arrived), sent)
+        if (values.isEmpty()) assertEquals(sent, path.template)
+    }
+
+    @Test
+    fun `a list header splits into the members that it joins`() = forAll(Gen.list(member, max = 5)) { list ->
+        assertEquals(list, members(list.joinToString(", ")), list.joinToString(", "))
+        assertEquals(list, members(list.joinToString(",")), list.joinToString(","))
     }
 
     @Test
