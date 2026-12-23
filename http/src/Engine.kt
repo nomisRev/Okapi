@@ -179,7 +179,8 @@ fun Request.target(): String = buildString {
  * The request that a server engine received: [target] is the line that [Request.target] writes, and [origin] is where it was sent,
  * which [originOrNull] reads from the scheme of the connection and from `Host`.
  * In the absolute form, `http://host/users/7`, the origin is the one of the target and not of `Host` (RFC 9112, 3.2.2).
- * `null` when it cannot be read: it is neither a path nor the absolute form of `http` or `https`, an escape is not one, or the bytes are not UTF-8.
+ * `null` when it cannot be read: it is neither a path nor the absolute form of `http` or `https`, an escape is not one, the bytes are not UTF-8,
+ * or it holds `#` or `\`.
  * A segment `.` or `..` is one like any other: an engine whose runtime reads the target as a URL never gives one (docs/engines.md, 8.1).
  * A segment is unescaped after the path is cut, so an escaped `/` stays inside its segment. In a query `+` is a space.
  */
@@ -196,6 +197,10 @@ fun requestOrNull(method: Method, target: String, headers: Headers = Headers.Emp
         val rest = target.substring(end)
         return requestOrNull(method, if (rest.startsWith('/')) rest else "/$rest", headers, body, named)
     }
+    // RFC 9112, 3.2: a target has no fragment, and `\` is in no part of it (RFC 3986, 3.3), so a server SHOULD answer 400. Readers
+    // disagree on both: OkHttp, Netty's QueryStringDecoder and WHATWG URL cut at `#` and make `\` a `/`, Go and Node keep them.
+    // A proxy that reads `/public#/../admin` or `/a\..\admin` as one of them is told another path than the handler (issue 41, layer 3).
+    if ('#' in target || '\\' in target) return null
     val mark = target.indexOf('?')
     val rawPath = if (mark < 0) target else target.substring(0, mark)
     val path: List<String> = if (rawPath == "/") [] else rawPath.substring(1).split('/').map { unescaped(it, plusIsSpace = false) ?: return null }

@@ -82,9 +82,10 @@ abstract class BytesContract {
         )
 
         /**
-         * What a server answers. A target that is not ASCII is read as UTF-8 (RFC 3987, 3.1), as Go and Deno read it. What RFC 3986, 3.3,
-         * leaves out of a path but a runtime hands on, a fragment, `\` and `"{}|^`, reaches the handler, as on Go, Netty and Node:
-         * a browser sends none of it but `|`, which it does not escape. `Host` is read by RFC 9110, 7.2, and RFC 9112, 3.2.
+         * What a server answers. A target that is not ASCII is read as UTF-8 (RFC 3987, 3.1), as Go and Deno read it. A fragment and `\`
+         * are refused (RFC 9112, 3.2): readers disagree on what they mean (`requestOrNull`). `"{}|^`` ` `` reach the handler, as on Go,
+         * Netty and Node, though RFC 3986, 3.3, leaves them out of a path: no reader reads them as anything else, and a browser sends
+         * `|` as it is. `Host` is read by RFC 9110, 7.2, and RFC 9112, 3.2.
          */
         val expected: Map<String, String> = mapOf(
             "a path" to "[a, b] ?c=d http://x.example",
@@ -92,7 +93,7 @@ abstract class BytesContract {
             "raw UTF-8 in the path" to "[café] ? http://x.example",
             "raw Latin-1 in the path" to "refused 400",
             "raw UTF-8 in the query" to "[a] ?q=café http://x.example",
-            "a fragment" to "[a#b] ? http://x.example",
+            "a fragment" to "refused 400",
             "a NUL" to "refused 400",
             "a control character" to "refused 400",
             "a DEL" to "refused 400",
@@ -100,7 +101,7 @@ abstract class BytesContract {
             "a dot segment" to "[a, ., b] ? http://x.example",
             "a dot-dot segment" to "[a, .., b] ? http://x.example",
             "an escaped dot-dot segment" to "[a, .., b] ? http://x.example",
-            "a backslash" to "[a\\b] ? http://x.example",
+            "a backslash" to "refused 400",
             "two slashes first" to "[, evil.example, a] ? http://x.example",
             "a bad escape" to "refused 400",
             "a bad escape in the query" to "refused 400",

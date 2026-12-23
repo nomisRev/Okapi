@@ -61,6 +61,9 @@ class EngineTest {
     fun `a target that cannot be read is no request`() {
         // No `/` at its beginning, an escape that is not one, and bytes that are not UTF-8.
         for (target in listOf("users", "", "*", "/%zz", "/a%2", "/%C3", "/a?b=%E9", "/a?%ZZ=1")) assertEquals(null, requestOrNull(GET, target), target)
+        // RFC 9112, 3.2: no fragment and no `\`, which readers disagree on; escaped, both are text.
+        for (target in listOf("/a#b", "/#", "/a?q=1#f", "/a\\b", "/a?q=\\", "http://a.example/a#b")) assertEquals(null, requestOrNull(GET, target), target)
+        assertEquals(listOf("a#b\\c"), requestOrNull(GET, "/a%23b%5Cc")?.path)
     }
 
     @Test

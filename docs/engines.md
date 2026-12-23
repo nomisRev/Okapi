@@ -455,7 +455,8 @@ its documentation.
 | Path segments `.` and `..` | arrive as they were sent | arrive as they were sent | removed before the handler | removed before the handler |
 | A target is read from | the bytes, UTF-8 | the bytes, as Node gives them | Deno's WHATWG URL: no other is given | the platform's URL |
 | A byte past ASCII in a target | read as UTF-8; `400` when it is not UTF-8 | `400`, by Node | read as UTF-8; `400` when it is not UTF-8 | the platform's |
-| `#`, `\` and `"{}\|^`` ` `` in a target | arrive as they were sent | arrive as they were sent | a fragment is dropped and `\` is `/`; the others arrive | the platform's |
+| `#` or `\` in a target | `400` | `400` | a fragment is dropped and `\` is `/`, by Deno | the platform's |
+| `"{}\|^`` ` `` in a target | arrive as they were sent | arrive as they were sent | arrive as they were sent | the platform's |
 | `Host` in UTF-8, or with userinfo | `400` | `400` | let in: Deno makes the name an A-label and drops the userinfo | the platform's |
 | The absolute form, `GET http://host/x` | read, with the scheme and host of the target | read, with the scheme and host of the target | read, with the scheme and host of the target | the platform's |
 | `OPTIONS *` | `400` | `400` | reaches the handler as the path `["*"]`, because Deno gives it a URL that cannot be told from one for that path | the platform's |

@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 private val segments: Gen<List<String>> = Gen.list(Gen.string(piece))
 private val pairs: Gen<List<Pair<String, String>>> = Gen.list(Gen.pair(Gen.string(piece), Gen.string(piece)))
-private val requests: Gen<Pair<List<String>, List<Pair<String, String>>>> = Gen.pair(segments, pairs)
+internal val requests: Gen<Pair<List<String>, List<Pair<String, String>>>> = Gen.pair(segments, pairs)
 
 private val ipv4: Gen<String> = Gen({ random -> List(4) { random.nextInt(256) }.joinToString(".") })
 
@@ -65,7 +65,7 @@ private fun spelled(name: String, random: Random): String = buildString {
 }
 
 /** An origin, and another spelling of it: what reads as that origin. */
-private val spellings: Gen<Pair<Origin, String>> = Gen({ random ->
+internal val spellings: Gen<Pair<Origin, String>> = Gen({ random ->
     val scheme = if (random.nextBoolean()) Scheme.Http else Scheme.Https
     val port = if (random.nextInt(4) == 0) scheme.defaultPort.number else random.nextInt(1, 65536)
     val (host, written) = when (random.nextInt(3)) {
@@ -83,7 +83,7 @@ private val spellings: Gen<Pair<Origin, String>> = Gen({ random ->
 private val origins: Gen<Origin> = spellings.map { it.first }
 
 /** Any text, often with what matters in a URL or a header, and now and then a lone surrogate. */
-private val anything: Gen<String> = Gen.string(Gen.oneOf(piece, piece, unit, Gen.element(listOf("://", "http", "https", "[", "]:", ":80", "\"", ";", "q="))), max = 24)
+internal val anything: Gen<String> = Gen.string(Gen.oneOf(piece, piece, unit, Gen.element(listOf("://", "http", "https", "[", "]:", ":80", "\"", ";", "q="))), max = 24)
 
 /** A member of a list header: a token, then perhaps a quoted string that holds commas, quotes and backslashes. */
 private val member: Gen<String> = Gen({ random ->
