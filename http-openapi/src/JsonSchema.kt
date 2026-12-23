@@ -58,13 +58,13 @@ internal class JsonSchemas {
 
     private fun record(descriptor: SerialDescriptor, discriminator: String) = buildJsonObject {
         put("type", "object")
-        val required = mutableListOf<String>()
         putJsonObject("properties") {
             for (index in 0 until descriptor.elementsCount) {
-                val name = descriptor.getElementName(index)
-                put(name, describe(descriptor.getElementDescriptor(index), discriminator))
-                if (!descriptor.isElementOptional(index)) required += name
+                put(descriptor.getElementName(index), describe(descriptor.getElementDescriptor(index), discriminator))
             }
+        }
+        val required = buildList {
+            for (index in 0 until descriptor.elementsCount) if (!descriptor.isElementOptional(index)) add(descriptor.getElementName(index))
         }
         if (required.isNotEmpty()) put("required", JsonArray(required.map { JsonPrimitive(it) }))
     }

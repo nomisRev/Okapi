@@ -47,6 +47,7 @@ memory for this project is a link to it, so a new note is a change to review and
 - An endpoint is described with values and functions, never annotations.
 - A list or a set is written `[a, b]`. A set, an array and numbers other than `Int` always have their type written out:
   `val x: Set<String> = ["a"]`, `val y: List<Byte> = [0]`. Without it, `["a"]` is a `List` and `[0]` a `List<Int>`, without an error.
+- A list or a set that is only built up is `buildList { }` or `buildSet { }`. `mutableListOf` is fine for one that is read or shared while it fills.
 - A pair or an index is taken apart with `[a, b]`; `(a, b)` reads properties by name.
 - A behaviour that a standard decides follows it, cites the section next to the code (`RFC 9110, 15.5.1`),
   and has a row in `docs/standards.md`. A departure on purpose goes under its "Departures".

@@ -59,25 +59,22 @@ internal fun <A : Comparable<A>> least(a: A?, b: A?): A? = when {
 }
 
 /** The documentation keeps the tightest bounds. The checks still run in declaration order. */
-internal fun List<Rule<*>>.constraints(): List<Constraint> {
-    if (isEmpty()) return []
-    val result = mutableListOf<Constraint>()
-    for (rule in this) {
+internal fun List<Rule<*>>.constraints(): List<Constraint> = buildList {
+    for (rule in this@constraints) {
         val next = rule.constraint
-        val index = result.indexOfFirst { it::class == next::class }
+        val index = indexOfFirst { it::class == next::class }
         if (index < 0 || next is Constraint.Custom || next is Constraint.Pattern) {
-            result += next
+            add(next)
             continue
         }
-        val prev = result[index]
-        result[index] = when {
+        val prev = this[index]
+        this[index] = when {
             prev is Constraint.Bounds<*> && next is Constraint.Bounds<*> -> prev.intersect(next)
             prev is Constraint.Length && next is Constraint.Length -> Constraint.Length(maxOf(prev.min, next.min), least(prev.max, next.max))
             prev is Constraint.Size && next is Constraint.Size -> Constraint.Size(maxOf(prev.min, next.min), least(prev.max, next.max))
             else -> error("Unknown constraint $next")
         }
     }
-    return result
 }
 
 class Rule<A> internal constructor(
