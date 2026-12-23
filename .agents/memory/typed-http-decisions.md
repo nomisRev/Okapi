@@ -108,3 +108,12 @@ The code shows each of these, and this note keeps who decided and why. All are f
   leaving it out with `context.minusKey(Job)` (B): "Let's do A". So the lifetime of a server is said once, by its `ResourceScope`, and what
   says it a second time is refused, not ignored. `fetchHandler(scope, …)` inherits on purpose: there the scope is the lifetime. What a job did
   before is in the message of commit `baedf34` and in S5 of `docs/engines.md`.
+- **OAuth and sessions (2026-12-23, branch `oauth`, issue 35).** On my questions with code:
+  sessions live on the server by default ("These session state should stay on server, right?", then "A"), and the login in flight is kept
+  the same way as the sessions ("B (this is what Spring does?)"). Safe defaults with no switch: "Let's do safe defaults."
+  A credential of a client both throws and raises: "are the exclusive? I think both options are good and the 'mode' is explicit in the api
+  names. We just need decent documentation around it." Discovery as `Jwks`: "I like A but maybe we can use the same solution as with Jwks?
+  First read but have suspend fun to read/discover explicitly." A 401 of an API: "I like the idea of a client middleware."
+  ID token claims only out of a check that takes the nonce, as Rust's `openidconnect`: "sounds good to me". "Names are fine."
+  Cookies and sessions are prototyped on the branch, not on main: "main is busy". Open: an opt-out for plain `http` to an issuer that is
+  not on this machine; he likes it explicit and worries that it reaches production.

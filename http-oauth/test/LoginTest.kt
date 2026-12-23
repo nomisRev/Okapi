@@ -41,24 +41,30 @@ class LoginTest {
     private val client = OAuthClient(HttpClient(issuer.handler), ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = "https://id.example.com/authorize", issuer = "https://id.example.com")
 
     // ---- The whole application: three lines of login, and an endpoint that only a user reads.
-    private val sessions = Sessions<User>(keys, clock = clock)
-    private val login = OAuthLogin(client, "https://app.example.com/callback", keys, scopes = ["openid"], clock = clock)
-    private val me = Endpoint(GET, "me", ok(json<User>()), case(Status.Unauthorized)).secured(sessions.security)
-    private val app: HttpHandler = routes(
-        login.start(),
-        login.callback(sessions) { tokens -> User("joe", tokens.scopes) },
-        sessions.logout(),
-        me.server(sessions.authentication(Unit)) { user -> user },
-    )
+    private val store = InMemorySessions(clock)
+
+    private inner class App(val sessions: Sessions<User>) {
+        val login = OAuthLogin(client, "https://app.example.com/callback", sessions, scopes = ["profile"])
+        val me = Endpoint(GET, "me", ok(json<User>()), case(Status.Unauthorized)).secured(sessions.security)
+        val handler: HttpHandler = routes(
+            login.start(),
+            login.callback { tokens -> User("joe", tokens.scopes) },
+            sessions.logout(),
+            me.server(sessions.authentication(Unit)) { user -> user },
+        )
+    }
+
+    private val onServer = App(Sessions<User>(store, clock = clock))
+    private val inCookie = App(Sessions<User>(keys, clock = clock))
 
     /** A browser: it keeps the cookies that it is set, and sends them back. */
-    private inner class Browser {
+    private inner class Browser(val app: App = onServer) {
         val cookies = LinkedHashMap<String, String>()
         val set = mutableListOf<String>()
 
         suspend fun ask(target: String, method: Method = GET): Response {
             val headers: http.Headers = if (cookies.isEmpty()) http.Headers.Empty else ["Cookie" to cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }]
-            val response = app(requestOrNull(method, target, headers)!!)
+            val response = app.handler(requestOrNull(method, target, headers)!!)
             for (cookie in response.headers.all("Set-Cookie")) {
                 set += cookie
                 val [name, value] = cookie.substringBefore(';').split('=', limit = 2)
@@ -75,6 +81,8 @@ class LoginTest {
         }
     }
 
+    private suspend fun Browser.login(returnTo: String = ""): Response = ask(atIssuer(ask("/login$returnTo").headers["Location"]!!))
+
     @Test
     fun `a user logs in and has a session until logging out`() = runTest {
         val browser = Browser()
@@ -84,39 +92,112 @@ class LoginTest {
         assertEquals(Status.SeeOther, start.status)
         val location = start.headers["Location"]!!
         assertEquals(true, location.startsWith("https://id.example.com/authorize?response_type=code&client_id=app&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback&state="), location)
-        // The login is kept by the browser, where no script and no other site reads it, and not for long.
+        // The browser has an id that says nothing, where no script and no other site reads it, and not for long.
         assertEquals(true, browser.set.single().endsWith("; Max-Age=600; Path=/; Secure; HttpOnly; SameSite=Lax"), browser.set.single())
         assertEquals(setOf("__Host-login"), browser.cookies.keys)
+        assertEquals(43, browser.cookies["__Host-login"]!!.length)
 
-        val landed = browser.ask(browser.atIssuer(location))
+        val callback = browser.atIssuer(location)
+        val landed = browser.ask(callback)
         assertEquals(Status.SeeOther, landed.status)
         assertEquals("/inbox?tab=1", landed.headers["Location"])
-        // The login is over, and the session has begun.
+        // The login is over, on the server too, and the session has begun.
         assertEquals(setOf("__Host-session"), browser.cookies.keys)
         assertEquals(true, browser.set.last().endsWith("; Max-Age=86400; Path=/; Secure; HttpOnly; SameSite=Lax"), browser.set.last())
+        assertEquals(1, store.size())
 
         val user = browser.ask("/me")
         assertEquals(Status.Ok, user.status)
-        assertEquals("""{"name":"joe","scopes":["openid"]}""", user.body.decodeToString())
+        assertEquals("""{"name":"joe","scopes":["profile"]}""", user.body.decodeToString())
 
-        // A session ends by its time.
-        clock.instant += 24.hours
-        assertEquals(Status.Unauthorized, browser.ask("/me").status)
-        clock.instant -= 1.minutes
-        assertEquals(Status.Ok, browser.ask("/me").status)
+        // A login is used once: the same redirect again starts nothing.
+        assertEquals(Status.BadRequest, browser.ask(callback).status)
 
-        // And by logging out, which is a POST.
+        // Logging out is a POST, and the server forgets the session: a copy of the cookie is of no use.
+        val copy = Browser().also { it.cookies += browser.cookies }
+        assertEquals(Status.Ok, copy.ask("/me").status)
         assertEquals(Status.MethodNotAllowed, browser.ask("/logout").status)
         val out = browser.ask("/logout", POST)
         assertEquals(Status.SeeOther, out.status)
         assertEquals("/", out.headers["Location"])
         assertEquals(emptySet(), browser.cookies.keys)
         assertEquals(Status.Unauthorized, browser.ask("/me").status)
+        assertEquals(Status.Unauthorized, copy.ask("/me").status)
+        assertEquals(0, store.size())
 
         // The form of another site comes without the session, and ends nothing.
         val forced = browser.ask("/logout", POST)
         assertEquals(Status.SeeOther, forced.status)
         assertEquals(emptyList(), forced.headers.all("Set-Cookie"))
+    }
+
+    @Test
+    fun `a session ends when it is not used and a day after it began`() = runTest {
+        val idle = Browser().also { it.login() }
+        clock.instant += 29.minutes
+        assertEquals(Status.Ok, idle.ask("/me").status)
+        // It was used, so it lives on from then.
+        clock.instant += 29.minutes
+        assertEquals(Status.Ok, idle.ask("/me").status)
+        clock.instant += 30.minutes
+        assertEquals(Status.Unauthorized, idle.ask("/me").status)
+
+        // One that is used all the time ends a day after its login.
+        val busy = Browser().also { it.login() }
+        // What is over leaves the memory when something new comes.
+        assertEquals(1, store.size())
+        repeat(71) {
+            clock.instant += 20.minutes
+            assertEquals(Status.Ok, busy.ask("/me").status)
+        }
+        clock.instant += 20.minutes
+        assertEquals(Status.Unauthorized, busy.ask("/me").status)
+    }
+
+    @Test
+    fun `a login gives a new session and ends the one that was there`() = runTest {
+        val browser = Browser().also { it.login() }
+        val before = browser.cookies["__Host-session"]!!
+        browser.login()
+        val after = browser.cookies["__Host-session"]!!
+        assertEquals(false, before == after)
+        assertEquals(1, store.size())
+        assertEquals(Status.Unauthorized, Browser().also { it.cookies["__Host-session"] = before }.ask("/me").status)
+        // An id that the server did not give finds nothing, whatever it is.
+        for (id in listOf("", "x", "A".repeat(43), "../".repeat(14) + "x", after.dropLast(1) + "!")) {
+            assertEquals(Status.Unauthorized, Browser().also { it.cookies["__Host-session"] = id }.ask("/me").status, id)
+        }
+        // And the id of a login is not one of a session.
+        val other = Browser()
+        other.ask("/login")
+        other.cookies["__Host-session"] = other.cookies["__Host-login"]!!
+        assertEquals(Status.Unauthorized, other.ask("/me").status)
+    }
+
+    @Test
+    fun `sessions are kept in the cookie itself when they are told to`() = runTest {
+        val browser = Browser(inCookie)
+        assertEquals("/inbox", browser.login("?return_to=/inbox").headers["Location"])
+        assertEquals(setOf("__Host-session"), browser.cookies.keys)
+        assertEquals(true, browser.cookies["__Host-session"]!!.length > 43)
+        assertEquals("""{"name":"joe","scopes":["profile"]}""", browser.ask("/me").body.decodeToString())
+        assertEquals(0, store.size())
+        // It ends by its time, and for this browser by logging out.
+        clock.instant += 24.hours
+        assertEquals(Status.Unauthorized, browser.ask("/me").status)
+        clock.instant -= 1.minutes
+        assertEquals(Status.Ok, browser.ask("/me").status)
+        browser.ask("/logout", POST)
+        assertEquals(Status.Unauthorized, browser.ask("/me").status)
+    }
+
+    @Test
+    fun `a login answers 502 when the issuer cannot be asked`() = runTest {
+        val away = OAuthClient(HttpClient { Response(Status.ServiceUnavailable) }, "https://id.example.com", ClientAuthentication.Basic("app", "s"))
+        val app = routes(OAuthLogin(away, "https://app.example.com/callback", Sessions<User>(store, clock = clock)).start())
+        val response = app(requestOrNull(GET, "/login")!!)
+        assertEquals(Status.BadGateway, response.status)
+        assertEquals("The login is not available now.", response.body.decodeToString())
     }
 
     @Test
@@ -157,7 +238,7 @@ class LoginTest {
         clock.instant += 10.minutes
         refused(slow, callback, "The login took too long, or was not started in this browser. Start again.")
         // A cookie that the server did not make.
-        val forged = Browser()
+        val forged = Browser(inCookie)
         val answer = forged.atIssuer(forged.ask("/login").headers["Location"]!!)
         forged.cookies["__Host-login"] = forged.cookies["__Host-login"]!!.let { it.dropLast(1) + if (it.last() == 'A') 'B' else 'A' }
         refused(forged, answer, "The login took too long, or was not started in this browser. Start again.")

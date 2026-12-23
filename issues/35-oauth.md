@@ -56,33 +56,35 @@ Three layers. Each is written with the one under it, so the checks of a login ar
 ```kotlin
 // 1. The least to write: the issuer's URL, and the routes of a login.
 val http = nettyClient()
-val id = OAuthClient.discover(http, "https://id.example.com", ClientAuthentication.Basic("app", secret))
+val id = OAuthClient(http, "https://id.example.com", ClientAuthentication.Basic("app", secret))   // the metadata is read at the first use
+id.discover()                                                // or now, to find a wrong setup at the start
 
-val keys = CookieKeys(key)                                   // 32 bytes; CookieKeys(new, old) to rotate
-val sessions = Sessions<User>(keys)
-val login = OAuthLogin(id, "https://app.example.com/callback", keys, scopes = ["openid"])
+val sessions = Sessions<User>(InMemorySessions())            // a SessionStore: read, write, remove
+val login = OAuthLogin(id, "https://app.example.com/callback", sessions, scopes = ["profile"])
 val me = Endpoint(GET, "me", ok(json<User>()), case(Status.Unauthorized)).secured(sessions.security)
 
 routes(
     login.start(),                                           // GET /login?return_to=/inbox
-    login.callback(sessions) { tokens -> User(tokens) },     // GET /callback, in Raise<OAuthProblem>
+    login.callback { tokens -> User(tokens) },               // GET /callback, in Raise<OAuthProblem>
     sessions.logout(),                                       // POST /logout
     me.server(sessions.authentication(Unit)) { user -> user },
 )
 
 // … and a client of an API that always has a token.
 val tokens = id.clientCredentialsTokens(["users:read"])
-val api = nettyClient("https://api.example.com").with(oauth) { tokens.tokenOrThrow() }
+val api = nettyClient("https://api.example.com").with(oauth, tokens)        // throws OAuthException; asks once more after a 401
+val raising = nettyClient("https://api.example.com").with(oauth) { tokens.token() }   // raises, for calls inside that Raise
 val asUser = id.userTokens(stored, obtained) { renewed -> store(renewed) }
 
-// 2. The steps, when the application keeps the login itself (a store, a mobile app, a CLI).
-val login = id.authorization("https://app.example.com/callback", ["openid"])   // url, state, verifier: serializable
+// 2. The steps, when the application keeps the login itself (a mobile app, a CLI).
+val login = id.authorization("https://app.example.com/callback", ["profile"])   // url, state, verifier: serializable
 val tokens = id.exchange(login, callback)                    // `callback` is a part of an endpoint
 id.refresh(tokens.refreshToken); id.clientCredentials(scopes)
 
 // 3. The wire: `tokenEndpoint(path)` is an endpoint of this library, `issuerMetadata(http, issuer)` a function,
 //    `SealedCookie` and `SetCookie` values. An issuer of a test is `tokenEndpoint().server(…)`.
 val id = OAuthClient(http, client, tokenUrl = "https://id.example.com/token", authorizationUrl = "…", issuer = "…")
+val stateless = Sessions<User>(CookieKeys(key))              // the session in the cookie itself, sealed: no store, and no early end
 ```
 
 What is safe without being asked for: PKCE `S256` and a new `state` on every login, `state` checked before anything of the redirect
@@ -118,24 +120,32 @@ Read from their sources on 2026-12-23.
 | openid-client 6, Auth.js | the application; three JWE cookies, Lax, 15 min | on; `nopkce` to opt out | on | on when the metadata says | a typed error | a JWE cookie in pieces, keys in a list |
 | **here** | one AES-GCM cookie, Lax, 10 min | always | always | on; required when the metadata says | a 400 with a sentence; no login (`NoLogin`) apart from another one's (`BadCallback`) | a sealed cookie, `__Host-`, keys in a list |
 
+### Simon's, 2026-12-23
+
+Sessions on the server by default and the login kept the same way; no switch on what is safe; a credential that throws and one that raises,
+both; the metadata read at the first use, as `Jwks`, and `discover()` to read it now; a middleware that asks an API once more after a 401;
+the names.
+
 ### Choices of mine
 
-Each the simplest that can change. None is Simon's yet.
+Each the simplest that can change.
 
 - **The redirect session.** `authorization(…)` gives a serializable `Authorization` and `exchange(login, callback)` takes it back; `OAuthLogin`
   keeps it in a sealed cookie. A store on the server is the same two calls.
 - **Client authentication is a value given once**: `Basic` (RFC 6749, 2.3.1), `Post`, `Public`. `private_key_jwt` is next.
 - **Scopes are a `Set<String>` of each call.**
-- **`discover` is a suspend function** that reads the metadata once, and fails there. Lazy reading at the first use is what Spring and Duende do.
 - **A kept token**: renewed at the call 60 s early, one request for many callers by a mutex, a margin of at most half the life of a token,
   a refusal is not remembered, no `expires_in` means until `forget()`, a refresh token that the answer does not repeat is kept (RFC 6749, 6),
-  and nothing asks again on a 401: `forget(refused)` is the call for it.
+  and `renewedOnce()` leaves a request or a 401 whose body is a stream alone.
 - **`tokenOrThrow()` and `OAuthException`** for the block of `client.with(oauth) { … }`, which raises nothing. It is an `Exception`, neither of the two families.
 - **`userTokens(tokens, obtained) { renewed -> }`** is how a rotated refresh token is stored. `obtained` has no default: stored tokens are older than they look.
 - **A request of new tokens is finished when its caller is cancelled**, so the caller waits for it, up to the timeout of the HTTP client.
 - **`http` is refused** for an issuer and its endpoints, but on `localhost`, `127.0.0.1` and `[::1]` (RFC 8414, 2; RFC 6749, 3.1 and 3.2). oauth4webapi has `allowInsecureRequests` for the rest; here nothing has.
-- **The session is the cookie**: AES-256-GCM with the name as associated data, `__Host-`, `Secure`, `HttpOnly`, `SameSite=Lax`, 24 hours from the login and no
-  idle time, refused over 4096 bytes and not cut in pieces. A store on the server, with an id in the cookie, is the other half and is not built.
+- **A `SessionStore` keeps text for a key until a time**, and not a typed session, so one store holds sessions and logins, and a table or Redis is three
+  functions. The key is the SHA-256 of the cookie's name and id, so who reads the store takes no session over. The id is 256 random bits, new at every login.
+- **A session lasts 24 hours and 30 minutes unused**; it is written again when a tenth of the idle time has passed, not at every request.
+- **`Sessions.secure` is `true`**, and `OAuthLogin` follows it: `secure = false` is said for `http://localhost`.
+- **The sealed cookie** is AES-256-GCM with the name as associated data, refused over 4096 bytes and not cut in pieces.
 - **Cookies live in `http-oauth` for now.** They belong in `http` (an `In.Cookie`, a `Cookie` part and a `Security.cookie`), and sealing in a module of its own.
   Without them `sessions.security` is an API key in the `Cookie` header, one endpoint reads that header once, and `authentication(unauthenticated)` needs the error said.
 - One `TokenRequest` for every grant; `tokenEndpoint` builds its record by hand under `GeneratedApi`.
@@ -147,4 +157,4 @@ Each the simplest that can change. None is Simon's yet.
 An independent review and what became of each finding: [35-oauth-review.md](35-oauth-review.md).
 
 Not built: OpenID Connect (`http-oidc`: a nonce with `openid`, the ID token verified with `Jwks(metadata.jwksUri)`, and its claims only out of that
-check), `private_key_jwt`, revocation, the device grant, a session store on the server, an idle time, logging out at the issuer.
+check), `private_key_jwt`, revocation, the device grant, logging out at the issuer.
