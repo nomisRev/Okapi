@@ -22,6 +22,7 @@ import io.github.nomisrev.jwt.Algorithm
 import io.github.nomisrev.jwt.Jwt
 import io.github.nomisrev.jwt.JwtProblem
 import io.github.nomisrev.jwt.JwtVerifier
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import io.github.nomisrev.jwt.SigningKey
@@ -209,7 +210,7 @@ class OAuthClient private constructor(
         issuerInRedirect: Boolean = false,
         revocationUrl: String? = null,
         deviceAuthorizationUrl: String? = null,
-        /** Where the keys of the issuer are, for a login with `openid`: its ID token is checked with them. */
+        /** Where the keys of the issuer are, a whole URL, for a login with `openid`: its ID token is checked with them. */
         jwksUrl: String? = null,
         idTokens: IdTokenChecks = IdTokenChecks(),
         plainHttp: PlainHttpHosts = [],
@@ -265,14 +266,18 @@ class OAuthClient private constructor(
      * [parameters] are what an issuer or an extension takes besides: `prompt`, `audience`.
      *
      * A login that asks for `openid` has a `nonce`, new as well, which the ID token says back (OpenID Connect Core, 3.1.2.1), and
-     * [exchange] checks that token. So a client that knows no keys of its issuer cannot ask for `openid`: an `IllegalStateException`.
+     * [exchange] checks that token. So a client that knows no keys of its issuer cannot ask for `openid`: an `IllegalStateException`
+     * when the client was told none, as for an endpoint that it was not told, and a [BadResponse] when the metadata of the issuer has none that can be used.
      */
-    context(_: Raise<OAuthProblem>)
+    context(raise: Raise<OAuthProblem>)
     override suspend fun authorization(redirectUri: String, scopes: Set<String>, parameters: QueryParameters): Authorization {
         val authorizationUrl = checkNotNull(endpoints().authorizationUrl) { "This client was told no authorization endpoint, so it cannot start a login." }
         // A parameter comes once (RFC 6749, 3.1): which of two an issuer would believe, nobody knows.
         val openId = "openid" in scopes
-        check(!openId || endpoints().verifier != null) { "This client knows no keys of its issuer, so it cannot check the ID token of a login with `openid`: say `jwksUrl`, or the issuer." }
+        if (openId && endpoints().verifier == null) {
+            endpoints().noKeys?.let { raise.raise(BadResponse(it)) }
+            error("This client knows no keys of its issuer, so it cannot check the ID token of a login with `openid`: say `jwksUrl`, or the issuer.")
+        }
         val twice = (if (openId) RESERVED + "nonce" else RESERVED).filter { it in parameters }
         require(twice.isEmpty()) { "The parameters $twice are written by the login itself." }
         // A scope is a word without a space (RFC 6749, 3.3).
@@ -411,11 +416,18 @@ class OAuthClient private constructor(
         // A token of a type that the client does not know is not used (RFC 6749, 7.1). The type compares without case (5.1).
         if (!tokens.tokenType.equals("Bearer", ignoreCase = true)) raise.raise(BadResponse("The token type is ${tokens.tokenType}, and Bearer is expected."))
         return when {
+            // A login with `openid` is answered with an ID token (OpenID Connect Core, 3.1.3.3), and fails when that one does not hold.
+            nonce != null -> {
+                if (tokens.idToken == null) raise.raise(BadResponse("The answer of the token endpoint has no id_token (OpenID Connect Core, 3.1.3.3)."))
+                if (endpoints.verifier == null) raise.raise(BadResponse("This client knows no keys of its issuer, and the login has a nonce to check."))
+                tokens.also { idTokenClaims(tokens.idToken, nonce) }
+            }
+            tokens.idToken == null -> tokens
             // An ID token is checked before it is given, and one that cannot be checked is not given.
-            tokens.idToken != null -> if (endpoints.verifier == null) tokens.copy(idToken = null) else tokens.also { idTokenClaims(tokens.idToken, nonce) }
-            // A login with `openid` is answered with one (OpenID Connect Core, 3.1.3.3).
-            nonce != null -> raise.raise(BadResponse("The answer of the token endpoint has no id_token (OpenID Connect Core, 3.1.3.3)."))
-            else -> tokens
+            endpoints.verifier == null -> tokens.copy(idToken = null)
+            // The issuer has spent the refresh token or the device code by now: the tokens that it answered are given, or they are lost
+            // (RFC 6749, 6). Only the ID token that does not hold, or whose keys cannot be read now, is left out.
+            else -> recover<OAuthProblem, Tokens>({ tokens.also { idTokenClaims(tokens.idToken, null) } }) { tokens.copy(idToken = null) }
         }
     }
 
@@ -445,6 +457,9 @@ class OAuthClient private constructor(
     context(raise: Raise<OAuthProblem>)
     suspend fun idTokenClaims(idToken: String, nonce: String?): JsonObject {
         val payload = signedClaims(idToken)
+        // The issuer signs other tokens for this client with the same keys, and they are not the login of a user: an access token says
+        // its type (RFC 9068, 2.1), a logout token has `events` (OpenID Connect Back-Channel Logout 1.0, 2.4).
+        if (type(idToken).let { it == "at+jwt" || it == "logout+jwt" } || "events" in payload) raise.raise(BadIdToken("It is a token of another type."))
         // `sub` and `iat` are required of an ID token (OpenID Connect Core, 2). `exp`, `iss` and `aud` were required by the verifier.
         if ((payload["sub"] as? JsonPrimitive)?.takeIf { it.isString }?.content.isNullOrEmpty()) raise.raise(BadIdToken("It has no sub."))
         if (payload["iat"].let { it == null || it is JsonNull }) raise.raise(BadIdToken("It does not say when it was issued."))
@@ -456,6 +471,14 @@ class OAuthClient private constructor(
     }
 
     override fun toString(): String = "OAuthClient($client)"
+}
+
+// The `typ` of a token whose signature was checked, without `application/` and in small letters (RFC 7515, 4.1.9).
+private fun type(token: String): String? = try {
+    (Json.parseToJsonElement(base64Url.decode(token.substringBefore('.')).decodeToString()) as? JsonObject)
+        ?.let { it["typ"] as? JsonPrimitive }?.content?.lowercase()?.removePrefix("application/")
+} catch (_: IllegalArgumentException) {
+    null
 }
 
 /** Where a client sends, and what its issuer does. */
@@ -470,6 +493,8 @@ private class Endpoints(
     val device: (suspend Raise<OAuthError>.(ClientForm) -> DeviceAnswer)? = null,
     /** Reads what the issuer signed for this client, when its keys are known. */
     val verifier: JwtVerifier<JsonObject>? = null,
+    /** Why there is no [verifier], when the metadata of the issuer is why. */
+    val noKeys: String? = null,
 )
 
 // The keys are read by the first token that needs them, and kept as `Jwks` keeps them.
@@ -584,14 +609,19 @@ private fun read(http: HttpClient, client: ClientAuthentication, metadata: Issue
         unsafe(it, plainHttp)?.let { why -> raise.raise(BadResponse("The $name of ${metadata.issuer} $why")) }
         sender(http, client, it, endpoint)
     }
+    val noKeys = metadata.jwksUri.let { url ->
+        when {
+            url == null -> "The metadata of ${metadata.issuer} has no jwks_uri, so the ID token of a login with `openid` cannot be checked."
+            "://" !in url -> "The jwks_uri of ${metadata.issuer} is no whole URL: `$url`."
+            else -> unsafe(url, plainHttp)?.let { why -> "The jwks_uri of ${metadata.issuer} $why" }
+        }
+    }
     return Endpoints(
         sender(http, client, tokenUrl, ::tokenAnswers), metadata.authorizationEndpoint, metadata.issuerInRedirect, metadata, audience(client, tokenUrl),
         other("revocation_endpoint", metadata.revocationEndpoint, ::revocations), other("device_authorization_endpoint", metadata.deviceAuthorizationEndpoint, ::deviceAuthorizations),
-        metadata.jwksUri?.let { url ->
-            if ("://" !in url) raise.raise(BadResponse("The jwks_uri of ${metadata.issuer} is no whole URL: `$url`."))
-            unsafe(url, plainHttp)?.let { why -> raise.raise(BadResponse("The jwks_uri of ${metadata.issuer} $why")) }
-            verifier(http, client, metadata.issuer, url, idTokens, plainHttp)
-        },
+        // Keys that cannot be used are no reason to refuse a client that asks for no ID token: a login with `openid` is told why.
+        if (noKeys == null) verifier(http, client, metadata.issuer, metadata.jwksUri!!, idTokens, plainHttp) else null,
+        noKeys,
     )
 }
 

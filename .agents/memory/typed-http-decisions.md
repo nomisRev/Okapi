@@ -121,7 +121,9 @@ The code shows each of these, and this note keeps who decided and why. All are f
   Plain `http` to an issuer: a named opt-out that lists hosts, "a combination of B and C. Instead of set let's use a 'custom collection
   type' (value class wrapper with private constructor and operator of collection literal syntax". He worried that a switch reaches
   production. The same shape fits wherever a list is also a permission.
-  NOT a decision: "OAuthClient should check id token for openid. Do these primitives not allow this composition/setup?" I read it as one
-  and moved the check into `OAuthClient` (`62f23d2`); he then said "This was more of a question". It stands as my recommendation until he says. On answers of issuers that break an RFC (an error with
-  a 200, `expires_in` as a string): "Sometimes reality and rfc don't match." He asked for my recommendation; I recommended reading them and
-  writing strictly, and he has not answered that yet.
+  The ID token check lives in `OAuthClient` itself, for any login with `openid`: he first asked "OAuthClient should check id token for
+  openid. Do these primitives not allow this composition/setup?", said "This was more of a question" when I built it as decided, and
+  after my reasons: "1. Makes sense". Plain OAuth has no nonce (PKCE and `state` do that work there): "3. Alright". On answers of issuers
+  that break an RFC (an error with a 200, `expires_in` as a string): "Sometimes reality and rfc don't match." I recommended reading them
+  leniently and keeping our own `tokenEndpoint` for servers strict; he asked "That is what you recommend?", I said yes, and he has not
+  said more.

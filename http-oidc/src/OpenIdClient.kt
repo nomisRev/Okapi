@@ -41,6 +41,7 @@ import http.server
 import http.setCookies
 import http.target
 import http.text
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -50,6 +51,9 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.serializer
+
+// What a provider says of one user is small: as its metadata and its keys, an answer is read up to here.
+private const val USERINFO_LIMIT = 256L * 1024
 
 /**
  * The tokens of a login with OpenID Connect, and the [claims] of its ID token. There is no other way to them than the check of
@@ -66,7 +70,7 @@ class OpenIdTokens<out C> internal constructor(val tokens: Tokens, val claims: C
  * A logout that the issuer tells of (OpenID Connect Back-Channel Logout 1.0, 2.4): the sessions of [subject] are over, or the one
  * session [sessionId]; one of the two is there. [id] is new for each, for an application that wants to take each once.
  */
-data class LogoutToken(val subject: String?, val sessionId: String?, val id: String?)
+data class LogoutToken(val subject: String?, val sessionId: String?, val id: String)
 
 /**
  * The claims that the standard names for a user (OpenID Connect Core, 5.1), of which an issuer gives the ones of the scopes that
@@ -115,7 +119,8 @@ class OpenIdClient<C>(
     // A provider has keys (OpenID Connect Discovery, 3): one without them is told as what it is, before a login asks for `openid`.
     context(raise: Raise<OAuthProblem>)
     private suspend fun provider() = oauth.metadata()!!.also {
-        if (it.jwksUri == null) raise.raise(BadResponse("The metadata of $issuer has no jwks_uri (OpenID Connect Discovery, 3)."))
+        val keys = it.jwksUri ?: raise.raise(BadResponse("The metadata of $issuer has no jwks_uri (OpenID Connect Discovery, 3)."))
+        raise.endpoint("jwks_uri", keys)
     }
 
     // The document is the provider's word on where things are, and its URLs are held to `https` as the token endpoint is.
@@ -148,10 +153,12 @@ class OpenIdClient<C>(
     /**
      * [tokens] with the claims of their ID token, or `null` when they have none: for the tokens of [OAuthClient.refresh], to which a
      * provider may add a new ID token (OpenID Connect Core, 12.2). [nonce] is the one of the login, and `null` after a refresh.
+     * [subject] is the user of the login that was refreshed: a new ID token is about the same one (12.2), or it is a [BadIdToken].
      */
-    context(_: Raise<OAuthProblem>)
-    suspend fun signedIn(tokens: Tokens, nonce: String? = null): OpenIdTokens<C>? {
+    context(raise: Raise<OAuthProblem>)
+    suspend fun signedIn(tokens: Tokens, nonce: String? = null, subject: String? = null): OpenIdTokens<C>? {
         val payload = oauth.idTokenClaims(tokens.idToken ?: return null, nonce)
+        if (subject != null && payload.string("sub") != subject) raise.raise(BadIdToken("It is about another user than the login (OpenID Connect Core, 12.2)."))
         return OpenIdTokens(tokens, decoded(payload), payload.string("sub")!!, payload.string("sid"))
     }
 
@@ -159,12 +166,12 @@ class OpenIdClient<C>(
     context(_: Raise<OAuthProblem>)
     suspend fun claims(idToken: String, nonce: String?): C = decoded(oauth.idTokenClaims(idToken, nonce))
 
+    // Not the decoder's message: it quotes the claim that it could not read.
     context(raise: Raise<OAuthProblem>)
-    private fun decoded(payload: JsonObject): C = try {
+    private fun decoded(payload: JsonObject, otherwise: OAuthProblem = BadIdToken("Its claims are not the ones of the class that reads them.")): C = try {
         claimsJson.decodeFromJsonElement(claims, payload)
     } catch (_: SerializationException) {
-        // Not the decoder's message: it quotes the claim that it could not read.
-        raise.raise(BadIdToken("Its claims are not the ones of the class that reads them."))
+        raise.raise(otherwise)
     }
 
     /**
@@ -179,7 +186,7 @@ class OpenIdClient<C>(
     suspend fun userInfo(accessToken: String, subject: String): C {
         val url = provider().userinfoEndpoint ?: raise.raise(BadResponse("$issuer has no userinfo_endpoint."))
         val ask: suspend Raise<Unit>.(String) -> JsonObject =
-            Endpoint(GET, "", ok(json<JsonObject>()), case(Status.Unauthorized)) { Header.string("Authorization") }.client(raise.endpoint("userinfo_endpoint", url))
+            Endpoint(GET, "", ok(json<JsonObject>().limit(USERINFO_LIMIT)), case(Status.Unauthorized)) { Header.string("Authorization") }.client(raise.endpoint("userinfo_endpoint", url))
         val answer = try {
             recover<Unit, JsonObject>({ ask("Bearer $accessToken") }) { raise.raise(OAuthError("invalid_token")) }
         } catch (e: UnexpectedStatus) {
@@ -188,7 +195,7 @@ class OpenIdClient<C>(
             raise.raise(BadResponse("The answer of the UserInfo endpoint is not the JSON of claims (OpenID Connect Core, 5.3.2)."))
         }
         if (answer.string("sub") != subject) raise.raise(BadResponse("The UserInfo endpoint answered about another user (OpenID Connect Core, 5.3.4)."))
-        return decoded(answer)
+        return decoded(answer, BadResponse("The claims of the UserInfo endpoint are not the ones of the class that reads them."))
     }
 
     /** [userInfo] of the user who just logged in. */
@@ -227,15 +234,25 @@ class OpenIdClient<C>(
             if (session == null) {
                 otherwise to emptyList()
             } else {
-                val there = recover<OAuthProblem, String?>({ logoutUrl(idToken(session), returnTo) }) { null }
-                (there ?: otherwise) to listOf(sessions.end(cookie))
+                // The session here ends first: whatever the provider does after it, the user is logged out of this application.
+                val hint = idToken(session)
+                val ended = sessions.end(cookie)
+                val there = try {
+                    recover<OAuthProblem, String?>({ logoutUrl(hint, returnTo) }) { null }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // The metadata of the provider could not be read: a connection that fails is thrown, and not raised.
+                    null
+                }
+                (there ?: otherwise) to listOf(ended)
             }
         }
 
     /**
      * What a logout token says, checked (OpenID Connect Back-Channel Logout 1.0, 2.6): the provider signed it for this client
      * ([OAuthClient.signedClaims]), it is the event of a logout, it names a user or a session, and it has no nonce, so that an
-     * ID token does not pass for one.
+     * ID token does not pass for one. It says when it was issued and has a `jti`, as each has (2.4).
      */
     context(raise: Raise<OAuthProblem>)
     suspend fun logoutToken(token: String): LogoutToken {
@@ -245,7 +262,9 @@ class OpenIdClient<C>(
         val subject = payload.string("sub")
         val session = payload.string("sid")
         if (subject == null && session == null) raise.raise(BadIdToken("It names no user and no session."))
-        return LogoutToken(subject, session, payload.string("jti"))
+        if (payload["iat"].let { it == null || it is JsonNull }) raise.raise(BadIdToken("It does not say when it was issued."))
+        val id = payload.string("jti") ?: raise.raise(BadIdToken("It has no jti."))
+        return LogoutToken(subject, session, id)
     }
 
     /**

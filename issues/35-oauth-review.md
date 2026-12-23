@@ -37,7 +37,7 @@ The full run of every platform also found that WebCrypto fails with a bare `Thro
 - **A failed callback** leaves the login cookie for its ten minutes. Taking it away would let a forged callback end the login of a user.
 - **A session larger than a cookie** (tokens with a JWT in it) throws at the callback, after the code is spent.
 - **The sealed cookie is bound to its name only**: two services with one key and one name read each other's.
-- Fixed since: a login that asks for `openid` has a nonce, and `OpenIdClient` of `http-oidc` checks the ID token. An `OAuthClient` that asks for `openid` still reads no ID token: it has the nonce and nothing compares it.
+- Fixed since: a login that asks for `openid` has a nonce, and `OAuthClient` itself checks the ID token (`62f23d2`), so `OpenIdClient` of `http-oidc` only reads its claims.
 - Matters of taste: `clientBasic` gives a server the credentials still form-encoded; `http.at(url)` carries the client's middleware to the issuer; `Sessions.secure` defaults to `true` also where `OAuthLogin.secure` is `false`.
 
 ## Second review (2026-12-23, of `3442b66..90e268e`)
@@ -59,3 +59,25 @@ Open after it:
 - **A `Set-Cookie` of another server with a space or a comma in its value** is still refused with its response: `SetCookie` holds what it reads to what it writes.
 - **A pending login is a row of the store** for ten minutes, for anyone who asks `GET /login`: a limit of requests is the application's.
 - **`expires_in` of zero or less** is read as a life that the issuer does not say: the token is used until an API refuses it.
+
+## Third review (2026-12-23, of `a513bd4..8f24175`)
+
+Of the ID token check in `OAuthClient`, UserInfo, the two logouts and `signedIn`. No finding of high severity: no path gives an ID token that
+was not checked, and no token gets past the signature. Nothing found in the checks of `iss`, `aud`, `exp`, `azp`, the nonce and `alg`, in
+the CSRF and the redirects of `logout`, in what a forged logout token can do, in where `userInfo` sends the access token, in the lazy reads.
+
+| Finding | What was wrong | Now |
+|---|---|---|
+| A refresh lost | An ID token of a refresh that failed its check, or whose keys could not be read, raised after the issuer had spent the refresh token: the new one was lost. The device grant as well | Without a nonce, the ID token is left out and the tokens are given. A login still fails |
+| A logout that did not log out | A provider that could not be reached threw, before the session here was ended | The session ends first, and the browser goes to `otherwise` |
+| `openid` without keys | A `jwks_uri` that was relative or `http` failed every grant, and metadata without one threw an `IllegalStateException` at `GET /login` | Only a login with `openid` is refused, with a `BadResponse` that says why. A client that was told no `jwksUrl` still throws, as for any endpoint it was not told |
+| A nonce and no keys | The ID token was dropped and the login went on | Refused |
+| One token for another | Read without a nonce, a logout token or an access token of the issuer for this client passed as an ID token | `events`, and a `typ` of `at+jwt` or `logout+jwt`, are refused |
+| Logout token | `iat` and `jti` were not required (Back-Channel Logout, 2.4) | Required, and `LogoutToken.id` is not nullable |
+| The user of a refresh | Nothing compared the `sub` of a refreshed ID token (Core, 12.2) | `signedIn(tokens, subject = …)` |
+| `userInfo` | It read a body of any size, and claims that did not fit were a `BadIdToken` | 256 kB, and a `BadResponse` |
+
+Open after it:
+- **A logout token without `exp`**, as providers on drafts of the standard sent, is refused. Not confirmed against a provider.
+- **`docs/standards.md` says Basic credentials are UTF-8**, and `Basic.read` in `http` reads bytes that are not as U+FFFD (issue 19). The row or the code is to change, on `main`.
+- A logout token is not found in the store: `SessionStore` has no way to a session by `sid` or `sub`, and a `jti` is not remembered.

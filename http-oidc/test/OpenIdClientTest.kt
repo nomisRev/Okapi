@@ -61,15 +61,15 @@ private class Provider(val key: SigningKey, val configuration: String = """{"iss
     }
 
     /** The claims of a right token for the login [of], changed by [change]. */
-    suspend fun sign(of: Authorization, key: SigningKey = this.key, change: JsonObjectBuilder.() -> Unit = {}) = sign(of.nonce, key, change)
+    suspend fun sign(of: Authorization, key: SigningKey = this.key, change: JsonObjectBuilder.() -> Unit = {}) = sign(of.nonce, key, change = change)
 
-    suspend fun sign(nonce: String?, key: SigningKey = this.key, change: JsonObjectBuilder.() -> Unit = {}) {
+    suspend fun sign(nonce: String?, key: SigningKey = this.key, type: String = "JWT", change: JsonObjectBuilder.() -> Unit = {}) {
         val now = Clock.System.now().epochSeconds
         idToken = Jwt.sign(JsonObject.serializer(), buildJsonObject {
             put("iss", ISSUER); put("sub", "user-1"); put("aud", "app"); put("exp", now + 300); put("iat", now)
             put("nonce", nonce); put("email", "ada@example.com"); put("email_verified", true); put("groups", "a")
             change()
-        }, key)
+        }, key, type)
     }
 }
 
@@ -203,8 +203,43 @@ class OpenIdClientTest {
         val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
         val refreshed = attempt { openId.signedIn(oauth.refresh("r")) }.getOrNull()!!
         assertEquals("user-1", refreshed!!.subject)
+        // The same user as the login, or it is not taken (OpenID Connect Core, 12.2).
+        assertEquals("user-1", attempt { openId.signedIn(oauth.refresh("r"), subject = "user-1") }.getOrNull()!!.subject)
+        assertEquals(Either.Left(BadIdToken("It is about another user than the login (OpenID Connect Core, 12.2).")), attempt { openId.signedIn(oauth.refresh("r"), subject = "user-2") })
+        // The refresh token is spent by now: an ID token that does not hold is left out, and the tokens are not lost.
         provider.sign(nonce = null, key = SigningKey.generate(Algorithm.ES256, "k1"))
-        assertEquals(Either.Left(BadIdToken("Its signature is not of a key of the issuer.")), attempt { oauth.refresh("r") })
+        val kept = attempt { oauth.refresh("r") }.getOrNull()!!
+        assertEquals("at", kept.accessToken)
+        assertEquals(null, kept.idToken)
+        // At a login it is refused.
+        assertEquals(Either.Left(BadIdToken("Its signature is not of a key of the issuer.")), attempt { oauth.exchange(login, Callback(code = "c", state = login.state)) })
+    }
+
+    @Test
+    fun `another token that the provider signed for this client is no ID token`() = runTest {
+        val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
+        val oauth = OpenIdClient<StandardClaims>(provider.http, ISSUER, client).oauth
+        val other = Either.Left(BadIdToken("It is a token of another type."))
+        provider.sign(nonce = null)
+        assertEquals("user-1", attempt { oauth.idTokenClaims(provider.idToken!!, null) }.getOrNull()!!["sub"]!!.let { (it as kotlinx.serialization.json.JsonPrimitive).content })
+        provider.sign(nonce = null, type = "at+jwt")
+        assertEquals(other, attempt { oauth.idTokenClaims(provider.idToken!!, null) })
+        provider.sign(nonce = null, type = "application/AT+JWT")
+        assertEquals(other, attempt { oauth.idTokenClaims(provider.idToken!!, null) })
+        provider.sign(nonce = null) { put("events", buildJsonObject { }) }
+        assertEquals(other, attempt { oauth.idTokenClaims(provider.idToken!!, null) })
+    }
+
+    @Test
+    fun `keys that cannot be used refuse a login with openid and nothing else`() = runTest {
+        val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"), """{"issuer":"$ISSUER","authorization_endpoint":"$ISSUER/authorize","token_endpoint":"$ISSUER/token","jwks_uri":"/keys"}""")
+        val oauth = http.oauth.OAuthClient(provider.http, ISSUER, client)
+        provider.sign(nonce = null)
+        val tokens = attempt { oauth.refresh("r") }.getOrNull()!!
+        assertEquals("at", tokens.accessToken)
+        assertEquals(null, tokens.idToken)
+        assertEquals(true, attempt { oauth.authorization("https://app.example.com/callback", ["profile"]) }.isRight())
+        assertEquals(Either.Left(BadResponse("The jwks_uri of $ISSUER is no whole URL: `/keys`.")), attempt { oauth.authorization("https://app.example.com/callback", ["openid"]) })
     }
 
     @Test
@@ -245,6 +280,19 @@ class OpenIdClientTest {
     }
 
     @Test
+    fun `a logout ends the session here when the provider cannot be reached`() = runTest {
+        val sessions = Sessions<String>(InMemorySessions())
+        val openId = OpenIdClient<StandardClaims>(HttpClient { throw IllegalStateException("no connection") }, ISSUER, client)
+        val app = routes(openId.logout(sessions) { idToken -> idToken })
+        val cookie = sessions.start("a.b.c")
+        val out = app(requestOrNull(POST, "/logout", ["Cookie" to "${cookie.name}=${cookie.value}"])!!)
+        assertEquals(Status.SeeOther, out.status)
+        assertEquals("/", out.headers["Location"])
+        assertEquals(null, sessions.read(cookie.value))
+        assertEquals(true, "Max-Age=0" in out.headers["Set-Cookie"]!!)
+    }
+
+    @Test
     fun `the provider tells of a logout with a token that is checked`() = runTest {
         val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
         val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
@@ -264,6 +312,11 @@ class OpenIdClientTest {
         provider.sign(nonce = null, key = SigningKey.generate(Algorithm.ES256, "k1"), change = event)
         assertEquals(Status.BadRequest, told())
         provider.sign(nonce = null) { event(); put("sub", null as String?); put("sid", null as String?) }
+        assertEquals(Status.BadRequest, told())
+        // Each has a `jti` and says when it was issued (2.4).
+        provider.sign(nonce = null) { event(); put("jti", null as String?) }
+        assertEquals(Status.BadRequest, told())
+        provider.sign(nonce = null) { event(); put("iat", null as Long?) }
         assertEquals(Status.BadRequest, told())
         assertEquals(1, ended.size)
     }
