@@ -117,6 +117,25 @@ class OAuthClientTest {
     }
 
     @Test
+    fun `a login that asks for openid has a nonce and another has none`() = runTest {
+        val client = OAuthClient(HttpClient { Response(Status.NotFound) }, ClientAuthentication.Basic("app", "s"), authorizationUrl = "https://id.example.com/authorize")
+        val plain = client.started("https://app.example.com/callback", ["profile"])
+        assertEquals(null, plain.nonce)
+        assertEquals(false, "nonce=" in plain.url)
+        val openId = client.started("https://app.example.com/callback", ["openid", "profile"])
+        assertEquals(43, openId.nonce!!.length)
+        assertEquals(true, "&nonce=${openId.nonce}" in openId.url)
+        assertEquals(false, openId.nonce == client.started("https://app.example.com/callback", ["openid"]).nonce)
+        // The login writes it, so a caller does not.
+        try {
+            attempt { client.authorization("https://app.example.com/callback", ["openid"], ["nonce" to "mine"]) }
+            error("A nonce of the caller was taken.")
+        } catch (e: IllegalArgumentException) {
+            assertEquals("The parameters [nonce] are written by the login itself.", e.message)
+        }
+    }
+
+    @Test
     fun `the token endpoint is asked where it is written`() = runTest {
         var asked: String? = null
         val http = HttpClient { request -> asked = request.target(); Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"a","token_type":"Bearer"}""")) }
@@ -214,12 +233,12 @@ class OAuthClientTest {
     @Test
     fun `a login is started with state and a challenge and ended with the code`() = runTest {
         val login = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = "$authorize?tenant=a b", issuer = "https://id.example.com")
-            .started(redirect, ["openid", "profile"], ["nonce" to "n-1"])
+            .started(redirect, ["openid", "profile"], ["prompt" to "login"])
         val sent = query(login.url)
         assertEquals(listOf("authorize"), sent.path)
         assertEquals(
             listOf("tenant" to "a b", "response_type" to "code", "client_id" to "app", "redirect_uri" to redirect, "state" to login.state,
-                "code_challenge" to challenge(login.codeVerifier), "code_challenge_method" to "S256", "scope" to "openid profile", "nonce" to "n-1"),
+                "code_challenge" to challenge(login.codeVerifier), "code_challenge_method" to "S256", "scope" to "openid profile", "nonce" to login.nonce!!, "prompt" to "login"),
             buildList { sent.query.forEach { name, value -> add(name to value) } },
         )
         assertEquals(43, login.state.length)

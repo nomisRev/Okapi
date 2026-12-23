@@ -37,5 +37,5 @@ The full run of every platform also found that WebCrypto fails with a bare `Thro
 - **A failed callback** leaves the login cookie for its ten minutes. Taking it away would let a forged callback end the login of a user.
 - **A session larger than a cookie** (tokens with a JWT in it) throws at the callback, after the code is spent.
 - **The sealed cookie is bound to its name only**: two services with one key and one name read each other's.
-- **`openid` without OpenID Connect**: no nonce and no ID token check until `http-oidc`.
+- Fixed since: a login that asks for `openid` has a nonce, and `OpenIdClient` of `http-oidc` checks the ID token. An `OAuthClient` that asks for `openid` still reads no ID token: it has the nonce and nothing compares it.
 - Matters of taste: `clientBasic` gives a server the credentials still form-encoded; `http.at(url)` carries the client's middleware to the issuer; `Sessions.secure` defaults to `true` also where `OAuthLogin.secure` is `false`.

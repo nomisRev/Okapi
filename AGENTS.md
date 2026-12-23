@@ -6,7 +6,7 @@ an item's design is in `issues/`.
 
 `http` is the library; `http-netty` and `http-fetch` are engines, `http-java` and `http-okhttp` clients on the JDK's and on OkHttp, `http-engine-tests` their shared
 suite and `docs/engines.md` their contract; `kmp-jwt` verifies tokens and knows no HTTP, and `http-jwt`
-reads an issuer's keys for it with our client; `http-oauth` gets a client its access tokens (OAuth 2); `http-ksp` and
+reads an issuer's keys for it with our client; `http-oauth` gets a client its access tokens (OAuth 2) and `http-oidc` logs a user in with OpenID Connect on it; `http-ksp` and
 `http-checker` are the KSP generator and the FIR checker; `example` is an API written with it.
 
 `.agents/memory/` holds what agents learned in earlier sessions: Simon's decisions, the designs he

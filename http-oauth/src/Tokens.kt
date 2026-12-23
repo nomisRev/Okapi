@@ -67,6 +67,12 @@ data class OAuthError(
 /** The issuer answered, and not with what the standard says: another status, a body that is not the JSON of a token, a token type that is not `Bearer`. */
 data class BadResponse(val reason: String) : OAuthProblem
 
+/**
+ * The ID token of a login is not one of this issuer for this client and this login (OpenID Connect Core, 3.1.3.7): `OpenIdClient` of
+ * `http-oidc` raises it. [reason] has no part of the token.
+ */
+data class BadIdToken(val reason: String) : OAuthProblem
+
 /** The redirect back from the login is not the answer to the login that was started: see [OAuthClient.exchange]. */
 data class BadCallback(val reason: String) : OAuthProblem
 

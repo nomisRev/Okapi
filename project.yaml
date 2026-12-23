@@ -20,6 +20,7 @@ modules:
   - http-ksp
   - http-netty
   - http-oauth
+  - http-oidc
   - http-okhttp
   - http-openapi
   - kmp-config/core

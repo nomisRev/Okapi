@@ -65,9 +65,23 @@ data class Authorization(
     /** The client that started the login, and its issuer: only that client ends it. */
     val clientId: String,
     val issuer: String? = null,
+    /** What the ID token of this login says back, when the login asked for `openid` (OpenID Connect Core, 3.1.2.1). */
+    val nonce: String? = null,
 ) {
     // The url has the state in it.
     override fun toString(): String = "Authorization(redirectUri=$redirectUri)"
+}
+
+/**
+ * What starts a login and ends it with a [T]: an [OAuthClient] ends it with [Tokens], and `OpenIdClient` of `http-oidc` with tokens and
+ * the claims of the user. [OAuthLogin] is the two routes of either.
+ */
+interface LoginClient<out T> {
+    context(_: Raise<OAuthProblem>)
+    suspend fun authorization(redirectUri: String, scopes: Set<String> = emptySet(), parameters: QueryParameters = QueryParameters.Empty): Authorization
+
+    context(_: Raise<OAuthProblem>)
+    suspend fun exchange(authorization: Authorization, callback: Callback): T
 }
 
 /**
@@ -130,7 +144,14 @@ class OAuthClient private constructor(
     private val client: ClientAuthentication,
     val issuer: String?,
     private val plainHttp: PlainHttpHosts,
-) {
+) : LoginClient<Tokens> {
+    /** The id that the issuer knows this client by. */
+    val clientId: String get() = client.id
+
+    /** What the issuer says of itself, read when it was not yet, or `null` for a client whose endpoints were said. */
+    context(_: Raise<OAuthProblem>)
+    suspend fun metadata(): IssuerMetadata? = endpoints().metadata
+
     /** The client of endpoints that are said: no metadata is read. */
     constructor(
         http: HttpClient,
@@ -189,22 +210,23 @@ class OAuthClient private constructor(
      * The issuer sends the user back to [redirectUri], which is one that the client registered, letter for letter (RFC 9700, 2.1).
      *
      * `state` and the code verifier are new for each login, 256 bits of the platform's random each. The challenge is `S256` (RFC 7636, 4.2).
-     * [parameters] are what an issuer or an extension takes besides: `prompt`, `audience`, the `nonce` of OpenID Connect.
+     * [parameters] are what an issuer or an extension takes besides: `prompt`, `audience`.
+     *
+     * A login that asks for `openid` has a `nonce`, new as well, which the ID token says back (OpenID Connect Core, 3.1.2.1).
+     * This client does not read an ID token: `OpenIdClient` of `http-oidc` does, and compares the two.
      */
     context(_: Raise<OAuthProblem>)
-    suspend fun authorization(
-        redirectUri: String,
-        scopes: Set<String> = emptySet(),
-        parameters: QueryParameters = QueryParameters.Empty,
-    ): Authorization {
+    override suspend fun authorization(redirectUri: String, scopes: Set<String>, parameters: QueryParameters): Authorization {
         val authorizationUrl = checkNotNull(endpoints().authorizationUrl) { "This client was told no authorization endpoint, so it cannot start a login." }
         // A parameter comes once (RFC 6749, 3.1): which of two an issuer would believe, nobody knows.
-        val twice = RESERVED.filter { it in parameters }
+        val openId = "openid" in scopes
+        val twice = (if (openId) RESERVED + "nonce" else RESERVED).filter { it in parameters }
         require(twice.isEmpty()) { "The parameters $twice are written by the login itself." }
         // A scope is a word without a space (RFC 6749, 3.3).
         require(scopes.all { scope -> scope.isNotEmpty() && scope.all { it in '!'..'~' && it != '"' && it != '\\' } }) { "A scope is a word without a space (RFC 6749, 3.3): $scopes." }
         val state = random()
         val verifier = random()
+        val nonce = if (openId) random() else null
         var query: QueryParameters = [
             "response_type" to "code",
             "client_id" to client.id,
@@ -214,9 +236,10 @@ class OAuthClient private constructor(
             "code_challenge_method" to "S256",
         ]
         if (scopes.isNotEmpty()) query += "scope" to scopes.joinToString(" ")
+        if (nonce != null) query += "nonce" to nonce
         // `target` writes `/?a=b`, escaped. A query that the endpoint has already is kept (RFC 6749, 3.1).
         val written = Request(Method.GET, emptyList(), query + parameters).target().substring(2)
-        return Authorization(authorizationUrl + (if ('?' in authorizationUrl) '&' else '?') + written, state, verifier, redirectUri, client.id, issuer)
+        return Authorization(authorizationUrl + (if ('?' in authorizationUrl) '&' else '?') + written, state, verifier, redirectUri, client.id, issuer, nonce)
     }
 
     /**
@@ -226,7 +249,7 @@ class OAuthClient private constructor(
      * So is one that names another issuer than [issuer] (RFC 9207, 2.4). A login that the issuer or the user refused is the [OAuthError] that it says.
      */
     context(raise: Raise<OAuthProblem>)
-    suspend fun exchange(authorization: Authorization, callback: Callback): Tokens {
+    override suspend fun exchange(authorization: Authorization, callback: Callback): Tokens {
         if (callback.state != authorization.state) raise.raise(BadCallback("The state is not the one of this login."))
         // A login of another client or another issuer: its code and its verifier are not for this one (RFC 9700, 4.4).
         if (authorization.clientId != client.id || authorization.issuer != issuer) raise.raise(BadCallback("The login was started by another client."))
@@ -281,7 +304,12 @@ class OAuthClient private constructor(
 }
 
 /** Where a client sends, and what its issuer does. */
-private class Endpoints(val send: suspend Raise<OAuthError>.(TokenRequest) -> TokenAnswer, val authorizationUrl: String?, val issuerInRedirect: Boolean)
+private class Endpoints(
+    val send: suspend Raise<OAuthError>.(TokenRequest) -> TokenAnswer,
+    val authorizationUrl: String?,
+    val issuerInRedirect: Boolean,
+    val metadata: IssuerMetadata? = null,
+)
 
 private fun sender(http: HttpClient, client: ClientAuthentication, tokenUrl: String): suspend Raise<OAuthError>.(TokenRequest) -> TokenAnswer {
     val basic = (client as? ClientAuthentication.Basic)?.let { BasicCredentials(formEncoded(it.id), formEncoded(it.secret)) }
@@ -316,7 +344,7 @@ private fun read(http: HttpClient, client: ClientAuthentication, metadata: Issue
     if (metadata.codeChallenges.isNotEmpty() && "S256" !in metadata.codeChallenges) {
         raise.raise(BadResponse("${metadata.issuer} takes the code challenges ${metadata.codeChallenges}, and not S256."))
     }
-    return Endpoints(sender(http, client, tokenUrl), metadata.authorizationEndpoint, metadata.issuerInRedirect)
+    return Endpoints(sender(http, client, tokenUrl), metadata.authorizationEndpoint, metadata.issuerInRedirect, metadata)
 }
 
 private val RESERVED = listOf("response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope")

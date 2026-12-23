@@ -127,6 +127,17 @@ internal fun unsafe(url: String, plainHttp: PlainHttpHosts): String? {
 }
 
 /** [http] for one URL: the client that sends there, and the path to ask it for. */
+/**
+ * This client for the one endpoint [url], a whole URL that an issuer's metadata named, such as its `jwks_uri`: every request goes
+ * there, to its origin, its path and its query, whatever the request says. [url] is of `https`, or of a host in [plainHttp]:
+ * an `IllegalArgumentException` otherwise.
+ */
+fun HttpClient.at(url: String, plainHttp: PlainHttpHosts): HttpClient {
+    require("://" in url) { "An endpoint of an issuer is a whole URL, and this is `$url`." }
+    unsafe(url, plainHttp)?.let { throw IllegalArgumentException("The endpoint $it") }
+    return at(url).http
+}
+
 internal class Place(val http: HttpClient, val path: String)
 
 /**

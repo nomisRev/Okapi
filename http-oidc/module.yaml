@@ -1,0 +1,19 @@
+# OpenID Connect for a client: a login whose ID token is checked, on the OAuth 2 of `http-oauth` and the keys of `http-jwt`.
+product:
+  type: kmp/lib
+  platforms: [jvm, macosArm64, wasmJs]
+
+dependencies:
+  - ../http-oauth: exported
+  - ../http-jwt: exported
+
+test-dependencies:
+  - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
+
+settings:
+  kotlin:
+    version: 2.5.0
+    # `[a, b]` for a list or a set, and `companion { }` for static members (`import http.Method.*`).
+    # Both are experimental in 2.5.0, and both leave the binaries as they are: they are not pre-release.
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-XXLanguage:+CompanionBlocks"]
+    serialization: enabled

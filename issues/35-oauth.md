@@ -47,7 +47,26 @@ the specifications are the OpenID Foundation's.
 | RFC 7515, 7517, 7518, 7519, 8725 | The signature and the claims of the ID token: `kmp-jwt` has them |
 | FAPI 2.0 Security Profile | The strict profile: PAR, a sender-constrained token (DPoP or mTLS), `private_key_jwt` |
 
-`Tokens.idToken` and the `parameters` of `authorization` (for `nonce`) are in `http-oauth` so that OpenID Connect needs no second token endpoint.
+`Tokens.idToken` and the nonce of a login that asks for `openid` are in `http-oauth`, so that OpenID Connect needs no second token endpoint.
+
+### `http-oidc`, built
+
+```kotlin
+val google = OpenIdClient<StandardClaims>(http, "https://accounts.google.com", ClientAuthentication.Basic(id, secret))
+val login = OAuthLogin(google, "https://app.example.com/callback", sessions, scopes = ["email"])
+routes(login.start(), login.callback { signedIn -> User(signedIn.claims.subject, signedIn.claims.email) }, sessions.logout())
+```
+
+- The shape of Rust's `openidconnect`, which Simon chose: the claims are a class of the application (`StandardClaims` is the one of Core 5.1),
+  and the only way to one is `OpenIdTokens.claims`, out of the check of Core 3.1.3.7. Nothing decodes an ID token without it.
+- The check: a key of `jwks_uri` (`Jwks` of `http-jwt`), `iss`, `aud`, `azp` when there is one, `exp`, `iat`, `sub`, and the nonce.
+  A failure is `BadIdToken`, a problem of `http-oauth`, so that one `Raise<OAuthProblem>` carries a login. Keys that cannot be read are a `BadResponse`.
+- `OAuthLogin` takes a `LoginClient<T>`, which `OAuthClient` (`T = Tokens`) and `OpenIdClient<C>` (`T = OpenIdTokens<C>`) are.
+- `logoutUrl(idToken, returnTo, state)` is the URL of RP-Initiated Logout 1.0, 2, or `null` when the provider has none.
+- Choices of mine: the names `OpenIdClient`, `OpenIdTokens`, `StandardClaims`, `LoginClient`, `BadIdToken`, `logoutUrl`, `HttpClient.at(url, plainHttp)`;
+  the nonce is made by `http-oauth` for the scope `openid`, as Spring makes it; `at_hash` is not compared (optional in the code flow, 3.1.3.8);
+  an audience of several without `azp` is taken (3.1.3.7, 4 is a SHOULD); an issuer of a template, as Microsoft's `{tenantid}`, is not read.
+- Not built: UserInfo, Back-Channel Logout, a route that logs out at the provider, the ID token of a refresh read by `userTokens`.
 
 ## Built (2026-12-23, branch `oauth`)
 
@@ -158,5 +177,4 @@ Each the simplest that can change.
 
 An independent review and what became of each finding: [35-oauth-review.md](35-oauth-review.md).
 
-Not built: OpenID Connect (`http-oidc`: a nonce with `openid`, the ID token verified with `Jwks(metadata.jwksUri)`, and its claims only out of that
-check), `private_key_jwt`, revocation, the device grant, logging out at the issuer.
+Not built: `private_key_jwt`, revocation, the device grant.

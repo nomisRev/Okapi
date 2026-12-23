@@ -73,9 +73,12 @@ data object NoLogin : OAuthProblem
  *
  * [redirectUri] is the URL of the callback as the issuer knows it, and its path is where [callback] listens.
  * [name] is the name of the cookie of a login: two logins on one host, of two issuers, have two names.
+ *
+ * [client] is an [OAuthClient], and [callback] then has its [Tokens]; or the `OpenIdClient` of `http-oidc`, and it has the claims of the
+ * user as well, out of an ID token that was checked.
  */
-class OAuthLogin<S>(
-    private val client: OAuthClient,
+class OAuthLogin<S, T>(
+    private val client: LoginClient<T>,
     private val redirectUri: String,
     private val sessions: Sessions<S>,
     private val scopes: Set<String> = emptySet(),
@@ -102,7 +105,7 @@ class OAuthLogin<S>(
      *
      * A login that fails is answered with [failed]: a 400 with a text by default. [session] can refuse a user too, by raising.
      */
-    fun callback(failed: (OAuthProblem) -> String = ::describe, session: suspend Raise<OAuthProblem>.(Tokens) -> S): Route =
+    fun callback(failed: (OAuthProblem) -> String = ::describe, session: suspend Raise<OAuthProblem>.(T) -> S): Route =
         Endpoint(GET, callbackPath, redirect, case(Status.BadRequest, text())) {
             Parts.Triple(callback, Cookie.string(pending.name).optional(), sessions.cookie.optional())
         }.server { [callback, cookie, before] ->
@@ -120,5 +123,5 @@ fun describe(problem: OAuthProblem): String = when (problem) {
     is NoLogin -> "The login took too long, or was not started in this browser. Start again."
     is BadCallback -> "This is not the answer to your login. Start again."
     is OAuthError -> if (problem.error == OAuthError.ACCESS_DENIED) "The login was refused." else "The login failed: ${problem.error}."
-    is BadResponse, LoginOver -> "The login failed."
+    is BadResponse, is BadIdToken, LoginOver -> "The login failed."
 }
