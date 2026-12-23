@@ -1,7 +1,9 @@
 # 41. A test plan for the text of URLs, origins and headers
 
-**Status (2026-12-22): step 1 built.** [`WptTest`](../http/test/WptTest.kt) and [`RfcTextTest`](../http/test/RfcTextTest.kt)
-run on every platform; the rest is planned. The inventory below was made by reading every `src` folder.
+**Status (2026-12-23): built.** Every step of the order below is done. The WPT and RFC tables ([`WptTest`](../http/test/WptTest.kt),
+[`RfcTextTest`](../http/test/RfcTextTest.kt)), laws on generated input ([issue 42](42-properties-fuzzing-mutation.md)), other readers
+([`OthersTest`](../http/test@jvm/OthersTest.kt)), the same bytes through every engine
+([`BytesContract`](../http-engine-tests/src/BytesContract.kt)) and PIT. Open: the choices to review at the end. The inventory below was made by reading every `src` folder.
 
 Every request that reaches a server goes through a few functions that read text: `requestOrNull`, `unescaped` and
 `originOrNull`. Every client call goes through `target()`/`escaped`. Today they are tested through about 40 hand-picked
@@ -143,7 +145,11 @@ Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a
    `requestOrNull`, comma lists and the parameters of `Accept` by `members`, IPv6 brackets by `bracketed`, and the headers of the
    framing by `framing` in both JVM clients (the JDK's client sent a caller's `Keep-Alive`). The form codec of
    `experiments/forms` is left to the work on forms.
-6. Layer 5, and tests for what survives.
+6. ~~Layer 5, and tests for what survives.~~ Done 2026-12-23. After steps 3 to 5, PIT on `PartKt`, `CorsKt`, `EngineKt`
+   and `FormatKt`: 375 mutants, 326 killed. Every mutant of `members` is killed. What survives is equivalent: boundaries of
+   `requestOrNull` on an index that cannot be 0, the empty-collection shortcut of an inlined `any` or `all` (line numbers past
+   the end of `Cors.kt` and `Engine.kt`), `1.` read by `toDouble()` in `weight`; or out of scope as in issue 42 (optional and
+   default parts, the uncalled copy of the inline `orElse`). `Message.kt` and `Origin` were run on 2026-12-23 with the new hosts.
 
 ## Decided (Simon, 2026-12-22)
 
@@ -158,6 +164,13 @@ Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a
 - ~~**IPv6 kept as written**~~: decided otherwise. An origin is kept as WHATWG URL writes it, so that two spellings of one host are
   one origin, as in the `Origin` that a browser sends (Simon, 2026-12-23: "Okay so we follow whatwg, no? Makes little sense
   going against it?", then "Yes, please do" to IPv6 in RFC 5952's form and escapes decoded).
+- **A raw UTF-8 target is read as UTF-8 on Netty** (`caf\xC3\xA9` is `café`), as Go and Deno read it. Refusing every byte past
+  ASCII, as Node does, is what RFC 9112, 3.2 asks for; reading it serves curl and other clients that do not escape.
+- **`#` and `\` in a target are refused** (RFC 9112, 3.2), as Tomcat and Spring Security do, since OkHttp, Netty and WHATWG
+  read them as a fragment and a `/`, where Go and Node keep them. **`"{}|^`` ` `` are taken**, as on Go, Netty and Node.
+- **Deno's differences are documented, not fixed**: `Deno.serve` gives a WHATWG URL only, so dot segments, a fragment and `\`
+  are changed, an IDN `Host` made an A-label and userinfo dropped before the handler (docs/engines.md, 8.1).
+- **A capture name holds anything but `{` and `}`**, `/` too, as OpenAPI 3.2, 4.8.2, allows.
 
 Decided after step 1: a host follows RFC 3986, 3.2.2 (Simon: "Yes"), as Go's `ValidHostHeader` does; two `Host` that a
 runtime joined hold a space, which is still refused.
