@@ -1,0 +1,227 @@
+package http.oauth
+
+import arrow.core.raise.Raise
+import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.algorithms.SHA256
+import dev.whyoleg.cryptography.random.CryptographyRandom
+import http.BasicCredentials
+import http.GeneratedApi
+import http.HttpClient
+import http.InRequest
+import http.Method
+import http.Part
+import http.Query
+import http.QueryParameters
+import http.Rejected
+import http.Request
+import http.UnexpectedStatus
+import http.client
+import http.optional
+import http.record
+import http.target
+import kotlin.io.encoding.Base64
+import kotlinx.serialization.Serializable
+
+/**
+ * Who the client is to the issuer, and how it says so at the token endpoint (RFC 6749, 2.3).
+ * The text of each shows no secret.
+ */
+sealed interface ClientAuthentication {
+    val id: String
+
+    /**
+     * `client_secret_basic`: the id and the secret in `Authorization: Basic`, which every issuer takes (RFC 6749, 2.3.1).
+     * Both are form-encoded before they are put together, as the standard asks, so a `:` or a `%` in one of them arrives.
+     */
+    class Basic(override val id: String, internal val secret: String) : ClientAuthentication {
+        override fun toString(): String = "Basic(id=$id)"
+    }
+
+    /** `client_secret_post`: the id and the secret in the form, for an issuer that does not read `Authorization` (RFC 6749, 2.3.1). */
+    class Post(override val id: String, internal val secret: String) : ClientAuthentication {
+        override fun toString(): String = "Post(id=$id)"
+    }
+
+    /** A client without a secret: an app on a device, a page in a browser. It says its id in the form (RFC 6749, 2.1 and 4.1.3), and PKCE is what holds its code. */
+    class Public(override val id: String) : ClientAuthentication {
+        override fun toString(): String = "Public(id=$id)"
+    }
+}
+
+/**
+ * A login that was started (RFC 6749, 4.1.1): the browser of the user is sent to [url], and this is kept until the issuer
+ * sends it back to [redirectUri]. Where it is kept is the application's: the session of the user, a cookie that only the
+ * server reads. It is serializable for that. [codeVerifier] is a secret of this one login (RFC 7636, 4.1).
+ */
+@Serializable
+data class Authorization(val url: String, val state: String, val codeVerifier: String, val redirectUri: String) {
+    // The url has the state in it.
+    override fun toString(): String = "Authorization(redirectUri=$redirectUri)"
+}
+
+/**
+ * What the issuer sends back in the query of the redirect: a code (RFC 6749, 4.1.2) or an error (4.1.2.1),
+ * and who it is when it says so (RFC 9207, 2). Read it with [callback].
+ */
+data class Callback(
+    val code: String? = null,
+    val state: String? = null,
+    val error: String? = null,
+    val errorDescription: String? = null,
+    val errorUri: String? = null,
+    val issuer: String? = null,
+) {
+    override fun toString(): String = "Callback(code=${if (code == null) "null" else "***"}, error=$error, errorDescription=$errorDescription, issuer=$issuer)"
+}
+
+/** The query of the redirect back from the login, as the input of the endpoint that takes it: `Endpoint(GET, "callback", ok(text())) { callback }`. */
+@OptIn(GeneratedApi::class)
+val callback: Part<Callback, InRequest> = record(
+    "Callback",
+    listOf("code", "state", "error", "errorDescription", "errorUri", "issuer"),
+    listOf(
+        Query.string("code").optional(),
+        Query.string("state").optional(),
+        Query.string("error").optional(),
+        Query.string("error_description").optional(),
+        Query.string("error_uri").optional(),
+        Query.string("iss").optional(),
+    ),
+    take = { arrayOf(it.code, it.state, it.error, it.errorDescription, it.errorUri, it.issuer) },
+    build = { Callback(it[0] as String?, it[1] as String?, it[2] as String?, it[3] as String?, it[4] as String?, it[5] as String?) },
+)
+
+/**
+ * A client of an OAuth 2 issuer: it gets access tokens. [http] is the HTTP client for the host of the issuer, and [token] the path of
+ * its token endpoint. `OAuthClient(nettyClient("https://id.example.com"), ClientAuthentication.Basic("app", secret), "oauth/token")`.
+ *
+ * - [clientCredentials] is a token for the client itself (RFC 6749, 4.4).
+ * - [authorization] starts the login of a user and [exchange] ends it (RFC 6749, 4.1), always with PKCE (RFC 7636; RFC 9700, 2.1.1).
+ * - [refresh] is a new token for a refresh token (RFC 6749, 6).
+ *
+ * The implicit and the password grant are not here: they are not to be used (RFC 9700, 2.1.2 and 2.4).
+ *
+ * [issuer] is the identifier of the issuer, `https://id.example.com`. With it a redirect that names another issuer is refused (RFC 9207, 2.4).
+ *
+ * A refusal is raised as an [OAuthProblem]. A network that fails is the `IOException` of the HTTP client, as for any call.
+ */
+class OAuthClient(
+    http: HttpClient,
+    private val client: ClientAuthentication,
+    token: String = "token",
+    private val issuer: String? = null,
+) {
+    private val basic: BasicCredentials? =
+        (client as? ClientAuthentication.Basic)?.let { BasicCredentials(formEncoded(it.id), formEncoded(it.secret)) }
+
+    private val send = tokenEndpoint(token).client(http) { basic }
+
+    /** A token for the client itself, and no user (RFC 6749, 4.4). A [ClientAuthentication.Public] client cannot ask for one: it has nothing to show. */
+    context(_: Raise<OAuthProblem>)
+    suspend fun clientCredentials(scopes: Set<String> = emptySet()): Tokens {
+        require(client !is ClientAuthentication.Public) { "A client without a secret cannot get a token for itself (RFC 6749, 4.4)." }
+        return token(TokenRequest(TokenRequest.CLIENT_CREDENTIALS, scopes = scopes))
+    }
+
+    /**
+     * Starts the login of a user at [authorizationUrl], the authorization endpoint of the issuer (RFC 6749, 4.1.1).
+     * The issuer sends the user back to [redirectUri], which is one that the client registered, letter for letter (RFC 9700, 2.1).
+     *
+     * `state` and the code verifier are new for each login, 256 bits of the platform's random each. The challenge is `S256` (RFC 7636, 4.2).
+     * [parameters] are what an issuer or an extension takes besides: `prompt`, `audience`, the `nonce` of OpenID Connect.
+     */
+    suspend fun authorization(
+        authorizationUrl: String,
+        redirectUri: String,
+        scopes: Set<String> = emptySet(),
+        parameters: QueryParameters = QueryParameters.Empty,
+    ): Authorization {
+        // A fragment would take the query for its own (RFC 6749, 3.1).
+        require('#' !in authorizationUrl) { "An authorization endpoint has no fragment (RFC 6749, 3.1)." }
+        val state = random()
+        val verifier = random()
+        var query: QueryParameters = [
+            "response_type" to "code",
+            "client_id" to client.id,
+            "redirect_uri" to redirectUri,
+            "state" to state,
+            "code_challenge" to challenge(verifier),
+            "code_challenge_method" to "S256",
+        ]
+        if (scopes.isNotEmpty()) query += "scope" to scopes.joinToString(" ")
+        // `target` writes `/?a=b`, escaped. A query that the endpoint has already is kept (RFC 6749, 3.1).
+        val written = Request(Method.GET, emptyList(), query + parameters).target().substring(2)
+        return Authorization(authorizationUrl + (if ('?' in authorizationUrl) '&' else '?') + written, state, verifier, redirectUri)
+    }
+
+    /**
+     * Ends the login that [authorization] started: [callback] is what the issuer sent back with the user, and its code is changed for tokens (RFC 6749, 4.1.3).
+     *
+     * A callback with another `state` than the login's is a [BadCallback], whatever else it says: it was not made for this user (RFC 6749, 10.12).
+     * So is one that names another issuer than [issuer] (RFC 9207, 2.4). A login that the issuer or the user refused is the [OAuthError] that it says.
+     */
+    context(raise: Raise<OAuthProblem>)
+    suspend fun exchange(authorization: Authorization, callback: Callback): Tokens {
+        if (callback.state != authorization.state) raise.raise(BadCallback("The state is not the one of this login."))
+        if (issuer != null && callback.issuer != null && callback.issuer != issuer) {
+            raise.raise(BadCallback("The issuer is ${callback.issuer}, and $issuer is expected."))
+        }
+        if (callback.error != null) raise.raise(OAuthError(callback.error, callback.errorDescription, callback.errorUri))
+        val code = callback.code ?: raise.raise(BadCallback("It has no code and no error."))
+        return token(
+            TokenRequest(TokenRequest.AUTHORIZATION_CODE, code = code, redirectUri = authorization.redirectUri, codeVerifier = authorization.codeVerifier),
+        )
+    }
+
+    /**
+     * New tokens for [refreshToken] (RFC 6749, 6). When the answer has a refresh token, it takes the place of [refreshToken], which may no longer work;
+     * when it has none, [refreshToken] stays. [scopes] asks for fewer than the first token had, and empty for the same.
+     */
+    context(_: Raise<OAuthProblem>)
+    suspend fun refresh(refreshToken: String, scopes: Set<String> = emptySet()): Tokens =
+        token(TokenRequest(TokenRequest.REFRESH_TOKEN, refreshToken = refreshToken, scopes = scopes))
+
+    context(raise: Raise<OAuthProblem>)
+    private suspend fun token(request: TokenRequest): Tokens {
+        val authenticated = when (client) {
+            is ClientAuthentication.Basic -> request
+            is ClientAuthentication.Post -> request.copy(clientId = client.id, clientSecret = client.secret)
+            is ClientAuthentication.Public -> request.copy(clientId = client.id)
+        }
+        val tokens = try {
+            raise.send(authenticated)
+        } catch (e: UnexpectedStatus) {
+            raise.raise(BadResponse(e.message ?: "The response has an undeclared status"))
+        } catch (e: Rejected) {
+            raise.raise(BadResponse(e.message ?: "The response cannot be read"))
+        }
+        // A token of a type that the client does not know is not used (RFC 6749, 7.1). The type compares without case (5.1).
+        if (!tokens.tokenType.equals("Bearer", ignoreCase = true)) raise.raise(BadResponse("The token type is ${tokens.tokenType}, and Bearer is expected."))
+        return tokens
+    }
+
+    override fun toString(): String = "OAuthClient($client)"
+}
+
+private val base64Url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+
+// 32 bytes are 43 letters of base64url: the shortest verifier that the standard allows, and the one that it recommends (RFC 7636, 4.1).
+private fun random(): String = base64Url.encode(CryptographyRandom.nextBytes(32))
+
+/** `BASE64URL(SHA256(ASCII(verifier)))` (RFC 7636, 4.2). */
+internal suspend fun challenge(verifier: String): String =
+    base64Url.encode(CryptographyProvider.Default.get(SHA256).hasher().hash(verifier.encodeToByteArray()))
+
+/** `application/x-www-form-urlencoded` in UTF-8 (RFC 6749, appendix B), which is what the id and the secret are in before they are put in `Basic` (2.3.1). */
+internal fun formEncoded(text: String): String = buildString {
+    for (byte in text.encodeToByteArray()) {
+        val char = byte.toInt().toChar()
+        when {
+            char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' || char in "*-._" -> append(char)
+            char == ' ' -> append('+')
+            else -> append('%').append(HEX[(byte.toInt() shr 4) and 0xF]).append(HEX[byte.toInt() and 0xF])
+        }
+    }
+}
+
+private const val HEX = "0123456789ABCDEF"

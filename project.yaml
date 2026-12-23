@@ -19,6 +19,7 @@ modules:
   - http-jwt
   - http-ksp
   - http-netty
+  - http-oauth
   - http-okhttp
   - http-openapi
   - kmp-config/core

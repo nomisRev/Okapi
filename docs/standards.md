@@ -141,6 +141,25 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | A header or claims that are not UTF-8 are refused, and not read with U+FFFD | RFC 7519, 7.2, steps 4 and 10; RFC 8725, 3.7 | `jsonText` in `kmp-jwt/src/Jwt.kt` |
 | A header or claims that are not JSON by the grammar of RFC 8259 are refused, whatever the parser would read: a value without quotes, a control character in a string | RFC 7515, 10.12; RFC 7519, 7.2, steps 4 and 10 | `isJson` in `kmp-jwt/src/Json.kt` |
 
+## OAuth 2 clients (`http-oauth`)
+
+Getting a token. What an API does with one is under "Authentication" and "Tokens". The plan of what follows which standard, built or not, is in
+[issue 35](../issues/35-oauth.md).
+
+| Behaviour | Standard | Where |
+|---|---|---|
+| The token request is a form, and its answer is JSON whose unknown members are ignored | RFC 6749, 3.2, 4.1.3, 4.4.2, 5.1 and 6 | `tokenEndpoint` in `http-oauth/src/TokenEndpoint.kt`; `oauthJson` in `http-oauth/src/Tokens.kt` |
+| A refusal is a 400 or a 401 with `error`, and is raised as it was said | RFC 6749, 5.2 | `refusals` in `http-oauth/src/TokenEndpoint.kt` |
+| A client authenticates in `Basic`, with its id and its secret form-encoded first, or in the form; a client without a secret says its id in the form | RFC 6749, 2.3.1, 4.1.3 and appendix B | `ClientAuthentication` and `formEncoded` in `http-oauth/src/OAuthClient.kt` |
+| A token of another type than `Bearer` is not used; the type compares without case | RFC 6749, 7.1 and 5.1 | `token` in `http-oauth/src/OAuthClient.kt` |
+| A login asks for a code, with a new `state` for each | RFC 6749, 4.1.1 and 10.12 | `authorization` in `http-oauth/src/OAuthClient.kt` |
+| Every login has a code challenge, `S256`, of a verifier of 256 random bits | RFC 7636, 4.1, 4.2 and 7.1; RFC 9700, 2.1.1 | `authorization` and `challenge` in `http-oauth/src/OAuthClient.kt` |
+| The query of the authorization endpoint is kept, and it has no fragment | RFC 6749, 3.1 | `authorization` in `http-oauth/src/OAuthClient.kt` |
+| A redirect with another `state` is refused before anything of it is believed, an error as well | RFC 6749, 10.12 and 4.1.2.1 | `exchange` in `http-oauth/src/OAuthClient.kt` |
+| A redirect that names another issuer is refused | RFC 9207, 2.4 | `exchange` in `http-oauth/src/OAuthClient.kt` |
+| The token request of a code says the `redirect_uri` of its login and the verifier | RFC 6749, 4.1.3; RFC 7636, 4.5 | `exchange` in `http-oauth/src/OAuthClient.kt` |
+| No implicit grant and no password grant | RFC 9700, 2.1.2 and 2.4 | `OAuthClient` in `http-oauth/src/OAuthClient.kt` |
+
 ## OpenAPI
 
 | Behaviour | Standard | Where |
