@@ -52,7 +52,7 @@ private val BODILESS = mapOf(
 )
 
 /** The functions of `http` that make a body that is not a `Body`: a stream of bytes, of lines or of events. */
-private val STREAMS = setOf("stream", "lines", "events")
+private val STREAMS: Set<String> = ["stream", "lines", "events"]
 
 internal class BodilessChecks(session: FirSession) : FirAdditionalCheckersExtension(session) {
     override val expressionCheckers: ExpressionCheckers = object : ExpressionCheckers() {

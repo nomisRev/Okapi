@@ -33,13 +33,15 @@ private fun under(vararg segments: String): Middleware = { next -> { request -> 
 
 private fun header(name: String, value: String): Middleware = { next -> { request -> next(request.copy(headers = request.headers + (name to value))) } }
 
+private val IDEMPOTENT: Set<Method> = [Method.GET, Method.HEAD, Method.PUT, Method.DELETE]
+
 /**
  * A request is sent again when sending it twice is the same as sending it once, and when its body is still here:
  * after a network that failed, and after a server that said to come back.
  */
 private fun retried(times: Int): Middleware = { next ->
     { request ->
-        val again = request.method in setOf(Method.GET, Method.HEAD, Method.PUT, Method.DELETE) && request.body !is Content.Stream
+        val again = request.method in IDEMPOTENT && request.body !is Content.Stream
         var left = if (again) times else 0
         var answer: Response? = null
         while (answer == null) {

@@ -135,12 +135,13 @@ class SecurityTest {
         assertEquals(Status.Ok, bearer.status("Authorization" to aladdin))
         assertEquals(Status.Ok, bearer.status("Authorization" to "Bearerish abc"))
         // One that is there and cannot be read is not let in as nobody: the client is told.
-        for (headers in [
-            arrayOf("Authorization" to "Bearer"),
-            arrayOf("Authorization" to "Bearer a b c"),
-            arrayOf("Authorization" to "Bearer a", "Authorization" to "Bearer b"),
-            arrayOf("Authorization" to "Bearer a", "Authorization" to aladdin),
-        ]) assertEquals(Status.BadRequest, bearer.status(*headers), headers.toList().toString())
+        val unreadable: List<Array<Pair<String, String>>> = [
+            ["Authorization" to "Bearer"],
+            ["Authorization" to "Bearer a b c"],
+            ["Authorization" to "Bearer a", "Authorization" to "Bearer b"],
+            ["Authorization" to "Bearer a", "Authorization" to aladdin],
+        ]
+        for (headers in unreadable) assertEquals(Status.BadRequest, bearer.status(*headers), headers.toList().toString())
 
         val basic = anyone(Security.basic().optional())
         assertEquals(Status.Ok, basic.status())
@@ -205,7 +206,7 @@ class SecurityTest {
     @Test
     fun `the scopes of an endpoint come to the verification of its token`() = runTest {
         val oauth = Security.oauth2(authorizationCode("https://id.example.com/authorize", "https://id.example.com/token"))
-        val granted = mapOf("reader" to setOf("notes:read"), "writer" to setOf("notes:read", "notes:write"))
+        val granted: Map<String, Set<String>> = mapOf("reader" to ["notes:read"], "writer" to ["notes:read", "notes:write"])
         val tokens = Authentication(oauth, unauthenticated = { Refusal.Unauthorized }) { token, scopes ->
             val has = granted[token] ?: raise(Refusal.Unauthorized)
             if (has.containsAll(scopes)) has else raise(Refusal.Forbidden)
@@ -213,7 +214,8 @@ class SecurityTest {
         val read = Endpoint(GET, "notes", ok(json<Int>()), refusal).secured(oauth, "notes:read")
         val clear = Endpoint(DELETE, "notes", ok(json<Int>()), refusal).secured(oauth, "notes:read", "notes:write")
         val ping = Endpoint(GET, "ping", ok(json<Int>()), refusal).secured(oauth)
-        assertEquals([setOf("notes:read"), setOf("notes:read", "notes:write"), emptySet()], [read.scopes, clear.scopes, ping.scopes])
+        val expected: List<Set<String>> = [["notes:read"], ["notes:read", "notes:write"], []]
+        assertEquals(expected, [read.scopes, clear.scopes, ping.scopes])
 
         val server = routes(read.server(tokens) { has -> has.size }, clear.server(tokens) { has -> has.size }, ping.server(tokens) { has -> has.size })
         suspend fun answer(method: Method, path: String, token: String): Response =

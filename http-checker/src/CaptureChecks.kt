@@ -46,7 +46,7 @@ private val CAPTURE = ClassId(HTTP, Name.identifier("Capture"))
 private val PARTS_CONSTRUCTOR = ClassId(HTTP, Name.identifier("PartsConstructor"))
 private val DIV = Name.identifier("div")
 private val TRANSFORM = Name.identifier("transform")
-private val CAPTURE_RULES = setOf("min", "max", "range", "length", "pattern", "size", "validate")
+private val CAPTURE_RULES: Set<String> = ["min", "max", "range", "length", "pattern", "size", "validate"]
 
 internal class CaptureChecks(session: FirSession) : FirAdditionalCheckersExtension(session) {
     override val expressionCheckers: ExpressionCheckers = object : ExpressionCheckers() {

@@ -45,8 +45,9 @@ memory for this project is a link to it, so a new note is a change to review and
 - Commit tested work in small commits. Never push.
 - No `Either` as a value in library code: raise, `recover({ }) { }`, `inline`.
 - An endpoint is described with values and functions, never annotations.
-- A list or a set is written `[a, b]`. A set needs its type from where it goes: `val x = [a]` and `y in [a]` are a `List`, without
-  an error, so write `setOf(a)` there. A pair or an index is taken apart with `[a, b]`; `(a, b)` reads properties by name.
+- A list or a set is written `[a, b]`. A set, an array and numbers other than `Int` always have their type written out:
+  `val x: Set<String> = ["a"]`, `val y: List<Byte> = [0]`. Without it, `["a"]` is a `List` and `[0]` a `List<Int>`, without an error.
+- A pair or an index is taken apart with `[a, b]`; `(a, b)` reads properties by name.
 - A behaviour that a standard decides follows it, cites the section next to the code (`RFC 9110, 15.5.1`),
   and has a row in `docs/standards.md`. A departure on purpose goes under its "Departures".
 - A choice Simon has not made does not stop the work: take the simplest option that can be

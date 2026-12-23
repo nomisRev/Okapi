@@ -361,7 +361,8 @@ class JwtTest {
         }
         // Each says its `alg`, so what is said for an RSA key without one is not asked.
         val published = Key.jwks(jwkSet(*signers.toTypedArray()).toString(), rsa = Algorithm.PS512)
-        assertEquals(Algorithm.entries.filter { !it.name.startsWith("HS") }.map { setOf(it) }, published.map { it.algorithms })
+        val expected: List<Set<Algorithm>> = Algorithm.entries.filter { !it.name.startsWith("HS") }.map { [it] }
+        assertEquals(expected, published.map { it.algorithms })
     }
 
     @Test
@@ -385,7 +386,7 @@ class JwtTest {
             assertEquals(Either.Right(claims), joes(signer.verifyingKey).read(token), algorithm.name)
         }
         // A signature of ECDSA as DER, which is how other formats than a JWS have it, is not the two numbers after each other.
-        val der = byteArrayOf(0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01)
+        val der: ByteArray = [0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01]
         assertEquals(Either.Left(JwtProblem.BadSignature), joes(es256).read(Rfc7515.A3_TOKEN.substringBeforeLast('.') + "." + base64.encode(der)))
 
         // A key with members of the right size that is not a key: a point that is not on its curve.

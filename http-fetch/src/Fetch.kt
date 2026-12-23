@@ -69,7 +69,7 @@ fun fetchClient(origin: String? = null, fetch: JsAny? = null): HttpClient {
 }
 
 /** The methods that `fetch` refuses, whatever their case (Fetch standard, 2.2.1: a forbidden method). */
-private val FORBIDDEN = setOf("CONNECT", "TRACE", "TRACK")
+private val FORBIDDEN: Set<String> = ["CONNECT", "TRACE", "TRACK"]
 
 /** `GET` and `HEAD`, whose requests have no body. */
 private val Method.bodiless: Boolean get() = this == Method.GET || this == Method.HEAD

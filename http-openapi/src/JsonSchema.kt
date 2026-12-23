@@ -118,7 +118,7 @@ internal class JsonSchemas {
     }
 }
 
-private val unsigned = setOf("kotlin.UByte", "kotlin.UShort", "kotlin.UInt", "kotlin.ULong")
+private val unsigned: Set<String> = ["kotlin.UByte", "kotlin.UShort", "kotlin.UInt", "kotlin.ULong"]
 private val invalidName = Regex("[^a-zA-Z0-9._-]")
 internal fun componentName(name: String): String = name.replace(invalidName, "_").ifEmpty { "_" }
 

@@ -254,10 +254,10 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
     }
 
     private companion object {
-        val keywords = setOf(
+        val keywords: Set<String> = [
             "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if", "in", "interface", "is", "null",
             "object", "package", "return", "super", "this", "throw", "true", "try", "typealias", "typeof", "val", "var", "when", "while",
-        )
+        ]
     }
 }
 

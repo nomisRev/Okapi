@@ -84,10 +84,10 @@ private class Frames(port: Int, settings: List<Pair<Int, Int>> = []) : AutoClose
         send(SETTINGS, 0, 0, settings.flatMap { [id, value] -> [(id shr 8).toByte(), id.toByte()] + int(value).toList() }.toByteArray())
     }
 
-    fun int(value: Int) = byteArrayOf((value shr 24).toByte(), (value shr 16).toByte(), (value shr 8).toByte(), value.toByte())
+    fun int(value: Int): ByteArray = [(value shr 24).toByte(), (value shr 16).toByte(), (value shr 8).toByte(), value.toByte()]
 
     fun send(type: Int, flags: Int, stream: Int, payload: ByteArray = ByteArray(0)) {
-        val head = byteArrayOf((payload.size shr 16).toByte(), (payload.size shr 8).toByte(), payload.size.toByte(), type.toByte(), flags.toByte())
+        val head: ByteArray = [(payload.size shr 16).toByte(), (payload.size shr 8).toByte(), payload.size.toByte(), type.toByte(), flags.toByte()]
         socket.getOutputStream().run { write(head + int(stream) + payload); flush() }
     }
 
@@ -590,7 +590,8 @@ class Http2Test {
                 })
             }
             Frames(server.port.number).use { client ->
-                assertTrue(client.next(0, SETTINGS).payload.toList().chunked(6).any { it == listOf<Byte>(0, 3, 0, 0, 0, 7) })
+                val expected: List<Byte> = [0, 3, 0, 0, 0, 7]
+                assertTrue(client.next(0, SETTINGS).payload.toList().chunked(6).any { it == expected })
                 for (stream in [1, 3]) { client.ask(stream, "GET", "/$stream"); assertEquals("200" to "$stream", client.answer(stream)) }
             }
             // The same port speaks HTTP/1.1, and its connection has the handlers once.

@@ -131,7 +131,7 @@ fun javaClient(client: JavaHttpClient, origin: String? = null, request: HttpRequ
 }
 
 /** What the JDK's client writes itself and refuses from who calls it, past the headers of the framing (H1 in docs/engines.md). */
-private val RESTRICTED = setOf("expect", "upgrade")
+private val RESTRICTED: Set<String> = ["expect", "upgrade"]
 
 /** `await()` of kotlinx-coroutines calls `cancel(false)`, and the JDK's client cancels an exchange for `cancel(true)` only. */
 private suspend fun <A> CompletableFuture<A>.answered(): A = suspendCancellableCoroutine { waiting ->

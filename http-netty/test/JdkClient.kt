@@ -51,7 +51,7 @@ fun trusting(): SSLContext {
 }
 
 /** What the JDK's client writes itself, and refuses from who calls it. */
-private val framing = setOf("connection", "content-length", "expect", "host", "upgrade", "transfer-encoding")
+private val framing: Set<String> = ["connection", "content-length", "expect", "host", "upgrade", "transfer-encoding"]
 
 /** `await()` of kotlinx-coroutines calls `cancel(false)`, and the JDK's client ends its request for `cancel(true)` only. */
 private suspend fun <A> CompletableFuture<A>.answered(): A = suspendCancellableCoroutine { waiting ->
