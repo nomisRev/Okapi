@@ -13,6 +13,7 @@ metadata:
 - **Names must be known to a KotlinConf audience**: "imap ... is a foreign name in KotlinConf".
 - **Limits are backed by data and worded as an invitation.** A limit is counted in the corpus ([[openapi-kt-corpus]]), and its message says to open an issue.
 - **An overload that only carries an error message needs a reason**: "are they incorrect composition? Do we really need them?" It needs a plausible mistake, and a measured compiler message without it. Do not add a new one without asking.
+- **Never ask whether he has the use case.** We are building a framework: a feature is judged by what the standard says and what other frameworks offer, not by what this project needs. On step-up (RFC 9470) "Do you have the use case?" got "We're building a framework so it's not about \"our use-cases\"." (2026-12-24).
 
 **Why:** these are his reactions in the design rounds of 2026-12-18 to 2026-12-20.
 **How to apply:** check a design answer against this list before sending it.
