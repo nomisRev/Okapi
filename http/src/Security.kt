@@ -3,6 +3,10 @@ package http
 import arrow.core.raise.Raise
 import kotlin.io.encoding.Base64
 import kotlin.jvm.JvmName
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
 
 // Security is the one place where the two sides of an endpoint differ:
@@ -413,6 +417,8 @@ class Secured<C, I, E, O> internal constructor(
     /** The scopes that a token needs here. Only a security with OAuth 2 in it has them. */
     val scopes: Set<String>,
     val endpoint: Endpoint<I, E, O>,
+    /** The login that a token needs here, when the endpoint asks for more than the rest of the API does. */
+    val stepUp: StepUp? = null,
 ) : Operation {
     override val method: Method get() = endpoint.method
     override val path: Path<*> get() = endpoint.path
@@ -436,7 +442,8 @@ class Secured<C, I, E, O> internal constructor(
         val scheme = security.scheme.docs.size
         val optional = if (security.docs.take(scheme).all { it.required }) "" else ", optional"
         val with = security.docs.drop(scheme).map { "  ${it.label}: ${it.type}${if (it.required) "" else " (optional)"}" }
-        return (lines.take(1) + "  security: ${security.scheme}$asked$optional" + with + lines.drop(1)).joinToString("\n")
+        val login = stepUp?.let { " [$it]" } ?: ""
+        return (lines.take(1) + "  security: ${security.scheme}$asked$login$optional" + with + lines.drop(1)).joinToString("\n")
     }
 
     override fun toString(): String = endpoint.toString()
@@ -448,13 +455,87 @@ fun <C, I, E, O> Secured<C, I, E, O>.documented(
     tags: List<String> = documentation.tags,
     id: String? = documentation.id,
     deprecated: Boolean = documentation.deprecated,
-): Secured<C, I, E, O> = Secured(security, scopes, endpoint.documented(summary, description, tags, id, deprecated))
+): Secured<C, I, E, O> = Secured(security, scopes, endpoint.documented(summary, description, tags, id, deprecated), stepUp)
 
 fun <C, I, E, O> Endpoint<I, E, O>.secured(security: Security<C, Security.Kind>): Secured<C, I, E, O> = Secured(security, emptySet(), this)
 
 /** The scopes that a token needs for this endpoint. Only a security with OAuth 2 in it takes them. */
-fun <C, I, E, O> Endpoint<I, E, O>.secured(security: Security<C, Security.Scoped>, scope: String, vararg scopes: String): Secured<C, I, E, O> =
-    Secured(security, setOf(scope) + scopes, this)
+fun <C, I, E, O> Endpoint<I, E, O>.secured(
+    security: Security<C, Security.Scoped>,
+    scope: String,
+    vararg scopes: String,
+    stepUp: StepUp? = null,
+): Secured<C, I, E, O> = Secured(security, setOf(scope) + scopes, this, stepUp)
+
+/**
+ * The login that one endpoint asks for, when it is more than the rest of the API asks: how the user was authenticated, how
+ * long ago, or both (RFC 9470). `.secured(oauth, "pay", stepUp = StepUp(acr = ["urn:example:mfa"], maxAge = 5.minutes))`.
+ *
+ * [acr] holds the authentication context classes that the endpoint accepts, the preferred one first. A token passes with any
+ * one of them, compared as text: the standard knows no order between them (RFC 9470, 3). [maxAge] is the most time since
+ * the user was last authenticated. A token whose login is not known to be recent enough does not pass.
+ *
+ * The route answers a token that falls short with the status 401 and
+ * `WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="…", max_age="…"`, and a client gets
+ * that as a [StepUpRequired]. The [Authentication] says the login of a token with `authenticated`.
+ */
+class StepUp(val acr: List<String> = emptyList(), val maxAge: Duration? = null) {
+    init {
+        require(acr.isNotEmpty() || maxAge != null) { "A step-up asks for a class of authentication, for a recent one, or for both." }
+        require(maxAge == null || !maxAge.isNegative()) { "The most time since a login is not negative: $maxAge." }
+        // They are sent in a quoted string, with a space between them.
+        for (value in acr) require(value.isNotEmpty() && value.all { it > ' ' && it != '"' && it != '\\' && it < '\u007f' }) {
+            "An authentication context class is visible ASCII without a quote or a backslash: '$value'."
+        }
+    }
+
+    /** Whether a token with this login passes, at the time [now]. */
+    fun metBy(login: Authenticated, now: Instant): Boolean {
+        if (acr.isNotEmpty() && login.acr !in acr) return false
+        // A login whose time is not known is not a recent one. The time a token was issued is no stand-in: a refresh renews it,
+        // and the time of the login stays what it was (RFC 9068, 2.2.1).
+        if (maxAge != null && (login.at == null || now - login.at > maxAge)) return false
+        return true
+    }
+
+    /** What a `WWW-Authenticate` says to ask for this (RFC 9470, 3). */
+    internal val challenge: String
+        get() = buildString {
+            append("Bearer error=\"insufficient_user_authentication\"")
+            if (acr.isNotEmpty()) append(", acr_values=\"").append(acr.joinToString(" ")).append('"')
+            if (maxAge != null) append(", max_age=\"").append(maxAge.inWholeSeconds).append('"')
+        }
+
+    override fun equals(other: Any?): Boolean = other is StepUp && acr == other.acr && maxAge == other.maxAge
+    override fun hashCode(): Int = 31 * acr.hashCode() + maxAge.hashCode()
+    override fun toString(): String =
+        listOfNotNull(acr.takeIf { it.isNotEmpty() }?.let { "acr: ${it.joinToString(" ")}" }, maxAge?.let { "at most $it ago" }).joinToString(", ")
+
+    companion object {
+        /** The step-up that the `WWW-Authenticate` fields of a response ask for, or `null` when none does. */
+        fun asked(headers: Headers): StepUp? {
+            for (field in headers.all(HeaderName.WwwAuthenticate)) {
+                if (parameter(field, "error") != "insufficient_user_authentication") continue
+                val acr = parameter(field, "acr_values")?.split(' ')?.filter { it.isNotEmpty() } ?: emptyList()
+                val maxAge = parameter(field, "max_age")?.toLongOrNull()?.takeIf { it >= 0 }?.seconds
+                // A challenge that says neither still asks for a new login: the client is told, with nothing to pass on.
+                return try { StepUp(acr, maxAge ?: if (acr.isEmpty()) Duration.ZERO else null) } catch (_: IllegalArgumentException) { null }
+            }
+            return null
+        }
+
+        // An auth-param is `name=token` or `name="quoted string"` (RFC 9110, 11.2). None of the three has a quoted pair in it.
+        private fun parameter(field: String, name: String): String? =
+            Regex("(?:^|[ ,])" + name + "\\s*=\\s*(?:\"([^\"]*)\"|([^\\s,\"]+))", RegexOption.IGNORE_CASE).find(field)
+                ?.let { it.groups[1]?.value ?: it.groups[2]?.value }
+    }
+}
+
+/** The login behind a token: its authentication context class and when the user was authenticated, the `acr` and `auth_time` of a token (RFC 9068, 2.2.1). */
+class Authenticated(val acr: String?, val at: Instant?)
+
+/** A server asked for another login than the one behind the token of this call: [stepUp] is what to ask the authorization server for (RFC 9470, 4). */
+class StepUpRequired(val stepUp: StepUp) : Exception("The server asks for a new login of the user ($stepUp).")
 
 /**
  * How a server turns what a security reads into a principal [P]. It is written once, and the route of
@@ -472,6 +553,8 @@ private class Verifying<C, P, E>(
     val granted: ((P) -> Set<String>?)?,
     /** The error that answers a principal without the scopes of an endpoint. Null: the plain 403 answers it. */
     val insufficient: (Raise<E>.(Set<String>) -> E)?,
+    /** The login behind a principal. The route compares it with the step-up of its endpoint. */
+    val authenticated: ((P) -> Authenticated?)?,
     val verify: suspend Raise<E>.(C) -> P,
 ) : Authentication<C, P, E>
 
@@ -491,7 +574,7 @@ fun <C, P, E> Authentication(
     security: Security<C, Security.Required>,
     unauthenticated: (Raise<E>.() -> E)? = null,
     verify: suspend Raise<E>.(credential: C) -> P,
-): Authentication<C, P, E> = Verifying(security, unauthenticated, null, null, verify)
+): Authentication<C, P, E> = Verifying(security, unauthenticated, null, null, null, verify)
 
 /**
  * With OAuth 2 in the security, [granted] says the scopes of a principal, and every route compares them with the scopes that its
@@ -505,32 +588,39 @@ fun <C, P, E> Authentication(
  *
  * A token that [verify] refuses with an error of the status 401 is answered with `Bearer error="invalid_token"`, and a request
  * without a token with `Bearer` alone, as the standard has them.
+ *
+ * [authenticated] says the login behind a principal, for the endpoints that ask for a [StepUp]:
+ * `authenticated = { Authenticated(it.acr, it.authTime) }`. The route of such an endpoint cannot be made without it:
+ * that is an `IllegalStateException` at run time, when the route is created.
  */
 fun <C, P, E> Authentication(
     security: Security<C, Security.RequiredScoped>,
     granted: (principal: P) -> Set<String>,
     unauthenticated: (Raise<E>.() -> E)? = null,
     insufficient: (Raise<E>.(missing: Set<String>) -> E)? = null,
+    authenticated: ((principal: P) -> Authenticated)? = null,
     verify: suspend Raise<E>.(credential: C) -> P,
-): Authentication<C, P, E> = Verifying(security, unauthenticated, granted, insufficient, verify)
+): Authentication<C, P, E> = Verifying(security, unauthenticated, granted, insufficient, authenticated, verify)
 
 /**
  * For a security whose credential may be missing: see [optional]. Nobody is answered before [verify],
  * and it gets null where the request has no credential: `Authentication(bearer.optional()) { token -> token?.let { sessions[it] } }`.
  */
 fun <C, P, E> Authentication(security: Security<C, Security.Optional>, verify: suspend Raise<E>.(credential: C) -> P): Authentication<C, P, E> =
-    Verifying(security, null, null, null, verify)
+    Verifying(security, null, null, null, null, verify)
 
 /**
  * As for OAuth 2 whose token must be there. [granted] is `null` for the principal of a request without a token, which is asked for
  * no scopes: nobody is refused for not having a token, as [optional] says. `granted = { user -> user?.scopes }`.
+ * [authenticated] is `null` for that principal as well, which is asked for no login.
  */
 fun <C, P, E> Authentication(
     security: Security<C, Security.OptionalScoped>,
     granted: (principal: P) -> Set<String>?,
     insufficient: (Raise<E>.(missing: Set<String>) -> E)? = null,
+    authenticated: ((principal: P) -> Authenticated?)? = null,
     verify: suspend Raise<E>.(credential: C) -> P,
-): Authentication<C, P, E> = Verifying(security, null, granted, insufficient, verify)
+): Authentication<C, P, E> = Verifying(security, null, granted, insufficient, authenticated, verify)
 
 private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     authentication: Authentication<C, P, E>,
@@ -544,6 +634,13 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     val unauthenticated = verifying.unauthenticated
     val granted = verifying.granted.takeIf { scopes.isNotEmpty() }
     val insufficient = verifying.insufficient
+    val stepUp = stepUp
+    val authenticated = verifying.authenticated
+    check(stepUp == null || authenticated != null) {
+        "$endpoint asks for a login ($stepUp), and this authentication does not say the login of a principal: `Authentication(…, authenticated = { … })`."
+    }
+    // A token whose login falls short is answered as one that is not let in, with what to ask for (RFC 9470, 3).
+    val steppedUp = stepUp?.let { Response(Status.Unauthorized, headers = ["WWW-Authenticate" to it.challenge]) }
     val challenge = security.challenge
     val notLetIn = Response(Status.Unauthorized, headers = if (challenge == null) Headers.Empty else ["WWW-Authenticate" to challenge])
     // A bearer token that cannot be read is answered with `error="invalid_request"`, one that is refused with `error="invalid_token"`,
@@ -585,6 +682,10 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
                     raise(insufficient(missing))
                 }
             }
+            if (stepUp != null) {
+                val login = authenticated!!(principal)
+                if (login != null && !stepUp.metBy(login, Clock.System.now())) return@Route steppedUp
+            }
             handler(principal, message)
         }
         // A 401 names the scheme, whoever raised it.
@@ -597,6 +698,16 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
             else -> response
         }
     }
+}
+
+/** The response as the endpoint reads it. A 401 that asks for another login is a [StepUpRequired], whatever the endpoint declares for a 401. */
+context(raise: Raise<E>)
+private suspend fun <E, O> Secured<*, *, E, O>.decode(response: Response): O {
+    if (response.status == Status.Unauthorized) StepUp.asked(response.headers)?.let {
+        response.body.discard()
+        throw StepUpRequired(it)
+    }
+    return endpoint.decode(response)
 }
 
 /** The server: [authentication] turns what the security reads into a principal first, and then the input is read. */
@@ -614,13 +725,13 @@ fun <C, P, E, O> Secured<C, Unit, E, O>.server(authentication: Authentication<C,
 /** The client: the function that the endpoint is without security. [credential] is asked for every call. */
 fun <C, I, E, O> Secured<C, I, E, O>.client(http: HttpClient, credential: suspend () -> C): suspend Raise<E>.(I) -> O {
     endpoint.requireWhole()
-    return { input -> http.exchange(encode(input, credential())) { endpoint.decode(it) } }
+    return { input -> http.exchange(encode(input, credential())) { decode(it) } }
 }
 
 @JvmName("clientOfUnit")
 fun <C, E, O> Secured<C, Unit, E, O>.client(http: HttpClient, credential: suspend () -> C): suspend Raise<E>.() -> O {
     endpoint.requireWhole()
-    return { http.exchange(encode(Unit, credential())) { endpoint.decode(it) } }
+    return { http.exchange(encode(Unit, credential())) { decode(it) } }
 }
 
 // A response that is a stream is read in a block: see [Streaming].
@@ -633,7 +744,7 @@ fun <C, E, A> Secured<C, Unit, E, Flow<A>>.client(http: HttpClient, credential: 
 
 /** The client that takes a block, for any secured endpoint: see [Endpoint.streaming]. */
 fun <C, I, E, O> Secured<C, I, E, O>.streaming(http: HttpClient, credential: suspend () -> C): Streaming<I, E, O> =
-    Streaming(http, { encode(it, credential()) }, { endpoint.decode(it) })
+    Streaming(http, { encode(it, credential()) }, { decode(it) })
 
 // The call, with the client in the context: see `Endpoint.invoke`. A call has no place for a credential, so it is the one
 // that the client was given once: `client.with(bearer) { token() }`. A client that was given none for the security of the
@@ -651,7 +762,7 @@ context(http: HttpClient, raise: Raise<E>)
 suspend operator fun <C, I, E, O> Secured<C, I, E, O>.invoke(input: I): O {
     endpoint.requireWholeCall()
     val credential = credential(http)
-    return http.exchange(encode(input, credential())) { endpoint.decode(it) }
+    return http.exchange(encode(input, credential())) { decode(it) }
 }
 
 @JvmName("callOfUnit")
@@ -659,7 +770,7 @@ context(http: HttpClient, raise: Raise<E>)
 suspend operator fun <C, E, O> Secured<C, Unit, E, O>.invoke(): O {
     endpoint.requireWholeCall()
     val credential = credential(http)
-    return http.exchange(encode(Unit, credential())) { endpoint.decode(it) }
+    return http.exchange(encode(Unit, credential())) { decode(it) }
 }
 
 /** The response for as long as [block] runs: the call for a response that is a stream, or that has one inside. */
@@ -667,12 +778,12 @@ suspend operator fun <C, E, O> Secured<C, Unit, E, O>.invoke(): O {
 context(http: HttpClient, raise: Raise<E>)
 suspend operator fun <C, I, E, O, R> Secured<C, I, E, O>.invoke(input: I, block: suspend (O) -> R): R {
     val credential = credential(http)
-    return http.exchange(encode(input, credential())) { block(endpoint.decode(it)) }
+    return http.exchange(encode(input, credential())) { block(decode(it)) }
 }
 
 @JvmName("callOfUnitInBlock")
 context(http: HttpClient, raise: Raise<E>)
 suspend operator fun <C, E, O, R> Secured<C, Unit, E, O>.invoke(block: suspend (O) -> R): R {
     val credential = credential(http)
-    return http.exchange(encode(Unit, credential())) { block(endpoint.decode(it)) }
+    return http.exchange(encode(Unit, credential())) { block(decode(it)) }
 }

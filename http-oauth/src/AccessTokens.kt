@@ -7,6 +7,7 @@ import http.HttpClient
 import http.Middleware
 import http.Security
 import http.Status
+import http.StepUp
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -146,7 +147,7 @@ fun HttpClient.with(security: Security<String, Security.Kind>, tokens: AccessTok
  *
  * Only a request that carried a token of these as `Authorization: Bearer`, and whose body is not a stream, which is sent once.
  * A 401 whose body is a stream is given back as it is, and so is the 401 when no new token can be had: the call is answered
- * what the API said.
+ * what the API said. So is a 401 that asks for another login of the user (RFC 9470), which no new token of the same login answers.
  */
 fun AccessTokens.renewedOnce(): Middleware = { next ->
     { request ->
@@ -154,6 +155,9 @@ fun AccessTokens.renewedOnce(): Middleware = { next ->
         val sent = request.headers["Authorization"]?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)
         // A token of another credential is not these tokens' to replace: theirs would go to a call that it was not meant for.
         if (response.status != Status.Unauthorized || sent == null || request.body is Content.Stream || response.body is Content.Stream || !gave(sent)) {
+            response
+        } else if (StepUp.asked(response.headers) != null) {
+            // The token is good, and its login is not: a renewed token has the same login behind it (RFC 9068, 2.2.1), so only the user can answer this.
             response
         } else {
             // Another call may have renewed it already: then that token is tried, and the issuer is not asked again.

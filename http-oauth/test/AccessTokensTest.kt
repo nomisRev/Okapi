@@ -262,6 +262,19 @@ class AccessTokensTest {
     }
 
     @Test
+    fun `a 401 that asks for another login of the user is not answered with a new token`() = runTest {
+        val tokens = app.clientCredentialsTokens(clock = clock)
+        val sent = mutableListOf<String?>()
+        val asking = "Bearer error=\"insufficient_user_authentication\", max_age=\"300\""
+        val api = HttpClient { request -> sent += request.headers["Authorization"]; Response(Status.Unauthorized, headers = ["WWW-Authenticate" to asking]) }
+            .with(tokens.renewedOnce())
+        val token = tokens.tokenOrThrow()
+        assertEquals(asking, api(Request(GET, listOf("secret"), headers = ["Authorization" to "Bearer $token"])).headers["WWW-Authenticate"])
+        assertEquals(listOf<String?>("Bearer $token"), sent)
+        assertEquals(1, issuer.asked)
+    }
+
+    @Test
     fun `a 401 is the answer when no new token can be had`() = runTest {
         // The tokens of a user without a refresh token: nothing renews them.
         val tokens = app.userTokens(Tokens("only", "Bearer"), clock.now(), clock = clock)

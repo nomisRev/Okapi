@@ -13,6 +13,10 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 class SecurityTest {
     private enum class Refusal { Unauthorized, Forbidden }
@@ -187,6 +191,66 @@ class SecurityTest {
         assertEquals(named, tenant(sent("Xero-Tenant-Id" to "acme")))
         assertEquals(Status.BadRequest, tenant(sent("Authorization" to "Bearer abc")).status)
         assertEquals(jsonResponse(Status.Ok, "\"acme\""), tenant(sent("Authorization" to "Bearer abc", "Xero-Tenant-Id" to "acme")))
+    }
+
+    @Test
+    fun `an endpoint asks for a stronger or a more recent login than the rest of the API`() = runTest {
+        val oauth = Security.oauth2(authorizationCode("https://id.example.com/authorize", "https://id.example.com/token"))
+        val now = Clock.System.now()
+        val logins = mapOf(
+            "password" to Authenticated("urn:example:pwd", now - 1.minutes),
+            "mfa" to Authenticated("urn:example:mfa", now - 1.minutes),
+            "old" to Authenticated("urn:example:mfa", now - 1.hours),
+            "silent" to Authenticated(null, null),
+        )
+        val tokens = Authentication(oauth, granted = { ["pay"] }, authenticated = { it }) { token -> logins[token] ?: raise(Refusal.Unauthorized) }
+        val stepUp = StepUp(acr = ["urn:example:mfa", "urn:example:hardware"], maxAge = 5.minutes)
+        val pay = Endpoint(POST, "pay", ok(json<Int>()), refusal).secured(oauth, "pay", stepUp = stepUp)
+        val recent = Endpoint(POST, "recent", ok(json<Int>()), refusal).secured(oauth, "pay", stepUp = StepUp(maxAge = 5.minutes))
+        val balance = Endpoint(GET, "balance", ok(json<Int>()), refusal).secured(oauth, "pay")
+        assertEquals(listOf(stepUp, null), listOf(pay.stepUp, balance.stepUp))
+        val server = routes(pay.server(tokens) { 1 }, recent.server(tokens) { 2 }, balance.server(tokens) { 3 })
+        suspend fun answer(method: Method, path: String, token: String): Response =
+            server(Request(method, listOf(path), headers = ["Authorization" to "Bearer $token"]))
+
+        // An endpoint that asks for nothing takes every login, and the other takes one of its classes that is recent enough.
+        for (token in logins.keys) assertEquals(jsonResponse(Status.Ok, "3"), answer(GET, "balance", token), token)
+        assertEquals(jsonResponse(Status.Ok, "1"), answer(POST, "pay", "mfa"))
+        // Another class, a login too long ago and a token that says neither are answered with what to ask for (RFC 9470, 3).
+        val both = "Bearer error=\"insufficient_user_authentication\", acr_values=\"urn:example:mfa urn:example:hardware\", max_age=\"300\""
+        for (token in ["password", "old", "silent"]) {
+            assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to both]), answer(POST, "pay", token), token)
+        }
+        assertEquals(jsonResponse(Status.Ok, "2"), answer(POST, "recent", "password"))
+        val age = "Bearer error=\"insufficient_user_authentication\", max_age=\"300\""
+        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to age]), answer(POST, "recent", "old"))
+        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to age]), answer(POST, "recent", "silent"))
+        // A token that is refused is still told that, and not which login the endpoint asks for.
+        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer error=\"invalid_token\""]), answer(POST, "pay", "nobody"))
+
+        // The client is told what to ask the authorization server for, though the endpoint declares an error for a 401.
+        val asked = assertFailsWith<StepUpRequired> { either<Refusal, Int> { pay.client(HttpClient(server)) { "password" }() } }
+        assertEquals(stepUp, asked.stepUp)
+        assertEquals(Either.Left(Refusal.Unauthorized), either<Refusal, Int> { pay.client(HttpClient(server)) { "nobody" }() })
+        assertEquals(Either.Right(1), either<Refusal, Int> { pay.client(HttpClient(server)) { "mfa" }() })
+
+        // An authentication that does not say the login of a principal cannot serve the endpoint: the route is not made.
+        val silent = Authentication(oauth, granted = { ["pay"] }) { token -> logins[token] ?: raise(Refusal.Unauthorized) }
+        assertFailsWith<IllegalStateException> { pay.server(silent) { 1 } }
+        balance.server(silent) { 3 }
+        assertFailsWith<IllegalArgumentException> { StepUp() }
+        assertFailsWith<IllegalArgumentException> { StepUp(acr = ["two words"]) }
+    }
+
+    @Test
+    fun `the challenge of a step-up is read as tokens and as quoted strings`() {
+        fun asked(vararg fields: String): StepUp? = StepUp.asked(Headers.of(*fields.map { "WWW-Authenticate" to it }.toTypedArray()))
+        assertEquals(StepUp(["a", "b"], 5.minutes), asked("Bearer error=\"insufficient_user_authentication\", error_description=\"More\", acr_values=\"a b\", max_age=300"))
+        assertEquals(StepUp(["myACR"]), asked("Basic realm=\"x\"", "Bearer error=insufficient_user_authentication,acr_values=myACR"))
+        assertEquals(StepUp(maxAge = 5.seconds), asked("Bearer error=\"insufficient_user_authentication\", max_age=\"5\""))
+        assertEquals(null, asked("Bearer error=\"invalid_token\", acr_values=\"a\""))
+        assertEquals(null, asked("Bearer"))
+        assertEquals(null, asked())
     }
 
     @Test

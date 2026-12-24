@@ -118,6 +118,9 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | A bearer token is token68 | RFC 6750, 2.1 | `Bearer` in `http/src/Security.kt` |
 | A bearer 400 says `error="invalid_request"`; a 401 without a credential says no error, and one for a token that is refused says `error="invalid_token"` | RFC 6750, 3 and 3.1 | `route` in `http/src/Security.kt` |
 | A token of OAuth 2 without the scopes of an endpoint is answered with 403 and `error="insufficient_scope"` with those scopes: the route compares them, and no verification does | RFC 6750, 3.1 | `route` in `http/src/Security.kt` |
+| A token whose login falls short of the step-up of an endpoint is answered with 401 and `error="insufficient_user_authentication"`, with `acr_values` in the order of preference and `max_age` in seconds; one of the classes is enough, compared as text | RFC 9470, 3 | `StepUp` and `route` in `http/src/Security.kt` |
+| A token without the time of its login does not pass a `maxAge`: the time it was issued changes with a refresh, and the time of the login does not | RFC 9068, 2.2.1; RFC 9470, 6.1 | `StepUp.metBy` in `http/src/Security.kt` |
+| A client reads `acr_values` and `max_age` from that challenge: a `StepUpRequired`, whose values go into the next authorization request. The middleware that renews a token on a 401 leaves it alone | RFC 9470, 4 | `StepUp.asked` in `http/src/Security.kt`, `renewedOnce` in `http-oauth/src/AccessTokens.kt` |
 | Basic credentials are `user:password` in base64 and UTF-8, and the challenge says `charset="UTF-8"` | RFC 7617, 2 and 2.1 | `Basic` in `http/src/Security.kt` |
 
 ## Streams
