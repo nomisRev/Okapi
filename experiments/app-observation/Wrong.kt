@@ -1,5 +1,6 @@
 package observation
-import kotlinx.coroutines.launch
+
+import kotlinx.coroutines.*
 
 suspend fun missingTracer() = span("outside") { }
 
@@ -20,4 +21,19 @@ suspend fun implicitJob(): Unit = span("work") {
 val implicitBackground = application {
     launch { }
     []
+}
+
+val accidentalShutdown = application {
+    server.cancel()
+    server.cancel(CancellationException("stop"))
+    server.cancel("stop")
+    server.cancel("stop", Exception())
+    []
+}
+
+enum class Outcome { Created, Rejected }
+
+fun wrongLabel(meter: Meter, email: String) {
+    val attempts = meter.counter<Outcome>("invitations.attempts", "outcome")
+    attempts.increment(email)
 }

@@ -1,24 +1,16 @@
 package observation
 
 import arrow.core.raise.either
-import arrow.core.raise.ensure
-import arrow.core.raise.withError
-import arrow.fx.coroutines.resource.context.autoCloseable
-import com.zaxxer.hikari.HikariDataSource
 import http.*
 import http.Method.GET
-import http.app.verifier
 import invitations.Access
 import invitations.Api
-import invitations.ApiError
-import invitations.ApiError.*
 import invitations.Invite
-import invitations.Store
+import invitations.Settings
+import invitations.app
 import invitations.bearer
 import io.github.nomisrev.jwt.*
-import io.opentelemetry.api.OpenTelemetry
 import io.opentelemetry.api.trace.SpanKind
-import io.opentelemetry.instrumentation.jdbc.datasource.JdbcTelemetry
 import io.opentelemetry.sdk.OpenTelemetrySdk
 import io.opentelemetry.sdk.trace.SdkTracerProvider
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor
@@ -29,38 +21,6 @@ import kotlin.time.*
 import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.Test
-
-private typealias Users = Authentication<String, Access, ApiError>
-private data class Settings(val jdbcUrl: String, val issuer: String, val lifetime: Duration)
-private val lifetimeSeconds = AttributeKey.long("invitation.lifetime.seconds")
-
-context(clock: Clock, _: Tracer, meter: Meter)
-private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
-    val created = meter.counter("invitations.created")
-    return [
-        Api.invite.server(users) { user, invite ->
-            ensure('@' in invite.email) { Invalid(["not an address"]) }
-            span("create invitation") { work ->
-                work[lifetimeSeconds] = lifetime.inWholeSeconds
-                db.create(invite.email, by = user.sub, expires = clock.now() + lifetime)
-                    .also { created.increment() }
-            }
-        },
-        Api.find.server { id -> db.find(id) ?: raise(NotFound("invitation $id")) },
-    ]
-}
-
-private fun app(settings: Settings, otel: OpenTelemetry) = application {
-    observed(otel) {
-        val pool = autoCloseable { HikariDataSource().apply { jdbcUrl = settings.jdbcUrl } }
-        val db = Store(JdbcTelemetry.create(otel).wrap(pool)).apply { migrate() }
-        val verifier = Jwt.verifier<Access>(settings.issuer, "invitations", type = "at+jwt")
-        val users: Users = Authentication(bearer) { token ->
-            withError({ _: JwtProblem -> Unauthorized }) { verifier.verify(token) }
-        }
-        invitations(db, users, settings.lifetime)
-    }
-}
 
 class InvitationsTest {
     @Test

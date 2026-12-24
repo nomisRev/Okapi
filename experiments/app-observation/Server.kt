@@ -2,101 +2,53 @@ package observation
 
 import arrow.fx.coroutines.ResourceScope
 import http.*
-import http.app.testApp
-import http.otel.telemetry
-import io.opentelemetry.api.OpenTelemetry
-import io.opentelemetry.api.trace.Span as OtelSpan
-import io.opentelemetry.api.trace.StatusCode
-import io.opentelemetry.extension.kotlin.asContextElement
-import io.opentelemetry.extension.kotlin.getOpenTelemetryContext
-import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.EmptyCoroutineContext
+import io.github.nomisrev.config.Config
 import kotlin.time.Clock
 import kotlinx.coroutines.*
 
-private class Attributes(val span: OtelSpan) : Span {
-    override fun text(name: String, value: String) { span.setAttribute(name, value) }
-    override fun long(name: String, value: Long) { span.setAttribute(name, value) }
+private const val OWNED = "The server owns this scope. Cancel the Job returned by launch instead."
+
+class ServerScope internal constructor(private val jobs: CoroutineScope) : CoroutineScope by jobs {
+    // Both members shadow kotlinx.coroutines.cancel at call sites typed as ServerScope.
+    @Deprecated(OWNED, level = DeprecationLevel.ERROR)
+    fun cancel(cause: CancellationException? = null) = jobs.cancel(cause)
+
+    @Deprecated(OWNED, level = DeprecationLevel.ERROR)
+    fun cancel(message: String, cause: Throwable? = null) = jobs.cancel(message, cause)
 }
 
-private class OtelTracer(otel: OpenTelemetry) : Tracer {
-    private val tracer = otel.getTracer("invitations")
+/** Name the context in an application lambda without introducing a coroutine receiver. */
+context(scope: ServerScope)
+val server: ServerScope get() = scope
 
-    override suspend fun <A> span(name: String, block: suspend (Span) -> A): A {
-        val parent = currentCoroutineContext().getOpenTelemetryContext()
-        val child = tracer.spanBuilder(name).setParent(parent).startSpan()
-        try {
-            return withContext(parent.with(child).asContextElement()) { block(Attributes(child)) }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Throwable) {
-            child.setStatus(StatusCode.ERROR)
-            throw failure
-        } finally {
-            child.end()
-        }
-    }
-}
+class Instruments(
+    val http: Telemetry = Telemetry.None,
+    val tracer: Tracer = Tracer.None,
+    val meter: Meter = Meter.None,
+)
 
-private class OtelMeter(otel: OpenTelemetry) : Meter {
-    private val meter = otel.getMeter("invitations")
+typealias Setup = suspend context(ResourceScope, ServerScope, Clock, HttpClient, Tracer, Meter) () -> Routes
 
-    override fun counter(name: String): Counter {
-        val counter = meter.counterBuilder(name).build()
-        return Counter { counter.add(1) }
-    }
-}
-
-class ServerScope internal constructor(private val jobs: CoroutineScope) {
-    internal fun start(context: CoroutineContext, block: suspend () -> Unit): Job {
-        require(context[Job] == null) { "A Job would replace the application supervisor." }
-        return jobs.launch(context) { block() }
-    }
-
-    internal var telemetry: Telemetry = Telemetry.None
-        private set
-
-    internal fun install(backend: Telemetry) {
-        check(telemetry === Telemetry.None) { "One HTTP observer per server" }
-        telemetry = backend
-    }
-}
-
-/** Start an application job. The context may include a dispatcher or CoroutineName, but no Job. */
-context(server: ServerScope)
-fun background(context: CoroutineContext = EmptyCoroutineContext, block: suspend () -> Unit): Job =
-    server.start(context, block)
-
-// Install the HTTP observer on this server. Pass its instrumented client and instruments to setup.
-context(server: ServerScope, upstream: HttpClient)
-suspend fun observed(
-    otel: OpenTelemetry,
-    build: suspend context(HttpClient, Tracer, Meter) () -> Routes,
-): Routes {
-    val http = otel.telemetry()
-    server.install(http)
-    return context(upstream.with(http), OtelTracer(otel), OtelMeter(otel)) { build() }
-}
-
-typealias Setup = suspend context(ResourceScope, ServerScope, Clock, HttpClient) () -> Routes
-
-class Application internal constructor(private val setup: Setup) {
+class Application internal constructor(private val instruments: Instruments, private val setup: Setup) {
     internal suspend fun start(
         scope: http.app.ApplicationScope, clock: Clock, upstream: HttpClient,
     ): HttpHandler {
-        val server = ServerScope(scope)
-        val api = context(scope, server, clock, upstream) { setup() }
-        return routes(api.values).with(server.telemetry)
+        val client = upstream.with(instruments.http)
+        val api = context(scope, ServerScope(scope), clock, client, instruments.tracer, instruments.meter) { setup() }
+        return routes(api.values).with(instruments.http)
     }
 }
 
-fun application(setup: Setup) = Application(setup)
+fun application(instruments: Instruments = Instruments(), setup: Setup) = Application(instruments, setup)
 
 fun Application.run(engine: http.app.Engine, args: Array<String> = []) =
     http.app.serverApp(engine, args) { start(this, contextOf<Clock>(), contextOf<HttpClient>()) }
 
-suspend fun Application.test(
-    clock: Clock = Clock.System,
-    upstream: HttpHandler = { Response(Status.NotFound) },
-    check: Check,
-) = testApp(upstream, clock, app = { start(this, clock, contextOf<HttpClient>()) }) { check() }
+fun <S> runApplication(
+    engine: http.app.Engine,
+    settings: Config<S>,
+    args: Array<String> = [],
+    app: (S) -> Application,
+) = http.app.serverApp(engine, settings, args) { values ->
+    app(values).start(this, contextOf<Clock>(), contextOf<HttpClient>())
+}

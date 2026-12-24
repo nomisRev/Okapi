@@ -1,18 +1,8 @@
 package observation
 
 import http.*
-import kotlin.jvm.JvmInline
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
-
-@JvmInline
-value class Routes private constructor(internal val values: List<Route>) {
-    companion object {
-        operator fun of(vararg routes: Route): Routes = Routes(routes.toList())
-    }
-
-    operator fun plus(other: Routes): Routes = Routes(values + other.values)
-}
 
 typealias Check = suspend context(HttpClient) () -> Unit
 

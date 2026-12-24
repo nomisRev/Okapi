@@ -32,11 +32,17 @@ fun interface Counter {
     fun increment()
 }
 
-fun interface Meter {
+fun interface LabeledCounter<E : Enum<E>> {
+    fun increment(value: E)
+}
+
+interface Meter {
     fun counter(name: String): Counter
+    fun <E : Enum<E>> counter(name: String, dimension: String): LabeledCounter<E>
 
     object None : Meter, Counter {
         override fun counter(name: String) = this
+        override fun <E : Enum<E>> counter(name: String, dimension: String) = LabeledCounter<E> { }
         override fun increment() {}
     }
 }

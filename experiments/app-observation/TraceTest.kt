@@ -17,6 +17,7 @@ import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import org.junit.jupiter.api.Test
 
 private val read = Endpoint(GET, "invitations" / Path.int("id"), ok(text()))
@@ -56,12 +57,10 @@ class TraceTest {
         sdk.use {
             val both = CompletableDeferred<Unit>()
             var builds = 0
-            val app = application {
-                observed(sdk) {
-                    background { span("purge") { } }.join()
-                    builds++
-                    invitations(both)
-                }
+            val app = application(sdk.instruments("invitations")) {
+                server.launch { span("purge") { } }.join()
+                builds++
+                invitations(both)
             }
 
             app.test {
@@ -106,20 +105,18 @@ class TraceTest {
             .setTracerProvider(SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(spans)).build())
             .build()
         sdk.use {
-            val app = application {
-                observed(sdk) {
-                    [
-                        read.server {
-                            span("handler") {
-                                background { span("application job") { } }.join()
-                                coroutineScope {
-                                    launch { span("request job") { } }
-                                }
-                                "done"
+            val app = application(sdk.instruments("invitations")) {
+                [
+                    read.server {
+                        span("handler") {
+                            server.launch { span("application job") { } }.join()
+                            coroutineScope {
+                                launch { span("request job") { } }
                             }
-                        },
-                    ]
-                }
+                            "done"
+                        }
+                    },
+                ]
             }
             app.test { assertEquals("done", read(1)) }
             val finished = spans.finishedSpanItems
@@ -131,13 +128,58 @@ class TraceTest {
     }
 
     @Test
-    suspend fun `background rejects a job before launch`() {
+    suspend fun `a shared flow belongs to the server and cancelling a child leaves it running`() {
+        val stopped = CompletableDeferred<Unit>()
         val app = application {
-            assertFailsWith<IllegalArgumentException> { background(currentCoroutineContext()) {} }
-            assertFailsWith<IllegalArgumentException> { background(CoroutineName("purge") + NonCancellable) {} }
+            val shared = flow {
+                try {
+                    emit("shared")
+                    awaitCancellation()
+                } finally {
+                    stopped.complete(Unit)
+                }
+            }.shareIn(server, SharingStarted.Eagerly, replay = 1)
+            server.launch { awaitCancellation() }.cancelAndJoin()
+            [read.server { shared.first() }]
+        }
+        app.test {
+            withTimeout(5_000) { assertEquals("shared", read(1)) }
+            assertFalse(stopped.isCompleted)
+        }
+        assertTrue(stopped.isCompleted)
+    }
+
+    @Test
+    suspend fun `a failed worker leaves siblings running and fails the test after shutdown`() {
+        var closed = false
+        val app = application {
+            arrow.fx.coroutines.resource.context.install({ Unit }) { _, _ -> closed = true }
+            server.launch(Dispatchers.Default) { error("worker") }.join()
+            val sibling = server.async { "available" }
+            [read.server { sibling.await() }]
+        }
+        val failure = assertFailsWith<IllegalStateException> {
+            app.test { assertEquals("available", read(1)) }
+        }
+        assertTrue(closed)
+        assertEquals("worker", failure.message)
+    }
+
+    @Test
+    suspend fun `a worker failure during shutdown preserves the original test failure`() {
+        val app = application {
+            server.launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    error("cleanup")
+                }
+            }
             []
         }
-        app.test {}
+        val failure = assertFailsWith<AssertionError> { app.test { fail("primary") } }
+        assertEquals("primary", failure.message)
+        assertTrue(failure.suppressedExceptions.any { it.message == "cleanup" })
     }
 
     @Test
@@ -149,7 +191,7 @@ class TraceTest {
             arrow.fx.coroutines.resource.context.install({ "store" }) { value, _ -> log += "closed $value" }
             [
                 read.server {
-                    background(Dispatchers.IO + CoroutineName("refresh")) {
+                    server.launch(Dispatchers.IO + CoroutineName("refresh")) {
                         try {
                             running.complete(currentCoroutineContext())
                             awaitCancellation()
@@ -193,19 +235,17 @@ class TraceTest {
             .setTracerProvider(SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(spans)).build())
             .build()
         sdk.use {
-            val app = application {
-                observed(sdk) {
-                    [
-                        read.server {
-                            val parent = OtelSpan.current().spanContext
-                            assertFailsWith<IllegalStateException> { span("failed") { error("failed") } }
-                            assertEquals(parent, OtelSpan.current().spanContext)
-                            assertFailsWith<CancellationException> { span("cancelled") { throw CancellationException() } }
-                            assertEquals(parent, OtelSpan.current().spanContext)
-                            "done"
-                        },
-                    ]
-                }
+            val app = application(sdk.instruments("invitations")) {
+                [
+                    read.server {
+                        val parent = OtelSpan.current().spanContext
+                        assertFailsWith<IllegalStateException> { span("failed") { error("failed") } }
+                        assertEquals(parent, OtelSpan.current().spanContext)
+                        assertFailsWith<CancellationException> { span("cancelled") { throw CancellationException() } }
+                        assertEquals(parent, OtelSpan.current().spanContext)
+                        "done"
+                    },
+                ]
             }
             app.test { assertEquals("done", read(1)) }
             val finished = spans.finishedSpanItems

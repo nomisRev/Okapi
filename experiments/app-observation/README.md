@@ -1,7 +1,27 @@
-# One tracer and two requests
+# An application that returns routes
 
-A design probe. Read [the invitations application and its test](InvitationsTest.kt) first.
-The code lives outside the library and the main build.
+Read [the invitations server](Main.kt) and [its test](InvitationsTest.kt) together.
+The server uses the same application function in a process and in memory.
+
+```kotlin
+fun main(args: Array<String>) = runApplication(netty(), settings, args, ::app)
+```
+
+`settings` describes how to read a `Settings`. The launcher combines it with the port and
+reports all input errors before calling `app`. The prototype reuses the existing config reader.
+The application sees plain values, so a test can call `app(settings, sdk)` directly.
+A program without settings can use `application { [hello.server { "Hello" }] }.run(netty())`.
+
+[Setup](Server.kt) has type
+`suspend context(ResourceScope, ServerScope, Clock, HttpClient, Tracer, Meter) () -> Routes`.
+Acquire the pool once and pass the store explicitly to any features that need it.
+Each feature returns [Routes](Routes.kt). Two can be combined with `+`.
+
+`application(otel.instruments("invitations"))` installs one HTTP observer around the router and
+the host's outbound client before setup runs. The same SDK supplies the tracer, meter and JDBC
+wrapper. A separately created client is outside this arrangement. The caller owns the SDK.
+The CLI example uses a no-op SDK. The test owns a recording SDK and closes it after teardown.
+Plain `application { ... }` supplies no-op instruments without any SDK.
 
 ## Where the parent comes from
 
@@ -31,7 +51,7 @@ The counter is created once. Its increment runs only after a successful insert.
 At request time the HTTP observer extracts the remote parent, starts a server span and enters
 its context. Each call to `span` reads the current parent in the **calling coroutine**.
 This follows [otel4s parent selection](https://typelevel.org/otel4s/explanations/choosing-parent-spans-and-tracing-scopes.html).
-The [JVM adapter](Server.kt) binds the full OpenTelemetry context with the
+The [JVM adapter](OpenTelemetry.kt) binds the full OpenTelemetry context with the
 [Kotlin extension](https://github.com/open-telemetry/opentelemetry-java/blob/main/extensions/kotlin/src/main/kotlin/io/opentelemetry/extension/kotlin/ContextExtensions.kt).
 JDBC sees the current span even after a switch to an IO thread.
 
@@ -57,15 +77,22 @@ Using that request as the parent of every span would flatten nested work.
 
 ## Who owns a job
 
-Neither `application` nor `span` supplies a coroutine receiver. The application owns a private
-supervisor. After the server stops, the application cancels and joins its jobs before releasing
-resources. A caller can supply a coroutine context. Passing a `Job` would replace the supervisor,
-so `background` throws `IllegalArgumentException` before launching any work.
+The [context property](https://kotlinlang.org/docs/context-parameters.html) `server` gives
+the setup lambda a name for its `ServerScope`. It implements `CoroutineScope`. Neither setup
+nor a span introduces an implicit coroutine receiver. The application stops the server,
+cancels and joins its supervisor, then releases resources.
 
 ```kotlin
-background { cache.refresh() }
-background(Dispatchers.IO + CoroutineName("purge")) { db.purgeExpired() }
+server.launch { cache.refresh() }
+server.launch(Dispatchers.IO + CoroutineName("purge")) { db.purgeExpired() }
+val changes = updates.shareIn(server, SharingStarted.Eagerly, replay = 1)
 ```
+
+Two error-level deprecated members shadow the `cancel` extensions for direct calls on
+`ServerScope`. This is a compiler diagnostic with escape hatches. Widening to `CoroutineScope`
+or accessing `server.coroutineContext.job` bypasses it. Passing a replacement `Job` to
+[`launch`](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/launch.html)
+can detach work from shutdown. Cancel the job returned by `launch` to stop one task.
 
 For concurrent work needed by the response, use an explicit child scope.
 
@@ -78,7 +105,7 @@ span("handler") {
 ```
 
 Here the explicit child scope waits for the work, including with `Tracer.None`. A job started
-with `background` belongs to the application even if started from a request. In this experiment
+with `server.launch` belongs to the application even if started from a request. In this experiment
 it starts with no request parent. A bare `launch` inside a handler written directly inside the
 old application receiver captured the application job, even inside a span. Kotlin can still
 capture a scope supplied by an enclosing caller. Avoid building handlers inside arbitrary
@@ -91,13 +118,11 @@ handler deliberately starts **both** kinds of work. Cancelling the in-memory cal
 child. The application job survives until teardown, where its finalizer runs before the store
 closes. This test cancels a coroutine directly. It does not simulate a TCP disconnect.
 
-Ktor 3.6 illustrates why the distinction is easy to miss. Its
-[Application](https://api.ktor.io/ktor-server-core/io.ktor.server.application/-application/index.html)
-and [ApplicationCall](https://api.ktor.io/ktor-server-core/io.ktor.server.application/-application-call/index.html)
-both implement `CoroutineScope`. The [routing receiver](https://api.ktor.io/ktor-server-core/io.ktor.server.routing/-routing-context/index.html)
-holds a call. Knowing which receiver a bare `launch` resolves to requires reading the enclosing
-code. Separately, [cancelling on disconnect](https://ktor.io/docs/server-http-request-lifecycle.html)
-is an opt-in policy there.
+A [supervisor](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-supervisor-job.html)
+leaves siblings running when a worker fails. The process logs uncaught failures. A failed
+[`shareIn` producer](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/share-in.html)
+can leave subscribers with stale data. Put recovery on the upstream flow if appropriate.
+Only the feature knows whether its data is still fresh enough to serve.
 
 ## What a test can supply
 
@@ -113,6 +138,12 @@ the router and codecs. `Routes` adds composition and dispatch. An `Application` 
 background jobs, HTTP observation and shutdown. Tests of prebuilt routes see the dependencies
 captured when those routes were built.
 
+A supervised `launch { error("worker") }` followed by `join()` logged an exception and left
+Jupiter green. [Application.test](ApplicationTesting.kt) collects uncaught failures in the
+test host and throws after cleanup. If the test already failed, the worker failures are
+suppressed on the primary failure. A custom exception handler can take over, and an `async`
+failure still needs `await()`.
+
 * [JUnit Jupiter](https://docs.junit.org/6.1.0/writing-tests/test-classes-and-methods.html)
   supports suspending methods. The JVM tests use Jupiter 6.1, Kotlin reflection and real time.
   A suspending test body such as a [Kotest test](https://kotest.io/docs/framework/concurrency6.html)
@@ -122,23 +153,38 @@ captured when those routes were built.
   An hour of delay on the test dispatcher passes virtually. This does not advance a wall clock or
   JDBC. A test that already controls time can call `route.test` inside its own `runTest`.
 
-## What is still open
+## What a metric can record
 
-* [Instruments.kt](Instruments.kt) is a small trial of typed keys, counters and no-op instruments.
-  Only strings and longs have keys. The backend write methods remain visible. There is no metric
-  dimension API yet. A trace attribute may have many distinct values, while a metric label needs
-  a bounded set. The test ID is a trace attribute only.
-* The server observes the assembled handler once. The `observed` block gives its code the
-  instrumented client, tracer and meter. A client captured before entering it misses that
-  instrumentation. A second installation fails at startup. The old exchange observer still has
-  its own span helper. I'd remove that duplicate if the separate tracer survives review.
-* The independent review flagged transport completion. A client can receive a response while
-  its upload is still running. The current observer can end before `exchange.rest()` reports a
-  late failure. Similarly a server can fail to send an already constructed response. These
-  cases need an engine completion signal and dedicated tests. This probe covers handler and
-  application behavior, including a real JWT verifier and Hikari on H2, in memory.
-* The JVM adapter uses one OpenTelemetry SDK. A Micrometer registry could implement the same
-  counter API. Decide who owns HTTP metrics and propagation before combining backends.
+```kotlin
+enum class Outcome { Created, Rejected }
+
+val attempts = meter.counter<Outcome>("invitations.attempts", "outcome")
+attempts.increment(Outcome.Created)
+```
+
+[Micrometer](https://docs.micrometer.io/micrometer/reference/observation/components.html)
+uses low-cardinality values for metric tags. This experiment permits a single enum dimension.
+An email cannot be passed to `increment`. The enum name is the exported value, so renaming it
+changes the series. Names of counters and dimensions are still strings. A trace can carry
+a wider range of values using [typed keys](Instruments.kt). Only strings and longs have keys.
+
+[MetricsTest](MetricsTest.kt) sends the same three increments through both implementations.
+In the mixed case Micrometer gets the application counter and OpenTelemetry gets the span.
+One backend still owns HTTP tracing, propagation and automatic HTTP metrics.
+
+## When does an exchange finish?
+
+[UploadTest](UploadTest.kt) reproduces a limitation of the app-stack middleware with a fake
+transport. It reports 200 without a failure before the caller reads the response. The upload
+then fails and `HttpClient.exchange` throws. Moving completion to the end of the user block
+would include arbitrary user work and still miss failures from `exchange.rest()`.
+
+[OpenTelemetry HTTP conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/)
+prefer a client span per send attempt and allow it to end after the response headers.
+For complete transport timing, have the engine finish each attempt once the upload and
+response have ended or been abandoned. Keep decoding and business outcomes in an enclosing
+application span. This requires further work on retries, streams and failed server writes.
+The current test records the gap so that a change in behavior will be visible.
 
 ## Run
 
@@ -149,6 +195,6 @@ python3 experiments/app-observation/run.py
 
 The first command tests just the portable API against a copy of the unpatched library on JVM,
 Wasm and macOS. The second uses the sibling app-compose runner and local app-stack prototype
-to build a temporary project. It also runs the Jupiter tests and checks [five compiler errors](Wrong.kt).
-Use `--keep <new-directory>` to inspect the project. The JVM server adapter is compiled as a test
-fixture. The Netty entry point is not exercised by these tests.
+to build a temporary project. It runs the Jupiter tests, rejects invalid settings, starts
+Netty, requests a missing invitation, sends SIGTERM and checks the shutdown order. It also
+checks [ten compiler diagnostics](Wrong.kt). Use `--keep <new-directory>` to inspect the project.
