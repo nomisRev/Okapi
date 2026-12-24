@@ -620,6 +620,7 @@ private fun said(problem: JwtProblem): String = when (problem) {
     is JwtProblem.WrongAudience -> "It is for another client."
     is JwtProblem.WrongType -> "It is a token of another type."
     is JwtProblem.WrongClaims -> "Its claims are not the expected ones."
+    is JwtProblem.ClaimRefused -> "Its claim ${problem.claim} is not what is required."
     is JwtProblem.KeysUnavailable -> "The keys of the issuer cannot be read."
     JwtProblem.NotDecrypted -> "The key of this client does not decrypt it."
 }

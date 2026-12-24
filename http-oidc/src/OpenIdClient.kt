@@ -134,16 +134,34 @@ private val TYPED = ["prompt", "max_age", "acr_values", "login_hint", "id_token_
  *
  * The check of an ID token is [OAuthClient.idTokenClaims], and [idTokens] says its algorithms, its leeway and its clock.
  */
-class OpenIdClient<C>(
+class OpenIdClient<C> private constructor(
     private val http: HttpClient,
     val issuer: String,
-    client: ClientAuthentication,
     private val claims: DeserializationStrategy<C>,
-    private val plainHttp: PlainHttpHosts = [],
-    idTokens: IdTokenChecks = IdTokenChecks(),
-) : LoginClient<OpenIdTokens<C>> {
+    private val plainHttp: PlainHttpHosts,
     /** The OAuth 2 client of the same provider: [OAuthClient.refresh], [OAuthClient.revoke], and what else has no claims in it. */
-    val oauth: OAuthClient = OAuthClient(http, issuer, client, plainHttp, idTokens)
+    val oauth: OAuthClient,
+    private val required: List<Pair<String, (C) -> Boolean>>,
+) : LoginClient<OpenIdTokens<C>> {
+    constructor(
+        http: HttpClient,
+        issuer: String,
+        client: ClientAuthentication,
+        claims: DeserializationStrategy<C>,
+        plainHttp: PlainHttpHosts = [],
+        idTokens: IdTokenChecks = IdTokenChecks(),
+    ) : this(http, issuer, claims, plainHttp, OAuthClient(http, issuer, client, plainHttp, idTokens), emptyList())
+
+    /**
+     * This client, which also refuses an ID token whose claims [accepts] does not take, with a [BadIdToken] that names [claim]:
+     * `openId.require("email_verified") { it.emailVerified }`. It is asked of the ID token of every login and refresh of this
+     * client, and not of what the UserInfo endpoint says. What only some logins need, such as the `acr` of a login that asked
+     * for one, is read from the claims where that login ends.
+     *
+     * It is the same provider and the same [oauth]: what was read of the provider is not read again.
+     */
+    fun require(claim: String, accepts: (C) -> Boolean): OpenIdClient<C> =
+        OpenIdClient(http, issuer, claims, plainHttp, oauth, required + (claim to accepts))
 
     // A provider has keys (OpenID Connect Discovery, 3): one without them is told as what it is, before a login asks for `openid`.
     context(raise: Raise<OAuthProblem>)
@@ -242,12 +260,18 @@ class OpenIdClient<C>(
     suspend fun signedIn(tokens: Tokens, nonce: String? = null, subject: String? = null): OpenIdTokens<C>? {
         val payload = oauth.idTokenClaims(tokens.idToken ?: return null, nonce)
         if (subject != null && payload.string("sub") != subject) raise.raise(BadIdToken("It is about another user than the login (OpenID Connect Core, 12.2)."))
-        return OpenIdTokens(tokens, decoded(payload), payload.string("sub")!!, payload.string("sid"))
+        return OpenIdTokens(tokens, accepted(decoded(payload)), payload.string("sub")!!, payload.string("sid"))
     }
 
     /** The claims of [idToken], checked: [OAuthClient.idTokenClaims]. */
     context(_: Raise<OAuthProblem>)
-    suspend fun claims(idToken: String, nonce: String?): C = decoded(oauth.idTokenClaims(idToken, nonce))
+    suspend fun claims(idToken: String, nonce: String?): C = accepted(decoded(oauth.idTokenClaims(idToken, nonce)))
+
+    context(raise: Raise<OAuthProblem>)
+    private fun accepted(read: C): C {
+        for ((claim, accepts) in required) if (!accepts(read)) raise.raise(BadIdToken("Its claim $claim is not what is required."))
+        return read
+    }
 
     // Not the decoder's message: it quotes the claim that it could not read.
     context(raise: Raise<OAuthProblem>)

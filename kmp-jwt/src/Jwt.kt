@@ -51,6 +51,9 @@ sealed interface JwtProblem {
     /** The signature is right, and the claims are not the ones of the expected class. */
     data class WrongClaims(val reason: String) : JwtProblem
 
+    /** The claims are those of the expected class, and [claim] does not say what the verifier requires: [JwtVerifier.require]. */
+    data class ClaimRefused(val claim: String) : JwtProblem
+
     /**
      * The keys of the issuer cannot be read, and none are known from before. This says nothing about the token:
      * an API answers it as a service that is not available, and not as a caller that is not let in.
@@ -135,7 +138,17 @@ class JwtVerifier<C> internal constructor(
     private val leeway: Duration,
     private val requireExpiry: Boolean,
     private val clock: Clock,
+    private val required: List<Pair<String, (C) -> Boolean>> = emptyList(),
 ) {
+    /**
+     * This verifier, which also refuses a token whose claims [accepts] does not take, with [JwtProblem.ClaimRefused] of [claim]:
+     * `verifier.require("tenant") { it.tenant in tenants }`. [claim] is the name of the claim that [accepts] looks at, for whoever
+     * reads the problem. That a claim is there needs no rule: a property without a default is a claim that a token must have.
+     * Rules are asked in the order that they were given, after everything else about the token holds.
+     */
+    fun require(claim: String, accepts: (C) -> Boolean): JwtVerifier<C> =
+        JwtVerifier(claims, keys, algorithms, issuers, audiences, type, leeway, requireExpiry, clock, required + (claim to accepts))
+
     /** The claims of [token], or the reason why it is refused. */
     context(raise: Raise<JwtProblem>)
     suspend fun verify(token: String): C = raise.verified(token)
@@ -175,11 +188,13 @@ class JwtVerifier<C> internal constructor(
             }
             ensure(of.any { it in audiences }) { JwtProblem.WrongAudience(of) }
         }
-        return try {
+        val read = try {
             parser.decodeFromJsonElement(claims, payload)
         } catch (e: SerializationException) {
             raise(JwtProblem.WrongClaims(e.message.orEmpty()))
         }
+        for ((claim, accepts) in required) ensure(accepts(read)) { JwtProblem.ClaimRefused(claim) }
+        return read
     }
 }
 

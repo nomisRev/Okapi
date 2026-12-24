@@ -52,6 +52,16 @@ class JwtTest {
         JsonObject(parser.parseToJsonElement(key).jsonObject + members.map { (name, value) -> name to JsonPrimitive(value) }).toString()
 
     @Test
+    fun `a rule on the claims refuses a token and names the claim`() = runTest {
+        val verifier = joes(hs256).require("iss") { it.iss == "joe" }.require("http://example.com/is_root") { !it.root }
+        assertEquals(Either.Left(JwtProblem.ClaimRefused("http://example.com/is_root")), verifier.read(Rfc7515.A1_TOKEN))
+        assertEquals(Either.Right(joe), joes(hs256).require("iss") { it.iss == "joe" }.read(Rfc7515.A1_TOKEN))
+        // A rule is asked of a token that holds, and not before: one that has expired is told as that.
+        val late = joes(hs256, Now(expires + 10.minutes)).require("iss") { false }
+        assertEquals(Either.Left(JwtProblem.Expired(expires)), late.read(Rfc7515.A1_TOKEN))
+    }
+
+    @Test
     fun `the examples of the specification verify`() = runTest {
         assertEquals(Either.Right(joe), joes(hs256).read(Rfc7515.A1_TOKEN))
         assertEquals(Either.Right(joe), joes(rs256).read(Rfc7515.A2_TOKEN))

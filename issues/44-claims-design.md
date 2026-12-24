@@ -1,6 +1,15 @@
 # 44. Claims: asked of a provider, and required of a token
 
-**Status (2026-12-23): to be designed.** Nothing is built, and no shape is decided.
+**Status (2026-12-24): requiring is built; step-up is under discussion; asking stays text.**
+
+- **Requiring** (decided, built): `verifier.require("tenant") { it.tenant in tenants }` gives `JwtProblem.ClaimRefused("tenant")`, and
+  `openId.require("email_verified") { it.emailVerified }` a `BadIdToken`. That a claim is there is a property without a default.
+- **One description that asks and checks** (dropped): the `claims` parameter is taken by Keycloak, by Google for two claims and by
+  Entra in a form of its own; a provider must not fail when an essential claim is missing (Core, 5.5), and no library compares
+  what came back with what it asked.
+- **Asking** stays `parameters = ["claims" to json]`.
+- **Step-up on an API** (RFC 9470: a 401 with `insufficient_user_authentication`, `acr_values` and `max_age`): proposed on the
+  endpoint, as scopes are. Simon: "Shall we discuss this a bit more first?"
 
 Two things are about claims, and one description could serve both:
 
@@ -14,7 +23,7 @@ Two things are about claims, and one description could serve both:
   that the class needs and the token lacks is `JwtProblem.WrongClaims`.
 - What a claim must say (`acr` is of two factors, `email_verified` is true) is code that the application writes after `verify`.
 - A login sends `acrValues` and does not compare the `acr` that comes back (issue 35): whether it is enough is the application's
-  to say (Core, 3.1.3.7, 12), and this design is where a check of it would come from.
+  to say (Core, 3.1.3.7, 12), where that login ends.
 
 ## To compare before a design
 

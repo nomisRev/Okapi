@@ -269,6 +269,21 @@ class OpenIdClientTest {
     }
 
     @Test
+    fun `a rule on the claims refuses an ID token and names the claim`() = runTest {
+        val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
+        val plain = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
+        val openId = plain.require("email_verified") { it.emailVerified }
+        val login = openId.started()
+        provider.sign(login)
+        assertEquals("user-1", openId.ended(login).getOrNull()!!.claims.subject)
+        provider.sign(login) { put("email_verified", false) }
+        assertEquals(Either.Left(BadIdToken("Its claim email_verified is not what is required.")), openId.ended(login).map { })
+        // The client that it was made of has no such rule, and both read the provider once.
+        assertEquals(true, plain.ended(login).isRight())
+        assertEquals(1, provider.asked.count { it.endsWith("openid-configuration") })
+    }
+
+    @Test
     fun `what OpenID Connect lets a login ask is said by name and not as text`() = runTest {
         val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
         val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
