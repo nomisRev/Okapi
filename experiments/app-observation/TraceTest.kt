@@ -13,6 +13,8 @@ import io.opentelemetry.sdk.testing.exporter.InMemoryMetricReader
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter
 import io.opentelemetry.sdk.trace.SdkTracerProvider
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.*
 import kotlinx.coroutines.*
 import org.junit.jupiter.api.Test
@@ -56,7 +58,7 @@ class TraceTest {
             var builds = 0
             val app = application {
                 observed(sdk) {
-                    background("purge") { span("purge") { } }.join()
+                    background { span("purge") { } }.join()
                     builds++
                     invitations(both)
                 }
@@ -109,7 +111,7 @@ class TraceTest {
                     [
                         read.server {
                             span("handler") {
-                                background("separate") { span("application job") { } }.join()
+                                background { span("application job") { } }.join()
                                 coroutineScope {
                                     launch { span("request job") { } }
                                 }
@@ -129,17 +131,27 @@ class TraceTest {
     }
 
     @Test
+    suspend fun `background rejects a job before launch`() {
+        val app = application {
+            assertFailsWith<IllegalArgumentException> { background(currentCoroutineContext()) {} }
+            assertFailsWith<IllegalArgumentException> { background(CoroutineName("purge") + NonCancellable) {} }
+            []
+        }
+        app.test {}
+    }
+
+    @Test
     suspend fun `request cancellation stops its children and shutdown stops the application job before release`() {
         val log = mutableListOf<String>()
-        val running = CompletableDeferred<Job>()
+        val running = CompletableDeferred<CoroutineContext>()
         val childStarted = CompletableDeferred<Unit>()
         val app = application {
             arrow.fx.coroutines.resource.context.install({ "store" }) { value, _ -> log += "closed $value" }
             [
                 read.server {
-                    background("refresh") {
+                    background(Dispatchers.IO + CoroutineName("refresh")) {
                         try {
-                            running.complete(currentCoroutineContext().job)
+                            running.complete(currentCoroutineContext())
                             awaitCancellation()
                         } finally {
                             log += "application stopped"
@@ -163,9 +175,11 @@ class TraceTest {
             withTimeout(5_000) {
                 val request = async { read(1) }
                 val refresh = running.await()
+                assertSame(Dispatchers.IO, refresh[ContinuationInterceptor])
+                assertEquals("refresh", refresh[CoroutineName]?.name)
                 childStarted.await()
                 request.cancelAndJoin()
-                assertTrue(refresh.isActive)
+                assertTrue(refresh.job.isActive)
                 assertEquals(["request child stopped"], log)
             }
         }

@@ -54,9 +54,9 @@ def check(root, common):
   - org.jetbrains.kotlin:kotlin-reflect:2.5.0
 """))
     output = kotlin(root, "test", "-m", "invitations")
-    if not re.search(r"\[\s*7 tests successful", output):
-        raise SystemExit(output + "\nExpected all seven Jupiter tests")
-    print("Jupiter: seven suspending tests passed", flush=True)
+    if not re.search(r"\[\s*8 tests successful", output):
+        raise SystemExit(output + "\nExpected all eight Jupiter tests")
+    print("Jupiter: eight suspending tests passed", flush=True)
 
     bad = app / "test/Wrong.kt"
     shutil.copy2(here / "Wrong.kt", bad)

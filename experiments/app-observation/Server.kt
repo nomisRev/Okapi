@@ -9,6 +9,8 @@ import io.opentelemetry.api.trace.Span as OtelSpan
 import io.opentelemetry.api.trace.StatusCode
 import io.opentelemetry.extension.kotlin.asContextElement
 import io.opentelemetry.extension.kotlin.getOpenTelemetryContext
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.time.Clock
 import kotlinx.coroutines.*
 
@@ -46,8 +48,10 @@ private class OtelMeter(otel: OpenTelemetry) : Meter {
 }
 
 class ServerScope internal constructor(private val jobs: CoroutineScope) {
-    internal fun start(name: String, work: suspend () -> Unit): Job =
-        jobs.launch(CoroutineName(name)) { work() }
+    internal fun start(context: CoroutineContext, block: suspend () -> Unit): Job {
+        require(context[Job] == null) { "A Job would replace the application supervisor." }
+        return jobs.launch(context) { block() }
+    }
 
     internal var telemetry: Telemetry = Telemetry.None
         private set
@@ -58,9 +62,10 @@ class ServerScope internal constructor(private val jobs: CoroutineScope) {
     }
 }
 
-// This job belongs to the application even if started while serving a request.
+/** Start an application job. The context may include a dispatcher or CoroutineName, but no Job. */
 context(server: ServerScope)
-fun background(name: String, work: suspend () -> Unit): Job = server.start(name, work)
+fun background(context: CoroutineContext = EmptyCoroutineContext, block: suspend () -> Unit): Job =
+    server.start(context, block)
 
 // Install the HTTP observer on this server. Pass its instrumented client and instruments to setup.
 context(server: ServerScope, upstream: HttpClient)

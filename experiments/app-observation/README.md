@@ -58,8 +58,16 @@ Using that request as the parent of every span would flatten nested work.
 ## Who owns a job
 
 Neither `application` nor `span` supplies a coroutine receiver. The application owns a private
-supervisor. Startup can use `background("purge") { ... }` to start an application job. The
-server stops and its jobs are cancelled and joined before the resources are released.
+supervisor. After the server stops, the application cancels and joins its jobs before releasing
+resources. A caller can supply a coroutine context. Passing a `Job` would replace the supervisor,
+so `background` throws `IllegalArgumentException` before launching any work.
+
+```kotlin
+background { cache.refresh() }
+background(Dispatchers.IO + CoroutineName("purge")) { db.purgeExpired() }
+```
+
+For concurrent work needed by the response, use an explicit child scope.
 
 ```kotlin
 span("handler") {
