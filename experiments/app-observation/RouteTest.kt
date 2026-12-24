@@ -1,0 +1,49 @@
+package observation
+
+import http.*
+import http.Method.GET
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+class RouteTest {
+    private val hello = Endpoint(GET, "hello" / Path.int("id"), ok(text()))
+
+    @Test
+    fun `one route through its endpoint with virtual time`() =
+        runHttpTest(hello.server { id -> delay(1.hours); "hello $id" }) {
+            assertEquals("hello 42", hello(42))
+            assertEquals(Status.NotFound, contextOf<HttpClient>()(Request(GET, ["missing"])).status)
+        }
+
+    @Test
+    fun `routes compose and child work completes with a no-op tracer`(): kotlinx.coroutines.test.TestResult {
+        val other = Endpoint(GET, "other", ok(text()))
+        var finished = false
+        val first: Routes = context(Tracer.None, Meter.None) {
+            [
+                hello.server { id ->
+                    span("work") {
+                        coroutineScope {
+                            launch {
+                                delay(1.hours)
+                                finished = true
+                            }
+                        }
+                        "$id"
+                    }
+                },
+            ]
+        }
+        val second: Routes = [other.server { "other" }]
+        return runHttpTest(first + second) {
+            assertEquals("1", hello(1))
+            assertTrue(finished)
+            assertEquals("other", other())
+        }
+    }
+}
