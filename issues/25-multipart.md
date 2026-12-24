@@ -1,7 +1,7 @@
 # 25. Multipart forms and file uploads
 
 **Implemented in `http`.** See [Forms and file uploads](../docs/forms.md) for the API, limits
-and failure semantics. The [interoperability checks](../experiments/forms/README.md)
+and failure semantics. The [interoperability checks](../http-fetch-live/src/main.kt)
 use the library's [incremental parser](../http/src/MultipartWire.kt).
 
 ## What should the handler receive?
@@ -54,7 +54,7 @@ handler writes anything. Reuse the form receiver, `malformed` policy and nested 
 ### Typed streaming
 
 `Multipart<A>` visits one `A` per recognized section in arrival order. The sealed type describes
-one occurrence. The following [endpoint and client](../experiments/forms/Typed.kt) run in the probe.
+one occurrence. [The example](../example/src/Forms.kt) has an endpoint like the following.
 
 ```kotlin
 @Cases
@@ -123,8 +123,8 @@ after the fold succeeds when partial writes are unacceptable.
 
 ### One wire contract, two Kotlin shapes
 
-The [comparison](../experiments/forms/Counts.kt) also describes the very same POST as a record.
-Choose one representation for a route. The experiment runs them on separate handlers.
+The very same POST can also be described as a record.
+Choose one representation for a route.
 
 ```kotlin
 @Parts
@@ -216,7 +216,7 @@ Before shipping, check overload diagnostics and generated code size for existing
 ### OpenAPI
 
 Both representations carry one body doc with a field kind and occurrence bounds per child.
-The [schema test](../experiments/forms/Counts.kt) projects both into the same object under
+The [schema test](../http-openapi/test/BodyTest.kt) projects both into the same object under
 `requestBody.content["multipart/form-data"].schema`. The body itself is required. A positive
 minimum puts the wire name in `required`. Optional properties allow omission. Their values keep
 the original type. Repeated fields are arrays with the declared bounds. The empty item schema

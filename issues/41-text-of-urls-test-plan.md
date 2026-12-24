@@ -25,7 +25,7 @@ into the same `Request`.
 Duplicated jobs found: the absolute form is parsed twice (`requestOrNull` and the Node regex); comma lists are split by
 `members` and by a plain `split(',')` in `cors` (Cors.kt:96, 132); a range of `Accept` by a plain `split(';')` (Format.kt:37);
 IPv6 brackets in `Origin.authority` and `Connection.toString`; the framing headers in `http.framing`, and in private, differing
-sets in http-java (Java.kt:133) and http-okhttp (OkHttp.kt:292). A form codec lives only in `experiments/forms`.
+sets in http-java (Java.kt:133) and http-okhttp (OkHttp.kt:292). The form codec was an experiment then, and is `http/src/Form.kt` now.
 
 ## Layer 1: oracles we did not write
 
@@ -143,8 +143,8 @@ Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a
    RFC 2396 and refuses most of what a browser sends. WHATWG `URL`, on Wasm, is the oracle of `WptTest` already.
 5. ~~One place for each duplicated job, under the tests of 1 to 4.~~ Done 2026-12-23: Node's absolute form is read by
    `requestOrNull`, comma lists and the parameters of `Accept` by `members`, IPv6 brackets by `bracketed`, and the headers of the
-   framing by `framing` in both JVM clients (the JDK's client sent a caller's `Keep-Alive`). The form codec of
-   `experiments/forms` is left to the work on forms.
+   framing by `framing` in both JVM clients (the JDK's client sent a caller's `Keep-Alive`). The form codec was
+   left to the work on forms.
 6. ~~Layer 5, and tests for what survives.~~ Done 2026-12-23. After steps 3 to 5, PIT on `PartKt`, `CorsKt`, `EngineKt`
    and `FormatKt`: 375 mutants, 326 killed. Every mutant of `members` is killed. What survives is equivalent: boundaries of
    `requestOrNull` on an index that cannot be 0, the empty-collection shortcut of an inlined `any` or `all` (line numbers past

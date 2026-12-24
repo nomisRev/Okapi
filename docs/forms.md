@@ -161,4 +161,5 @@ to cap the entire incoming body, including framing and unknown sections. This li
 is opt-in. A raw stream with a limit is also drained before returning success.
 
 See the [wire conventions](standards.md#forms), [departures](standards.md#departures)
-and [Node interoperability checks](../experiments/forms/README.md).
+and the checks against `URLSearchParams` and `FormData` of Node and Deno in
+[http-fetch-live](../http-fetch-live/src/main.kt).

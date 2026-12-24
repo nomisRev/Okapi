@@ -175,7 +175,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | Read a form-data disposition with a name and optional filename, unfold header lines, parse quoted parameters and ignore unrelated fields | RFC 7578, 4.2 and 4.8, RFC 5322, 2.2.3, RFC 2183, 2 and RFC 2045, 5.1 | `http/src/MultipartHeaders.kt` |
 | Escape CR, LF and quotes in multipart parameters | [HTML, 4.10.22.8](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#multipart-form-data) | `http/src/MultipartHeaders.kt` |
 | Files under the same name arrive as separate sections in order. A text part can specify its own charset | RFC 7578, 4.3–4.5 and 5.2 | `http/src/MultipartBody.kt`, `http/src/Sections.kt`, `http/src/MultipartStream.kt` |
-| Both a list of files and repeated streamed files describe an array of binary items under one property | [OpenAPI 3.2, 4.15.4.5](https://spec.openapis.org/oas/v3.2.0.html#example-multipart-form-with-multiple-files) | `experiments/forms/Counts.kt` |
+| Both a list of files and repeated streamed files describe an array of binary items under one property | [OpenAPI 3.2, 4.15.4.5](https://spec.openapis.org/oas/v3.2.0.html#example-multipart-form-with-multiple-files) | `http-openapi/test/BodyTest.kt` |
 
 ## Configuration documents
 

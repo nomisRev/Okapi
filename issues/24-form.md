@@ -1,7 +1,7 @@
 # 24. URL-encoded form bodies
 
 **Implemented in [Form.kt](../http/src/Form.kt).** See [Forms and file uploads](../docs/forms.md)
-and the [interoperability checks](../experiments/forms/README.md). [Issue 25](25-multipart.md)
+and the [interoperability checks](../http-fetch-live/src/main.kt). [Issue 25](25-multipart.md)
 reuses the same text fields for uploads.
 
 ## One value in the handler and the client
@@ -68,7 +68,7 @@ fun <A> multipart(fields: Part<A, InMultipart>): FormBody<A>
 `Part` is covariant in its location. `InForm` fits both encodings. A file fits only `InMultipart`.
 An endpoint still requires `InRequest`, a response still requires `Anywhere`. Mixing a header and
 a field infers the common supertype `Place`, which fits neither wrapper. The compiler rejected each
-of these in the [negative test](../experiments/forms/Misuse.kt).
+of these in the [negative test](../example/test/MisuseTest.kt).
 
 ```kotlin
 form(Field.file("scan"))
@@ -123,7 +123,7 @@ from leaving a control out.
    requests. The experiment reuses an isolated query builder for text fields as a shortcut.
 2. Add the byte codec, nested documentation and error mapping to `http`. Add the URL Standard rows
    to [standards.md](../docs/standards.md) with the implementation. No platform dependency is needed.
-3. Exercise the [prototype cases](../experiments/forms/Main.kt) on all targets and live engines. Add
+3. Exercise the prototype cases on all targets and live engines. Add
    empty names, missing content type, malformed UTF-8, cut escapes, exact limits, repeated keys
    interleaved with other keys, same-named query and field, and a custom scalar. Compare bytes
    with `URLSearchParams` and submit a plain HTML form. Verify body limits with chunked input.
