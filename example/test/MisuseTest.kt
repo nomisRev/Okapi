@@ -176,6 +176,18 @@ class MisuseTest {
         wrong("a repeated section delivers one file at a time", "SectionCodec<List<FilePart>>") {
             """val x: SectionCodec<List<FilePart>> = Section.file("file").occurs(1, 3)"""
         }
+        wrong("maybe twice on a section", "unresolved reference 'maybe' on receiver of type 'SectionCodec<Int>'") {
+            """val x = Section.int("x").maybe().maybe()"""
+        }
+        wrong("a count on a section that is already maybe", "unresolved reference 'occurs' on receiver of type 'SectionCodec<Int>'") {
+            """val x = Section.int("x").maybe().occurs(1, 3)"""
+        }
+        wrong("nullable twice", "none of the following candidates is applicable") {
+            """val x = Query.int("x").nullable().nullable()"""
+        }
+        wrong("nullable belongs to fields and not to sections", "none of the following candidates is applicable") {
+            """val x = Section.int("x").nullable()"""
+        }
         wrong("maybe belongs only to sections", "unresolved reference 'maybe'") {
             """val x = Field.file("file").maybe()"""
         }

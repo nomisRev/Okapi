@@ -137,4 +137,31 @@ class BodyTest {
         assertEquals(JsonPrimitive(3), photos["maxItems"])
         assertEquals(JsonPrimitive("binary"), photos.at("items")["format"])
     }
+
+    @OptIn(GeneratedApi::class)
+    @Test
+    fun `an upload read as a record and one read as a stream have the same schema`() {
+        val whole = multipart(Parts.Triple(
+            Field.string("title").length(max = 80),
+            Field.int("copies").range(1..10).nullable(),
+            Field.file("file").list(min = 1, max = 3),
+        ))
+        // What the generated `Cases.TheType(…)` calls.
+        val sections = SectionCases<Any>([
+            Section.string("title").length(max = 80).readAs { it },
+            Section.int("copies").range(1..10).maybe().readAs { it },
+            Section.file("file").occurs(min = 1, max = 3).readAs { it },
+        ]) { error("not written") }
+        fun schema(body: Part<*, InRequest>) =
+            operationOf(Endpoint(POST, "upload", noContent()) { body }).at("requestBody", "content", "multipart/form-data", "schema")
+        val schema = schema(whole)
+        assertEquals(schema, schema(multipartStream(sections)))
+        assertEquals(Json.parseToJsonElement("""["title","file"]"""), schema["required"])
+        val properties = schema.at("properties")
+        assertEquals(JsonPrimitive(80), properties.at("title")["maxLength"])
+        assertEquals(JsonPrimitive(10), properties.at("copies")["maximum"])
+        // OpenAPI 3.2, 4.15.4.5: files under one name are an array under one property.
+        assertEquals(JsonPrimitive("array"), properties.at("file")["type"])
+        assertEquals([JsonPrimitive(1), JsonPrimitive(3)], [properties.at("file")["minItems"], properties.at("file")["maxItems"]])
+    }
 }
