@@ -5,6 +5,9 @@ import arrow.core.raise.Raise
 import arrow.core.raise.either
 import http.Content
 import http.HttpClient
+import http.Login
+import http.QueryParameters
+import http.StepUp
 import http.Request
 import http.Response
 import http.Status
@@ -40,6 +43,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 private const val ISSUER = "https://id.example.com"
 
@@ -262,6 +266,12 @@ class OpenIdClientTest {
         val now = Clock.System.now().epochSeconds
         provider.sign(recent) { put("auth_time", now - 60) }
         assertEquals(true, openId.ended(recent).isRight())
+        // The login behind the tokens is read for a session to keep, and a step-up asks the provider with the same two parameters.
+        provider.sign(recent) { put("auth_time", now - 60); put("acr", "urn:mfa") }
+        assertEquals(Either.Right(Login("urn:mfa", Instant.fromEpochSeconds(now - 60))), openId.ended(recent).map { openId.login(it) })
+        val stepped = attempt { openId.authorization("https://app.example.com/callback", emptySet(), QueryParameters.Empty, StepUp(["urn:mfa", "urn:key"], 5.minutes)) }.getOrNull()!!
+        assertEquals(listOf("urn:mfa urn:key", "300"), requestOrNull(GET, stepped.url)!!.query.let { listOf(it["acr_values"], it["max_age"]) })
+        assertEquals(300L, stepped.maxAge)
         provider.sign(recent) { put("auth_time", now - 3600) }
         assertEquals(Either.Left(BadIdToken("The user logged in longer ago than the login asked with max_age.")), openId.ended(recent).map { })
         provider.sign(recent)

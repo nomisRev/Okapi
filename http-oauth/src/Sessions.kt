@@ -14,7 +14,9 @@ import http.Method.POST
 import http.Origin
 import http.secured
 import http.Route
+import http.Login
 import http.Security
+import http.StepUp
 import http.optional
 import http.server
 import kotlin.io.encoding.Base64
@@ -58,7 +60,7 @@ data class SessionOwner(val issuer: String, val subject: String, val sessionId: 
 
 /** A login between its start and the callback of the issuer. */
 @Serializable
-internal class PendingLogin(val authorization: Authorization, val returnTo: String)
+internal class PendingLogin(val authorization: Authorization, val returnTo: String, val acr: List<String> = emptyList())
 
 /**
  * Where a server keeps its sessions: a table, Redis, or [InMemorySessions].
@@ -301,9 +303,15 @@ class Sessions<S> private constructor(
     /** The cookie as it is, for the routes of this library that a visitor may ask as well: they are held to the same rule. */
     internal val visitor: Authentication<String?, String?, Nothing> = Authentication(security.optional()) { cookie -> cookie }
 
-    /** The session of a request is its principal. A request without one is answered with [unauthenticated]. */
-    fun <E> authentication(unauthenticated: E): Authentication<String, S, E> =
-        Authentication(security, { unauthenticated }) { cookie -> kept.read(cookie) ?: raise(unauthenticated) }
+    /**
+     * The session of a request is its principal. A request without one is answered with [unauthenticated].
+     *
+     * [login] says how and when the user of a session logged in, for the endpoints that ask for a [StepUp]:
+     * `sessions.authentication(Unauthorized, login = { it.login })`, of a session that kept the `login` of its `OpenIdTokens`.
+     * A session that falls short is answered with the plain 401, and [OAuthLogin.orLogin] sends a browser to log in again.
+     */
+    fun <E> authentication(unauthenticated: E, login: ((S) -> Login)? = null): Authentication<String, S, E> =
+        Authentication(security, { unauthenticated }, login) { cookie -> kept.read(cookie) ?: raise(unauthenticated) }
 
     /** The session that [cookie], the value of the cookie, is of, or `null`. */
     suspend fun read(cookie: String?): S? = kept.read(cookie)

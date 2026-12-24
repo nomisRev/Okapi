@@ -8,6 +8,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.Serializable
 
 // Security is the one place where the two sides of an endpoint differ:
 // the client sends a credential, and the server turns it into a principal before it reads the input.
@@ -464,12 +465,17 @@ fun <C, I, E, O> Endpoint<I, E, O>.secured(
     security: Security<C, Security.Scoped>,
     scope: String,
     vararg scopes: String,
-    stepUp: StepUp? = null,
-): Secured<C, I, E, O> = Secured(security, setOf(scope) + scopes, this, stepUp)
+): Secured<C, I, E, O> = Secured(security, setOf(scope) + scopes, this)
+
+/**
+ * This endpoint, asking for the login that [stepUp] says: `.secured(oauth, "pay").stepUp(StepUp(maxAge = 5.minutes))`.
+ * The [Authentication] of the security says the login behind a principal: a token of OAuth 2, or a session.
+ */
+fun <C, I, E, O> Secured<C, I, E, O>.stepUp(stepUp: StepUp): Secured<C, I, E, O> = Secured(security, scopes, endpoint, stepUp)
 
 /**
  * The login that one endpoint asks for, when it is more than the rest of the API asks: how the user was authenticated, how
- * long ago, or both (RFC 9470). `.secured(oauth, "pay", stepUp = StepUp(acr = ["urn:example:mfa"], maxAge = 5.minutes))`.
+ * long ago, or both (RFC 9470). `.secured(oauth, "pay").stepUp(StepUp(acr = ["urn:example:mfa"], maxAge = 5.minutes))`.
  *
  * [acr] holds the authentication context classes that the endpoint accepts, the preferred one first. A token passes with any
  * one of them, compared as text: the standard knows no order between them (RFC 9470, 3). [maxAge] is the most time since
@@ -477,7 +483,7 @@ fun <C, I, E, O> Endpoint<I, E, O>.secured(
  *
  * The route answers a token that falls short with the status 401 and
  * `WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="…", max_age="…"`, and a client gets
- * that as a [StepUpRequired]. The [Authentication] says the login of a token with `authenticated`.
+ * that as a [StepUpRequired]. The [Authentication] says the login of a token with `login`, and another answer with `insufficientLogin`.
  */
 class StepUp(val acr: List<String> = emptyList(), val maxAge: Duration? = null) {
     init {
@@ -490,7 +496,7 @@ class StepUp(val acr: List<String> = emptyList(), val maxAge: Duration? = null) 
     }
 
     /** Whether a token with this login passes, at the time [now]. */
-    fun metBy(login: Authenticated, now: Instant): Boolean {
+    fun metBy(login: Login, now: Instant): Boolean {
         if (acr.isNotEmpty() && login.acr !in acr) return false
         // A login whose time is not known is not a recent one. The time a token was issued is no stand-in: a refresh renews it,
         // and the time of the login stays what it was (RFC 9068, 2.2.1).
@@ -531,8 +537,12 @@ class StepUp(val acr: List<String> = emptyList(), val maxAge: Duration? = null) 
     }
 }
 
-/** The login behind a token: its authentication context class and when the user was authenticated, the `acr` and `auth_time` of a token (RFC 9068, 2.2.1). */
-class Authenticated(val acr: String?, val at: Instant?)
+/**
+ * The login behind a token or a session: its authentication context class and when the user was authenticated, the `acr` and
+ * `auth_time` of a token (RFC 9068, 2.2.1; OpenID Connect Core, 2). A session can keep it: it is serializable.
+ */
+@Serializable
+data class Login(val acr: String? = null, val at: Instant? = null)
 
 /** A server asked for another login than the one behind the token of this call: [stepUp] is what to ask the authorization server for (RFC 9470, 4). */
 class StepUpRequired(val stepUp: StepUp) : Exception("The server asks for a new login of the user ($stepUp).")
@@ -554,7 +564,9 @@ private class Verifying<C, P, E>(
     /** The error that answers a principal without the scopes of an endpoint. Null: the plain 403 answers it. */
     val insufficient: (Raise<E>.(Set<String>) -> E)?,
     /** The login behind a principal. The route compares it with the step-up of its endpoint. */
-    val authenticated: ((P) -> Authenticated?)?,
+    val login: ((P) -> Login?)?,
+    /** The error that answers a principal whose login falls short. Null: the plain 401 answers it. */
+    val insufficientLogin: (Raise<E>.(StepUp) -> E)?,
     val verify: suspend Raise<E>.(C) -> P,
 ) : Authentication<C, P, E>
 
@@ -569,12 +581,17 @@ private class Verifying<C, P, E>(
  * A request without a credential is answered with the status 401 and the `WWW-Authenticate` of the scheme, and no body.
  * [unauthenticated] says another answer, as an error of the API: `Authentication(bearer, unauthenticated = { NotFound }) { … }`.
  * An error with the status 401 gets the `WWW-Authenticate` of the scheme as well, whether [unauthenticated] or [verify] raised it.
+ *
+ * [login] says the login behind a principal, for the endpoints that ask for a [StepUp], and [insufficientLogin] the error of the
+ * API that answers one that falls short, in the place of the plain 401: as for OAuth 2, below.
  */
 fun <C, P, E> Authentication(
     security: Security<C, Security.Required>,
     unauthenticated: (Raise<E>.() -> E)? = null,
+    login: ((principal: P) -> Login)? = null,
+    insufficientLogin: (Raise<E>.(asked: StepUp) -> E)? = null,
     verify: suspend Raise<E>.(credential: C) -> P,
-): Authentication<C, P, E> = Verifying(security, unauthenticated, null, null, null, verify)
+): Authentication<C, P, E> = Verifying(security, unauthenticated, null, null, login, insufficientLogin, verify)
 
 /**
  * With OAuth 2 in the security, [granted] says the scopes of a principal, and every route compares them with the scopes that its
@@ -589,38 +606,42 @@ fun <C, P, E> Authentication(
  * A token that [verify] refuses with an error of the status 401 is answered with `Bearer error="invalid_token"`, and a request
  * without a token with `Bearer` alone, as the standard has them.
  *
- * [authenticated] says the login behind a principal, for the endpoints that ask for a [StepUp]:
- * `authenticated = { Authenticated(it.acr, it.authTime) }`. The route of such an endpoint cannot be made without it:
- * that is an `IllegalStateException` at run time, when the route is created.
+ * [login] says the login behind a principal, for the endpoints that ask for a [StepUp]:
+ * `login = { Login(it.acr, it.authTime) }`. The route of such an endpoint cannot be made without it:
+ * that is an `IllegalStateException` at run time, when the route is created. A login that falls short is answered with the
+ * status 401 and what to ask for (RFC 9470, 3), and no body. [insufficientLogin] says another answer, as an error of the API;
+ * an error with the status 401 gets the same header.
  */
 fun <C, P, E> Authentication(
     security: Security<C, Security.RequiredScoped>,
     granted: (principal: P) -> Set<String>,
     unauthenticated: (Raise<E>.() -> E)? = null,
     insufficient: (Raise<E>.(missing: Set<String>) -> E)? = null,
-    authenticated: ((principal: P) -> Authenticated)? = null,
+    login: ((principal: P) -> Login)? = null,
+    insufficientLogin: (Raise<E>.(asked: StepUp) -> E)? = null,
     verify: suspend Raise<E>.(credential: C) -> P,
-): Authentication<C, P, E> = Verifying(security, unauthenticated, granted, insufficient, authenticated, verify)
+): Authentication<C, P, E> = Verifying(security, unauthenticated, granted, insufficient, login, insufficientLogin, verify)
 
 /**
  * For a security whose credential may be missing: see [optional]. Nobody is answered before [verify],
  * and it gets null where the request has no credential: `Authentication(bearer.optional()) { token -> token?.let { sessions[it] } }`.
  */
 fun <C, P, E> Authentication(security: Security<C, Security.Optional>, verify: suspend Raise<E>.(credential: C) -> P): Authentication<C, P, E> =
-    Verifying(security, null, null, null, null, verify)
+    Verifying(security, null, null, null, null, null, verify)
 
 /**
  * As for OAuth 2 whose token must be there. [granted] is `null` for the principal of a request without a token, which is asked for
  * no scopes: nobody is refused for not having a token, as [optional] says. `granted = { user -> user?.scopes }`.
- * [authenticated] is `null` for that principal as well, which is asked for no login.
+ * [login] is `null` for that principal as well, which is asked for no login.
  */
 fun <C, P, E> Authentication(
     security: Security<C, Security.OptionalScoped>,
     granted: (principal: P) -> Set<String>?,
     insufficient: (Raise<E>.(missing: Set<String>) -> E)? = null,
-    authenticated: ((principal: P) -> Authenticated?)? = null,
+    login: ((principal: P) -> Login?)? = null,
+    insufficientLogin: (Raise<E>.(asked: StepUp) -> E)? = null,
     verify: suspend Raise<E>.(credential: C) -> P,
-): Authentication<C, P, E> = Verifying(security, null, granted, insufficient, authenticated, verify)
+): Authentication<C, P, E> = Verifying(security, null, granted, insufficient, login, insufficientLogin, verify)
 
 private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     authentication: Authentication<C, P, E>,
@@ -635,18 +656,21 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     val granted = verifying.granted.takeIf { scopes.isNotEmpty() }
     val insufficient = verifying.insufficient
     val stepUp = stepUp
-    val authenticated = verifying.authenticated
-    check(stepUp == null || authenticated != null) {
-        "$endpoint asks for a login ($stepUp), and this authentication does not say the login of a principal: `Authentication(…, authenticated = { … })`."
+    val login = verifying.login
+    val insufficientLogin = verifying.insufficientLogin
+    check(stepUp == null || login != null) {
+        "$endpoint asks for a login ($stepUp), and this authentication does not say the login of a principal: `Authentication(…, login = { … })`."
     }
-    // A token whose login falls short is answered as one that is not let in, with what to ask for (RFC 9470, 3).
-    val steppedUp = stepUp?.let { Response(Status.Unauthorized, headers = ["WWW-Authenticate" to it.challenge]) }
     val challenge = security.challenge
     val notLetIn = Response(Status.Unauthorized, headers = if (challenge == null) Headers.Empty else ["WWW-Authenticate" to challenge])
     // A bearer token that cannot be read is answered with `error="invalid_request"`, one that is refused with `error="invalid_token"`,
     // and one without the scopes of the endpoint with `error="insufficient_scope"` and those scopes (RFC 6750, 3.1). A request
     // without a token is told no error (3). No other scheme has an error code.
     val bearer = challenge == "Bearer"
+    // A principal whose login falls short is answered as one that is not let in. A bearer token is told what to ask for
+    // (RFC 9470, 3); the standard has no such words for a scheme without a challenge, such as a cookie.
+    val stepUpChallenge = if (bearer) stepUp?.challenge else challenge
+    val steppedUp = Response(Status.Unauthorized, headers = if (stepUpChallenge == null) Headers.Empty else ["WWW-Authenticate" to stepUpChallenge])
     val invalid = if (bearer) "Bearer error=\"invalid_request\"" else null
     val refusedToken = if (bearer) "Bearer error=\"invalid_token\"" else challenge
     val lacking = "Bearer error=\"insufficient_scope\", scope=\"${scopes.joinToString(" ")}\""
@@ -657,6 +681,7 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
         var broken = false
         var given = false
         var short = false
+        var stale = false
         val response = endpoint.answer(request.accept) {
             val credential = try {
                 security.read(message)
@@ -683,8 +708,12 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
                 }
             }
             if (stepUp != null) {
-                val login = authenticated!!(principal)
-                if (login != null && !stepUp.metBy(login, Clock.System.now())) return@Route steppedUp
+                val behind = login!!(principal)
+                if (behind != null && !stepUp.metBy(behind, Clock.System.now())) {
+                    if (insufficientLogin == null) return@Route steppedUp
+                    stale = true
+                    raise(insufficientLogin(stepUp))
+                }
             }
             handler(principal, message)
         }
@@ -692,6 +721,8 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
         val named = challenge == null || response.status != Status.Unauthorized || "WWW-Authenticate" in response.headers
         val told = invalid == null || !broken || response.status != Status.BadRequest || "WWW-Authenticate" in response.headers
         when {
+            stale && stepUpChallenge != null && response.status == Status.Unauthorized && "WWW-Authenticate" !in response.headers ->
+                response.copy(headers = response.headers + ("WWW-Authenticate" to stepUpChallenge))
             !named -> response.copy(headers = response.headers + ("WWW-Authenticate" to if (given) refusedToken!! else challenge))
             !told -> response.copy(headers = response.headers + ("WWW-Authenticate" to invalid))
             short && response.status == Status.Forbidden && "WWW-Authenticate" !in response.headers -> response.copy(headers = response.headers + ("WWW-Authenticate" to lacking))

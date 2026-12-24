@@ -143,3 +143,5 @@ The code shows each of these, and this note keeps who decided and why. All are f
   `OpenIdClient`: "looks good to me". Step-up (RFC 9470), decided 2026-12-24: on the endpoint,
   with `.secured(oauth)` unchanged for the simple case ("1A"); a token without `auth_time` is refused and `iat` is no stand-in
   ("Your recommendation sounds good"); the API and its client first, the browser session's re-login second ("Agreed").
+  Written `.secured(oauth, "pay").stepUp(StepUp(…))`, not a parameter of `secured`: a second overload spoiled the compiler's message for scopes on a
+  bearer scheme, and he took the function with its run-time check ("I agree").

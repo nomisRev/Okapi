@@ -39,6 +39,8 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import http.Request
+import http.Login
+import http.StepUp
 import http.UnexpectedStatus
 import http.client
 import http.optional
@@ -163,6 +165,23 @@ interface LoginClient<T> {
 
     /** Who the user of a login that ended with [result] is at the issuer, when the issuer said: plain OAuth 2 does not. See [Sessions.endOf]. */
     fun owner(result: T): SessionOwner? = null
+
+    /**
+     * Starts a login that asks the issuer for what [stepUp] says: one of its classes of authentication, a login no longer ago than
+     * its `maxAge`, or both (OpenID Connect Core, 3.1.2.1; RFC 9470, 4). An [InsufficientLogin] from a client that cannot check what
+     * comes back: only an ID token says when and how the user logged in, so the login asks for `openid`.
+     */
+    context(raise: Raise<OAuthProblem>)
+    suspend fun authorization(redirectUri: String, scopes: Set<String>, parameters: QueryParameters, stepUp: StepUp): Authorization {
+        if ("openid" !in scopes) raise.raise(InsufficientLogin)
+        var asked = parameters.without("acr_values").without("max_age")
+        if (stepUp.acr.isNotEmpty()) asked += "acr_values" to stepUp.acr.joinToString(" ")
+        stepUp.maxAge?.let { asked += "max_age" to it.inWholeSeconds.toString() }
+        return authorization(redirectUri, scopes, asked)
+    }
+
+    /** How and when the user of a login that ended with [result] logged in at the issuer, when the client read it: `OpenIdClient` does, out of the ID token. */
+    fun login(result: T): Login? = null
 }
 
 /**

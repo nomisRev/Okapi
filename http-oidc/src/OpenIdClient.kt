@@ -7,6 +7,7 @@ import http.Endpoint
 import http.Field
 import http.Header
 import http.HttpClient
+import http.Login
 import http.Method
 import http.Method.GET
 import http.Method.POST
@@ -18,6 +19,7 @@ import http.Rejected
 import http.Request
 import http.Route
 import http.Status
+import http.StepUp
 import http.UnexpectedStatus
 import http.bytes
 import http.case
@@ -57,6 +59,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.time.Instant
 import kotlinx.serialization.serializer
 import kotlin.time.Duration
 
@@ -70,7 +73,14 @@ private const val USERINFO_LIMIT = 256L * 1024
  * [subject] is who the user is at the issuer, and [sessionId] the session there, when the issuer says one: a logout that the issuer
  * tells of names one of the two ([OpenIdClient.backChannelLogout]).
  */
-class OpenIdTokens<out C> internal constructor(val tokens: Tokens, val claims: C, val subject: String, val sessionId: String?) {
+class OpenIdTokens<out C> internal constructor(
+    val tokens: Tokens,
+    val claims: C,
+    val subject: String,
+    val sessionId: String?,
+    /** How and when the user logged in at the provider, as far as the ID token says: its `acr` and `auth_time` (OpenID Connect Core, 2). A session keeps it for the endpoints with a `StepUp`. */
+    val login: Login = Login(),
+) {
     override fun toString(): String = "OpenIdTokens(claims=$claims)"
 }
 
@@ -251,6 +261,13 @@ class OpenIdClient<C> private constructor(
 
     override fun owner(result: OpenIdTokens<C>): SessionOwner = SessionOwner(issuer, result.subject, result.sessionId)
 
+    override fun login(result: OpenIdTokens<C>): Login = result.login
+
+    /** Starts a login that asks for what [stepUp] says, with `acr_values` and `max_age` (OpenID Connect Core, 3.1.2.1). */
+    context(_: Raise<OAuthProblem>)
+    override suspend fun authorization(redirectUri: String, scopes: Set<String>, parameters: QueryParameters, stepUp: StepUp): Authorization =
+        authorization(redirectUri, scopes, acrValues = stepUp.acr, maxAge = stepUp.maxAge, parameters = parameters)
+
     /**
      * [tokens] with the claims of their ID token, or `null` when they have none: for the tokens of [OAuthClient.refresh], to which a
      * provider may add a new ID token (OpenID Connect Core, 12.2). [nonce] is the one of the login, and `null` after a refresh.
@@ -260,7 +277,8 @@ class OpenIdClient<C> private constructor(
     suspend fun signedIn(tokens: Tokens, nonce: String? = null, subject: String? = null): OpenIdTokens<C>? {
         val payload = oauth.idTokenClaims(tokens.idToken ?: return null, nonce)
         if (subject != null && payload.string("sub") != subject) raise.raise(BadIdToken("It is about another user than the login (OpenID Connect Core, 12.2)."))
-        return OpenIdTokens(tokens, accepted(decoded(payload)), payload.string("sub")!!, payload.string("sid"))
+        val at = (payload["auth_time"] as? JsonPrimitive)?.content?.toLongOrNull()?.let { Instant.fromEpochSeconds(it) }
+        return OpenIdTokens(tokens, accepted(decoded(payload)), payload.string("sub")!!, payload.string("sid"), Login(payload.string("acr"), at))
     }
 
     /** The claims of [idToken], checked: [OAuthClient.idTokenClaims]. */

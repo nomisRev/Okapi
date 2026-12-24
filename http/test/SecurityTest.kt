@@ -198,15 +198,15 @@ class SecurityTest {
         val oauth = Security.oauth2(authorizationCode("https://id.example.com/authorize", "https://id.example.com/token"))
         val now = Clock.System.now()
         val logins = mapOf(
-            "password" to Authenticated("urn:example:pwd", now - 1.minutes),
-            "mfa" to Authenticated("urn:example:mfa", now - 1.minutes),
-            "old" to Authenticated("urn:example:mfa", now - 1.hours),
-            "silent" to Authenticated(null, null),
+            "password" to Login("urn:example:pwd", now - 1.minutes),
+            "mfa" to Login("urn:example:mfa", now - 1.minutes),
+            "old" to Login("urn:example:mfa", now - 1.hours),
+            "silent" to Login(null, null),
         )
-        val tokens = Authentication(oauth, granted = { ["pay"] }, authenticated = { it }) { token -> logins[token] ?: raise(Refusal.Unauthorized) }
+        val tokens = Authentication(oauth, granted = { ["pay"] }, login = { it }) { token -> logins[token] ?: raise(Refusal.Unauthorized) }
         val stepUp = StepUp(acr = ["urn:example:mfa", "urn:example:hardware"], maxAge = 5.minutes)
-        val pay = Endpoint(POST, "pay", ok(json<Int>()), refusal).secured(oauth, "pay", stepUp = stepUp)
-        val recent = Endpoint(POST, "recent", ok(json<Int>()), refusal).secured(oauth, "pay", stepUp = StepUp(maxAge = 5.minutes))
+        val pay = Endpoint(POST, "pay", ok(json<Int>()), refusal).secured(oauth, "pay").stepUp(stepUp)
+        val recent = Endpoint(POST, "recent", ok(json<Int>()), refusal).secured(oauth).stepUp(StepUp(maxAge = 5.minutes))
         val balance = Endpoint(GET, "balance", ok(json<Int>()), refusal).secured(oauth, "pay")
         assertEquals(listOf(stepUp, null), listOf(pay.stepUp, balance.stepUp))
         val server = routes(pay.server(tokens) { 1 }, recent.server(tokens) { 2 }, balance.server(tokens) { 3 })
@@ -238,6 +238,19 @@ class SecurityTest {
         val silent = Authentication(oauth, granted = { ["pay"] }) { token -> logins[token] ?: raise(Refusal.Unauthorized) }
         assertFailsWith<IllegalStateException> { pay.server(silent) { 1 } }
         balance.server(silent) { 3 }
+        // The error of the API in the place of the plain 401, with the same header, and it is told what the endpoint asks for.
+        var told: StepUp? = null
+        val own = Authentication(oauth, granted = { ["pay"] }, login = { it }, insufficientLogin = { asked -> told = asked; Refusal.Unauthorized }) { token -> logins[token] ?: raise(Refusal.Unauthorized) }
+        val answered = routes(pay.server(own) { 1 })(Request(POST, listOf("pay"), headers = ["Authorization" to "Bearer old"]))
+        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to both]), answered)
+        assertEquals(stepUp, told)
+        // A scheme without a challenge of its own, such as a cookie, has no words for it: its 401 is the plain one.
+        val cookie = Security.apiKey(Cookie.string("session"))
+        val page = Endpoint(GET, "page", ok(json<Int>()), refusal).secured(cookie).stepUp(StepUp(maxAge = 5.minutes))
+        val sessions = Authentication(cookie, login = { it }) { id -> logins[id] ?: raise(Refusal.Unauthorized) }
+        suspend fun visit(id: String): Response = routes(page.server(sessions) { 4 })(Request(GET, listOf("page"), headers = ["Cookie" to "session=$id"]))
+        assertEquals(jsonResponse(Status.Ok, "4"), visit("mfa"))
+        assertEquals(Response(Status.Unauthorized), visit("old"))
         assertFailsWith<IllegalArgumentException> { StepUp() }
         assertFailsWith<IllegalArgumentException> { StepUp(acr = ["two words"]) }
     }

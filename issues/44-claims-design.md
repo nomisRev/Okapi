@@ -1,6 +1,6 @@
 # 44. Claims: asked of a provider, and required of a token
 
-**Status (2026-12-24): requiring is built; step-up is built for an API and its client, not yet for a browser session; asking stays text.**
+**Status (2026-12-24): requiring is built; step-up is built for an API, its client and a browser session; asking stays text.**
 
 - **Requiring** (decided, built): `verifier.require("tenant") { it.tenant in tenants }` gives `JwtProblem.ClaimRefused("tenant")`, and
   `openId.require("email_verified") { it.emailVerified }` a `BadIdToken`. That a claim is there is a property without a default.
@@ -9,10 +9,12 @@
   what came back with what it asked.
 - **Asking** stays `parameters = ["claims" to json]`.
 - **Step-up on an API** (RFC 9470: a 401 with `insufficient_user_authentication`, `acr_values` and `max_age`): on the endpoint,
-  as scopes are: `.secured(oauth, "pay", stepUp = StepUp(acr = ["urn:mfa"], maxAge = 5.minutes))`, and
-  `Authentication(oauth, granted = { … }, authenticated = { Authenticated(it.acr, it.authTime) })`. A token without `auth_time`
+  as scopes are: `.secured(oauth, "pay").stepUp(StepUp(acr = ["urn:mfa"], maxAge = 5.minutes))`, and
+  `Authentication(oauth, granted = { … }, login = { Login(it.acr, it.authTime) })`. A token without `auth_time`
   does not pass a `maxAge` (Quarkus falls back to `iat`, which a refresh renews). A client gets a `StepUpRequired`.
-  Not built: `OAuthLogin` sending a browser session to the provider with the values and back to where it was.
+  A browser session: the session keeps the `login` of its `OpenIdTokens`, `sessions.authentication(Unauthorized, login = { it.login })`
+  says it, and `.around(login.orLogin())` sends a page's 401 to `/login?return_to=…&acr_values=…&max_age=…`. The callback refuses a
+  login whose `acr` is not one that was asked for (`InsufficientLogin`), so the browser does not go in a circle.
 
 Two things are about claims, and one description could serve both:
 
