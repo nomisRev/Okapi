@@ -69,11 +69,12 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 - [x] **A test plan for the text of URLs, origins and headers** ([issue 41](issues/41-text-of-urls-test-plan.md)): oracles from WPT and the RFCs, laws on generated input, raw bytes through every engine, mutation testing.
 - [x] **Properties, fuzzing and mutation testing of the text of URLs** ([issue 42](issues/42-properties-fuzzing-mutation.md)): a generator of our own, laws on every input, Jazzer and PIT by hand on the JVM.
 - [ ] **Claims: asked of a provider, and required of a token** ([issue 44](issues/44-claims-design.md)): `require` on a verifier and on `OpenIdClient` is built; step-up on an endpoint (RFC 9470) is built for an API, its client and a browser session.
-- [ ] **Compression as a middleware** (`Content-Encoding`).
+- [x] **Response compression with JVM gzip** ([issue 46](issues/46-compression.md)).
 - [ ] **XML as a format.** 33 APIs (1.3%) have an operation that takes only XML, and 6,721 operations (8.2% of those with a response body) can answer in it.
 - [ ] **Cookies.** No operation in the corpus has a cookie parameter, and 4 APIs take an API key from a cookie. They belong with sessions for browsers.
-- [ ] **WebSockets.**
-- [ ] **Static files.**
+- [x] **Server-sent events with metadata** ([issue 49](issues/49-server-sent-events.md)).
+- [x] **WebSocket server on Netty HTTP/1.1** ([issue 47](issues/47-websockets.md)). Open for later are client support, other engines and HTTP/2. The issue sketches an optional RSocket transport.
+- [x] **Static files from a public directory on the JVM** ([issue 48](issues/48-static-files.md)).
 - [ ] **AsyncAPI.**
 - [ ] **Redoc and Swagger UI** on the OpenAPI document ([issue 37](issues/37-interactive-docs.md)).
 - [ ] **A documentation site** on GitHub Pages ([issue 43](issues/43-documentation-site.md)): MkDocs, with samples that `./kotlin test` compiles. The guides are up; the API reference waits for a Dokka that reads Kotlin 2.5.
