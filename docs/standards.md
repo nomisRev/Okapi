@@ -131,7 +131,8 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | Behaviour | Standard | Where |
 |---|---|---|
 | An event stream ends a line in CRLF, LF or CR | WHATWG HTML, 9.2.5 | `splitLines` in `http/src/Stream.kt` |
-| An empty `data` line makes the event `""`; an event without `data` is dropped | WHATWG HTML, 9.2.6 | `splitEvents` in `http/src/Stream.kt` |
+| An empty `data` line makes the event `""`; an event without `data` is dropped | WHATWG HTML, 9.2.6 | `readEvents` in `http/src/ServerSentEvent.kt` |
+| Ignore a leading BOM, reset the event name on dispatch and keep the last ID and retry delay across blocks | WHATWG HTML, 9.2.5–6 | `readEvents` in `http/src/ServerSentEvent.kt` |
 
 ## Tokens (`kmp-jwt`)
 

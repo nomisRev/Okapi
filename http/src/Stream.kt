@@ -162,24 +162,8 @@ internal fun Flow<ByteString>.splitLines(limit: Long = Body.DEFAULT_LIMIT, loneR
  * The events of `text/event-stream`: the `data` lines up to an empty line, joined by `\n`. A line that starts with `:` is a comment.
  * A line ends in `\r\n`, `\n` or `\r`. An event with a `data` line that is empty is the event `""`, as in a browser (WHATWG, 9.2.6).
  */
-internal fun Flow<ByteString>.splitEvents(limit: Long = Body.DEFAULT_LIMIT): Flow<String> = flow {
-    val data = ArrayList<String>()
-    var size = 0L
-    splitLines(limit, loneReturn = true).collect { line ->
-        when {
-            line.isEmpty() -> if (data.isNotEmpty()) {
-                emit(data.joinToString("\n"))
-                data.clear()
-                size = 0
-            }
-            line.startsWith("data") && (line.length == 4 || line[4] == ':') -> {
-                size += line.length
-                require(size <= limit) { "an event is longer than $limit bytes" }
-                data += line.drop(5).removePrefix(" ")
-            }
-        }
-    }
-}
+internal fun Flow<ByteString>.splitEvents(limit: Long = Body.DEFAULT_LIMIT): Flow<String> =
+    readEvents(limit) { data, _, _, _ -> data }
 
 /**
  * The values of this format as the lines of a stream: `ok(json.lines<Token>())` is a `Flow<Token>` on both sides.
