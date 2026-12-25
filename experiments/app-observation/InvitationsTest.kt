@@ -11,6 +11,7 @@ import invitations.app
 import invitations.bearer
 import io.github.nomisrev.jwt.*
 import io.opentelemetry.api.trace.SpanKind
+import io.opentelemetry.instrumentation.jdbc.datasource.JdbcTelemetry
 import io.opentelemetry.sdk.OpenTelemetrySdk
 import io.opentelemetry.sdk.trace.SdkTracerProvider
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor
@@ -38,7 +39,7 @@ class InvitationsTest {
             .build()
 
         sdk.use {
-            app(settings, sdk).test(clock = clock, upstream = issuer) {
+            app(settings, sdk, JdbcTelemetry.create(sdk)).test(clock = clock, upstream = issuer) {
                 val api = contextOf<HttpClient>().with(bearer) { token }
                 context(api) {
                     val made = either { Api.invite(Invite("grace@example.com")) }.getOrNull()!!

@@ -20,7 +20,35 @@ def kotlin(root, *args, reject=False):
     return result.stdout
 
 
-def check(root, common):
+def instruments(root):
+    # The common module depends only on the Kotlin standard library.
+    with (root / "project.yaml").open("a") as project:
+        project.write("  - observability\n  - smoke\n")
+    lib = root / "observability"
+    (lib / "src").mkdir(parents=True)
+    shutil.copy2(here / "observability.yaml", lib / "module.yaml")
+    shutil.copy2(here / "Instruments.kt", lib / "src")
+    # Kotlin Toolchain 0.15 has no WASI test task. Run its generated Node entry point.
+    smoke = root / "smoke"
+    (smoke / "src").mkdir(parents=True)
+    shutil.copy2(here / "CounterExample.kt", smoke / "src/Main.kt")
+    (smoke / "module.yaml").write_text("""product: wasm-wasi/app
+dependencies:
+  - ../observability
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals"]
+""")
+    kotlin(root, "build", "-m", "smoke")
+    entry, = (root / "build/artifacts/CompiledWebArtifact").glob("smokewasmWasi*/kotlin-output/smoke.mjs")
+    output = subprocess.check_output(["node", str(entry)], text=True, cwd=entry.parent)
+    if "Typed counters passed" not in output:
+        raise SystemExit(output)
+    print("wasmWasi: typed counters passed under Node", flush=True)
+
+
+def check(root, common, agent):
     if common:
         shutil.copy2(repo / "kotlin", root)
         shutil.copytree(repo / "http", root / "http", ignore=shutil.ignore_patterns("build", ".kotlin", "test*"))
@@ -33,36 +61,40 @@ def check(root, common):
             suite.rename(root / ("original-http-" + suite.name))
     tests = root / "http/test"
     tests.mkdir()
-    shutil.copy2(here / "Instruments.kt", root / "http/src")
-    for name in ["Routes.kt", "RouteTesting.kt", "RouteTest.kt"]:
+    instruments(root)
+    module = root / "http/module.yaml"
+    module.write_text(module.read_text().replace("test-dependencies:\n", "test-dependencies:\n  - ../observability\n"))
+    for name in ["Routes.kt", "RouteTesting.kt", "RouteTest.kt", "CounterExample.kt", "CounterTest.kt"]:
         shutil.copy2(here / name, tests)
     for platform in ["jvm", "wasmJs", "macosArm64"]:
         output = kotlin(root, "test", "-m", "http", "-p", platform)
-        if "one route through its endpoint" not in output or "routes compose" not in output:
+        if not all(case in output for case in ["one route through its endpoint", "routes compose", "one counter description"]):
             raise SystemExit(output + "\nMissing route tests")
-        print(f"{platform}: both route tests passed", flush=True)
+        print(f"{platform}: routes and typed counters passed", flush=True)
     if common:
         return
 
+    subprocess.run(["patch", "-p1", "-s", "-i", str(here / "capture.patch")], cwd=root, check=True)
     app = root / "invitations"
     (app / "test").rename(root / "compose-tests")
     (app / "test").mkdir()
-    for name in ["Routes.kt", "Server.kt", "OpenTelemetry.kt", "Main.kt"]:
+    for name in ["Routes.kt", "Server.kt", "OpenTelemetry.kt", "Main.kt", "Health.kt"]:
         shutil.copy2(here / name, app / "src")
     for name in ["RouteTesting.kt", "ApplicationTesting.kt", "TraceTest.kt", "InvitationsTest.kt",
-                 "MetricsTest.kt", "UploadTest.kt"]:
+                 "MetricsTest.kt", "UploadTest.kt", "HealthTest.kt"]:
         shutil.copy2(here / name, app / "test")
     module = app / "module.yaml"
     extension = "  - io.opentelemetry:opentelemetry-extension-kotlin:1.68.0\n"
-    contents = module.read_text().replace(extension, "").replace("dependencies:\n", "dependencies:\n" + extension, 1)
+    contents = module.read_text().replace(extension, "").replace(
+        "dependencies:\n", "dependencies:\n" + extension + "  - ../observability\n", 1)
     module.write_text(contents.replace("test-dependencies:\n", """test-dependencies:
   - org.junit.jupiter:junit-jupiter:6.1.0
   - org.jetbrains.kotlin:kotlin-reflect:2.5.0
 """))
     output = kotlin(root, "test", "-m", "invitations")
-    if not re.search(r"\[\s*12 tests successful", output):
-        raise SystemExit(output + "\nExpected all twelve Jupiter tests")
-    print("Jupiter: twelve suspending tests passed", flush=True)
+    if not re.search(r"\[\s*15 tests successful", output):
+        raise SystemExit(output + "\nExpected all fifteen Jupiter tests")
+    print("Jupiter: fifteen tests passed", flush=True)
 
     settings = {"DATABASE_URL": "jdbc:h2:mem:app", "ISSUER": "https://id.example.com"}
     invalid = subprocess.run(["./kotlin", "run", "-m", "invitations"], cwd=root,
@@ -74,21 +106,27 @@ def check(root, common):
     port = helpers["free"]()
 
     def requests():
+        assert helpers["call"](port, "/health/ready") == (200, '{"serving":true,"database":true}')
         assert helpers["call"](port, "/invitations/1") == (404, '{"what":"invitation 1"}')
 
     log = helpers["program"](root, "invitations", port, settings, requests)
     helpers["in_order"](log, ["the server has stopped", "the jobs have ended", "Shutdown completed"])
     print("Netty: validated startup, served a typed error and closed Hikari after the jobs", flush=True)
 
+    if agent:
+        check_agent = runpy.run_path(str(here / "agent.py"))["check_agent"]
+        for enabled in ["true", "false"]:
+            check_agent(root, helpers, agent, settings, enabled)
+
     bad = app / "test/Wrong.kt"
     shutil.copy2(here / "Wrong.kt", bad)
     try:
         output = kotlin(root, "test", "-m", "invitations", reject=True)
-        expected = {"5", "8", "13", "18", "22", "27", "28", "29", "30", "38"}
+        expected = {"5", "8", "13", "18", "22", "27", "28", "29", "30", "38", "42"}
         if (set(re.findall(r"Wrong.kt:(\d+):", output)) != expected
                 or output.count("The server owns this scope.") != 4):
             raise SystemExit(output + "\nMissing or unexpected diagnostic")
-        print("Compiler: rejected all ten mistakes including four direct cancellations")
+        print("Compiler: rejected all eleven mistakes including four direct cancellations")
     finally:
         bad.rename(root / "Wrong.kt")
 
@@ -96,11 +134,12 @@ def check(root, common):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--common", action="store_true", help="just the portable tests on the unpatched library")
+    parser.add_argument("--agent", type=Path, help="path to the OpenTelemetry Java agent 2.34.0 jar")
     parser.add_argument("--keep", type=Path)
     args = parser.parse_args()
     if args.keep:
         args.keep.mkdir(parents=True)
-        check(args.keep.resolve(), args.common)
+        check(args.keep.resolve(), args.common, args.agent)
     else:
         with tempfile.TemporaryDirectory() as tmp:
-            check(Path(tmp), args.common)
+            check(Path(tmp), args.common, args.agent)

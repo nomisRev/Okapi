@@ -23,9 +23,10 @@ import org.junit.jupiter.api.Test
 private val read = Endpoint(GET, "invitations" / Path.int("id"), ok(text()))
 private val number = AttributeKey.long("test.request")
 
-context(_: Tracer, meter: Meter)
+private val reads = Counter("invitations.read")
+
+context(_: Tracer, _: Meter)
 private fun invitations(both: CompletableDeferred<Unit>): Routes {
-    val reads = meter.counter("invitations.read")
     return [
         read.server { id ->
             span("read invitation") { work ->

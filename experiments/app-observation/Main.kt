@@ -7,11 +7,15 @@ import com.zaxxer.hikari.HikariDataSource
 import http.*
 import http.app.netty
 import http.app.verifier
+import http.netty.ContextCapture
 import invitations.ApiError.*
 import io.github.nomisrev.config.*
 import io.github.nomisrev.jwt.Jwt
 import io.github.nomisrev.jwt.JwtProblem
+import io.opentelemetry.api.GlobalOpenTelemetry
 import io.opentelemetry.api.OpenTelemetry
+import io.opentelemetry.context.Context
+import io.opentelemetry.extension.kotlin.asContextElement
 import io.opentelemetry.instrumentation.jdbc.datasource.JdbcTelemetry
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -22,9 +26,10 @@ private typealias Users = Authentication<String, Access, ApiError>
 data class Settings(val jdbcUrl: String, val issuer: String, val lifetime: Duration)
 private val lifetimeSeconds = AttributeKey.long("invitation.lifetime.seconds")
 
-context(clock: Clock, _: Tracer, meter: Meter)
+private val created = Counter("invitations.created")
+
+context(clock: Clock, _: Tracer, _: Meter)
 private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
-    val created = meter.counter("invitations.created")
     return [
         Api.invite.server(users) { user, invite ->
             ensure('@' in invite.email) { Invalid(["not an address"]) }
@@ -34,18 +39,25 @@ private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
                     .also { created.increment() }
             }
         },
-        Api.find.server { id -> db.find(id) ?: raise(NotFound("invitation $id")) },
+        Api.find.server { id ->
+            span("find invitation") { db.find(id) } ?: raise(NotFound("invitation $id"))
+        },
     ]
 }
 
-fun app(settings: Settings, otel: OpenTelemetry = OpenTelemetry.noop()) = application(otel.instruments("invitations")) {
+fun app(
+    settings: Settings,
+    otel: OpenTelemetry = GlobalOpenTelemetry.getOrNoop(),
+    jdbc: JdbcTelemetry? = null,
+) = application(otel.instruments("invitations")) {
     val pool = autoCloseable { HikariDataSource().apply { jdbcUrl = settings.jdbcUrl } }
-    val db = Store(JdbcTelemetry.create(otel).wrap(pool)).apply { migrate() }
+    val db = Store(jdbc?.wrap(pool) ?: pool).apply { migrate() }
     val verifier = Jwt.verifier<Access>(settings.issuer, "invitations", type = "at+jwt")
     val users: Users = Authentication(bearer) { token ->
         withError({ _: JwtProblem -> Unauthorized }) { verifier.verify(token) }
     }
-    invitations(db, users, settings.lifetime)
+    val database = Readiness("database") { pool.query { it.isValid(1) } }
+    invitations(db, users, settings.lifetime) + health(database)
 }
 
 private val settings = config(
@@ -55,4 +67,7 @@ private val settings = config(
     ::Settings,
 )
 
-fun main(args: Array<String>) = runApplication(netty(), settings, args, ::app)
+fun main(args: Array<String>) {
+    val capture = ContextCapture { Context.current().asContextElement() }
+    runApplication(netty(capture = capture), settings, args, ::app)
+}

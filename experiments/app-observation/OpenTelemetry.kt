@@ -4,10 +4,12 @@ import http.otel.telemetry
 import io.opentelemetry.api.OpenTelemetry
 import io.opentelemetry.api.common.AttributeKey as OtelKey
 import io.opentelemetry.api.common.Attributes as OtelAttributes
+import io.opentelemetry.api.metrics.LongCounter
 import io.opentelemetry.api.trace.Span as OtelSpan
 import io.opentelemetry.api.trace.StatusCode
 import io.opentelemetry.extension.kotlin.asContextElement
 import io.opentelemetry.extension.kotlin.getOpenTelemetryContext
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.*
 
 private class Attributes(val span: OtelSpan) : Span {
@@ -37,15 +39,13 @@ private class OtelTracer(otel: OpenTelemetry, name: String) : Tracer {
 private class OtelMeter(otel: OpenTelemetry, name: String) : Meter {
     private val meter = otel.getMeter(name)
 
-    override fun counter(name: String): Counter {
-        val counter = meter.counterBuilder(name).build()
-        return Counter { counter.add(1) }
-    }
+    private val counters = ConcurrentHashMap<Counter<*>, LongCounter>()
 
-    override fun <E : Enum<E>> counter(name: String, dimension: String): LabeledCounter<E> {
-        val counter = meter.counterBuilder(name).build()
-        val key = OtelKey.stringKey(dimension)
-        return LabeledCounter { counter.add(1, OtelAttributes.of(key, it.name)) }
+    override fun <A> increment(counter: Counter<A>, value: A) {
+        val handle = counters.computeIfAbsent(counter) { meter.counterBuilder(it.name).build() }
+        val dimension = counter.dimension
+        if (dimension == null) handle.add(1)
+        else handle.add(1, OtelAttributes.of(OtelKey.stringKey(dimension), counter.label(value)!!))
     }
 }
 

@@ -8,7 +8,16 @@ import kotlinx.coroutines.*
 
 private const val OWNED = "The server owns this scope. Cancel the Job returned by launch instead."
 
-class ServerScope internal constructor(private val jobs: CoroutineScope) : CoroutineScope by jobs {
+class ServerScope internal constructor(private val jobs: http.app.ApplicationScope) : CoroutineScope by jobs {
+    internal fun probes(checks: Array<out Readiness>): Routes {
+        check(!mounted) { "Mount health once per application" }
+        mounted = true
+        for (probe in checks) jobs.ready(probe.name, probe.timeout, probe.bind(this))
+        return Routes.of(*jobs.health.toTypedArray())
+    }
+
+    private var mounted = false
+
     // Both members shadow kotlinx.coroutines.cancel at call sites typed as ServerScope.
     @Deprecated(OWNED, level = DeprecationLevel.ERROR)
     fun cancel(cause: CancellationException? = null) = jobs.cancel(cause)

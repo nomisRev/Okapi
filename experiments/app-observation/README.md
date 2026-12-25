@@ -4,7 +4,10 @@ Read [the invitations server](Main.kt) and [its test](InvitationsTest.kt) togeth
 The server uses the same application function in a process and in memory.
 
 ```kotlin
-fun main(args: Array<String>) = runApplication(netty(), settings, args, ::app)
+fun main(args: Array<String>) {
+    val capture = ContextCapture { Context.current().asContextElement() }
+    runApplication(netty(capture = capture), settings, args, ::app)
+}
 ```
 
 `settings` describes how to read a `Settings`. The launcher combines it with the port and
@@ -17,18 +20,20 @@ A program without settings can use `application { [hello.server { "Hello" }] }.r
 Acquire the pool once and pass the store explicitly to any features that need it.
 Each feature returns [Routes](Routes.kt). Two can be combined with `+`.
 
-`application(otel.instruments("invitations"))` installs one HTTP observer around the router and
-the host's outbound client before setup runs. The same SDK supplies the tracer, meter and JDBC
-wrapper. A separately created client is outside this arrangement. The caller owns the SDK.
-The CLI example uses a no-op SDK. The test owns a recording SDK and closes it after teardown.
+`application(otel.instruments("invitations"))` instruments the host client before setup runs
+and wraps the returned routes once. A separately created client is outside this arrangement.
+The CLI uses [GlobalOpenTelemetry.getOrNoop()](https://opentelemetry.io/docs/languages/java/api/)
+and lets the agent instrument JDBC. The in-memory test passes its own recording SDK and
+a JDBC wrapper and closes the SDK after teardown. Only use one source of JDBC instrumentation.
 Plain `application { ... }` supplies no-op instruments without any SDK.
 
 ## Where the parent comes from
 
 ```kotlin
-context(clock: Clock, _: Tracer, meter: Meter)
+private val created = Counter("invitations.created")
+
+context(clock: Clock, _: Tracer, _: Meter)
 private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
-    val created = meter.counter("invitations.created")
     return [
         Api.invite.server(users) { user, invite ->
             ensure('@' in invite.email) { Invalid(["not an address"]) }
@@ -38,15 +43,17 @@ private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
                     .also { created.increment() }
             }
         },
-        Api.find.server { id -> db.find(id) ?: raise(NotFound("invitation $id")) },
+        Api.find.server { id ->
+            span("find invitation") { db.find(id) } ?: raise(NotFound("invitation $id"))
+        },
     ]
 }
 ```
 
 At startup Kotlin resolves the [context parameter](https://kotlinlang.org/docs/context-parameters.html).
-The returned handler closes over that tracer just as it closes over the counter. Writing
+The returned handler closes over the tracer and the meter. Writing
 `context(tracer: Tracer)` and calling `tracer.span(...)` would make the capture visible.
-The counter is created once. Its increment runs only after a successful insert.
+The meter binds the reusable counter description on first use after a successful insert.
 
 At request time the HTTP observer extracts the remote parent, starts a server span and enters
 its context. Each call to `span` reads the current parent in the **calling coroutine**.
@@ -74,6 +81,23 @@ The compiler checks availability of the tracer and the value type of a key. It c
 that a particular span is current, sampled, still open or even attached to a request. If a
 future operation needs a matched endpoint, the handler could receive a separate call context.
 Using that request as the parent of every span would flatten nested work.
+
+## With the Java agent
+
+A header containing a remote parent can produce **two sibling server spans** if the agent
+instruments Netty and its coroutine instrumentation is disabled. The thread has a server span,
+but `getOpenTelemetryContext()` returns the root for a coroutine without a context element.
+
+[The experimental engine change](capture.patch) snapshots the current context as each
+request head arrives, before it can be queued. The exchange coroutine starts with that
+snapshot. The HTTP observer uses the instrumenter's `shouldStart` decision. When Netty
+already owns the span, the observer supplies the matched route and leaves completion to Netty.
+The engine knows nothing about OpenTelemetry.
+
+[The live check](agent.py) verifies the remote parent ID, the instrument owner and each parent
+ID in the chain Netty → find invitation → JDBC SELECT. The SELECT runs on Dispatchers.IO.
+The same assertions pass with agent 2.34.0's coroutine instrumentation enabled and disabled.
+This exercise covers HTTP/1.1 GET. HTTP/2, pipelining and streaming need separate coverage.
 
 ## Who owns a job
 
@@ -105,8 +129,12 @@ span("handler") {
 ```
 
 Here the explicit child scope waits for the work, including with `Tracer.None`. A job started
-with `server.launch` belongs to the application even if started from a request. In this experiment
-it starts with no request parent. A bare `launch` inside a handler written directly inside the
+with `server.launch` belongs to the application even if started from a request. In the in-memory SDK test
+it starts with no request parent. In a separate agent experiment the same launch inherited
+the request trace and kept its independent job lifetime. Passing
+`Context.root().asContextElement()` directly to `launch` started a new trace in that test.
+Putting it only on the server scope did not. For a deliberate root span the adapter can use
+`setNoParent()` and install the new span with `Context.root().with(span).asContextElement()`. A bare `launch` inside a handler written directly inside the
 old application receiver captured the application job, even inside a span. Kotlin can still
 capture a scope supplied by an enclosing caller. Avoid building handlers inside arbitrary
 coroutine receivers. Keep long-lived work at startup.
@@ -124,10 +152,35 @@ leaves siblings running when a worker fails. The process logs uncaught failures.
 can leave subscribers with stale data. Put recovery on the upstream flow if appropriate.
 Only the feature knows whether its data is still fresh enough to serve.
 
+## Readiness as a value
+
+```kotlin
+val database = Readiness("database", every = 5.seconds) { pool.query { it.isValid(1) } }
+val directory = Readiness("directory") { cache.isFresh() }
+invitations(db, users, settings.lifetime) + health(database, directory)
+```
+
+[Checks](Health.kt) describe a feature's ability to serve. Constructing one does no work.
+Mounting `health` binds them to the application, using app-stack's serving and draining flags.
+A missing mount exposes no routes. The prototype rejects duplicate names, the reserved key
+`serving` and a second mount at setup time. It exposes names and booleans on the application's
+port. Consider status-only responses for a public listener.
+
+A cheap check runs on request. The optional interval borrows [Cohort's](https://github.com/sksamuel/cohort)
+idea of scheduled checks. One server job samples immediately, then waits the interval after
+each result. The first result must succeed. Failure, timeout, a stopped worker or a previous
+success older than the interval plus timeout all mean unready. The freshness deadline uses
+monotonic time. The probe timeout cannot interrupt arbitrary blocking code, so configure
+driver timeouts as well. A database outage leaves liveness up.
+
+[HealthTest](HealthTest.kt) covers initial state, sharing, transitions, timeout, failed checks,
+duplicate keys and shutdown. It advances the scheduler for repeated samples. It does not
+simulate a blocked driver or advance the monotonic freshness clock.
+
 ## What a test can supply
 
-`app(settings, sdk).test(clock = clock, upstream = issuer) { ... }` has two calls. The first
-is an ordinary application function. Its author declares `Settings` and `OpenTelemetry` and
+`app(settings, sdk, JdbcTelemetry.create(sdk)).test(clock = clock, upstream = issuer) { ... }` has two calls. The first
+is an ordinary application function. Its author declares its dependencies and
 decides how to open Hikari and create the store. The second runs the result and supplies only
 the host capabilities it knows. The clock is a `Clock`, and the handler backs the outbound
 `HttpClient`. The client in the assertion block calls the application. No database or service
@@ -158,8 +211,14 @@ failure still needs `await()`.
 ```kotlin
 enum class Outcome { Created, Rejected }
 
-val attempts = meter.counter<Outcome>("invitations.attempts", "outcome")
-attempts.increment(Outcome.Created)
+val attempts = Counter<Outcome>("invitations.attempts", dimension = "outcome")
+val created = Counter("invitations.created")
+
+context(_: Meter)
+fun record(outcome: Outcome) {
+    attempts.increment(outcome)
+    if (outcome == Outcome.Created) created.increment()
+}
 ```
 
 [Micrometer](https://docs.micrometer.io/micrometer/reference/observation/components.html)
@@ -171,6 +230,18 @@ a wider range of values using [typed keys](Instruments.kt). Only strings and lon
 [MetricsTest](MetricsTest.kt) sends the same three increments through both implementations.
 In the mixed case Micrometer gets the application counter and OpenTelemetry gets the span.
 One backend still owns HTTP tracing, propagation and automatic HTTP metrics.
+
+The runner builds [Instruments.kt](Instruments.kt) as a [separate KMP library](observability.yaml)
+with only the standard library. The same [example](CounterExample.kt) executes on JVM, macOS
+Arm64, Wasm/JS and Wasm/WASI. It uses a recording meter. Only the JVM has a real SDK adapter.
+The demonstration keeps counter descriptions stable and caches the OpenTelemetry handles
+per meter by description identity. Building a new description on every request would grow
+that cache indefinitely. A production adapter needs registration or bounded caching.
+
+The [OpenTelemetry Kotlin targets](https://github.com/open-telemetry/opentelemetry-kotlin#supported-targets)
+include JS and Linux, with macOS and both Wasm targets still absent. The
+[contributor guide](https://github.com/open-telemetry/opentelemetry-kotlin/blob/main/CONTRIBUTING.md#adding-a-new-target)
+asks for a target-specific discussion, shared tests, CI and an example.
 
 ## When does an exchange finish?
 
@@ -191,10 +262,13 @@ The current test records the gap so that a change in behavior will be visible.
 ```sh
 python3 experiments/app-observation/run.py --common
 python3 experiments/app-observation/run.py
+python3 experiments/app-observation/run.py --agent /path/to/opentelemetry-javaagent-2.34.0.jar
 ```
 
-The first command tests just the portable API against a copy of the unpatched library on JVM,
-Wasm and macOS. The second uses the sibling app-compose runner and local app-stack prototype
-to build a temporary project. It runs the Jupiter tests, rejects invalid settings, starts
-Netty, requests a missing invitation, sends SIGTERM and checks the shutdown order. It also
-checks [ten compiler diagnostics](Wrong.kt). Use `--keep <new-directory>` to inspect the project.
+All runs require Node with WASI support (tested with Node 22). The first tests the portable
+API against a copy of the unpatched library on JVM, Wasm/JS and macOS, plus the WASI counter
+example. The second uses the sibling app-compose runner and local app-stack prototype to build
+a temporary project. It runs the Jupiter tests, rejects invalid settings, starts Netty, probes
+readiness, requests a missing invitation, sends SIGTERM and checks the shutdown order. It also
+checks [eleven compiler diagnostics](Wrong.kt). The third adds two agent runs with local JSON
+export. Use `--keep <new-directory>` to inspect the project.

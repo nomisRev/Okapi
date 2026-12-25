@@ -28,21 +28,30 @@ interface Tracer {
 context(tracer: Tracer)
 suspend fun <A> span(name: String, block: suspend (Span) -> A): A = tracer.span(name, block)
 
-fun interface Counter {
-    fun increment()
+// Descriptions are reusable across applications and tests. The meter owns all backend handles.
+class Counter<A> private constructor(
+    val name: String,
+    val dimension: String?,
+    val label: (A) -> String?,
+) {
+    companion object {
+        operator fun invoke(name: String) = Counter<Unit>(name, null) { null }
+
+        operator fun <E : Enum<E>> invoke(name: String, dimension: String) =
+            Counter<E>(name, dimension) { it.name }
+    }
+
+    context(meter: Meter)
+    fun increment(value: A) = meter.increment(this, value)
 }
 
-fun interface LabeledCounter<E : Enum<E>> {
-    fun increment(value: E)
-}
+context(_: Meter)
+fun Counter<Unit>.increment() = increment(Unit)
 
 interface Meter {
-    fun counter(name: String): Counter
-    fun <E : Enum<E>> counter(name: String, dimension: String): LabeledCounter<E>
+    fun <A> increment(counter: Counter<A>, value: A)
 
-    object None : Meter, Counter {
-        override fun counter(name: String) = this
-        override fun <E : Enum<E>> counter(name: String, dimension: String) = LabeledCounter<E> { }
-        override fun increment() {}
+    object None : Meter {
+        override fun <A> increment(counter: Counter<A>, value: A) {}
     }
 }

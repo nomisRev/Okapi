@@ -13,20 +13,19 @@ import kotlin.test.assertEquals
 import org.junit.jupiter.api.Test
 
 private class Micrometer(private val registry: MeterRegistry) : Meter {
-    override fun counter(name: String): Counter {
-        val counter = registry.counter(name)
-        return Counter { counter.increment() }
+    override fun <A> increment(counter: Counter<A>, value: A) {
+        val dimension = counter.dimension
+        val handle = if (dimension == null) registry.counter(counter.name)
+        else registry.counter(counter.name, dimension, counter.label(value)!!)
+        handle.increment()
     }
-
-    override fun <E : Enum<E>> counter(name: String, dimension: String): LabeledCounter<E> =
-        LabeledCounter { registry.counter(name, dimension, it.name).increment() }
 }
 
 private enum class Result { Created, Rejected }
+private val attempts = Counter<Result>("invitations.attempts", "outcome")
 
-context(meter: Meter)
+context(_: Meter)
 private fun recordAttempts() {
-    val attempts = meter.counter<Result>("invitations.attempts", "outcome")
     attempts.increment(Result.Created)
     attempts.increment(Result.Rejected)
     attempts.increment(Result.Created)

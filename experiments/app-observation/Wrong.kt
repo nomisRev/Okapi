@@ -33,7 +33,10 @@ val accidentalShutdown = application {
 
 enum class Outcome { Created, Rejected }
 
-fun wrongLabel(meter: Meter, email: String) {
-    val attempts = meter.counter<Outcome>("invitations.attempts", "outcome")
+context(_: Meter) fun wrongLabel(email: String) {
+    val attempts = Counter<Outcome>("invitations.attempts", "outcome")
     attempts.increment(email)
 }
+
+val created = Counter("invitations.created")
+fun missingMeter() = created.increment()
