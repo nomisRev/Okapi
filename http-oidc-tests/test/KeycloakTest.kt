@@ -1,4 +1,4 @@
-package http.oidc.keycloak
+package http.oidc.tests
 
 import arrow.core.raise.Raise
 import arrow.core.raise.either

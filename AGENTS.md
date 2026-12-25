@@ -21,7 +21,7 @@ memory for this project is a link to it, so a new note is a change to review and
 - Before a commit, every platform: `./kotlin test >build/test.log 2>&1; echo $?`. Open the log
   only when the status is not 0.
 - `http-netty/test/H2specTest.kt` runs h2spec in Docker, and fails when Docker is not running.
-- `http-oidc-keycloak/test/KeycloakTest.kt` runs `http-oauth` and `http-oidc` against Keycloak in Docker, and fails without it as well.
+- `http-oidc-tests/test/KeycloakTest.kt` runs `http-oauth` and `http-oidc` against Keycloak in Docker, and fails without it as well.
 - `example/test/MisuseTest.kt` asserts what the compiler says about wrong code;
   `MISUSE_PRINT=1` prints it. Its snippets compile with `CompanionBlocks` alone, which every user of `http` needs, and without the module's other flags.
 - No `,` in a test name: Kotlin/Native refuses it.
