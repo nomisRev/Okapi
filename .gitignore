@@ -5,3 +5,5 @@ build/
 .idecli.local
 .wrangler/
 __pycache__/
+research-frameworks/*
+!research-frameworks/README.md
