@@ -264,6 +264,8 @@ class OAuthClient private constructor(
     private val plainHttp: PlainHttpHosts,
     private val idTokens: IdTokenChecks,
     private val pushed: PushedRequests = PushedRequests.WhenOffered,
+    /** The key that the tokens of this client are bound to, and its proofs (RFC 9449). */
+    internal val proofs: Proofs? = null,
 ) : LoginClient<Tokens> {
     /** The id that the issuer knows this client by. */
     val clientId: String get() = client.id
@@ -290,7 +292,33 @@ class OAuthClient private constructor(
         jwksUrl: String? = null,
         idTokens: IdTokenChecks = IdTokenChecks(),
         plainHttp: PlainHttpHosts = [],
-    ) : this(said(http, client, tokenUrl, authorizationUrl, issuer, issuerInRedirect, revocationUrl, deviceAuthorizationUrl, introspectionUrl, pushedAuthorizationUrl, jwksUrl, idTokens, plainHttp), http, client, issuer, plainHttp, idTokens)
+        dpop: SigningKey? = null,
+    ) : this(
+        http, client, tokenUrl, authorizationUrl, issuer, issuerInRedirect, revocationUrl, deviceAuthorizationUrl, introspectionUrl,
+        pushedAuthorizationUrl, jwksUrl, idTokens, plainHttp, dpop?.let { Proofs(it, idTokens.clock) }, Unit,
+    )
+
+    // The proofs are made once, for the endpoints and for the client. `Unit` tells this constructor from the one above.
+    private constructor(
+        http: HttpClient,
+        client: ClientAuthentication,
+        tokenUrl: String,
+        authorizationUrl: String?,
+        issuer: String?,
+        issuerInRedirect: Boolean,
+        revocationUrl: String?,
+        deviceAuthorizationUrl: String?,
+        introspectionUrl: String?,
+        pushedAuthorizationUrl: String?,
+        jwksUrl: String?,
+        idTokens: IdTokenChecks,
+        plainHttp: PlainHttpHosts,
+        proofs: Proofs?,
+        @Suppress("UNUSED_PARAMETER") made: Unit,
+    ) : this(
+        said(http, client, tokenUrl, authorizationUrl, issuer, issuerInRedirect, revocationUrl, deviceAuthorizationUrl, introspectionUrl, pushedAuthorizationUrl, jwksUrl, idTokens, plainHttp, proofs),
+        http, client, issuer, plainHttp, idTokens, PushedRequests.WhenOffered, proofs,
+    )
 
     /**
      * The client of [issuer], with the endpoints that its metadata says: see [issuerMetadata]. Nothing is asked here: the metadata
@@ -304,7 +332,8 @@ class OAuthClient private constructor(
         plainHttp: PlainHttpHosts = [],
         idTokens: IdTokenChecks = IdTokenChecks(),
         pushed: PushedRequests = PushedRequests.WhenOffered,
-    ) : this(null, http, client, issuer.also { requireIssuer(it, plainHttp) }, plainHttp, idTokens, pushed)
+        dpop: SigningKey? = null,
+    ) : this(null, http, client, issuer.also { requireIssuer(it, plainHttp) }, plainHttp, idTokens, pushed, dpop?.let { Proofs(it, idTokens.clock) })
 
     @Volatile
     private var known: Endpoints? = known
@@ -312,7 +341,7 @@ class OAuthClient private constructor(
 
     context(raise: Raise<OAuthProblem>)
     private suspend fun endpoints(): Endpoints =
-        known ?: reading.withLock { known ?: read(http, client, issuerMetadata(http, issuer!!, plainHttp), plainHttp, idTokens, pushed).also { known = it } }
+        known ?: reading.withLock { known ?: read(http, client, issuerMetadata(http, issuer!!, plainHttp), plainHttp, idTokens, pushed, proofs).also { known = it } }
 
     /**
      * Reads the metadata of the issuer now, when it was not read yet: at the start of an application, to find a wrong setup there
@@ -331,7 +360,8 @@ class OAuthClient private constructor(
             plainHttp: PlainHttpHosts = [],
             idTokens: IdTokenChecks = IdTokenChecks(),
             pushed: PushedRequests = PushedRequests.WhenOffered,
-        ): OAuthClient = OAuthClient(http, issuer, client, plainHttp, idTokens, pushed).discover()
+            dpop: SigningKey? = null,
+        ): OAuthClient = OAuthClient(http, issuer, client, plainHttp, idTokens, pushed, dpop).discover()
 
         /** The client of the issuer that [metadata] is of. */
         context(_: Raise<OAuthProblem>)
@@ -342,7 +372,11 @@ class OAuthClient private constructor(
             plainHttp: PlainHttpHosts = [],
             idTokens: IdTokenChecks = IdTokenChecks(),
             pushed: PushedRequests = PushedRequests.WhenOffered,
-        ): OAuthClient = OAuthClient(read(http, client, metadata, plainHttp, idTokens, pushed), http, client, metadata.issuer, plainHttp, idTokens, pushed)
+            dpop: SigningKey? = null,
+        ): OAuthClient {
+            val proofs = dpop?.let { Proofs(it, idTokens.clock) }
+            return OAuthClient(read(http, client, metadata, plainHttp, idTokens, pushed, proofs), http, client, metadata.issuer, plainHttp, idTokens, pushed, proofs)
+        }
     }
 
     /**
@@ -404,6 +438,8 @@ class OAuthClient private constructor(
         ]
         if (scopes.isNotEmpty()) query += "scope" to scopes.joinToString(" ")
         if (nonce != null) query += "nonce" to nonce
+        // The code of this login is then changed for tokens by who has the key, and by nobody else (RFC 9449, 10).
+        if (proofs != null) query += "dpop_jkt" to proofs.thumbprint()
         val push = endpoints().push
         if (push != null) {
             // What is pushed is the request itself, and no reference to another one (RFC 9126, 2.1).
@@ -561,6 +597,20 @@ class OAuthClient private constructor(
         }
     }
 
+    /**
+     * [http] for a call that is written by hand with a token of this client: a request that says `Authorization: DPoP <token>`
+     * and has its origin is sent with the proof of the client's key about it, and once more with a nonce when it is asked for one
+     * (RFC 9449, 7.1 and 9). Every other request goes as it is, and so does every request of a client without a key.
+     * An API that is called through [AccessTokens] needs none of this: see [renewedOnce].
+     */
+    fun proving(http: HttpClient): HttpClient = if (proofs == null) http else http.with({ next ->
+        { request ->
+            val token = request.headers["Authorization"]?.takeIf { it.startsWith("DPoP ", ignoreCase = true) }?.substring(5)
+            val origin = request.origin
+            if (token == null || origin == null) next(request) else proofs.send(next, request, origin, token)
+        }
+    })
+
     // How the client says who it is, in the form. In `Authorization` it is said where the endpoint is made: `sender`.
     private suspend fun authenticated(form: ClientForm, endpoints: Endpoints): ClientForm = when (client) {
         is ClientAuthentication.Basic -> form
@@ -595,7 +645,11 @@ class OAuthClient private constructor(
         val tokenType = answer.tokenType ?: raise.raise(BadResponse("The answer of the token endpoint has no token_type (RFC 6749, 5.1)."))
         val tokens = Tokens(answer.accessToken, tokenType, answer.expiresIn?.takeIf { it > 0 }, answer.refreshToken, answer.scope, answer.idToken)
         // A token of a type that the client does not know is not used (RFC 6749, 7.1). The type compares without case (5.1).
-        if (!tokens.tokenType.equals("Bearer", ignoreCase = true)) raise.raise(BadResponse("The token type is ${tokens.tokenType}, and Bearer is expected."))
+        // A client with a key takes a token that is bound to it, `DPoP` (RFC 9449, 5), and still one that is not.
+        val bound = proofs != null && tokens.tokenType.equals("DPoP", ignoreCase = true)
+        if (!bound && !tokens.tokenType.equals("Bearer", ignoreCase = true)) {
+            raise.raise(BadResponse("The token type is ${tokens.tokenType}, and ${if (proofs == null) "Bearer is" else "Bearer or DPoP are"} expected."))
+        }
         return when {
             // A login with `openid` is answered with an ID token (OpenID Connect Core, 3.1.3.3), and fails when that one does not hold.
             nonce != null -> {
@@ -762,6 +816,11 @@ private fun said(problem: JwtProblem): String = when (problem) {
     JwtProblem.NotDecrypted -> "The key of this client does not decrypt it."
 }
 
+// A request of the token endpoint has a proof of the client's key, when it has one (RFC 9449, 5). It is made where the request
+// has its URL: inside `at`, which is why the client is wrapped first.
+private fun proving(http: HttpClient, proofs: Proofs?): HttpClient =
+    if (proofs == null) http else http.with({ next -> { request -> request.origin?.let { proofs.send(next, request, it, null) } ?: next(request) } })
+
 private fun <I, A> sender(
     http: HttpClient,
     client: ClientAuthentication,
@@ -830,6 +889,7 @@ private fun said(
     jwksUrl: String?,
     idTokens: IdTokenChecks,
     plainHttp: PlainHttpHosts,
+    proofs: Proofs?,
 ): Endpoints {
     require(jwksUrl == null || issuer != null) { "Keys are those of an issuer, and none is said: an ID token says whose it is." }
     for ([name, url] in ["revocation" to revocationUrl, "device authorization" to deviceAuthorizationUrl, "introspection" to introspectionUrl, "pushed authorization request" to pushedAuthorizationUrl]) {
@@ -841,7 +901,7 @@ private fun said(
     require(!issuerInRedirect || issuer != null) { "issuerInRedirect compares with an issuer, and none is said." }
     require(pushedAuthorizationUrl == null || authorizationUrl != null) { "A login is pushed and then started at the authorization endpoint, and none is said." }
     return Endpoints(
-        sender(http, client, tokenUrl, ::tokenAnswers), authorizationUrl, issuerInRedirect, null, audience(client, tokenUrl),
+        sender(proving(http, proofs), client, tokenUrl, ::tokenAnswers), authorizationUrl, issuerInRedirect, null, audience(client, tokenUrl),
         revocationUrl?.let { sender(http, client, it, ::revocations) }, deviceAuthorizationUrl?.let { sender(http, client, it, ::deviceAuthorizations) },
         introspectionUrl?.let { sender(http, client, it, ::introspections) },
         pushedAuthorizationUrl?.let { sender(http, client, it, ::pushedAuthorizations) },
@@ -850,7 +910,15 @@ private fun said(
 }
 
 context(raise: Raise<OAuthProblem>)
-private fun read(http: HttpClient, client: ClientAuthentication, metadata: IssuerMetadata, plainHttp: PlainHttpHosts, idTokens: IdTokenChecks, pushed: PushedRequests): Endpoints {
+private fun read(
+    http: HttpClient,
+    client: ClientAuthentication,
+    metadata: IssuerMetadata,
+    plainHttp: PlainHttpHosts,
+    idTokens: IdTokenChecks,
+    pushed: PushedRequests,
+    proofs: Proofs?,
+): Endpoints {
     val tokenUrl = metadata.tokenEndpoint ?: raise.raise(BadResponse("The metadata of ${metadata.issuer} has no token_endpoint."))
     // The document is the issuer's word on where a secret is sent, so its URLs are held to what the standard asks (RFC 6749, 3.1 and 3.2).
     if ("://" !in tokenUrl) raise.raise(BadResponse("The token_endpoint of ${metadata.issuer} is no whole URL: `$tokenUrl`."))
@@ -901,7 +969,7 @@ private fun read(http: HttpClient, client: ClientAuthentication, metadata: Issue
         }
     }
     return Endpoints(
-        sender(http, client, tokenUrl, ::tokenAnswers), metadata.authorizationEndpoint, metadata.issuerInRedirect, metadata, audience(client, tokenUrl),
+        sender(proving(http, proofs), client, tokenUrl, ::tokenAnswers), metadata.authorizationEndpoint, metadata.issuerInRedirect, metadata, audience(client, tokenUrl),
         other("revocation_endpoint", metadata.revocationEndpoint, ::revocations), other("device_authorization_endpoint", metadata.deviceAuthorizationEndpoint, ::deviceAuthorizations),
         other("introspection_endpoint", metadata.introspectionEndpoint, ::introspections),
         other("pushed_authorization_request_endpoint", push, ::pushedAuthorizations),
@@ -919,12 +987,12 @@ private fun resourceIndicator(resource: String) {
     }
 }
 
-private val RESERVED = listOf("response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope")
+private val RESERVED = listOf("response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope", "dpop_jkt")
 
 private val base64Url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 
 // 32 bytes are 43 letters of base64url: the shortest verifier that the standard allows, and the one that it recommends (RFC 7636, 4.1).
-private fun random(): String = base64Url.encode(CryptographyRandom.nextBytes(32))
+internal fun random(): String = base64Url.encode(CryptographyRandom.nextBytes(32))
 
 /** `BASE64URL(SHA256(ASCII(verifier)))` (RFC 7636, 4.2). */
 internal suspend fun challenge(verifier: String): String =

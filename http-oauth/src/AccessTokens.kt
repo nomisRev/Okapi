@@ -4,10 +4,15 @@ import arrow.core.raise.Raise
 import arrow.core.raise.recover
 import http.Content
 import http.HttpClient
+import http.HttpHandler
+import http.Method
 import http.Middleware
+import http.OAuth2
+import http.Origin
 import http.Security
 import http.Status
 import http.StepUp
+import http.requestOrNull
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -39,6 +44,7 @@ class AccessTokens internal constructor(
     private val clock: Clock,
     private val renew: suspend context(Raise<OAuthProblem>) (Tokens?) -> Tokens,
     private val renewed: suspend (Tokens) -> Unit,
+    private val proofs: Proofs? = null,
 ) {
     private class Kept(val tokens: Tokens, val until: Instant?)
 
@@ -48,10 +54,15 @@ class AccessTokens internal constructor(
     private var kept: Kept? = first?.let { keep(it, obtained) }
 
     // The access token before the one that is kept: a call that was sent with it may still be answered.
-    private var before: String? = null
+    private var before: Tokens? = null
 
     /** Whether [token] is the access token of these, the one that is kept or the one before it. */
-    internal suspend fun gave(token: String): Boolean = mutex.withLock { kept?.tokens?.accessToken == token || before == token }
+    internal suspend fun gave(token: String): Boolean = mutex.withLock { kept?.tokens?.accessToken == token || before?.accessToken == token }
+
+    /** The proofs that [token] is sent with, when it is an access token of these that the issuer bound to the key of the client (RFC 9449, 5). */
+    internal suspend fun proves(token: String): Proofs? = proofs?.takeIf {
+        mutex.withLock { listOfNotNull(kept?.tokens, before).any { it.accessToken == token && it.tokenType.equals("DPoP", ignoreCase = true) } }
+    }
 
     // An issuer that does not say how long a token lives is taken at its word: the token is used until an API refuses it (RFC 6749, 5.1), and then [forget].
     // The margin is at most half of the life of a token, or one of a minute would be asked for at every call.
@@ -74,7 +85,7 @@ class AccessTokens internal constructor(
                 // An issuer that sends no new refresh token leaves the old one in use (RFC 6749, 6).
                 val tokens = if (answer.refreshToken == null && before?.refreshToken != null) answer.copy(refreshToken = before.refreshToken) else answer
                 // Kept first: when `renewed` throws, this call fails, and the next one still has the new refresh token.
-                this@AccessTokens.before = before?.accessToken
+                this@AccessTokens.before = before
                 kept = keep(tokens, asked)
                 renewed(tokens)
                 tokens.accessToken
@@ -114,7 +125,7 @@ fun OAuthClient.clientCredentialsTokens(
     resources: List<String> = emptyList(),
     margin: Duration = MARGIN,
     clock: Clock = Clock.System,
-): AccessTokens = AccessTokens(null, clock.now(), margin, clock, { clientCredentials(scopes, resources) }, { })
+): AccessTokens = AccessTokens(null, clock.now(), margin, clock, { clientCredentials(scopes, resources) }, { }, proofs)
 
 /**
  * The tokens of a user, as a login gave them: `app.userTokens(app.exchange(login, callback))`. The access token is renewed with the
@@ -135,7 +146,7 @@ fun OAuthClient.userTokens(
     renewed: suspend (Tokens) -> Unit = { },
 ): AccessTokens = AccessTokens(tokens, obtained, margin, clock, { before ->
     refresh(before?.refreshToken ?: contextOf<Raise<OAuthProblem>>().raise(LoginOver), resources = resources)
-}, renewed)
+}, renewed, proofs)
 
 /**
  * This client with the token of [tokens] as the credential of [security], and with [renewedOnce] around it:
@@ -144,9 +155,12 @@ fun OAuthClient.userTokens(
  * It is `with(tokens.renewedOnce()).with(security) { tokens.tokenOrThrow() }`: a call fails with an [OAuthException] when no token can
  * be had. Where a call has a `Raise<OAuthProblem>` of its own, the credential can raise there instead:
  * `client.with(oauth) { tokens.token() }`, for calls that are made inside that `Raise`.
+ *
+ * [origin] is where the API is, for the tokens of a client with a key: see [renewedOnce]. Without it, it is the origin of the
+ * name that [security] gives the API, `Security.oauth2(flow).protectedResource("https://api.example.com")`.
  */
-fun HttpClient.with(security: Security<String, Security.Kind>, tokens: AccessTokens): HttpClient =
-    with(tokens.renewedOnce()).with(security) { tokens.tokenOrThrow() }
+fun HttpClient.with(security: Security<String, Security.Kind>, tokens: AccessTokens, origin: Origin? = null): HttpClient =
+    with(tokens.renewedOnce(origin ?: (security as? OAuth2)?.resource?.let { requestOrNull(Method.GET, it)?.origin })).with(security) { tokens.tokenOrThrow() }
 
 /**
  * A call that an API answers with a 401 is made once more, with a new token: the API no longer takes the one that was believed good,
@@ -155,8 +169,24 @@ fun HttpClient.with(security: Security<String, Security.Kind>, tokens: AccessTok
  * Only a request that carried a token of these as `Authorization: Bearer`, and whose body is not a stream, which is sent once.
  * A 401 whose body is a stream is given back as it is, and so is the 401 when no new token can be had: the call is answered
  * what the API said. So is a 401 that asks for another login of the user (RFC 9470), which no new token of the same login answers.
+ *
+ * A token that the issuer bound to the key of the client, `dpop` of [OAuthClient], is sent as `Authorization: DPoP` with a
+ * proof of that key about the call (RFC 9449, 7.1), and once more with the nonce of an API that asks for one (9). The proof
+ * says the URL of the call, so the origin of the API is known: the one of the request when an engine was told it, or else
+ * [origin]. A call with such a token and no origin is an `IllegalStateException` when it is made.
  */
-fun AccessTokens.renewedOnce(): Middleware = { next ->
+fun AccessTokens.renewedOnce(origin: Origin? = null): Middleware = { handler ->
+    val next: HttpHandler = { request ->
+        val token = request.headers["Authorization"]?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)
+        val proofs = token?.let { proves(it) }
+        if (proofs == null) {
+            handler(request)
+        } else {
+            val at = request.origin ?: origin
+                ?: error("A token that is bound to a key is sent with a proof that says the URL of the call (RFC 9449, 4.2): say the origin of the API, `with(oauth, tokens, Origin(\"https://api.example.com\"))`.")
+            proofs.send(handler, request, at, token)
+        }
+    }
     { request ->
         val response = next(request)
         val sent = request.headers["Authorization"]?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)

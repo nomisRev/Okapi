@@ -38,6 +38,7 @@ import http.oauth.OAuthError
 import http.oauth.OAuthProblem
 import http.oauth.PlainHttpHosts
 import http.oauth.PushedRequests
+import io.github.nomisrev.jwt.SigningKey
 import http.oauth.SessionOwner
 import http.oauth.Sessions
 import http.oauth.Tokens
@@ -162,7 +163,8 @@ class OpenIdClient<C> private constructor(
         plainHttp: PlainHttpHosts = [],
         idTokens: IdTokenChecks = IdTokenChecks(),
         pushed: PushedRequests = PushedRequests.WhenOffered,
-    ) : this(http, issuer, claims, plainHttp, OAuthClient(http, issuer, client, plainHttp, idTokens, pushed), emptyList())
+        dpop: SigningKey? = null,
+    ) : this(http, issuer, claims, plainHttp, OAuthClient(http, issuer, client, plainHttp, idTokens, pushed, dpop), emptyList())
 
     /**
      * This client, which also refuses an ID token whose claims [accepts] does not take, with a [BadIdToken] that names [claim]:
@@ -183,7 +185,7 @@ class OpenIdClient<C> private constructor(
     }
 
     // The document is the provider's word on where things are, and its URLs are held to `https` as the token endpoint is.
-    private fun Raise<OAuthProblem>.endpoint(name: String, url: String): HttpClient = try {
+    private fun Raise<OAuthProblem>.endpoint(name: String, url: String, http: HttpClient = this@OpenIdClient.http): HttpClient = try {
         http.at(url, plainHttp)
     } catch (e: IllegalArgumentException) {
         raise(BadResponse("The $name of $issuer is refused: ${e.message}"))
@@ -309,19 +311,22 @@ class OpenIdClient<C> private constructor(
      * A token that the provider no longer takes is the [OAuthError] `invalid_token` (RFC 6750, 3.1). An answer that the provider
      * signs, `application/jwt`, is checked as its ID token is: its keys, its `iss`, and this client in its `aud` (5.3.2 and 5.3.4).
      * One that is encrypted is not read.
+     *
+     * [tokenType] is the type that the provider gave [accessToken]: a token that is bound to the key of the client, `DPoP`, is
+     * sent as one, with its proof (RFC 9449, 7.1).
      */
     context(raise: Raise<OAuthProblem>)
-    suspend fun userInfo(accessToken: String, subject: String): C {
+    suspend fun userInfo(accessToken: String, subject: String, tokenType: String = "Bearer"): C {
         val url = provider().userinfoEndpoint ?: raise.raise(BadResponse("$issuer has no userinfo_endpoint."))
         // The claims as JSON, or as a token that the provider signed (5.3.2): the type of the answer says which.
         val claims = bytes(MediaType.Application.Json).transform({ it to false }, { it.first }) or
             bytes(MediaType("application/jwt")).transform({ it to true }, { it.first })
         val ask: suspend Raise<Unit>.(String) -> Pair<ByteString, Boolean> =
             Endpoint(GET, "", ok(claims.limit(USERINFO_LIMIT)), case(Status.Unauthorized)) { Header.string("Authorization") }
-                .client(raise.endpoint("userinfo_endpoint", url))
+                .client(raise.endpoint("userinfo_endpoint", url, oauth.proving(http)))
         val notClaims = BadResponse("The answer of the UserInfo endpoint is not the JSON of claims (OpenID Connect Core, 5.3.2).")
         val [body, signed] = try {
-            recover<Unit, Pair<ByteString, Boolean>>({ ask("Bearer $accessToken") }) { raise.raise(OAuthError("invalid_token")) }
+            recover<Unit, Pair<ByteString, Boolean>>({ ask("${if (tokenType.equals("DPoP", ignoreCase = true)) "DPoP" else "Bearer"} $accessToken") }) { raise.raise(OAuthError("invalid_token")) }
         } catch (e: UnexpectedStatus) {
             raise.raise(BadResponse("The UserInfo endpoint answered ${e.status.code}."))
         } catch (_: Rejected) {
@@ -345,7 +350,7 @@ class OpenIdClient<C> private constructor(
 
     /** [userInfo] of the user who just logged in. */
     context(_: Raise<OAuthProblem>)
-    suspend fun userInfo(signedIn: OpenIdTokens<*>): C = userInfo(signedIn.tokens.accessToken, signedIn.subject)
+    suspend fun userInfo(signedIn: OpenIdTokens<*>): C = userInfo(signedIn.tokens.accessToken, signedIn.subject, signedIn.tokens.tokenType)
 
     /**
      * Where the browser of a user goes to log out at the provider as well (OpenID Connect RP-Initiated Logout 1.0, 2), or `null`
@@ -445,7 +450,8 @@ inline fun <reified C> OpenIdClient(
     plainHttp: PlainHttpHosts = [],
     idTokens: IdTokenChecks = IdTokenChecks(),
     pushed: PushedRequests = PushedRequests.WhenOffered,
-): OpenIdClient<C> = OpenIdClient(http, issuer, client, serializer<C>(), plainHttp, idTokens, pushed)
+    dpop: SigningKey? = null,
+): OpenIdClient<C> = OpenIdClient(http, issuer, client, serializer<C>(), plainHttp, idTokens, pushed, dpop)
 
 private const val LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout"
 
