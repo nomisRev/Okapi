@@ -31,15 +31,12 @@ private val HOST = ('a'..'z') + ('A'..'Z') + ('0'..'9') + "-._~!$&'()*+,;=%".toL
 
 private fun lastLabel(host: String): String = host.trimEnd('.').substringAfterLast('.')
 
-private val differences = listOf(
+private val differences = [
     Difference("userinfo", "`user@` is not in `Host` (RFC 9110, 7.2), and a sender must not write it in an http URI (RFC 9110, 4.2.4)") { authority, ours, _ ->
         '@' in authority && ours == null
     },
     Difference("not ASCII", "a name of another alphabet is read in the form of DNS only, `xn--…` (Message.kt); WHATWG applies IDNA") { authority, ours, _ ->
-        authority.any { it.code > 0x7F } && ours == null
-    },
-    Difference("escape as written", "an escape in a name is kept as it was written (RFC 3986, 3.2.2); WHATWG decodes it, then applies IDNA") { authority, ours, _ ->
-        '%' in authority && ours != null
+        ours == null && (authority.any { it.code > 0x7F } || Regex("%[89a-fA-F][0-9a-fA-F]").containsMatchIn(authority))
     },
     Difference("not RFC 3986", "a host holds only what RFC 3986, 3.2.2, allows; WHATWG also takes `\"`, `` ` ``, `{`, `}` and more") { authority, ours, theirs ->
         ours == null && theirs != null && authority.substringBeforeLast(':').any { it !in HOST && it != '[' && it != ']' && it != ':' }
@@ -48,20 +45,10 @@ private val differences = listOf(
         val host = ours?.let { originOrNull(it)?.host ?: it }
         host != null && ':' !in host && lastLabel(host).let { it.firstOrNull()?.isDigit() == true || it.startsWith("0x") }
     },
-    Difference("IPv6 as written", "an IPv6 address is kept as it was written; WHATWG writes it in the form of RFC 5952, 4") { _, ours, theirs ->
-        ours != null && theirs != null && '[' in ours && '[' in theirs
-    },
     Difference("port 0", "a port is 1 to 65535 (Port.valid): no request is sent to port 0") { _, ours, theirs ->
         ours == null && theirs != null && theirs.endsWith(":0")
     },
-    // Defects, to fix in issue 41, step 3.
-    Difference("defect: long port", "a port of more than five digits is refused, where RFC 3986, 3.2.3, allows leading zeros") { authority, ours, _ ->
-        ours == null && authority.substringAfterLast(':').let { it.length > 5 && it.all(Char::isDigit) }
-    },
-    Difference("defect: IPv6 grammar", "what is in brackets is not checked against IPv6address of RFC 3986, 3.2.2") { _, ours, theirs ->
-        ours != null && '[' in ours && theirs == null
-    },
-)
+]
 
 private val ABSOLUTE = Regex("^([Hh][Tt][Tt][Pp][Ss]?)://([^/?#]*)")
 
@@ -84,7 +71,7 @@ class WptTest {
             val origin = case.origin!!
             unexplained(origin.substringAfter("://"), originOrNull(origin)?.toString(), origin)
         }
-        assertEquals(emptyList(), wrong)
+        assertEquals([], wrong)
     }
 
     @Test
@@ -99,13 +86,13 @@ class WptTest {
             val ours = originOrNull(Scheme.of(match.groupValues[1])!!, authority)?.toString()
             unexplained(authority, ours, if (case.failure) null else case.origin)
         }
-        assertEquals(emptyList(), wrong)
+        assertEquals([], wrong)
     }
 
     @Test
     fun `a host of IDNA reads as WHATWG writes it but for the differences`() {
         val wrong = wptHosts.mapNotNull { case -> unexplained(case.input, originOrNull(Scheme.Http, case.input)?.host, case.output) }
-        assertEquals(emptyList(), wrong)
+        assertEquals([], wrong)
     }
 
     @Test
@@ -124,7 +111,7 @@ class WptTest {
             val expected = case.decodedPath?.let { it to case.decodedQuery!! }
             if (ours == expected) null else "$target: ours $ours, expected $expected"
         }
-        assertEquals(emptyList(), wrong)
+        assertEquals([], wrong)
     }
 
     @Test
@@ -134,13 +121,13 @@ class WptTest {
         val notAnEscape = Regex("%(?![0-9A-Fa-f]{2})")
         val wrong = wptQueries.mapNotNull { case ->
             val ours = requestOrNull(GET, "/?" + case.input)?.pairs()
-            val unreadable = notAnEscape.containsMatchIn(case.input) || case.output.any { (name, value) -> '\uFFFD' in name + value }
+            val unreadable = notAnEscape.containsMatchIn(case.input) || case.output.any { [name, value] -> '\uFFFD' in name + value }
             when {
                 unreadable && ours == null -> null
                 ours == case.output -> null
                 else -> "${case.input}: ours $ours, WHATWG ${case.output}"
             }
         }
-        assertEquals(emptyList(), wrong)
+        assertEquals([], wrong)
     }
 }

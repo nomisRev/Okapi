@@ -51,7 +51,7 @@ fun trusting(): SSLContext {
 }
 
 /** What the JDK's client writes itself, and refuses from who calls it. */
-private val framing = setOf("connection", "content-length", "expect", "host", "upgrade", "transfer-encoding")
+private val framing: Set<String> = ["connection", "content-length", "expect", "host", "upgrade", "transfer-encoding"]
 
 /** `await()` of kotlinx-coroutines calls `cancel(false)`, and the JDK's client ends its request for `cancel(true)` only. */
 private suspend fun <A> CompletableFuture<A>.answered(): A = suspendCancellableCoroutine { waiting ->
@@ -92,7 +92,7 @@ fun jdkClient(port: Int): HttpClient {
         }
         check(answer.version() == Version.HTTP_2) { "The server answered in ${answer.version()}" }
         val headers = Headers.Builder()
-        for ((name, values) in answer.headers().map()) for (value in values) headers.add(name, value)
+        for ([name, values] in answer.headers().map()) for (value in values) headers.add(name, value)
         val length = answer.headers().firstValueAsLong("content-length").let { if (it.isPresent) it.asLong else null }
         val collected = AtomicBoolean()
         val chunks = answer.body().asFlow().onStart { if (!collected.compareAndSet(false, true)) throw StreamConsumed() }.map { buffers ->

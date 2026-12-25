@@ -1,0 +1,38 @@
+# research-frameworks
+
+Sources of other frameworks and libraries, to read when we compare a design: a claim about one of them cites a path here.
+Everything but this file and `oauth-matrix.md` (what each of them builds of OAuth and OpenID Connect) is ignored by git. A link points at a checkout in `~/Developer`; the rest are shallow clones, some of a few folders only.
+
+| Folder | Origin | Commit | Date |
+|---|---|---|---|
+| `aspnetcore-security` (only: src/Security) | https://github.com/dotnet/aspnetcore.git | e37ba07 | 2026-12-23 |
+| `authlib` | https://github.com/authlib/authlib.git | fad2222 | 2026-12-21 |
+| `axum` (link) | https://github.com/tokio-rs/axum.git | b04b298 | 2026-12-17 |
+| `duende-foss` | https://github.com/DuendeSoftware/foss.git | f6cf6ce | 2026-12-16 |
+| `duende-samples` | https://github.com/DuendeSoftware/samples.git | 665f55a | 2026-12-22 |
+| `fastapi` (link) | https://github.com/fastapi/fastapi.git | 48f3584 | 2026-12-19 |
+| `helidon` (only: security/providers/jwt security/providers/oidc security/providers/oidc-common) | https://github.com/helidon-io/helidon.git | 33a39e0 | 2026-12-22 |
+| `hono-middleware` (only: packages/oauth-providers packages/oidc-auth) | https://github.com/honojs/middleware.git | b8db150 | 2026-12-24 |
+| `hono` (link) | https://github.com/honojs/hono.git | d21b2d8 | 2026-12-20 |
+| `http4k` (link) | https://github.com/http4k/http4k.git | b301403 | 2026-12-18 |
+| `http4s` (link) | https://github.com/http4s/http4s.git | 473f5b7 | 2026-12-20 |
+| `keycloak` (only: docs/documentation/server_admin server-spi-private/src/main/java/org/keycloak/protocol/oidc services/src/main/java/org/keycloak/protocol/oidc) | https://github.com/keycloak/keycloak.git | ce60841 | 2026-12-23 |
+| `kotlinx.serialization` | https://github.com/Kotlin/kotlinx.serialization.git | 99172ab | 2026-11-12 |
+| `ktor` (link) | git@github.com:ktorio/ktor.git | 5adf9f793 | 2026-11-20 |
+| `micronaut-security` | https://github.com/micronaut-projects/micronaut-security.git | c15d7d9 | 2026-12-23 |
+| `microsoft-identity-web` | https://github.com/AzureAD/microsoft-identity-web.git | 089eb23 | 2026-12-23 |
+| `nimbus-jose-jwt` | https://bitbucket.org/connect2id/nimbus-jose-jwt.git | 497a21c | 2026-12-15 |
+| `nimbus-oauth-sdk` | https://bitbucket.org/connect2id/oauth-2.0-sdk-with-openid-connect-extensions.git | a15e993 | 2026-12-10 |
+| `oauth2-rs` | https://github.com/ramosbugs/oauth2-rs.git | 72ce744 | 2026-02-22 |
+| `oauth4webapi` | https://github.com/panva/oauth4webapi.git | e3d6890 | 2026-12-07 |
+| `openid-client` | https://github.com/panva/openid-client.git | 0aff2a7 | 2026-12-07 |
+| `openidconnect-rs` | https://github.com/ramosbugs/openidconnect-rs.git | 9edc936 | 2026-12-05 |
+| `openiddict-core` | https://github.com/openiddict/openiddict-core.git | 8293c42 | 2026-12-22 |
+| `quarkus` (only: docs/src/main/asciidoc extensions/oidc extensions/oidc-client extensions/oidc-client-filter extensions/oidc-common extensions/oidc-token-propagation-common) | https://github.com/quarkusio/quarkus.git | e5a274a5 | 2026-12-24 |
+| `spring-framework` (link) | https://github.com/spring-projects/spring-framework.git | fd5db19 | 2026-12-18 |
+| `spring-security` | https://github.com/spring-projects/spring-security.git | c09e55a | 2026-12-22 |
+| `sttp-oauth2` | https://github.com/ocadotechnology/sttp-oauth2.git | c40126f | 2026-07-15 |
+| `tapir` (link) | git@github.com:softwaremill/tapir.git | fea785d5f | 2026-12-02 |
+| `zitadel-oidc` | https://github.com/zitadel/oidc.git | 29c41e0 | 2026-12-24 |
+
+To refresh one: `git -C <folder> pull --depth 1`. To add one: `git clone --depth 1 <url>` here, and a row above.

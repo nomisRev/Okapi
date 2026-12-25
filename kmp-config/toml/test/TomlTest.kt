@@ -12,10 +12,10 @@ class TomlTest {
         val db = config(int("SIZE").required(), list(string, "NAMES").required(), ::Pair).prefixed("DB")
         val file = toml("[DB]\nSIZE = 3\nNAMES = [\"a,b\", \"c\"]", "file")
         val loaded = db.load(file)
-        assertEquals(3 to listOf("a,b", "c"), loaded.value)
-        assertEquals(listOf("file", "file"), loaded.origins.map { it.source })
-        val args = arguments(arrayOf("--DB_SIZE=5"))
-        assertEquals(5 to listOf("a,b", "c"), db.load(args overrides file).value)
+        assertEquals(3 to ["a,b", "c"], loaded.value)
+        assertEquals(["file", "file"], loaded.origins.map { it.source })
+        val args = arguments(["--DB_SIZE=5"])
+        assertEquals(5 to ["a,b", "c"], db.load(args overrides file).value)
     }) { errors: Problems -> fail(errors.report()) }
 
     @Test fun syntaxErrorsDoNotEchoValues() {

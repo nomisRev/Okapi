@@ -1,0 +1,115 @@
+--- a/http/src/Output.kt
++++ b/http/src/Output.kt
+@@ -3,0 +4 @@
++import kotlin.reflect.KClass
+@@ -9 +10,4 @@
+-class CaseDoc(val status: Status, val docs: List<Doc>, val description: String? = null)
++class CaseDoc(
++    val status: Status, val docs: List<Doc>, val description: String? = null, val reason: String? = null,
++    val variant: KClass<*>? = null,
++)
+@@ -18,0 +23,4 @@
++
++    /** The declared status for this value without encoding its headers or body. */
++    fun statusOf(value: O): Status = caseOf(value).status
++    internal abstract fun caseOf(value: O): CaseDoc
+@@ -46 +54 @@
+-class Case<A> internal constructor(val status: Status, internal val part: Part<A, Anywhere>, internal val description: String? = null) : Output<A>() {
++class Case<A> internal constructor(val status: Status, internal val part: Part<A, Anywhere>, internal val description: String? = null, internal val reason: String? = null) : Output<A>() {
+@@ -56 +64,3 @@
+-    override val cases: List<CaseDoc> get() = [CaseDoc(status, part.docs, description)]
++    private val declared = CaseDoc(status, part.docs, description, reason)
++    internal override fun caseOf(value: A): CaseDoc = declared
++    override val cases: List<CaseDoc> get() = [declared]
+@@ -58 +68 @@
+-    fun description(text: String): Case<A> = Case(status, part, text)
++    fun description(text: String): Case<A> = Case(status, part, text, reason)
+@@ -90 +100 @@
+-fun <A> case(status: Status, part: Part<A, Anywhere>): Case<A> = Case(status, part)
++fun <A> case(status: Status, part: Part<A, Anywhere>, reason: String? = null): Case<A> = Case(status, part, reason = reason)
+@@ -93 +103 @@
+-fun case(status: Status): Case<Unit> = Case(status, constant(Unit))
++fun case(status: Status, reason: String? = null): Case<Unit> = Case(status, constant(Unit), reason = reason)
+@@ -130 +140 @@
+-fun <A, B> Case<A>.transform(to: (A) -> B, from: (B) -> A): Case<B> = Case(status, part.transform(to, from), description)
++fun <A, B> Case<A>.transform(to: (A) -> B, from: (B) -> A): Case<B> = Case(status, part.transform(to, from), description, reason)
+@@ -135,0 +146 @@
++    override fun caseOf(value: O): CaseDoc = all.caseOf(value)
+@@ -149 +160 @@
+-private class OneOf<O>(val all: List<Case<out O>>, val index: (O) -> Int) : Output<O>() {
++private class OneOf<O>(val all: List<Case<out O>>, reasons: List<Pair<KClass<*>, String>>, val index: (O) -> Int) : Output<O>() {
+@@ -155 +166,5 @@
+-    override val cases: List<CaseDoc> get() = all.flatMap { it.cases }
++    override val cases = all.mapIndexed { i, case ->
++        val variant = reasons.getOrNull(i)
++        CaseDoc(case.status, case.part.docs, case.description, case.reason ?: variant?.second, variant?.first)
++    }
++    override fun caseOf(value: O): CaseDoc = cases[index(value)]
+@@ -165 +180 @@
+-fun <O> oneOf(cases: List<Case<out O>>, index: (O) -> Int): Output<O> = OneOf(cases, index)
++fun <O> oneOf(cases: List<Case<out O>>, reasons: List<Pair<KClass<*>, String>> = [], index: (O) -> Int): Output<O> = OneOf(cases, reasons, index)
+@@ -172,0 +188 @@
++    override fun caseOf(value: Nothing): CaseDoc = value
+--- a/http/src/Readings.kt
++++ b/http/src/Readings.kt
+@@ -4,0 +5 @@
++import kotlinx.coroutines.currentCoroutineContext
+@@ -68,0 +70,10 @@
++internal class ObservedRaise<E>(
++    val outer: Raise<E>, val errors: Output<E>, val observer: Telemetry.Exchange,
++) : Raise<E> {
++    override fun raise(r: E): Nothing {
++        val case = errors.caseOf(r)
++        observer.rejected(case.status, case.reason)
++        outer.raise(r)
++    }
++}
++
+@@ -70,2 +81,3 @@
+-internal inline fun <E, O> Endpoint<*, E, O>.answer(accept: List<String>, block: Raise<E>.() -> O): Response = try {
+-    encode(accept, block)
++internal suspend inline fun <E, O> Endpoint<*, E, O>.answer(accept: List<String>, block: Raise<E>.() -> O): Response = try {
++    val observer = currentCoroutineContext()[Routed]?.exchange
++    encode(accept) { block(if (observer == null) this else ObservedRaise(this, errors, observer)) }
+--- a/http-ksp/src/PartsProcessor.kt
++++ b/http-ksp/src/PartsProcessor.kt
+@@ -135,0 +136,14 @@
++        val reasons = subclasses.mapIndexed { index, subclass ->
++            // Only a class-level declaration is relevant. The body may be absent or transformed.
++            val serial = subclass.annotations.firstOrNull {
++                it.annotationType.resolve().declaration.qualifiedName?.asString() == "kotlinx.serialization.SerialName"
++            }?.arguments?.singleOrNull()?.value as? String
++            val simple = subclass.simpleName.asString()
++            val inferred = simple.replace(Regex("([a-z0-9])([A-Z])"), "$1_$2").lowercase()
++            val label = serial?.takeIf { it.isNotBlank() } ?: inferred.replace(Regex("[^a-z0-9_]"), "_")
++            // Escape literals supplied by other libraries, including Kotlin string templates.
++            "Case$index::class to " + label.toCharArray().joinToString("", "\"", "\"") { c ->
++                if (c.isLetterOrDigit() || c in "_.-") c.toString()
++                else "\\u" + c.code.toString(16).padStart(4, '0')
++            }
++        }.joinToString()
+@@ -137 +151 @@
+-        val objects = subclasses.indices.filter(::isObject).map { index -> "${names[index]} as Case$index" }
++        val objects = subclasses.indices.map { index -> "${names[index]} as Case$index" }
+@@ -140 +154 @@
+-                "    oneOf(listOf($cases)) {\n        when (it) {\n$branches\n        }\n    }\n"
++                "    oneOf(listOf($cases), listOf($reasons)) {\n        when (it) {\n$branches\n        }\n    }\n"
+--- a/http/src/Telemetry.kt
++++ b/http/src/Telemetry.kt
+@@ -45,0 +46,3 @@
++
++        /** The declared case of a rejection raised to this endpoint. Never receives the payload. */
++        fun rejected(status: Status, reason: String?) {}
+@@ -82,0 +86,5 @@
++
++            override fun rejected(status: Status, reason: String?) {
++                first.rejected(status, reason)
++                second.rejected(status, reason)
++            }
+@@ -129 +137 @@
+-    val within = if (server) context + Routed(heard::routed) else context
++    val within = if (server) context + Routed(heard) else context
+@@ -148 +156,2 @@
+-internal class Routed(@Volatile var tell: ((Operation) -> Unit)?) : AbstractCoroutineContextElement(Routed) {
++internal class Routed(val exchange: Telemetry.Exchange?) : AbstractCoroutineContextElement(Routed) {
++    @Volatile var tell: ((Operation) -> Unit)? = exchange?.let { it::routed }

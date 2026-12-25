@@ -73,7 +73,7 @@ private class Frame(val type: Int, val flags: Int, val stream: Int, val payload:
 }
 
 /** A client that speaks frames (RFC 9113, 4.1), without TLS. */
-private class Frames(port: Int, settings: List<Pair<Int, Int>> = emptyList()) : AutoCloseable {
+private class Frames(port: Int, settings: List<Pair<Int, Int>> = []) : AutoCloseable {
     val socket = Socket("127.0.0.1", port).apply { soTimeout = 10_000 }
     private val input = DataInputStream(socket.getInputStream())
     private val encoder = DefaultHttp2HeadersEncoder()
@@ -81,19 +81,19 @@ private class Frames(port: Int, settings: List<Pair<Int, Int>> = emptyList()) : 
 
     init {
         socket.getOutputStream().write("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".toByteArray())
-        send(SETTINGS, 0, 0, settings.flatMap { (id, value) -> [(id shr 8).toByte(), id.toByte()] + int(value).toList() }.toByteArray())
+        send(SETTINGS, 0, 0, settings.flatMap { [id, value] -> [(id shr 8).toByte(), id.toByte()] + int(value).toList() }.toByteArray())
     }
 
-    fun int(value: Int) = byteArrayOf((value shr 24).toByte(), (value shr 16).toByte(), (value shr 8).toByte(), value.toByte())
+    fun int(value: Int): ByteArray = [(value shr 24).toByte(), (value shr 16).toByte(), (value shr 8).toByte(), value.toByte()]
 
     fun send(type: Int, flags: Int, stream: Int, payload: ByteArray = ByteArray(0)) {
-        val head = byteArrayOf((payload.size shr 16).toByte(), (payload.size shr 8).toByte(), payload.size.toByte(), type.toByte(), flags.toByte())
+        val head: ByteArray = [(payload.size shr 16).toByte(), (payload.size shr 8).toByte(), payload.size.toByte(), type.toByte(), flags.toByte()]
         socket.getOutputStream().run { write(head + int(stream) + payload); flush() }
     }
 
     fun ask(stream: Int, method: String, path: String, vararg more: Pair<String, String>, ends: Boolean = method == "GET") {
         val headers = DefaultHttp2Headers(false).method(method).path(path).scheme("http").authority("127.0.0.1:1")
-        for ((name, value) in more) headers.add(name, value)
+        for ([name, value] in more) headers.add(name, value)
         head(stream, headers, ends)
     }
 
@@ -144,7 +144,7 @@ class Http2Test {
 
     private val ok: HttpHandler = { request -> Response(Status.Ok, body = Content(request.path.joinToString("/"))) }
 
-    private fun frames(handler: HttpHandler, idleTimeout: Duration = 75.seconds, settings: List<Pair<Int, Int>> = emptyList(), block: suspend CoroutineScope.(Frames) -> Unit) = live {
+    private fun frames(handler: HttpHandler, idleTimeout: Duration = 75.seconds, settings: List<Pair<Int, Int>> = [], block: suspend CoroutineScope.(Frames) -> Unit) = live {
         resourceScope {
             val server = nettyServer(handler, host = "127.0.0.1", context = CoroutineExceptionHandler { _, _ -> }, h2c = true, idleTimeout = idleTimeout)
             Frames(server.port.number, settings).use { block(it) }
@@ -251,7 +251,7 @@ class Http2Test {
             client.ask(1, "POST", "/", "x-a" to "1", "cookie" to "a=1", "cookie" to "b=2")
             client.send(DATA, END_STREAM, 1, "body".toByteArray())
             // RFC 9113, 8.2.2: a response has no header of a connection. RFC 9113, 8.2.3: the cookies are one header again.
-            assertEquals(setOf(":status", "content-length", "x-kept"), client.headers(client.next(1, HEADERS)).keys)
+            assertEquals([":status", "date", "content-length", "x-kept"], client.headers(client.next(1, HEADERS)).keys)
             assertEquals(["cookie: a=1; b=2", "host: 127.0.0.1:1", "x-a: 1"], seen.await().sorted())
         }
     }
@@ -299,7 +299,7 @@ class Http2Test {
         }
         // Before the response Netty counts the head as one too many: the stream ends as well, with PROTOCOL_ERROR (1). Why is in upstream-issues/netty.
         // h2spec's 5.1/6 does not wait for the response, so it passes or fails by which of the two came first: see `H2specTest`.
-        frames({ request -> if (request.path == listOf("first")) awaitCancellation() else ok(request) }) { client ->
+        frames({ request -> if (request.path == ["first"]) awaitCancellation() else ok(request) }) { client ->
             client.ask(1, "GET", "/first")
             client.ask(1, "GET", "/second")
             val reset = client.next(1, RESET, HEADERS)
@@ -350,8 +350,10 @@ class Http2Test {
 
     @Test
     fun `a response whose stream fails ends its stream and the others go on`() =
-        frames({ if (it.path == listOf("fails")) Response(Status.Ok, body = Content(flow { emit("one".encodeToByteString()); error("broken") })) else ok(it) }) { client ->
+        frames({ if (it.path == ["fails"]) Response(Status.Ok, body = Content(flow { emit("one".encodeToByteString()); error("broken") })) else ok(it) }) { client ->
             client.ask(1, "GET", "/fails")
+            // Each block of headers is decoded, also one that nobody looks at: the next one refers to it (RFC 7541, 2.2).
+            client.headers(client.next(1, HEADERS))
             assertEquals("one", client.next(1, DATA).payload.decodeToString())
             assertEquals(2, client.next(1, RESET, DATA).also { assertEquals(RESET, it.type) }.number)
             client.ask(3, "GET", "/after")
@@ -363,7 +365,7 @@ class Http2Test {
         val cancelled = CompletableDeferred<Unit>()
         val go = CompletableDeferred<Unit>()
         frames({ request ->
-            if (request.path == listOf("gone")) try { awaitCancellation() } finally { cancelled.complete(Unit) }
+            if (request.path == ["gone"]) try { awaitCancellation() } finally { cancelled.complete(Unit) }
             go.await()
             ok(request)
         }) { client ->
@@ -381,7 +383,7 @@ class Http2Test {
     }
 
     @Test
-    fun `an upload that its handler leaves holds up no other stream`() = frames({ if (it.path == listOf("left")) awaitCancellation() else Response(Status.Ok, body = Content("${it.body.toByteString().size}")) }) { client ->
+    fun `an upload that its handler leaves holds up no other stream`() = frames({ if (it.path == ["left"]) awaitCancellation() else Response(Status.Ok, body = Content("${it.body.toByteString().size}")) }) { client ->
         client.next(0, SETTINGS)
         client.ask(1, "POST", "/left")
         // What the stream lets a client send: its window, and what is opened again as 64 KiB are read ahead.
@@ -406,7 +408,7 @@ class Http2Test {
         val ended = CompletableDeferred<Unit>()
         // SETTINGS_INITIAL_WINDOW_SIZE: 10 bytes of each response are asked for.
         frames({ request ->
-            if (request.path != listOf("long")) ok(request)
+            if (request.path != ["long"]) ok(request)
             else Response(Status.Ok, body = Content(flow { try { while (true) emit(ByteString(ByteArray(1000))) } finally { ended.complete(Unit) } }))
         }, idleTimeout = 1.seconds, settings = [4 to 10]) { client ->
             client.ask(1, "GET", "/long")
@@ -420,7 +422,7 @@ class Http2Test {
 
     @Test
     fun `a slow handler and a slow reader are not idle`() = frames({ request ->
-        if (request.path == listOf("slow")) delay(1.seconds)
+        if (request.path == ["slow"]) delay(1.seconds)
         Response(Status.Ok, body = Content(ByteString(ByteArray(3 * 16 * 1024))))
     }, idleTimeout = 400.milliseconds, settings = [4 to 16 * 1024]) { client ->
         client.ask(1, "GET", "/slow")
@@ -463,7 +465,7 @@ class Http2Test {
     @Test
     fun `a client that reads nothing of its connection loses it`() {
         val endless: HttpHandler = { request ->
-            if (request.path == listOf("endless")) Response(Status.Ok, body = Content(flow { while (true) emit(ByteString(ByteArray(64 * 1024))) }))
+            if (request.path == ["endless"]) Response(Status.Ok, body = Content(flow { while (true) emit(ByteString(ByteArray(64 * 1024))) }))
             else Response(Status.Ok, body = Content(flow { emit("abcd".encodeToByteString()) }))
         }
         frames(endless, idleTimeout = 1.seconds, settings = [4 to Int.MAX_VALUE]) { client ->
@@ -481,7 +483,7 @@ class Http2Test {
 
     @Test
     fun `a stream that its client resets is not reset again`() =
-        frames({ if (it.path == listOf("waits")) awaitCancellation() else ok(it) }) { client ->
+        frames({ if (it.path == ["waits"]) awaitCancellation() else ok(it) }) { client ->
             client.ask(1, "POST", "/waits")
             client.send(DATA, 0, 1, ByteArray(10))
             delay(200.milliseconds)
@@ -588,14 +590,15 @@ class Http2Test {
                 })
             }
             Frames(server.port.number).use { client ->
-                assertTrue(client.next(0, SETTINGS).payload.toList().chunked(6).any { it == listOf<Byte>(0, 3, 0, 0, 0, 7) })
+                val expected: List<Byte> = [0, 3, 0, 0, 0, 7]
+                assertTrue(client.next(0, SETTINGS).payload.toList().chunked(6).any { it == expected })
                 for (stream in [1, 3]) { client.ask(stream, "GET", "/$stream"); assertEquals("200" to "$stream", client.answer(stream)) }
             }
             // The same port speaks HTTP/1.1, and its connection has the handlers once.
             val http = nettyClient("http://127.0.0.1:${server.port}")
             for (path in ["a", "b"]) assertEquals(path, http(Request(GET, [path])).body.decodeToString())
         }
-        assertEquals(listOf("/1", "/3", "/a", "/b"), seen.toList())
+        assertEquals(["/1", "/3", "/a", "/b"], seen.toList())
         assertEquals(3, pipelines.get())
     }
 
@@ -615,7 +618,7 @@ class Http2Test {
 
     @Test
     fun `over TLS the client chooses the version unless HTTP 2 is off`() = live {
-        for ((asked, http2, spoken) in [Triple(Version.HTTP_2, true, Version.HTTP_2), Triple(Version.HTTP_1_1, true, Version.HTTP_1_1), Triple(Version.HTTP_2, false, Version.HTTP_1_1)]) resourceScope {
+        for ([asked, http2, spoken] in [Triple(Version.HTTP_2, true, Version.HTTP_2), Triple(Version.HTTP_1_1, true, Version.HTTP_1_1), Triple(Version.HTTP_2, false, Version.HTTP_1_1)]) resourceScope {
             val server = nettyServer(ok, host = "127.0.0.1", tls = TestCertificates.localhost, http2 = if (http2) ({}) else null)
             val jdk = java.net.http.HttpClient.newBuilder().sslContext(trusting()).version(asked).build()
             val answer = jdk.send(HttpRequest.newBuilder(URI("https://127.0.0.1:${server.port}/x")).build(), BodyHandlers.ofString())

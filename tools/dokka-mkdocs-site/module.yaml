@@ -1,0 +1,15 @@
+# The site half of Dokka for MkDocs on the Kotlin Toolchain: it puts the modules that tools/dokka-mkdocs documented together, copies the
+# pages into docs/api, and lists them in the navigation of mkdocs.yml, between its markers. `./kotlin do embedDokka` in the module it is enabled in.
+product: jvm/amper-plugin
+
+pluginInfo:
+  settingsClass: dokka.mkdocs.site.SiteSettings
+
+dependencies:
+  - $kotlin.serialization.json
+
+settings:
+  kotlin:
+    version: 2.5.0
+    serialization: enabled
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete"]

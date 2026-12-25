@@ -28,10 +28,10 @@ class JwksOverTlsTest {
             val document = """{"keys":[${key.jwk}]}"""
             resourceScope {
                 val issuer = nettyServer({ request ->
-                    if (request.method == GET && request.path == listOf(".well-known", "jwks.json")) Response(Status.Ok, ["Content-Type" to "application/json"], Content(document))
+                    if (request.method == GET && request.path == [".well-known", "jwks.json"]) Response(Status.Ok, ["Content-Type" to "application/json"], Content(document))
                     else Response(Status.NotFound)
                 }, host = "127.0.0.1", tls = TestCertificates.localhost)
-                val keys = Jwks(nettyClient("https://127.0.0.1:${issuer.port}", trust = listOf(TestCertificates.authority)))
+                val keys = Jwks(nettyClient("https://127.0.0.1:${issuer.port}", trust = [TestCertificates.authority]))
                 val claims = JsonObject(mapOf("sub" to JsonPrimitive("ada"), "exp" to JsonPrimitive(9999999999)))
                 assertEquals(claims, either { Jwt.verifier<JsonObject>(keys).verify(Jwt.sign(claims, key)) }.getOrNull())
             }

@@ -89,13 +89,13 @@ abstract class EndpointsContract {
     private val import = Endpoint(POST, "users/import", ok(json<Int>())) { json<List<User>>().limit(1024) }
 
     @OptIn(GeneratedApi::class)
-    private val refusal: Output<Refusal> = oneOf(listOf(only(case(Status.Unauthorized), Refusal.Unauthorized), only(case(Status.Forbidden), Refusal.Forbidden))) { it.ordinal }
+    private val refusal: Output<Refusal> = oneOf([only(case(Status.Unauthorized), Refusal.Unauthorized), only(case(Status.Forbidden), Refusal.Forbidden)]) { it.ordinal }
 
     private val me = Endpoint(GET, "me", ok(json<String>()), refusal).secured(Security.bearer())
 
     @Test
     fun `the client of the server of a function is that function`() = live {
-        val server = routes(rename.server { (id, ifMatch, name) -> if (id == 7) User(id, name) to "after ${ifMatch ?: "nothing"}" else raise(Missing(id)) })
+        val server = routes(rename.server { [id, ifMatch, name] -> if (id == 7) User(id, name) to "after ${ifMatch ?: "nothing"}" else raise(Missing(id)) })
         served(server) { http ->
             val call = rename.client(http)
             suspend fun renamed(id: Int, ifMatch: String?, name: String): Either<Missing, Pair<User, String>> = either { call(Triple(id, ifMatch, name)) }
@@ -107,17 +107,17 @@ abstract class EndpointsContract {
 
     @Test
     fun `a query and a header that is a list arrive as they were given`() = live {
-        val server = routes(search.server { (name, page, tags) -> listOf(User(page, name), User(tags.size, tags.joinToString("+"))) })
+        val server = routes(search.server { [name, page, tags] -> [User(page, name), User(tags.size, tags.joinToString("+"))] })
         served(server) { http ->
             val call = search.client(http)
-            assertEquals(listOf(User(1, "ad a & b=c"), User(2, "x+y")), call(Triple("ad a & b=c", 1, listOf("x", "y"))))
-            assertEquals(listOf(User(3, "é"), User(0, "")), call(Triple("é", 3, emptyList())))
+            assertEquals([User(1, "ad a & b=c"), User(2, "x+y")], call(Triple("ad a & b=c", 1, ["x", "y"])))
+            assertEquals([User(3, "é"), User(0, "")], call(Triple("é", 3, [])))
         }
     }
 
     @Test
     fun `a HEAD is answered by the route of a GET without a body and a DELETE by 405`() = live {
-        val server = routes(search.server { (name, _, _) -> listOf(User(1, name)) })
+        val server = routes(search.server { [name, _, _] -> [User(1, name)] })
         served(server) { http ->
             val get = http(Request(GET, ["users"], ["name" to "ada"]))
             val head = http(Request(HEAD, ["users"], ["name" to "ada"]))
@@ -126,15 +126,15 @@ abstract class EndpointsContract {
             assertEquals(0, head.body.toByteString().size)
             val delete = http(Request(DELETE, ["users"]))
             assertEquals(Status.MethodNotAllowed, delete.status)
-            assertEquals(listOf("GET", "HEAD"), delete.headers.all("Allow").flatMap { it.split(",") }.map { it.trim() })
+            assertEquals(["GET", "HEAD"], delete.headers.all("Allow").flatMap { it.split(",") }.map { it.trim() })
         }
     }
 
     @Test
     fun `a request of QUERY carries a body in both directions`() = live {
-        val server = routes(find.server { example -> listOf(example, User(example.id + 1, example.name.reversed())) })
+        val server = routes(find.server { example -> [example, User(example.id + 1, example.name.reversed())] })
         served(server) { http ->
-            assertEquals(listOf(User(1, "Ada"), User(2, "adA")), find.client(http)(User(1, "Ada")))
+            assertEquals([User(1, "Ada"), User(2, "adA")], find.client(http)(User(1, "Ada")))
         }
     }
 
@@ -158,14 +158,14 @@ abstract class EndpointsContract {
                     read.complete(Unit)
                 }
             }
-            assertEquals(listOf(User(1, "first"), User(2, "second")), seen)
+            assertEquals([User(1, "first"), User(2, "second")], seen)
         }
     }
 
     @Test
     fun `a stream of bytes is an upload`() = live {
         val chunks = List(300) { bytes(1000, seed = it) }
-        val server = routes(upload.server { (name, bytes) ->
+        val server = routes(upload.server { [name, bytes] ->
             var size = name.length.toLong()
             bytes.collect { size += it.size }
             size
@@ -193,25 +193,25 @@ abstract class EndpointsContract {
             val large = "[" + (1..2000).joinToString(",") { """{"id":$it,"name":"user $it"}""" } + "]"
             val json: Headers = ["Content-Type" to "application/json"]
             // With its length said, the body is refused before a byte of it is read.
-            assertEquals(Status.ContentTooLarge, http(Request(POST, listOf("users", "import"), headers = json, body = Content(large))).status)
-            assertEquals(2, call(listOf(User(1, "a"), User(2, "b"))))
+            assertEquals(Status.ContentTooLarge, http(Request(POST, ["users", "import"], headers = json, body = Content(large))).status)
+            assertEquals(2, call([User(1, "a"), User(2, "b")]))
             // Without, it is read up to the limit.
             val pieces = large.chunked(1000).map { Content(it) }.asFlow()
             val streamed = Content(flow { pieces.collect { piece -> emit((piece as Content.Bytes).bytes) } })
-            assertEquals(Status.ContentTooLarge, http(Request(POST, listOf("users", "import"), headers = json, body = streamed)).status)
-            assertEquals(1, call(listOf(User(1, "a"))))
+            assertEquals(Status.ContentTooLarge, http(Request(POST, ["users", "import"], headers = json, body = streamed)).status)
+            assertEquals(1, call([User(1, "a")]))
         }
     }
 
     @Test
     fun `a request that cannot be read is told why`() = live {
-        served(routes(search.server { emptyList() }, rename.server { raise(Missing(0)) })) { http ->
-            val unreadable = http(Request(GET, listOf("users"), query = ["page" to "two"]))
+        served(routes(search.server { [] }, rename.server { raise(Missing(0)) })) { http ->
+            val unreadable = http(Request(GET, ["users"], query = ["page" to "two"]))
             assertEquals(Status.BadRequest, unreadable.status)
             val why = unreadable.body.decodeToString()
             assertTrue("query 'name'" in why && "query 'page'" in why, why)
-            assertEquals(Status.NotFound, http(Request(PUT, listOf("users", "seven", "name"))).status)
-            assertEquals(Status.NotFound, http(Request(GET, listOf("nowhere"))).status)
+            assertEquals(Status.NotFound, http(Request(PUT, ["users", "seven", "name"])).status)
+            assertEquals(Status.NotFound, http(Request(GET, ["nowhere"])).status)
         }
     }
 }

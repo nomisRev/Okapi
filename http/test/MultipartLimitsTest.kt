@@ -29,12 +29,12 @@ class MultipartLimitsTest {
     fun `bounded readers and writers use their own count even after setting a body limit`() {
         val strict = multipart(fields, limits = one).limit(4096)
         val relaxed = multipart(fields, limits = one.copy(maxParts = 2))
-        val values = listOf("a", "a")
+        val values = ["a", "a"]
         val incoming = relaxed.sent(values).arrives()
         tooLarge { strict.sent(values) }
         tooLarge { strict.read(incoming) }
         assertEquals(values, relaxed.read(incoming))
-        assertEquals(listOf("a"), strict.read(strict.sent(listOf("a")).arrives()))
+        assertEquals(["a"], strict.read(strict.sent(["a"]).arrives()))
     }
 
     @Test
@@ -52,7 +52,7 @@ class MultipartLimitsTest {
     @Test
     fun `typed streaming counts unknown parts and checks both client producers`() = runTest {
         val q = Section.string("q").occurs()
-        val cases = SectionCases<String>(listOf(q.readAs { it }), q::write)
+        val cases = SectionCases<String>([q.readAs { it }], q::write)
         val body = multipartStream(cases, limits = one).limit(4096)
         tooLarge { body.sent(Multipart("a", "b")) }
         tooLarge { body.sent(Multipart(flowOf("a", "b"))).body.toByteString() }
@@ -100,13 +100,13 @@ class MultipartLimitsTest {
         val type = "multipart/form-data; boundary=$boundary"
         val wire = "--$boundary$padding\r\nContent-Disposition: form-data; name=q\r\n\r\nx\r\n--$boundary--$padding\r\n"
         val incoming = message(wire, type)
-        assertEquals(listOf("x"), multipart(fields, limits).read(incoming))
+        assertEquals(["x"], multipart(fields, limits).read(incoming))
         val split = incoming.with(Content(wire.chunked(13).map { it.encodeToByteString() }.asFlow()))
         assertEquals(1, multipartStream(limits).read(split).fold(0) { n, _ -> n + 1 })
         tooLarge { multipart(fields, limits.copy(maxPaddingBytes = 2047)).read(incoming) }
         tooLarge { multipart(fields, limits.copy(maxHeaderBytes = 1)).read(incoming) }
         val noPadding = multipart(fields, limits.copy(maxPaddingBytes = 0))
-        assertEquals(listOf("x"), noPadding.read(noPadding.sent(listOf("x")).arrives()))
+        assertEquals(["x"], noPadding.read(noPadding.sent(["x"]).arrives()))
         tooLarge { noPadding.read(incoming) }
     }
 }

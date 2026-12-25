@@ -38,7 +38,6 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **A credential that a client is given once**: `client.with(bearer) { token() }`, which a call with the client in the context sends. A client that was given none fails when the call is made, and `endpoint.client(http) { credential }` still takes its own. Open: an error that says it before the call, and the value of a `given` endpoint, which has no such call yet.
 - [ ] **`given` and `secured` on one endpoint.** Today a part next to a credential is written into the security: `oauth.with(version)`.
 - [ ] **A capture in a path prefix as a part of a security** (`/subscriptions/{id}/…`).
-- [ ] **`roundTrips` without `Either`.** It is the last `Either` in `http/src` (`Readings.kt`).
 - [x] **A route inside `around { }` parses its captures twice** ([issue 15](issues/15-around-parses-twice.md)). Closed as a documented cost: not parsing twice would cost every request 88 B on the JVM.
 - [ ] **Run-time checks that the FIR checker can make.** Two are known: a body or a capture of a path given to `with` or `given`, and a stream that is carried out of its block. It makes a third: `client(http)`, and a call without a block, of an endpoint with a stream in its response, where the type shows the stream.
 
@@ -67,8 +66,8 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 - [x] **CORS as a middleware** ([issue 36](issues/36-cors.md)). [`cors`](http/src/Cors.kt) around `routes(…)` lets a page of another origin read the API, tested in headless Chrome.
 - [x] **Protection against cross-site requests** ([issue 39](issues/39-cross-origin-protection.md)). [`crossOriginProtection`](http/src/CrossOrigin.kt) refuses a form's `POST` of another site, with Go's rules (`Sec-Fetch-Site`, then `Origin` against `Host`).
 - [ ] **Origins said once, and paths as patterns** ([issue 40](issues/40-origins-and-path-patterns.md)): the two keep their own origins, as Spring and Ktor (decided); open: a subtree or a prefix with captures as a pattern.
-- [ ] **A test plan for the text of URLs, origins and headers** ([issue 41](issues/41-text-of-urls-test-plan.md)): oracles from WPT and the RFCs, laws on generated input, raw bytes through every engine, mutation testing.
-- [ ] **Properties, fuzzing and mutation testing of the text of URLs** ([issue 42](issues/42-properties-fuzzing-mutation.md)): a generator of our own, laws on every input, Jazzer and PIT by hand on the JVM.
+- [x] **A test plan for the text of URLs, origins and headers** ([issue 41](issues/41-text-of-urls-test-plan.md)): oracles from WPT and the RFCs, laws on generated input, raw bytes through every engine, mutation testing.
+- [x] **Properties, fuzzing and mutation testing of the text of URLs** ([issue 42](issues/42-properties-fuzzing-mutation.md)): a generator of our own, laws on every input, Jazzer and PIT by hand on the JVM.
 - [ ] **Claims: asked of a provider, and required of a token** ([issue 44](issues/44-claims-design.md)): `require` on a verifier and on `OpenIdClient` is built; step-up on an endpoint (RFC 9470) is built for an API, its client and a browser session.
 - [ ] **Compression as a middleware** (`Content-Encoding`).
 - [ ] **XML as a format.** 33 APIs (1.3%) have an operation that takes only XML, and 6,721 operations (8.2% of those with a response body) can answer in it.
@@ -77,6 +76,7 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 - [ ] **Static files.**
 - [ ] **AsyncAPI.**
 - [ ] **Redoc and Swagger UI** on the OpenAPI document ([issue 37](issues/37-interactive-docs.md)).
+- [ ] **A documentation site** on GitHub Pages ([issue 43](issues/43-documentation-site.md)): MkDocs, with samples that `./kotlin test` compiles. The guides are up; the API reference waits for a Dokka that reads Kotlin 2.5.
 
 ## Parked
 
@@ -116,6 +116,7 @@ Measured on 2026-12-19 with the 2.5.0 compiler.
 | Feature | Status | Why |
 |---|---|---|
 | `CollectionLiterals` | on | `[a, b]` for `List` and `Set`, and for any type with `operator fun of`. Map literals don't parse. Binaries stay release (`xi=48`). |
+| `-Xname-based-destructuring=complete` | on | `(a, b) = x` reads the properties `a` and `b` of `x`, and a name that `x` does not have is an error. `[a, b] = x` reads its first and second component. The bytecode is that of the old `(a, b)`. |
 | `FullValueClasses` | off | Without `@JvmInline`, a value class is an ordinary identity class on the JVM, so it allocates. With `@JvmInline`, the bytecode is identical with or without the flag. The only effect is the pre-release bit (`xi` 48 → 50), and a release compiler refuses to read such binaries. Revisit when the JVM can flatten these classes (Valhalla). |
 | Multi-field `@JvmInline` | not available | Refused: "exactly one primary constructor parameter". This is why `Origin` stays a data class. |
 | `CompanionBlocks` | on | `companion { … }` makes real static members, so `import X.*` works with no companion instance. A `when` over them doesn't box. Works on JVM, Wasm and macOS. Binaries stay release (`xi=48`). **A caller needs the flag too**: `Method.GET`, a bare `GET` and `M.GET` in a `when` are all refused without it. Kept on purpose (2026-12-20): the feature is expected to stabilise soon, and moving to it later would break call sites and binaries. |

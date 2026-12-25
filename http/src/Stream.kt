@@ -31,17 +31,17 @@ internal class Streamed<A>(
         mediaType.declared()
     }
 
-    override val docs: List<Doc> get() = listOf(
-        Doc(In.Body, "body", mediaType.text, true, listOf(mediaType), streamed = true, schema = schema, eventDataType = eventDataType),
-    )
+    override val docs: List<Doc> get() = [
+        Doc(In.Body, "body", mediaType.text, true, [mediaType], streamed = true, schema = schema, eventDataType = eventDataType),
+    ]
 
     /** No body is the stream without an element. */
     override fun read(message: Incoming): Flow<A> {
-        accepting(message.headers, listOf(mediaType))
+        accepting(message.headers, [mediaType])
         val refused = message.refused
         // Only what the framing refuses is a problem of the message: what the collector throws is not caught here.
         return decode(message.body.chunks()).catch { e ->
-            throw if (e is IllegalArgumentException) refused(listOf(Problem(In.Body, "body", false, e.message ?: "invalid"))) else e
+            throw if (e is IllegalArgumentException) refused([Problem(In.Body, "body", false, e.message ?: "invalid")]) else e
         }
     }
 
@@ -61,7 +61,7 @@ fun stream(mediaType: MediaType = MediaType.Application.OctetStream): RawStream 
 class RawStream internal constructor(mediaType: MediaType) : Part<Flow<ByteString>, Anywhere> by Streamed(mediaType, { it }, { it }) {
     fun byteSize(min: Long = 0, max: Long? = null): Part<Flow<ByteString>, Anywhere> {
         val size = ByteSize(min, max)
-        return validating(listOf(size)) { chunks, refused ->
+        return validating([size]) { chunks, refused ->
             flow {
                 var total = 0L
                 chunks.collect { chunk ->
@@ -93,7 +93,7 @@ class FramedStream<A> internal constructor(
         listOfNotNull(Constraint.Size(min, max), accepts?.let { Constraint.Custom(reason) }),
     ) { items, refused ->
         flow {
-            fun fail(message: String): Nothing = throw refused(listOf(Problem(In.Body, "body", false, message)))
+            fun fail(message: String): Nothing = throw refused([Problem(In.Body, "body", false, message)])
             var count = 0L
             items.collect { item ->
                 count++
@@ -112,7 +112,7 @@ private fun <A> Part<Flow<A>, Anywhere>.validating(
 ): Part<Flow<A>, Anywhere> {
     val doc = docs.single()
     return PartOf(
-        listOf(doc.copy(constraints = constraints)),
+        [doc.copy(constraints = constraints)],
         { message -> check(read(message), message.refused) },
         { value, out -> write(check(value, ::Rejected), out) },
     )

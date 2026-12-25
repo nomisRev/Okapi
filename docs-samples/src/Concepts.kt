@@ -1,0 +1,46 @@
+package samples.concepts
+
+import http.*
+import http.Method.*
+import http.openapi.ApiInfo
+import http.openapi.openApiJson
+import kotlinx.serialization.Serializable
+import samples.start.User
+
+// The page docs/endpoint-as-a-value.md shows the regions of this file.
+
+// --8<-- [start:path]
+val user = "users" / Path.int("id")
+
+val get = Endpoint(GET, user, ok(json<User>()))
+val delete = Endpoint(DELETE, user, noContent())
+// --8<-- [end:path]
+
+// --8<-- [start:input]
+@Parts
+data class Search(val text: String, val page: Int = 1)
+
+val search = Endpoint(GET, "users", ok(json<List<User>>())) {
+    Parts.Search(text = Query.string("q"), page = Query.int("page").default(1))
+}
+// --8<-- [end:input]
+
+// --8<-- [start:capture]
+@Serializable
+data class NewName(val name: String)
+
+@Parts
+data class Rename(val id: Int, val name: NewName)
+
+val rename = Endpoint(PATCH, user, ok(json<User>())) { id ->
+    Parts.Rename(id = id, name = json())
+}
+// --8<-- [end:capture]
+
+// --8<-- [start:encode]
+val request: Request = search.encode(Search("ada", page = 2))
+// --8<-- [end:encode]
+
+// --8<-- [start:openapi]
+val document: String = openApiJson(ApiInfo("Users", "1.0"), [get, delete, search, rename])
+// --8<-- [end:openapi]

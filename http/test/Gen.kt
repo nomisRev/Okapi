@@ -7,7 +7,7 @@ import kotlin.random.Random
 // and keep the input as a fixed case.
 
 /** A way to make a value of [A] at random, and smaller values of one that failed. */
-internal class Gen<A>(val next: (Random) -> A, val shrink: (A) -> List<A> = { emptyList() }) {
+internal class Gen<A>(val next: (Random) -> A, val shrink: (A) -> List<A> = { [] }) {
     fun <B> map(to: (A) -> B): Gen<B> = Gen({ to(next(it)) })
 
     companion object {
@@ -17,7 +17,7 @@ internal class Gen<A>(val next: (Random) -> A, val shrink: (A) -> List<A> = { em
 
         fun <A> element(values: List<A>): Gen<A> = Gen({ values[it.nextInt(values.size)] })
 
-        fun int(range: IntRange): Gen<Int> = Gen({ it.nextInt(range.first, range.last + 1) }, { n -> listOf(range.first, n / 2).filter { it in range && it < n }.distinct() })
+        fun int(range: IntRange): Gen<Int> = Gen({ it.nextInt(range.first, range.last + 1) }, { n -> [range.first, n / 2].filter { it in range && it < n }.distinct() })
 
         /** Text of up to [max] pieces of [piece], each a character or more: a code point, or an escape. Shrinks by halves and by pieces. */
         fun string(piece: Gen<String>, max: Int = 12): Gen<String> = Gen(
@@ -32,14 +32,14 @@ internal class Gen<A>(val next: (Random) -> A, val shrink: (A) -> List<A> = { em
 
         fun <A, B> pair(first: Gen<A>, second: Gen<B>): Gen<Pair<A, B>> = Gen(
             { first.next(it) to second.next(it) },
-            { (a, b) -> first.shrink(a).map { it to b } + second.shrink(b).map { a to it } },
+            { [a, b] -> first.shrink(a).map { it to b } + second.shrink(b).map { a to it } },
         )
     }
 }
 
 /** Characters that mean something in a URL or in its escapes, and some that are not ASCII. */
 internal val TROUBLE: List<String> =
-    listOf("%", "/", "?", "#", "[", "]", ":", "@", "+", ".", "\\", " ", "&", "=", ";", ",", "\u007F", "\u0000", "é", "😀", "\uFFFD", "\uFEFF", "%2", "%41", "%zz", "%C3%A9")
+    ["%", "/", "?", "#", "[", "]", ":", "@", "+", ".", "\\", " ", "&", "=", ";", ",", "\u007F", "\u0000", "é", "😀", "\uFFFD", "\uFEFF", "%2", "%41", "%zz", "%C3%A9"]
 
 internal val UNRESERVED: List<String> = (('a'..'z') + ('A'..'Z') + ('0'..'9') + listOf('-', '.', '_', '~')).map(Char::toString)
 
@@ -65,7 +65,7 @@ internal fun codePoint(code: Int): String =
     else (code - 0x10000).let { charArrayOf((0xD800 + (it shr 10)).toChar(), (0xDC00 + (it and 0x3FF)).toChar()).concatToString() }
 
 private fun shrinkString(text: String): List<String> {
-    if (text.isEmpty()) return emptyList()
+    if (text.isEmpty()) return []
     // By code points, so that a shrunk text has no lone surrogate that the original did not have.
     val points = buildList {
         var index = 0
@@ -75,12 +75,12 @@ private fun shrinkString(text: String): List<String> {
             index = end
         }
     }
-    return shrinkList(points, { emptyList() }).map { it.joinToString("") }
+    return shrinkList(points, { [] }).map { it.joinToString("") }
 }
 
 private fun <A> shrinkList(list: List<A>, element: (A) -> List<A>): List<List<A>> = buildList {
     if (list.isEmpty()) return@buildList
-    add(emptyList())
+    add([])
     if (list.size > 1) {
         add(list.subList(0, list.size / 2))
         add(list.subList(list.size / 2, list.size))

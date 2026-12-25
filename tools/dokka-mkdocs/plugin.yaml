@@ -1,0 +1,25 @@
+tasks:
+  document:
+    action: !dokka.mkdocs.documentModule
+      moduleName: ${module.name}
+      # The flags the module is compiled with: Dokka turns on the language features among them.
+      compilerArguments: ${module.settings.kotlin.freeCompilerArgs}
+      settings: ${pluginSettings}
+      moduleFile: ${module.rootDir}/module.yaml
+      classpath: ${module.compileClasspath}
+      sources: ${module.kotlinJavaSources}
+      dokka:
+        - org.jetbrains.dokka:dokka-cli:2.3.1
+      # Before Dokka's own analysis, so that its class takes the place of Dokka's.
+      analysisPatch:
+        - ../dokka-analysis-patch
+      plugins:
+        - org.jetbrains.dokka:dokka-base:2.3.1
+        - org.jetbrains.dokka:analysis-kotlin-symbols:2.3.1
+        - dev.opensavvy.dokka.mkdocs:renderer:0.6.4
+      outputDir: ${project.rootDir}/build/dokka-mkdocs/modules/${module.name}
+
+commands:
+  # Each module on its own; `./kotlin do embedDokka` in the module of the site runs it too, for the modules on the site.
+  - name: dokka
+    performedBy: document

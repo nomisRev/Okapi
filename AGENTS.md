@@ -8,6 +8,7 @@ an item's design is in `issues/`.
 suite and `docs/engines.md` their contract; `kmp-jwt` verifies tokens and knows no HTTP, and `http-jwt`
 reads an issuer's keys for it with our client; `http-oauth` gets a client its access tokens (OAuth 2) and `http-oidc` logs a user in with OpenID Connect on it; `http-ksp` and
 `http-checker` are the KSP generator and the FIR checker; `example` is an API written with it.
+`arena` runs the suites of HttpArena on this tree, in Docker (`arena/README.md`).
 
 `.agents/memory/` holds what agents learned in earlier sessions: Simon's decisions, the designs he
 rejected, how to ask him. `MEMORY.md` indexes it; open a note when it applies. Claude Code's
@@ -20,6 +21,8 @@ memory for this project is a link to it, so a new note is a change to review and
 - `tack build <module> -p <platform>`: compile only, errors as `file:line:column`.
 - Before a commit, every platform: `./kotlin test >build/test.log 2>&1; echo $?`. Open the log
   only when the status is not 0.
+- By hand, on the JVM (issue 42): `scripts/fuzz.sh [seconds]` runs Jazzer on the laws of the text of URLs, and
+  `scripts/mutate.sh [classes]` runs PIT; its report is `build/mutate/index.html`.
 - `http-netty/test/H2specTest.kt` runs h2spec in Docker, and fails when Docker is not running.
 - `http-oidc-tests/test/KeycloakTest.kt` runs `http-oauth` and `http-oidc` against Keycloak in Docker, and fails without it as well.
 - `example/test/MisuseTest.kt` asserts what the compiler says about wrong code;
@@ -43,6 +46,10 @@ memory for this project is a link to it, so a new note is a change to review and
 - Commit tested work in small commits. Never push.
 - No `Either` as a value in library code: raise, `recover({ }) { }`, `inline`.
 - An endpoint is described with values and functions, never annotations.
+- A list or a set is written `[a, b]`. A set, an array and numbers other than `Int` always have their type written out:
+  `val x: Set<String> = ["a"]`, `val y: List<Byte> = [0]`. Without it, `["a"]` is a `List` and `[0]` a `List<Int>`, without an error.
+- A list or a set that is only built up is `buildList { }` or `buildSet { }`. `mutableListOf` is fine for one that is read or shared while it fills.
+- A pair or an index is taken apart with `[a, b]`; `(a, b)` reads properties by name.
 - A behaviour that a standard decides follows it, cites the section next to the code (`RFC 9110, 15.5.1`),
   and has a row in `docs/standards.md`. A departure on purpose goes under its "Departures".
 - A choice Simon has not made does not stop the work: take the simplest option that can be

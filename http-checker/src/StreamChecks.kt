@@ -40,13 +40,13 @@ import org.jetbrains.kotlin.psi.KtElement
 private val HTTP = FqName("http")
 private val INVOKE = CallableId(HTTP, Name.identifier("invoke"))
 private val CLIENT = CallableId(HTTP, Name.identifier("client"))
-private val ENDPOINTS = setOf("Endpoint", "Secured", "Given").map { ClassId(HTTP, Name.identifier(it)) }
+private val ENDPOINTS = ["Endpoint", "Secured", "Given"].map { ClassId(HTTP, Name.identifier(it)) }
 private val STREAMING = ClassId(HTTP, Name.identifier("Streaming"))
 private val FLOW = ClassId(FqName("kotlinx.coroutines.flow"), Name.identifier("Flow"))
 
 internal class StreamChecks(session: FirSession) : FirAdditionalCheckersExtension(session) {
     override val expressionCheckers: ExpressionCheckers = object : ExpressionCheckers() {
-        override val functionCallCheckers: Set<FirFunctionCallChecker> = setOf(StreamWithoutBlock)
+        override val functionCallCheckers: Set<FirFunctionCallChecker> = [StreamWithoutBlock]
     }
 }
 

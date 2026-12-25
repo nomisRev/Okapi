@@ -54,7 +54,7 @@ class CorsBrowserTest {
 
                 val read = withContext(Dispatchers.IO) { Chrome.run("http://127.0.0.1:${page.port.number}/") }
                 assertEquals(
-                    listOf(
+                    [
                         "get 200 ok total=3 hidden=null",
                         "denied 401 no",
                         "put 200 ok",
@@ -65,20 +65,20 @@ class CorsBrowserTest {
                         "other failed",
                         "other-put failed",
                         "other-post failed",
-                    ),
+                    ],
                     read,
                 )
                 // A refused preflight reaches no handler. A request without a preflight does, though the page cannot read the
                 // answer: cors decides what a page reads, and crossOriginProtection what it can make a browser send.
                 assertEquals(
-                    setOf("GET /a/users", "GET /a/denied", "PUT /a/users", "POST /a/json", "PUT /a/credentialed", "GET /other/users", "POST /other/users"),
+                    ["GET /a/users", "GET /a/denied", "PUT /a/users", "POST /a/json", "PUT /a/credentialed", "GET /other/users", "POST /other/users"],
                     reached.toSet(),
                 )
 
                 // A page of the API's own origin reads what its routes answer, though their cors allows no origin.
                 reached.clear()
-                assertEquals(listOf("own 200 ok"), withContext(Dispatchers.IO) { Chrome.run("http://127.0.0.1:$apiPort/other/self") })
-                assertEquals(setOf("GET /other/self", "POST /other/users"), reached.toSet())
+                assertEquals(["own 200 ok"], withContext(Dispatchers.IO) { Chrome.run("http://127.0.0.1:$apiPort/other/self") })
+                assertEquals(["GET /other/self", "POST /other/users"], reached.toSet())
             }
         }
     }

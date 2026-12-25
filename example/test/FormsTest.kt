@@ -11,13 +11,13 @@ class FormsTest {
     private val bounded = Endpoint(POST, "projects" / Path.int("id") / "files", ok(text())) { id ->
         Parts.Triple(id, Query.boolean("preview").default(false), Forms.submission)
     }
-    private val file = Upload("scan.bin", MediaType.Application.OctetStream, ByteString(byteArrayOf(0, -1, 13, 10)))
+    private val file = Upload("scan.bin", MediaType.Application.OctetStream, ByteString([0, -1, 13, 10]))
     private val attachment = UploadPart.Attachment(FilePart(file.filename, file.mediaType, flowOf(file.bytes)))
 
     @Test
     fun `a generated form record combines with a capture and a query default`() = runTest {
         val save = Forms.saveDraft
-        val input = SaveDraft(42, false, Draft("A + B", listOf("", "a", "a"), null))
+        val input = SaveDraft(42, false, Draft("A + B", ["", "a", "a"], null))
         assertEquals("/projects/42/drafts", save.encode(input).target())
         val client = HttpClient(routes(save.server { assertEquals(input, it); it.draft.title }))
         assertEquals("A + B", save.client(client)(input))
@@ -26,10 +26,10 @@ class FormsTest {
 
     @Test
     fun `a streaming client can send the file first to a bounded server`() = runTest {
-        val client = HttpClient(routes(bounded.server { (id, preview, submission) ->
+        val client = HttpClient(routes(bounded.server { [id, preview, submission] ->
             assertEquals(42, id)
             assertTrue(preview)
-            assertEquals(Submission("Title", 2, listOf(file, file)), submission)
+            assertEquals(Submission("Title", 2, [file, file]), submission)
             "saved"
         }))
         val parts = Multipart(attachment, UploadPart.Title("Title"), UploadPart.Copies(2), attachment)
@@ -38,7 +38,7 @@ class FormsTest {
 
     @Test
     fun `a bounded client omits the nullable value and a typed server gets no callback for it`() = runTest {
-        val client = HttpClient(routes(Forms.uploadFiles.server { (id, preview, parts) ->
+        val client = HttpClient(routes(Forms.uploadFiles.server { [id, preview, parts] ->
             parts.fold("$id/$preview") { result, part ->
                 when (part) {
                     is UploadPart.Title -> "$result/${part.value}"
@@ -50,7 +50,7 @@ class FormsTest {
                 }
             }
         }))
-        val value = Triple(42, false, Submission("Title", null, listOf(file)))
+        val value = Triple(42, false, Submission("Title", null, [file]))
         assertEquals("42/false/Title/scan.bin", bounded.client(client)(value))
     }
 
@@ -59,9 +59,9 @@ class FormsTest {
         val body = Forms.uploadFiles.input.docs.single { it.location == In.Body }
         assertTrue(body.streamed && body.fields.last().streamed)
         val fields = Forms.submission.docs.single().fields
-        assertEquals(listOf("title", "copies", "file"), fields.map { it.name })
-        assertEquals(listOf(true, false, true), fields.map { it.required })
-        fun describe(doc: Doc) = listOf(doc.name, doc.type, doc.required, doc.constraints, doc.occurrences, doc.file)
+        assertEquals(["title", "copies", "file"], fields.map { it.name })
+        assertEquals([true, false, true], fields.map { it.required })
+        fun describe(doc: Doc) = [doc.name, doc.type, doc.required, doc.constraints, doc.occurrences, doc.file]
         assertEquals(fields.map(::describe), body.fields.map(::describe))
     }
 }

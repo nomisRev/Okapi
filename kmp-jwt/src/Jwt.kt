@@ -117,7 +117,7 @@ private suspend fun Raise<JwtProblem>.signed(token: String, keys: KeySource, alg
  * A JWT is such a payload with claims: [JwtVerifier] reads those. [algorithms] are as those of [Jwt.verifier].
  */
 context(raise: Raise<JwtProblem>)
-suspend fun KeySource.payload(token: String, algorithms: Set<Algorithm> = emptySet()): ByteArray = raise.signed(token, this, algorithms).payload
+suspend fun KeySource.payload(token: String, algorithms: Set<Algorithm> = []): ByteArray = raise.signed(token, this, algorithms).payload
 
 // `application/jwt` and `JWT` are the same type (RFC 7515, 4.1.9).
 private fun String.mediaType(): String = lowercase().removePrefix("application/")
@@ -184,7 +184,7 @@ class JwtVerifier<C> internal constructor(
             val of = when (aud) {
                 is JsonArray -> aud.mapNotNull { (it as? JsonPrimitive)?.takeIf { one -> one.isString }?.content }
                 is JsonPrimitive -> listOfNotNull(aud.takeIf { it.isString }?.content)
-                else -> emptyList()
+                else -> []
             }
             ensure(of.any { it in audiences }) { JwtProblem.WrongAudience(of) }
         }
@@ -193,18 +193,18 @@ class JwtVerifier<C> internal constructor(
         } catch (e: SerializationException) {
             raise(JwtProblem.WrongClaims(e.message.orEmpty()))
         }
-        for ((claim, accepts) in required) ensure(accepts(read)) { JwtProblem.ClaimRefused(claim) }
+        for ([claim, accepts] in required) ensure(accepts(read)) { JwtProblem.ClaimRefused(claim) }
         return read
     }
 }
 
 object Jwt {
     /**
-     * A verifier of tokens: `Jwt.verifier<Claims>(keys, issuers = setOf("https://id.example.com"), audiences = setOf("api"))`.
+     * A verifier of tokens: `Jwt.verifier<Claims>(keys, issuers = ["https://id.example.com"], audiences = ["api"])`.
      *
      * A token is verified with an algorithm of its key and with no other: the one of its curve, the one that its JWK says, or
      * for an RSA key that says none, `rsa` of the key. [algorithms] are the ones that this verifier takes of those (RFC 8725, 3.1):
-     * with `algorithms = setOf(Algorithm.ES256)` a token of another algorithm is refused before a key is looked for.
+     * with `algorithms = [Algorithm.ES256]` a token of another algorithm is refused before a key is looked for.
      * Without [algorithms] it is the keys alone that say.
      *
      * A token that has `exp`, `nbf` or `iat` is checked against the [clock], and a clock that is off by [leeway] is not a reason
@@ -220,10 +220,10 @@ object Jwt {
      */
     inline fun <reified C> verifier(
         keys: KeySource,
-        issuers: Set<String> = emptySet(),
-        audiences: Set<String> = emptySet(),
+        issuers: Set<String> = [],
+        audiences: Set<String> = [],
         type: String? = null,
-        algorithms: Set<Algorithm> = emptySet(),
+        algorithms: Set<Algorithm> = [],
         leeway: Duration = 30.seconds,
         requireExpiry: Boolean = true,
         clock: Clock = Clock.System,
@@ -232,10 +232,10 @@ object Jwt {
     fun <C> verifier(
         claims: DeserializationStrategy<C>,
         keys: KeySource,
-        issuers: Set<String> = emptySet(),
-        audiences: Set<String> = emptySet(),
+        issuers: Set<String> = [],
+        audiences: Set<String> = [],
         type: String? = null,
-        algorithms: Set<Algorithm> = emptySet(),
+        algorithms: Set<Algorithm> = [],
         leeway: Duration = 30.seconds,
         requireExpiry: Boolean = true,
         clock: Clock = Clock.System,

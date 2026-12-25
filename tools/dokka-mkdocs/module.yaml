@@ -1,0 +1,17 @@
+# Dokka for MkDocs (OpenSavvy, https://dokka-mkdocs.opensavvy.dev) on the Kotlin Toolchain: the Gradle plugin `dev.opensavvy.dokka-mkdocs`, ported.
+# Enabled in a module, it documents that module with Dokka and the Material for MkDocs renderer, into build/dokka-mkdocs/modules.
+# tools/dokka-mkdocs-site puts the modules together into the site.
+product: jvm/amper-plugin
+
+pluginInfo:
+  settingsClass: dokka.mkdocs.DokkaSettings
+
+dependencies:
+  - $kotlin.serialization.json
+  - org.yaml:snakeyaml:2.5
+
+settings:
+  kotlin:
+    version: 2.5.0
+    serialization: enabled
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete"]

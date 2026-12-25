@@ -28,7 +28,7 @@ class H2specTest {
             val server = nettyServer({ request -> request.body.toByteString(); Response(Status.Ok, body = Content("hello")) },
                 host = "127.0.0.1", h2c = !tls, tls = if (tls) TestCertificates.localhost else null)
             Testcontainers.exposeHostPorts(server.port.number)
-            val command = listOf("-h", "host.testcontainers.internal", "-p", "${server.port.number}", "-o", "3") + if (tls) listOf("-t", "-k") else listOf()
+            val command = ["-h", "host.testcontainers.internal", "-p", "${server.port.number}", "-o", "3"] + if (tls) listOf("-t", "-k") else listOf()
             val output = withContext(Dispatchers.IO) {
                 H2spec().use {
                     it.withCommand(*command.toTypedArray()).withStartupCheckStrategy(Exited).start()
@@ -67,7 +67,7 @@ class H2specTest {
          * Netty counts the frame as one too many and answers PROTOCOL_ERROR, which fails the check. So it failed alone and passed in a full run of the tests.
          * What the server does in each order is in `Http2Test`, `a second head on a stream ends the stream and the others go on`, where the order is set.
          */
-        val EITHER = setOf("5.1/6")
+        val EITHER: Set<String> = ["5.1/6"]
     }
 }
 

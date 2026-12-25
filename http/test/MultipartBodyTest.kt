@@ -8,7 +8,7 @@ import kotlinx.io.bytestring.encodeToByteString
 import kotlin.test.*
 
 class MultipartBodyTest {
-    private val anonymous = Upload(null, null, ByteString(byteArrayOf(0, -1, 13, 10)))
+    private val anonymous = Upload(null, null, ByteString([0, -1, 13, 10]))
     private val empty = Upload("", MediaType.Text.Plain, ByteString())
     private val field = Field.file("file")
 
@@ -18,7 +18,7 @@ class MultipartBodyTest {
         assertNull(maybe.read(maybe.sent(null).arrives()))
         assertEquals(empty, maybe.read(maybe.sent(empty).arrives()))
         val many = multipart(field.list(1, 3))
-        val files = listOf(anonymous, empty, anonymous)
+        val files = [anonymous, empty, anonymous]
         assertEquals(files, many.read(many.sent(files).arrives()))
         val twice = many.sent(files).arrives()
         assertFalse(assertFailsWith<Rejected> { maybe.read(twice) }.problems.single().missing)
@@ -31,15 +31,15 @@ class MultipartBodyTest {
         val body = multipart(field.byteSize(min = 1).byteSize(max = 3).list(1, 2))
         val loose = multipart(field.list())
         val small = Upload("a", null, "ok".encodeToByteString())
-        for ((files, status) in listOf(
+        for ([files, status] in [
             emptyList<Upload>() to Status.BadRequest,
-            listOf(empty) to Status.BadRequest,
-            listOf(small, small, small) to Status.BadRequest,
-            listOf(small, anonymous) to Status.ContentTooLarge,
-        )) {
+            [empty] to Status.BadRequest,
+            [small, small, small] to Status.BadRequest,
+            [small, anonymous] to Status.ContentTooLarge,
+        ]) {
             val written = assertFailsWith<Rejected> { body.sent(files) }
             val read = assertFailsWith<Rejected> { body.read(loose.sent(files).arrives()) }
-            for (e in listOf(written, read)) {
+            for (e in [written, read]) {
                 val problem = e.problems.single()
                 assertEquals(status, problem.status)
                 assertEquals(In.Field, problem.location)
@@ -50,7 +50,7 @@ class MultipartBodyTest {
         val doc = body.docs.single().fields.single()
         assertTrue(doc.file && doc.required)
         assertEquals(Repetition(1, 2, false), doc.occurrences)
-        assertEquals(listOf<Constraint>(ByteSize(1, 3)), doc.constraints)
+        assertEquals([ByteSize(1, 3)], doc.constraints)
         assertFailsWith<IllegalArgumentException> { field.byteSize(min = 4).byteSize(max = 3) }
         assertFailsWith<IllegalStateException> { multipart(Parts.Pair(Field.string("file"), field)) }
     }

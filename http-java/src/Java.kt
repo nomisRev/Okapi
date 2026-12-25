@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.onStart
 import java.util.concurrent.atomic.AtomicBoolean
 import arrow.fx.coroutines.ResourceScope
 import http.LengthMismatch
+import http.framing
 import http.StreamConsumed
 import http.ConnectionFailed
 import http.Content
@@ -80,7 +81,7 @@ fun javaClient(client: JavaHttpClient, origin: String? = null, request: HttpRequ
         val to = message.origin ?: default
         requireNotNull(to) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or javaClient(\"https://…\")." }
         val builder = HttpRequest.newBuilder(URI("$to${message.target()}"))
-        message.headers.forEach { name, value -> if (name.lowercase() !in FRAMING) builder.header(name, value) }
+        message.headers.forEach { name, value -> if (!framing(name) && name.lowercase() !in RESTRICTED) builder.header(name, value) }
         // What the stream of the request threw: the call fails with it, and not with the JDK's IOException around it.
         var broken: Throwable? = null
         val publisher = when (val body = message.body) {
@@ -112,7 +113,7 @@ fun javaClient(client: JavaHttpClient, origin: String? = null, request: HttpRequ
             throw failed(e)
         }
         val headers = Headers.Builder()
-        for ((name, values) in answer.headers().map()) if (!name.startsWith(":")) for (value in values) headers.add(name, value)
+        for ([name, values] in answer.headers().map()) if (!name.startsWith(":")) for (value in values) headers.add(name, value)
         val length = answer.headers().firstValueAsLong("content-length").let { if (it.isPresent) it.asLong else null }
         // A stream is collected once (B2 in docs/engines.md): the JDK refuses a second subscriber too, with an IllegalStateException of its own.
         val collected = AtomicBoolean()
@@ -129,8 +130,8 @@ fun javaClient(client: JavaHttpClient, origin: String? = null, request: HttpRequ
     }
 }
 
-/** What the JDK's client writes itself, and refuses from who calls it. */
-private val FRAMING = setOf("connection", "content-length", "expect", "host", "transfer-encoding", "upgrade")
+/** What the JDK's client writes itself and refuses from who calls it, past the headers of the framing (H1 in docs/engines.md). */
+private val RESTRICTED: Set<String> = ["expect", "upgrade"]
 
 /** `await()` of kotlinx-coroutines calls `cancel(false)`, and the JDK's client cancels an exchange for `cancel(true)` only. */
 private suspend fun <A> CompletableFuture<A>.answered(): A = suspendCancellableCoroutine { waiting ->

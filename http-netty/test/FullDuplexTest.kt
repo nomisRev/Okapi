@@ -32,7 +32,7 @@ class FullDuplexTest {
             resourceScope {
                 val server = nettyServer(echo, host = "127.0.0.1", tls = if (tls) TestCertificates.localhost else null)
                 val scheme = if (tls) "https" else "http"
-                block(nettyClient("$scheme://127.0.0.1:${server.port}", trust = listOf(TestCertificates.authority)))
+                block(nettyClient("$scheme://127.0.0.1:${server.port}", trust = [TestCertificates.authority]))
             }
         }
     }
@@ -62,7 +62,7 @@ class FullDuplexTest {
     @Test
     fun `a request is stopped when its response is all here`() {
         // On [Late] too, where the coroutine that sends resumes after an answer that does not wait for it.
-        for (dispatcher in listOf(Dispatchers.Default, Late)) for (close in [false, true]) runBlocking(dispatcher) {
+        for (dispatcher in [Dispatchers.Default, Late]) for (close in [false, true]) runBlocking(dispatcher) {
             withTimeout(20.seconds) {
                 resourceScope {
                     // The answer waits until the body has begun. One that comes before is right too, but then the body is

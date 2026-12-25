@@ -1,0 +1,9 @@
+--- a/invitations/src/Api.kt
++++ b/invitations/src/Api.kt
+@@ -26,3 +26,3 @@
+-    notFound = case(Status.NotFound, json()),
+-    invalid = case(Status.UnprocessableContent, json()),
+-    unauthorized = case(Status.Unauthorized),
++    notFound = case(Status.NotFound, json(), reason = "not_found"),
++    invalid = case(Status.UnprocessableContent, json(), reason = "invalid"),
++    unauthorized = case(Status.Unauthorized, reason = "denied"),

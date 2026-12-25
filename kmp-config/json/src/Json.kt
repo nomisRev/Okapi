@@ -1,6 +1,5 @@
 package io.github.nomisrev.config
 
-import arrow.core.nonEmptyListOf
 import arrow.core.raise.Raise
 import arrow.core.raise.context.raise
 import kotlinx.serialization.SerializationException
@@ -16,7 +15,7 @@ fun json(text: String, name: String = "json"): Source {
     val root = try {
         Json.parseToJsonElement(text)
     } catch (_: SerializationException) {
-        raise(nonEmptyListOf(Problem.Malformed(name)))
+        raise([Problem.Malformed(name)])
     }
     return json(root, name)
 }

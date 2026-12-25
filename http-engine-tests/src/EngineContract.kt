@@ -159,7 +159,7 @@ internal val awkwardRequests: List<Request> = [
  * empty chunks, none at all, and one chunk just over 64 KiB, beyond the buffers of most engines.
  */
 internal val awkwardCuts: List<List<ByteString>> = [
-    List(256) { ByteString(byteArrayOf(it.toByte())) },
+    List(256) { ByteString([it.toByte()]) },
     [1, 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47].map { size -> ByteString(ByteArray(size) { (it * 7 + size).toByte() }) },
     [ByteString(), "a".encodeToByteString(), ByteString(), ByteString(), "b".encodeToByteString(), ByteString()],
     [ByteString(), ByteString()],
@@ -194,7 +194,7 @@ abstract class EngineContract {
     fun `a request arrives as it was sent`() = live {
         val sent = Request(
             PUT,
-            listOf("users", "a b", "é✓", "x/y", "100%", ""),
+            ["users", "a b", "é✓", "x/y", "100%", ""],
             ["tag" to "a", "tag" to "b&c=d", "q" to "1+1 = 2", "empty" to ""],
             ["X-Trace" to "t1", "Content-Type" to "text/plain"],
             Content("héllo"),
@@ -204,12 +204,12 @@ abstract class EngineContract {
             seen.complete(request to request.body.decodeToString())
             Response(Status.NoContent)
         }) { http -> assertEquals(Status.NoContent, http(sent).status) }
-        val (request, body) = seen.await()
+        val [request, body] = seen.await()
         assertEquals(sent.method, request.method)
         assertEquals(sent.path, request.path)
         assertEquals(sent.query, request.query)
-        assertEquals(listOf("t1"), request.headers.listed("x-trace"))
-        assertEquals(listOf("text/plain"), request.headers.listed("content-type"))
+        assertEquals(["t1"], request.headers.listed("x-trace"))
+        assertEquals(["text/plain"], request.headers.listed("content-type"))
         assertEquals("héllo", body)
     }
 
@@ -222,11 +222,11 @@ abstract class EngineContract {
         }) { http ->
             for (sent in awkwardRequests) {
                 assertEquals(Status.NoContent, http(sent).status, "$sent")
-                val (request, body) = seen.receive()
+                val [request, body] = seen.receive()
                 assertEquals(sent.method, request.method, "the method of $sent")
                 assertEquals(sent.path, request.path, "the path of $sent")
                 assertEquals(sent.query, request.query, "the query of $sent")
-                sent.headers.forEach { name, value -> assertEquals(listOf(value), request.headers.all(name), name) }
+                sent.headers.forEach { name, value -> assertEquals([value], request.headers.all(name), name) }
                 assertEquals(sent.body.toByteString(), body, "the body of $sent")
             }
         }
@@ -236,10 +236,10 @@ abstract class EngineContract {
     fun `a response arrives as it was sent`() = live {
         val every = ByteString(ByteArray(1024) { it.toByte() })
         served({ Response(Status.Created, ["Location" to "/users/1", "X-Trace" to "t2"], Content(every)) }) { http ->
-            val response = http(Request(POST, listOf("users"), body = Content("{}")))
+            val response = http(Request(POST, ["users"], body = Content("{}")))
             assertEquals(Status.Created, response.status)
-            assertEquals(listOf("/users/1"), response.headers.listed("location"))
-            assertEquals(listOf("t2"), response.headers.listed("X-TRACE"))
+            assertEquals(["/users/1"], response.headers.listed("location"))
+            assertEquals(["t2"], response.headers.listed("X-TRACE"))
             assertEquals(every, response.body.toByteString())
         }
     }
@@ -250,12 +250,12 @@ abstract class EngineContract {
     @Test
     fun `a response with awkward parts arrives as it was sent`() = live {
         served({ request -> awkwardResponses[request.path.single().toInt()] }) { http ->
-            for ((i, sent) in awkwardResponses.withIndex()) {
+            for ([i, sent] in awkwardResponses.withIndex()) {
                 val response = http(Request(GET, ["$i"]))
                 assertEquals(sent.status, response.status, "the status of $sent")
                 sent.headers.forEach { name, value ->
                     val arrives = if (tabsBecomeSpaces) value.replace('\t', ' ') else value
-                    assertEquals(listOf(arrives), response.headers.all(name), "$name of $sent")
+                    assertEquals([arrives], response.headers.all(name), "$name of $sent")
                 }
                 assertEquals(sent.body.toByteString(), response.body.toByteString(), "the body of $sent")
             }
@@ -266,8 +266,8 @@ abstract class EngineContract {
     fun `every method arrives and a response to HEAD has no body`() = live {
         served({ request -> Response(Status.Ok, ["X-Method" to request.method.name], Content("a body")) }) { http ->
             for (method in methods) {
-                val response = http(Request(method, listOf("any")))
-                assertEquals(listOf(method.name), response.headers.listed("x-method"))
+                val response = http(Request(method, ["any"]))
+                assertEquals([method.name], response.headers.listed("x-method"))
                 assertEquals(if (method == HEAD) "" else "a body", response.body.decodeToString(), "$method")
             }
         }
@@ -278,9 +278,9 @@ abstract class EngineContract {
         val endpoint = Endpoint(POST, "draft", ok(text())) {
             Parts.Pair(Query.string("title"), form(Field.string("title").list(1, 3)))
         }
-        served(routes(endpoint.server { (query, fields) -> query + "/" + fields.joinToString("/") })) { http ->
+        served(routes(endpoint.server { [query, fields] -> query + "/" + fields.joinToString("/") })) { http ->
             val submit = endpoint.client(http)
-            assertEquals("query/a+b & café//a=b", submit("query" to listOf("a+b & café", "", "a=b")))
+            assertEquals("query/a+b & café//a=b", submit("query" to ["a+b & café", "", "a=b"]))
         }
     }
 
@@ -292,7 +292,7 @@ abstract class EngineContract {
         val streamed = Endpoint(POST, "upload", ok(text())) { multipartStream() }
         val chunks = List(16) { bytes(16385, it) }
         val file = Upload("data.bin", MediaType.Application.OctetStream, Content(chunks.asFlow()).toByteString())
-        served(routes(bounded.server { (received, title) ->
+        served(routes(bounded.server { [received, title] ->
             if (received == file) title else "wrong file"
         })) { http ->
             val first = Section("file", file.filename, file.mediaType, chunks.asFlow())
@@ -313,7 +313,7 @@ abstract class EngineContract {
     fun `a body of megabytes arrives whole in both directions`() = live {
         val large = bytes(3 * 1024 * 1024, seed = 7)
         served({ request -> Response(Status.Ok, body = Content(request.body.toByteString())) }) { http ->
-            assertEquals(large, http(Request(POST, listOf("echo"), body = Content(large))).body.toByteString())
+            assertEquals(large, http(Request(POST, ["echo"], body = Content(large))).body.toByteString())
         }
     }
 
@@ -327,7 +327,7 @@ abstract class EngineContract {
             seen.complete(request.body.toByteString())
             Response(Status.Ok, body = Content(chunks.asFlow()))
         }) { http ->
-            assertEquals(all, http(Request(POST, listOf("stream"), body = Content(chunks.asFlow()))).body.toByteString())
+            assertEquals(all, http(Request(POST, ["stream"], body = Content(chunks.asFlow()))).body.toByteString())
         }
         assertEquals(all, seen.await())
     }
@@ -342,7 +342,7 @@ abstract class EngineContract {
         }
         served({ request ->
             seen.send(request.body.toByteString())
-            val (i, sized) = request.path
+            val [i, sized] = request.path
             Response(Status.Ok, body = cut(i.toInt(), sized.toBoolean()))
         }) { http ->
             for (i in awkwardCuts.indices) for (sized in [false, true]) {
@@ -366,7 +366,7 @@ abstract class EngineContract {
             }))
         }) { http ->
             var text = ""
-            http.exchange(Request(GET, listOf("ticks"))) { response ->
+            http.exchange(Request(GET, ["ticks"])) { response ->
                 response.body.chunks().collect {
                     text += it.decodeToString()
                     if (text == "one\n") read.complete(Unit)
@@ -390,7 +390,7 @@ abstract class EngineContract {
             }))
         }) { http ->
             var held = -1
-            http.exchange(Request(GET, listOf("large"))) { response ->
+            http.exchange(Request(GET, ["large"])) { response ->
                 response.body.chunks().take(1).collect {
                     delay(500.milliseconds)
                     held = produced.value
@@ -414,7 +414,7 @@ abstract class EngineContract {
             }
         }) { http ->
             coroutineScope {
-                val call = launch { http(Request(GET, listOf("slow"))) }
+                val call = launch { http(Request(GET, ["slow"])) }
                 arrived.await()
                 call.cancelAndJoin()
                 cancelled.await()
@@ -438,7 +438,7 @@ abstract class EngineContract {
             coroutineScope {
                 // Three bytes of the million that the request says, and then nothing.
                 val body = Content(flow { emit("abc".encodeToByteString()); awaitCancellation() }, length = 1_000_000)
-                val call = launch { http(Request(POST, listOf("slow"), body = body)) }
+                val call = launch { http(Request(POST, ["slow"], body = body)) }
                 arrived.await()
                 call.cancelAndJoin()
                 assertNotNull(withTimeoutOrNull(5.seconds) { cancelled.await() }, "The handler was not cancelled within 5 seconds")
@@ -620,7 +620,7 @@ abstract class EngineContract {
             }))
         }) { http ->
             var read = 0
-            http.exchange(Request(GET, listOf("ticks"))) { response -> response.body.chunks().take(3).collect { read++ } }
+            http.exchange(Request(GET, ["ticks"])) { response -> response.body.chunks().take(3).collect { read++ } }
             assertEquals(3, read)
             stopped.await()
         }
@@ -640,7 +640,7 @@ abstract class EngineContract {
             }))
         }) { http ->
             // Nothing is collected in the block. Nobody waits for a timer: the server sees the client go when the block ends.
-            assertEquals(Status.Ok, http.exchange(Request(GET, listOf("ticks"))) { response -> response.status })
+            assertEquals(Status.Ok, http.exchange(Request(GET, ["ticks"])) { response -> response.status })
             stopped.await()
         }
     }
@@ -658,7 +658,7 @@ abstract class EngineContract {
                 }
             }))
         }) { http ->
-            val carried = http.exchange(Request(GET, listOf("ticks"))) { response -> response.body }
+            val carried = http.exchange(Request(GET, ["ticks"])) { response -> response.body }
             // It holds no connection out here, and reading it says where the mistake is.
             stopped.await()
             val failure = assertFailsWith<StreamOver> { carried.toByteString() }
@@ -682,7 +682,7 @@ abstract class EngineContract {
             coroutineScope {
                 val reading = CompletableDeferred<Unit>()
                 val call = launch {
-                    http.exchange(Request(GET, listOf("ticks"))) { response ->
+                    http.exchange(Request(GET, ["ticks"])) { response ->
                         reading.complete(Unit)
                         // The block has the response and waits, without reading it.
                         awaitCancellation()
@@ -700,7 +700,7 @@ abstract class EngineContract {
         val chunks = List(200) { bytes(1000, seed = it) }
         served({ Response(Status.Ok, body = Content(chunks.asFlow())) }) { http ->
             // The server sends it in pieces and does not say its length. The call returns when all of it is here.
-            val response = http(Request(GET, listOf("stream")))
+            val response = http(Request(GET, ["stream"]))
             assertTrue(response.body is Content.Bytes)
             assertEquals(Content(chunks.asFlow()).toByteString(), response.body.toByteString())
         }
@@ -719,7 +719,7 @@ abstract class EngineContract {
                 }
             }))
         }) { http ->
-            http.exchange(Request(GET, listOf("ticks"))) { response ->
+            http.exchange(Request(GET, ["ticks"])) { response ->
                 // Not one byte is collected, and the end of the block is not waited for: the server sees the client go when it says so.
                 response.body.discard()
                 stopped.await()
@@ -736,8 +736,8 @@ abstract class EngineContract {
                 jobs.complete(calling to currentCoroutineContext()[Job])
                 emit("x".encodeToByteString())
             }))
-        }) { http -> assertEquals("x", http(Request(GET, listOf("x"))).body.decodeToString()) }
-        val (calling, collecting) = jobs.await()
+        }) { http -> assertEquals("x", http(Request(GET, ["x"])).body.decodeToString()) }
+        val [calling, collecting] = jobs.await()
         assertNotNull(calling)
         assertSame(calling, collecting)
     }
@@ -746,12 +746,12 @@ abstract class EngineContract {
     fun `a handler that fails is answered with 500 and the server goes on`() = live {
         val reported = CompletableDeferred<Throwable>()
         served({ request ->
-            if (request.path == listOf("fails")) error("the handler failed") else Response(Status.Ok, body = Content("fine"))
+            if (request.path == ["fails"]) error("the handler failed") else Response(Status.Ok, body = Content("fine"))
         }, context = CoroutineExceptionHandler { _, failure -> reported.complete(failure) }) { http ->
-            val failed = http(Request(GET, listOf("fails")))
+            val failed = http(Request(GET, ["fails"]))
             assertEquals(Status.InternalServerError, failed.status)
             assertEquals("", failed.body.decodeToString())
-            assertEquals("fine", http(Request(GET, listOf("fine"))).body.decodeToString())
+            assertEquals("fine", http(Request(GET, ["fine"])).body.decodeToString())
         }
         assertEquals("the handler failed", reported.await().message)
     }
@@ -767,13 +767,13 @@ abstract class EngineContract {
         }, context = CoroutineExceptionHandler { _, failure -> reported.complete(failure) }) { http ->
             // The status was sent before the failure, so it cannot say it. The body that ends too soon does.
             assertFailsWith<ConnectionFailed> {
-                http.exchange(Request(GET, listOf("ticks"))) { response ->
+                http.exchange(Request(GET, ["ticks"])) { response ->
                     assertEquals(Status.Ok, response.status)
                     response.body.toByteString()
                 }
             }
             // Asked for whole, such a response does not arrive at all.
-            assertFailsWith<ConnectionFailed> { http(Request(GET, listOf("ticks"))) }
+            assertFailsWith<ConnectionFailed> { http(Request(GET, ["ticks"])) }
         }
         assertEquals("the stream failed", reported.await().message)
     }
@@ -785,9 +785,9 @@ abstract class EngineContract {
             seen.complete(request.body.decodeToString())
             Response(Status.Ok, ["Content-Length" to "3", "Connection" to "close", "X-Kept" to "yes"], Content("a response"))
         }) { http ->
-            val response = http(Request(POST, listOf("x"), headers = ["Content-Length" to "1", "Host" to "elsewhere.example", "X-Kept" to "yes"], body = Content("a request")))
+            val response = http(Request(POST, ["x"], headers = ["Content-Length" to "1", "Host" to "elsewhere.example", "X-Kept" to "yes"], body = Content("a request")))
             assertEquals("a response", response.body.decodeToString())
-            assertEquals(listOf("yes"), response.headers.listed("x-kept"))
+            assertEquals(["yes"], response.headers.listed("x-kept"))
         }
         assertEquals("a request", seen.await())
     }
@@ -844,10 +844,10 @@ abstract class EngineContract {
         }) { http ->
             val response = http(Request(GET, ["x"], headers = sent))
             assertEquals(Status.Ok, response.status)
-            sent.forEach { name, value -> assertEquals(listOf(value), response.headers.all(name), "$name in the response") }
+            sent.forEach { name, value -> assertEquals([value], response.headers.all(name), "$name in the response") }
         }
         val request = seen.await()
-        sent.forEach { name, value -> assertEquals(listOf(value), request.all(name), "$name in the request") }
+        sent.forEach { name, value -> assertEquals([value], request.all(name), "$name in the request") }
     }
 
     @Test
@@ -857,9 +857,9 @@ abstract class EngineContract {
             seen.complete(request.headers.listed("x-tag"))
             Response(Status.Ok, ["X-Tag" to "c", "X-Tag" to "d"])
         }) { http ->
-            assertEquals(listOf("c", "d"), http(Request(GET, listOf("x"), headers = ["X-Tag" to "a", "X-Tag" to "b"])).headers.listed("x-tag"))
+            assertEquals(["c", "d"], http(Request(GET, ["x"], headers = ["X-Tag" to "a", "X-Tag" to "b"])).headers.listed("x-tag"))
         }
-        assertEquals(listOf("a", "b"), seen.await())
+        assertEquals(["a", "b"], seen.await())
     }
 
     @Test
@@ -868,7 +868,7 @@ abstract class EngineContract {
             delay(20.milliseconds)
             Response(Status.Ok, body = Content(request.path.last()))
         }) { http ->
-            val answers = coroutineScope { (1..40).map { async { http(Request(GET, listOf("n", "$it"))).body.decodeToString() } }.awaitAll() }
+            val answers = coroutineScope { (1..40).map { async { http(Request(GET, ["n", "$it"])).body.decodeToString() } }.awaitAll() }
             assertEquals((1..40).map { "$it" }, answers)
         }
     }
@@ -881,8 +881,8 @@ abstract class EngineContract {
             Response(Status.NoContent)
         }) { http ->
             // The first request does not say where it goes: it goes where the client was told. The second one says it.
-            assertEquals(Status.NoContent, http(Request(GET, listOf("x"))).status)
-            assertEquals(Status.NoContent, http(Request(GET, listOf("x"), origin = assertNotNull(seen.single()))).status)
+            assertEquals(Status.NoContent, http(Request(GET, ["x"])).status)
+            assertEquals(Status.NoContent, http(Request(GET, ["x"], origin = assertNotNull(seen.single()))).status)
         }
         assertEquals(2, seen.size)
         assertEquals(seen[0], seen[1])
@@ -915,8 +915,8 @@ abstract class SocketContract : EngineContract() {
         served({ request ->
             seen.complete(connection() to request.origin)
             Response(Status.NoContent)
-        }) { http -> assertEquals(Status.NoContent, http(Request(GET, listOf("x"))).status) }
-        val (connection, origin) = seen.await()
+        }) { http -> assertEquals(Status.NoContent, http(Request(GET, ["x"])).status) }
+        val [connection, origin] = seen.await()
         // The peer is the client, on a port of its own. The origin is the server, as the client named it.
         assertEquals("127.0.0.1", assertNotNull(connection).address)
         // A port is a number from 1 to 65535 by its type, so that it is one is not asked here.
@@ -931,11 +931,11 @@ abstract class SocketContract : EngineContract() {
             seen.complete(request.origin)
             Response(Status.Ok, body = Content("here"))
         }) { http ->
-            assertEquals("here", http(Request(GET, listOf("x"))).body.decodeToString())
+            assertEquals("here", http(Request(GET, ["x"])).body.decodeToString())
             val origin = assertNotNull(seen.await())
             toNobody { elsewhere ->
-                assertEquals("here", elsewhere(Request(GET, listOf("x"), origin = origin)).body.decodeToString())
-                assertFailsWith<ConnectionFailed> { elsewhere(Request(GET, listOf("x"))) }
+                assertEquals("here", elsewhere(Request(GET, ["x"], origin = origin)).body.decodeToString())
+                assertFailsWith<ConnectionFailed> { elsewhere(Request(GET, ["x"])) }
             }
         }
     }
@@ -947,7 +947,7 @@ abstract class SocketContract : EngineContract() {
             ports += connection()?.port
             Response(Status.Ok, body = Content(request.body.toByteString()))
         }) { http ->
-            repeat(5) { assertEquals("n$it", http(Request(POST, listOf("x"), body = Content("n$it"))).body.decodeToString()) }
+            repeat(5) { assertEquals("n$it", http(Request(POST, ["x"], body = Content("n$it"))).body.decodeToString()) }
         }
         assertEquals(5, ports.size)
         // How many connections there are is the engine's, or its runtime's: `fetch` on Node opens a second one. That there are fewer than requests is not.
@@ -956,7 +956,7 @@ abstract class SocketContract : EngineContract() {
 
     @Test
     fun `nobody who listens is a connection that failed`() = live {
-        toNobody { http -> assertFailsWith<ConnectionFailed> { http(Request(GET, listOf("x"))) } }
+        toNobody { http -> assertFailsWith<ConnectionFailed> { http(Request(GET, ["x"])) } }
     }
 
     // Full duplex (C3): a client sends its request while it reads the response, so that a server can answer with the stream

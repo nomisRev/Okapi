@@ -105,45 +105,187 @@ internal suspend fun Content.whole(limit: Long): Content = when (this) {
  */
 data class Origin(val scheme: Scheme, val host: String, val port: Port = scheme.defaultPort) {
     init {
-        require(validHost(host)) { "`$host` is not the host of an origin." }
+        // One spelling for one host, so that two equal origins are equal values: `originOrNull` reads the others.
+        require(canonicalHost(host) == host) {
+            "`$host` is not the host of an origin as WHATWG URL writes it" + (canonicalHost(host)?.let { ", which is `$it`." }
+                ?: if (notAscii(host)) ": write a name that is not ASCII as its A-label (`xn--…`, RFC 5890, 2.3.2.1), as a browser sends it." else ".")
+        }
     }
+
+    // A browser applies IDNA (UTS #46) before it sends `Origin`, so only a configured origin can be in Unicode: it is refused
+    // with this hint, rather than converted with tables of Unicode on every platform. Raw, or escaped as UTF-8.
+    private fun notAscii(host: String): Boolean =
+        host.withIndex().any { [at, char] -> char.code > 0x7F || (char == '%' && at + 1 < host.length && host[at + 1] in "89abcdefABCDEF") }
 
     /** The request goes over TLS. */
     val secure: Boolean get() = scheme.secure
 
     /** The host, and the port when it is not the one of the scheme: `api.example.com`, `localhost:8080`, `[::1]:8080`. It is what `Host` says. */
     val authority: String
-        get() = (if (':' in host) "[$host]" else host) + (if (port == scheme.defaultPort) "" else ":$port")
+        get() = bracketed(host) + (if (port == scheme.defaultPort) "" else ":$port")
 
     override fun toString(): String = "$scheme://$authority"
 }
 
-// A name, or an address. An address of IPv6 is the one host with a colon: digits of sixteen, colons, and dots for the IPv4 at its end.
-// A name is a reg-name of RFC 3986, 3.2.2: unreserved characters, sub-delims and escapes, kept as they were written. That is
-// what `Host` may say (RFC 9110, 7.2), and what Go's server takes. A name of another alphabet is written as DNS has it,
-// `xn--bcher-kva.example`, or in escapes. Two `Host` headers that a runtime joined, `a.example, b.example`, hold a space,
-// which no host does.
-private fun validHost(host: String): Boolean = when {
-    host.isEmpty() -> false
-    ':' in host -> host.all { it == ':' || it == '.' || it in '0'..'9' || it in 'a'..'f' }
-    else -> regName(host)
+/** [host] as an authority holds it: an IPv6 address in brackets (RFC 3986, 3.2.2), so that its colons are not the one of a port. */
+internal fun bracketed(host: String): String = if (':' in host) "[$host]" else host
+
+// A host is read as WHATWG URL reads the host of an http or https URL (URL Standard, 3.5), and kept as it writes one, so that
+// two spellings of one host are one origin: a browser writes `Origin` that way. `[0:0:0:0:0:0:0:1]` is `[::1]` (RFC 5952, 4),
+// `%61.example` is `a.example`, `A.EXAMPLE` is `a.example`.
+//
+// A name is a reg-name of RFC 3986, 3.2.2: unreserved characters and sub-delims, once its escapes are decoded. That is what
+// `Host` may say (RFC 9110, 7.2). A name of another alphabet is read as DNS has it, `xn--bcher-kva.example`: an escape that
+// decodes to a byte that is not ASCII is refused, where WHATWG would apply IDNA. Two `Host` headers that a runtime joined,
+// `a.example, b.example`, hold a space, which no host does.
+
+/** [host], without brackets, as WHATWG URL writes it, or `null` when it is no host. */
+private fun canonicalHost(host: String): String? = when {
+    host.isEmpty() -> null
+    ':' in host -> ipv6(host)?.let(::ipv6Text)
+    else -> name(host)
 }
 
-/** RFC 3986, 3.2.2: `*( unreserved / pct-encoded / sub-delims )`, in small letters. */
-private fun regName(host: String): Boolean {
+/** A reg-name with its escapes decoded, in small letters. */
+private fun name(host: String): String? {
+    val out = StringBuilder(host.length)
     var index = 0
     while (index < host.length) {
-        val char = host[index]
-        index += when {
-            char in 'a'..'z' || char in '0'..'9' || char in "-._~!$&'()*+,;=" -> 1
-            char == '%' && index + 2 < host.length && host[index + 1].isHexDigit() && host[index + 2].isHexDigit() -> 3
-            else -> return false
+        var char = host[index]
+        if (char == '%') {
+            if (index + 2 >= host.length) return null
+            val high = hexValue(host[index + 1])
+            val low = hexValue(host[index + 2])
+            if (high < 0 || low < 0) return null
+            char = (high * 16 + low).toChar()
+            index += 3
+        } else {
+            index++
         }
+        if (char in 'A'..'Z') char += 'a' - 'A'
+        // `%25` is a `%`, which WHATWG refuses in a host once it is decoded.
+        if (!(char in 'a'..'z' || char in '0'..'9' || char in "-._~!$&'()*+,;=")) return null
+        out.append(char)
     }
-    return true
+    return out.toString()
 }
 
-private fun Char.isHexDigit(): Boolean = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
+private fun hexValue(char: Char): Int = when (char) {
+    in '0'..'9' -> char - '0'
+    in 'a'..'f' -> char - 'a' + 10
+    in 'A'..'F' -> char - 'A' + 10
+    else -> -1
+}
+
+/** The eight pieces of an IPv6 address (RFC 4291, 2.2), read as the IPv6 parser of the URL Standard, 3.5, reads them. */
+private fun ipv6(text: String): IntArray? {
+    val address = IntArray(8)
+    var piece = 0
+    var compress = -1
+    var at = 0
+    if (text[0] == ':') {
+        if (text.length < 2 || text[1] != ':') return null
+        at = 2
+        piece = 1
+        compress = 1
+    }
+    while (at < text.length) {
+        if (piece == 8) return null
+        if (text[at] == ':') {
+            if (compress >= 0) return null
+            at++
+            piece++
+            compress = piece
+            continue
+        }
+        var value = 0
+        var length = 0
+        while (length < 4 && at < text.length && hexValue(text[at]) >= 0) {
+            value = value * 16 + hexValue(text[at])
+            at++
+            length++
+        }
+        if (at < text.length && text[at] == '.') {
+            // An IPv4 address in the last two pieces: `::ffff:192.0.2.1`.
+            if (length == 0 || piece > 6) return null
+            at -= length
+            var numbers = 0
+            while (at < text.length) {
+                if (numbers > 0) {
+                    if (text[at] == '.' && numbers < 4) at++ else return null
+                }
+                if (at >= text.length || text[at] !in '0'..'9') return null
+                var number = -1
+                while (at < text.length && text[at] in '0'..'9') {
+                    val digit = text[at] - '0'
+                    number = when (number) {
+                        -1 -> digit
+                        0 -> return null
+                        else -> number * 10 + digit
+                    }
+                    if (number > 255) return null
+                    at++
+                }
+                address[piece] = address[piece] * 0x100 + number
+                numbers++
+                if (numbers == 2 || numbers == 4) piece++
+            }
+            if (numbers != 4) return null
+            break
+        }
+        if (at < text.length) {
+            if (text[at] != ':') return null
+            at++
+            if (at == text.length) return null
+        }
+        address[piece] = value
+        piece++
+    }
+    if (compress >= 0) {
+        var swaps = piece - compress
+        piece = 7
+        while (piece != 0 && swaps > 0) {
+            val other = compress + swaps - 1
+            address[piece] = address[other].also { address[other] = address[piece] }
+            piece--
+            swaps--
+        }
+    } else if (piece != 8) {
+        return null
+    }
+    return address
+}
+
+/** RFC 5952, 4, as the URL Standard, 3.6, writes it: small letters, no leading zeros, `::` for the first longest run of two zeros or more. */
+private fun ipv6Text(address: IntArray): String = buildString {
+    var compress = -1
+    var longest = 1
+    var index = 0
+    while (index < 8) {
+        if (address[index] != 0) {
+            index++
+            continue
+        }
+        val start = index
+        while (index < 8 && address[index] == 0) index++
+        if (index - start > longest) {
+            longest = index - start
+            compress = start
+        }
+    }
+    var skipping = false
+    for (piece in 0 until 8) {
+        if (skipping && address[piece] == 0) continue
+        skipping = false
+        if (piece == compress) {
+            append(if (piece == 0) "::" else ":")
+            skipping = true
+            continue
+        }
+        append(address[piece].toString(16))
+        if (piece != 7) append(':')
+    }
+}
 
 /** The origin that [text] is: `https://api.example.com`, and nothing after it but a `/`. A port that is not said is the one of the scheme. */
 fun Origin(text: String): Origin =
@@ -184,11 +326,12 @@ fun originOrNull(scheme: Scheme, authority: String): Origin? {
     val number = when {
         // `a.example:` is a host and an empty port, which is the port of the scheme (RFC 3986, 3.2.3 and 6.2.3).
         port.isNullOrEmpty() -> scheme.defaultPort.number
-        port.length > 5 || port.any { it !in '0'..'9' } -> return null
-        else -> port.toInt()
+        port.any { it !in '0'..'9' } -> return null
+        // `*DIGIT` (RFC 3986, 3.2.3): `080` is 80, as WHATWG reads it.
+        else -> port.trimStart('0').let { if (it.length > 5) return null else it.toIntOrNull() ?: 0 }
     }
-    val name = host.lowercase()
-    return if (!Port.valid(number) || !validHost(name)) null else Origin(scheme, name, Port(number))
+    val name = canonicalHost(host) ?: return null
+    return if (!Port.valid(number)) null else Origin(scheme, name, Port(number))
 }
 
 /**

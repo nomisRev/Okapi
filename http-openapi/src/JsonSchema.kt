@@ -58,13 +58,13 @@ internal class JsonSchemas {
 
     private fun record(descriptor: SerialDescriptor, discriminator: String) = buildJsonObject {
         put("type", "object")
-        val required = mutableListOf<String>()
         putJsonObject("properties") {
             for (index in 0 until descriptor.elementsCount) {
-                val name = descriptor.getElementName(index)
-                put(name, describe(descriptor.getElementDescriptor(index), discriminator))
-                if (!descriptor.isElementOptional(index)) required += name
+                put(descriptor.getElementName(index), describe(descriptor.getElementDescriptor(index), discriminator))
             }
+        }
+        val required = buildList {
+            for (index in 0 until descriptor.elementsCount) if (!descriptor.isElementOptional(index)) add(descriptor.getElementName(index))
         }
         if (required.isNotEmpty()) put("required", JsonArray(required.map { JsonPrimitive(it) }))
     }
@@ -97,7 +97,7 @@ internal class JsonSchemas {
         }
         putJsonObject("discriminator") {
             put("propertyName", discriminator)
-            putJsonObject("mapping") { for ((tag, ref) in mapping) put(tag, ref) }
+            putJsonObject("mapping") { for ([tag, ref] in mapping) put(tag, ref) }
         }
     }
 
@@ -118,7 +118,7 @@ internal class JsonSchemas {
     }
 }
 
-private val unsigned = setOf("kotlin.UByte", "kotlin.UShort", "kotlin.UInt", "kotlin.ULong")
+private val unsigned: Set<String> = ["kotlin.UByte", "kotlin.UShort", "kotlin.UInt", "kotlin.ULong"]
 private val invalidName = Regex("[^a-zA-Z0-9._-]")
 internal fun componentName(name: String): String = name.replace(invalidName, "_").ifEmpty { "_" }
 

@@ -33,7 +33,7 @@ internal object Chrome {
         val mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
         if (File(mac).canExecute()) return mac
         val path = System.getenv("PATH").orEmpty().split(File.pathSeparator)
-        for (name in listOf("google-chrome", "chromium", "chromium-browser")) {
+        for (name in ["google-chrome", "chromium", "chromium-browser"]) {
             path.map { File(it, name) }.firstOrNull { it.canExecute() }?.let { return it.path }
         }
         error("This test needs Chrome, as the wasmJs tests do: set CHROME_BIN, or put google-chrome or chromium on the PATH.")

@@ -5,12 +5,23 @@ import arrow.fx.coroutines.resourceScope
 import http.Certificate
 import http.HttpClient
 import http.Content
+import http.Endpoint
+import http.Field
 import http.HttpHandler
+import http.MediaType
 import http.Method.GET
+import http.Method.POST
+import http.Multipart
+import http.Pair
+import http.Parts
 import http.Request
 import http.Response
 import http.Scheme
+import http.Section
 import http.Status
+import http.Upload
+import http.decodeToString
+import http.engine.BytesContract
 import http.engine.EndpointsContract
 import http.engine.SocketContract
 import http.engine.TestCertificates
@@ -18,6 +29,14 @@ import http.engine.TlsContract
 import http.fetch.denoServer
 import http.fetch.fetchClient
 import http.fetch.nodeServer
+import http.form
+import http.multipart
+import http.multipartStream
+import http.ok
+import http.routes
+import http.server
+import http.text
+import http.toByteString
 import kotlin.coroutines.CoroutineContext
 import kotlin.js.Promise
 import kotlin.time.Duration.Companion.milliseconds
@@ -30,7 +49,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestResult
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.bytestring.ByteString
+import kotlinx.io.bytestring.encodeToByteString
 
 // The tests of every engine with a network between the client and the server: `fetch`, and the server of the runtime that runs this.
 // The toolchain runs the tests of a Wasm module in a browser, where nothing can listen. So this is a program:
@@ -192,6 +214,60 @@ private class Http2 : SocketContract() {
     }
 }
 
+/** Writes [bytes], one byte for each character, to a connection to [port], and reads until the server closes it, one character for each byte. */
+private fun rawBytes(port: Int, bytes: String): Promise<JsString> = js(
+    """(async () => {
+        const out = new Uint8Array(bytes.length);
+        for (let i = 0; i < bytes.length; i++) out[i] = bytes.charCodeAt(i);
+        const text = (chunk) => { let s = ''; for (const b of chunk) s += String.fromCharCode(b); return s; };
+        if (typeof Deno !== 'undefined') {
+            const connection = await Deno.connect({ hostname: '127.0.0.1', port });
+            await connection.write(out);
+            const buffer = new Uint8Array(65536);
+            let read = '';
+            for (;;) {
+                const n = await connection.read(buffer).catch(() => null);
+                if (n === null) break;
+                read += text(buffer.subarray(0, n));
+            }
+            try { connection.close(); } catch (e) { }
+            return read;
+        }
+        const net = process.getBuiltinModule('node:net');
+        return new Promise((resolve) => {
+            const socket = net.connect(port, '127.0.0.1', () => socket.write(out));
+            let read = '';
+            socket.on('data', (chunk) => read += text(chunk));
+            socket.on('close', () => resolve(read));
+            socket.on('error', () => resolve(read));
+        });
+    })()""",
+)
+
+/** Bytes that no client of ours sends, on a socket of its own (issue 41, layer 4). */
+private class Bytes : BytesContract() {
+    override suspend fun <A> listening(handler: HttpHandler, block: suspend (port: Int) -> A): A = resourceScope {
+        block((if (deno) denoServer(handler, host = "127.0.0.1").port else nodeServer(handler, host = "127.0.0.1").port).number)
+    }
+
+    override suspend fun exchange(port: Int, bytes: String): String = rawBytes(port, bytes).await<JsString>().toString()
+
+    // docs/engines.md, 8.1: Node's parser refuses a byte past ASCII in a target. Deno hands on its WHATWG URL alone.
+    override val differences: Map<String, String> = if (!deno) mapOf(
+        "raw UTF-8 in the path" to "refused 400",
+        "raw UTF-8 in the query" to "refused 400",
+    ) else mapOf(
+        "a fragment" to "[a] ? http://x.example",
+        "a dot segment" to "[a, b] ? http://x.example",
+        "a dot-dot segment" to "[b] ? http://x.example",
+        "an escaped dot-dot segment" to "[b] ? http://x.example",
+        "a backslash" to "[a, b] ? http://x.example",
+        "an IDN host as UTF-8" to "[] ? http://xn--caf-dma.example",
+        "a host with userinfo" to "[] ? http://x.example",
+        "no host" to "[] ? null",
+    )
+}
+
 private class Endpoints : EndpointsContract() {
     override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A = resourceScope {
         val server = if (deno) denoServer(handler, host = "127.0.0.1") else nodeServer(handler, host = "127.0.0.1")
@@ -299,8 +375,8 @@ private fun readsTheAbsoluteFormAndRefusesOtherTargets(): TestResult = runTest {
         val path = raw(port, "GET /x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await<JsString>().toString()
         check(path.startsWith("HTTP/1.1 200")) { path }
     }
-    val expected = listOf(listOf("x") to "http://elsewhere.example", listOf("x") to "https://elsewhere.example") +
-        (if (deno) listOf(listOf("*") to "http://x") else emptyList()) + listOf(listOf("x") to "http://x")
+    val expected = [["x"] to "http://elsewhere.example", ["x"] to "https://elsewhere.example"] +
+        (if (deno) listOf(["*"] to "http://x") else emptyList()) + listOf(["x"] to "http://x")
     check(called == expected) { "$called" }
 }
 
@@ -373,12 +449,96 @@ private fun keepAliveOf(server: JsAny): Int = js("server.keepAliveTimeout")
 
 /** There is no page here, so a client without an origin has none. */
 private fun refusesWithoutAnOrigin(): TestResult = runTest {
-    val refused = runCatching { fetchClient()(Request(GET, listOf("x"))) }.exceptionOrNull()
+    val refused = runCatching { fetchClient()(Request(GET, ["x"])) }.exceptionOrNull()
     check(refused is IllegalArgumentException && "origin" in refused.message!!) { "$refused" }
 }
 
+// ───────────── forms, against the `URLSearchParams` and `FormData` of the runtime ─────────────
+
+private const val label = "Café + A&B=~*"
+private val binary = ByteString(byteArrayOf(0, -1, 13, 10, -128))
+
+private fun paramsOfTheRuntime(title: String): String =
+    js("new URLSearchParams([['title', title], ['tag', ''], ['tag', 'x,y']]).toString()")
+
+/** A form of the runtime: its content type, a line feed, and its body with one character for each byte. */
+private fun formOfTheRuntime(title: String): Promise<JsString> = js(
+    """(async () => {
+        const form = new FormData();
+        form.append('file', new Blob([new Uint8Array([0, 255, 13, 10, 128])], { type: 'application/octet-stream' }), 'a.bin');
+        form.append('title', title);
+        form.append('file', new Blob([], { type: 'text/plain' }), 'empty.txt');
+        const response = new Response(form);
+        let text = response.headers.get('content-type') + '\n';
+        for (const b of new Uint8Array(await response.arrayBuffer())) text += String.fromCharCode(b);
+        return text;
+    })()""",
+)
+
+/** What the runtime reads in a form of [type], whose [bytes] are one character each. A file is its name, its type and its bytes. */
+private fun readByTheRuntime(type: String, bytes: String): Promise<JsString> = js(
+    """(async () => {
+        const body = Uint8Array.from(bytes, (c) => c.charCodeAt(0));
+        const form = await new Response(body, { headers: { 'content-type': type } }).formData();
+        const read = [];
+        for (const [name, value] of form) {
+            read.push(typeof value === 'string' ? name + '=' + value
+                : name + '=' + value.name + ' ' + value.type + ' [' + new Uint8Array(await value.arrayBuffer()).join() + ']');
+        }
+        return read.join('\n');
+    })()""",
+)
+
+/** Our reader and writer could be wrong in the same way, so the other side here is not ours. */
+private fun writesTheFormOfUrlSearchParams(): TestResult = runTest {
+    val save = Endpoint(POST, "drafts", ok(text())) { form(Parts.Pair(Field.string("title"), Field.string("tag").list())) }
+    val written = save.encode(label to ["", "x,y"]).body.decodeToString()
+    val expected = paramsOfTheRuntime(label)
+    check(written == expected) { "$written is not $expected" }
+}
+
+private fun exchangesUploadsWithFormData(): TestResult = runTest {
+    val whole = Endpoint(POST, "upload", ok(text())) { multipart(Parts.Pair(Field.string("title"), Field.file("file").list())) }
+    val streamed = Endpoint(POST, "upload", ok(text())) { multipartStream() }
+    val files = [
+        Upload("a.bin", MediaType.Application.OctetStream, binary),
+        Upload("empty.txt", MediaType.Text.Plain, ByteString()),
+    ]
+
+    // Written by the runtime and read by us, as a record and one section at a time.
+    val [type, sent] = formOfTheRuntime(label).await<JsString>().toString().split('\n', limit = 2)
+    val request = Request(POST, ["upload"], headers = ["Content-Type" to type], body = Content(ByteString(ByteArray(sent.length) { sent[it].code.toByte() })))
+    var record: Pair<String, List<Upload>>? = null
+    val answer = HttpClient(routes(whole.server { record = it; "read" }))(request)
+    check(answer.status == Status.Ok) { "${answer.status}: ${answer.body.decodeToString()}" }
+    check(record == label to files) { "$record" }
+    val sections = ArrayList<Upload>()
+    val each = HttpClient(routes(streamed.server { parts ->
+        parts.forEachPart { sections += Upload(it.filename ?: it.name, it.mediaType, Content(it.bytes).toByteString()) }
+        "read"
+    }))(request)
+    check(each.status == Status.Ok) { "${each.status}: ${each.body.decodeToString()}" }
+    check(sections == [files[0], Upload("title", null, label.encodeToByteString()), files[1]]) { "$sections" }
+
+    // Written by us, both ways, and read by the runtime.
+    suspend fun read(request: Request): Set<String> {
+        val body = request.body.toByteString()
+        val bytes = CharArray(body.size) { (body[it].toInt() and 0xff).toChar() }.concatToString()
+        return readByTheRuntime(request.headers["Content-Type"]!!, bytes).await<JsString>().toString().lines().toSet()
+    }
+    val expected: Set<String> = ["title=$label", "file=a.bin application/octet-stream [0,255,13,10,128]", "file=empty.txt text/plain []"]
+    val fromRecord = read(whole.encode(label to files))
+    check(fromRecord == expected) { "$fromRecord" }
+    val fromStream = read(streamed.encode(Multipart(
+        Section("file", files[0].filename, files[0].mediaType, flowOf(binary)),
+        Section("title", null, null, flowOf(label.encodeToByteString())),
+        Section("file", files[1].filename, files[1].mediaType, flowOf(ByteString())),
+    )))
+    check(fromStream == expected) { "$fromStream" }
+}
+
 /** The tests of [SocketContract] with [e], each named with [prefix]. */
-private fun contract(e: SocketContract, prefix: String): List<Pair<String, () -> TestResult>> = listOf(
+private fun contract(e: SocketContract, prefix: String): List<Pair<String, () -> TestResult>> = [
         "a request arrives as it was sent" to e::`a request arrives as it was sent`,
         "a form keeps its text separate from the query of the same name" to e::`a form keeps its text separate from the query of the same name`,
         "bounded and streaming uploads carry the same binary file across engine buffers" to e::`bounded and streaming uploads carry the same binary file across engine buffers`,
@@ -431,21 +591,24 @@ private fun contract(e: SocketContract, prefix: String): List<Pair<String, () ->
         "a request whose stream fails after its response began fails the response with its exception" to e::`a request whose stream fails after its response began fails the response with its exception`,
         "the stream of a request is read in the context of its call" to e::`the stream of a request is read in the context of its call`,
         "a server refuses a job in its context" to e::`a server refuses a job in its context`,
-).map { (name, test) -> prefix + name to test }
+].map { [name, test] -> prefix + name to test }
 
 @OptIn(DelicateCoroutinesApi::class)
 fun main() {
     val engine = Engine()
     val endpoints = Endpoints()
     val tls = Tls()
+    val bytes = Bytes()
     val tests: List<Pair<String, () -> TestResult>> = listOf(
         *contract(engine, "").toTypedArray(),
         *(if (deno) emptyArray() else contract(Http2(), "over HTTP/2: ").toTypedArray()),
         "a client that was given no origin refuses a request that does not say where it goes" to ::refusesWithoutAnOrigin,
+        "a form is written as URLSearchParams writes it" to ::writesTheFormOfUrlSearchParams,
+        "an upload is exchanged with FormData in both directions" to ::exchangesUploadsWithFormData,
         "a target in the absolute form is read with its own host and any other that is not a path is refused" to ::readsTheAbsoluteFormAndRefusesOtherTargets,
         "a request that arrives while the server stops is answered or not taken" to ::givesGraceToARequestThatArrivesWhileStopping,
         "the options of the runtime reach it" to ::takesTheOptionsOfTheRuntime,
-        *(if (deno) emptyArray() else arrayOf("a client of HTTP/1.1 over TLS is held to the limits of Node" to ::holdsAClientOfHttp1OverTlsToTheLimitsOfNode)),
+        *(if (deno) emptyArray() else ["a client of HTTP/1.1 over TLS is held to the limits of Node" to ::holdsAClientOfHttp1OverTlsToTheLimitsOfNode]),
         "the client of the server of a function is that function" to endpoints::`the client of the server of a function is that function`,
         "a query and a header that is a list arrive as they were given" to endpoints::`a query and a header that is a list arrive as they were given`,
         "a HEAD is answered by the route of a GET without a body and a DELETE by 405" to endpoints::`a HEAD is answered by the route of a GET without a body and a DELETE by 405`,
@@ -454,6 +617,7 @@ fun main() {
         "a secured endpoint lets in who its authentication lets in" to endpoints::`a secured endpoint lets in who its authentication lets in`,
         "a body over its limit is refused and the server goes on" to endpoints::`a body over its limit is refused and the server goes on`,
         "a request that cannot be read is told why" to endpoints::`a request that cannot be read is told why`,
+        "every engine reads the same bytes the same way" to bytes::`every engine reads the same bytes the same way`,
         "a request over TLS arrives as it was sent and its origin says https" to tls::`a request over TLS arrives as it was sent and its origin says https`,
         "a client does not believe a server whose CA it does not trust" to tls::`a client does not believe a server whose CA it does not trust`,
         "a client does not believe a certificate of another host" to tls::`a client does not believe a certificate of another host`,
@@ -461,7 +625,7 @@ fun main() {
     GlobalScope.launch {
         println("${runtime()}: fetch, and the server of the runtime")
         var failed = 0
-        for ((name, test) in tests) {
+        for ([name, test] in tests) {
             try {
                 test().unsafeCast<Promise<JsAny?>>().await()
                 println("passed  $name")

@@ -34,7 +34,7 @@ class VaultTest {
         val request = requests.single()
         assertEquals(GET, request.method)
         assertEquals(Origin("http://127.0.0.1:2773"), request.origin)
-        assertEquals(listOf("secretsmanager", "get"), request.path)
+        assertEquals(["secretsmanager", "get"], request.path)
         assertEquals("service/prod", request.query["secretId"])
         assertEquals("AWSPREVIOUS", request.query["versionStage"])
         assertEquals(token.reveal(), request.headers["X-Aws-Parameters-Secrets-Token"])
@@ -49,7 +49,7 @@ class VaultTest {
                 literal
             }
         }) { errors: Problems -> fail(errors.report()) }
-        assertEquals(listOf("app/key"), requested)
+        assertEquals(["app/key"], requested)
         assertEquals(literal, password.loadOrThrow(snapshot).reveal())
     }
 
@@ -69,7 +69,7 @@ class VaultTest {
         assertEquals(null, int("metadata_version").optional().loadOrThrow(snapshot))
         val request = requests.single()
         assertEquals(GET, request.method)
-        assertEquals(listOf("v1", "my", "kv", "data", "billing", "prod"), request.path)
+        assertEquals(["v1", "my", "kv", "data", "billing", "prod"], request.path)
         assertEquals("4", request.query["version"])
         assertEquals("Bearer provider-token", request.headers["Authorization"])
         assertEquals("team", request.headers["X-Vault-Namespace"])
@@ -88,8 +88,8 @@ class VaultTest {
         }) { errors: Problems -> fail(errors.report()) }
         assertEquals("marker", loaded.value.first.reveal())
         assertEquals("marker", loaded.value.second.reveal())
-        assertEquals(listOf("secrets", "db-password"), requests[0].path)
-        assertEquals(listOf("secrets", "token", "abcd"), requests[1].path)
+        assertEquals(["secrets", "db-password"], requests[0].path)
+        assertEquals(["secrets", "token", "abcd"], requests[1].path)
         for (request in requests) {
             assertEquals(GET, request.method)
             assertEquals("2025-07-01", request.query["api-version"])

@@ -79,7 +79,7 @@ class JweTest {
         val key = DecryptionKey.generate()
         val parts = Jwt.encrypt("a.b.c", key.jwk).split('.')
         fun headed(vararg members: Pair<String, String>): String {
-            val header = JsonObject(mapOf("alg" to "RSA-OAEP-256", "enc" to "A256GCM").mapValues { JsonPrimitive(it.value) } + members.map { (name, value) -> name to JsonPrimitive(value) })
+            val header = JsonObject(mapOf("alg" to "RSA-OAEP-256", "enc" to "A256GCM").mapValues { JsonPrimitive(it.value) } + members.map { [name, value] -> name to JsonPrimitive(value) })
             return (listOf(part(header.toString())) + parts.drop(1)).joinToString(".")
         }
         assertEquals(Either.Left(JwtProblem.Malformed), key.read("a.b.c"))
@@ -95,7 +95,7 @@ class JweTest {
     @Test
     fun `a key that is not a private RSA key for encryption is refused when it is described`() {
         fun with(vararg members: Pair<String, String>): String =
-            JsonObject(parser.parseToJsonElement(Rfc7516.A1_KEY).jsonObject + members.map { (name, value) -> name to JsonPrimitive(value) }).toString()
+            JsonObject(parser.parseToJsonElement(Rfc7516.A1_KEY).jsonObject + members.map { [name, value] -> name to JsonPrimitive(value) }).toString()
         assertFailsWith<IllegalArgumentException> { DecryptionKey.jwk(with("use" to "sig")) }
         assertFailsWith<IllegalArgumentException> { DecryptionKey.jwk(with("alg" to "RSA1_5")) }
         assertFailsWith<IllegalArgumentException> { DecryptionKey.jwk(with("alg" to "RSA-OAEP"), KeyEncryption.RsaOaep256) }

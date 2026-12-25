@@ -22,8 +22,8 @@ class MethodTest {
 
     @Test
     fun `a method is safe or idempotent as RFC 9110 says`() {
-        assertEquals(listOf(GET, HEAD, OPTIONS, TRACE, QUERY), all.filter { it.safe })
-        assertEquals(listOf(GET, HEAD, PUT, DELETE, OPTIONS, TRACE, QUERY), all.filter { it.idempotent })
+        assertEquals([GET, HEAD, OPTIONS, TRACE, QUERY], all.filter { it.safe })
+        assertEquals([GET, HEAD, PUT, DELETE, OPTIONS, TRACE, QUERY], all.filter { it.idempotent })
         assertFalse(Method("PURGE").idempotent)
     }
 
@@ -33,9 +33,9 @@ class MethodTest {
             GET, HEAD, QUERY -> true
             else -> false
         }
-        assertEquals(listOf(GET, HEAD, QUERY), all.filter(::reads))
+        assertEquals([GET, HEAD, QUERY], all.filter(::reads))
         assertEquals("QUERY", QUERY.toString())
     }
 
-    private val all = listOf(GET, HEAD, POST, PUT, DELETE, CONNECT, OPTIONS, TRACE, PATCH, QUERY)
+    private val all = [GET, HEAD, POST, PUT, DELETE, CONNECT, OPTIONS, TRACE, PATCH, QUERY]
 }

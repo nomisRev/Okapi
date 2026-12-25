@@ -36,7 +36,7 @@ import kotlinx.io.bytestring.encodeToByteString
 //   bench                      what a call costs, and what each coroutine primitive that a call uses costs on its own
 //   startup                    how long it takes from the start of the JVM to the first response
 
-private val request = Request(Method.GET, listOf("hello"))
+private val request = Request(Method.GET, ["hello"])
 private val bytes: HttpHandler = { Response(Status.Ok, body = Content("ok")) }
 private val streamed: HttpHandler = { Response(Status.Ok, body = Content(flow { emit("ok".encodeToByteString()) })) }
 
@@ -111,7 +111,7 @@ private class Marker : AbstractCoroutineContextElement(Marker) {
 private fun bench(only: Set<String>) {
     fun wanted(group: String) = only.isEmpty() || group in only
     if (wanted("calls")) report("End to end, one call", runBlocking {
-        scenarios.map { (name, scenario) ->
+        scenarios.map { [name, scenario] ->
             var result: Measured? = null
             val iterations = if (name.startsWith("netty")) 20_000 else 200_000
             scenario { call -> result = measure(name, iterations, call) }
@@ -121,7 +121,7 @@ private fun bench(only: Set<String>) {
 
     if (wanted("primitives")) report("Primitives, one at a time, on the thread of runBlocking (subtract the baseline)", runBlocking {
         val n = 1_000_000
-        listOf(
+        [
             measure("baseline: an empty suspend lambda", n) {},
             measure("withContext(fresh element) {}           HttpClient.exchange", n) { withContext(Marker()) {} },
             measure("withContext(NonCancellable) {}          Exchange.end", n) { withContext(NonCancellable) {} },
@@ -130,7 +130,7 @@ private fun bench(only: Set<String>) {
                 coroutineScope { launch(start = CoroutineStart.UNDISPATCHED) {} }
             },
             measure("currentCoroutineContext()[Connection]   connection()", n) { sink = currentCoroutineContext()[Connection] },
-        )
+        ]
     })
 
     if (wanted("server")) report("What the server does per connection and per exchange", runBlocking {
@@ -142,7 +142,7 @@ private fun bench(only: Set<String>) {
         // ServerConnection.handlerAdded, with and without the peer in the context.
         val withPeer = CoroutineScope(exchanges + dispatcher + peer + EmptyCoroutineContext)
         val withoutPeer = CoroutineScope(exchanges + dispatcher + EmptyCoroutineContext)
-        val results = listOf(
+        val results = [
             measure("per connection: CoroutineScope(job + dispatcher + peer)", n) {
                 CoroutineScope(exchanges + executor.asCoroutineDispatcher() + Connection("127.0.0.1", Port(54321)) + EmptyCoroutineContext)
             },
@@ -162,7 +162,7 @@ private fun bench(only: Set<String>) {
             measure("per exchange: launch(UNDISPATCHED) { request field }", n) {
                 withoutPeer.launch(start = CoroutineStart.UNDISPATCHED) { sink = peer }
             },
-        )
+        ]
         exchanges.cancel()
         executor.shutdown()
         results
@@ -198,7 +198,7 @@ private fun startup() {
     val beforeMain = uptime.uptime - (System.nanoTime() - t0) / 1_000_000
     println("startup   JVM start → main: ${beforeMain} ms (JVM, not this library)")
     var previous = t0
-    for ((what, at) in marks) {
+    for ([what, at] in marks) {
         println("startup   %-18s +%7.1f ms   (%7.1f ms after main)".format(what, (at - previous) / 1e6, (at - t0) / 1e6))
         previous = at
     }

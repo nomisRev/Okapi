@@ -15,14 +15,14 @@ class HeadersTest {
     @Test
     fun `a header name compares without case`() {
         assertEquals("text/plain", headers["content-type"])
-        assertEquals(listOf("a", "b"), headers.all("X-TAG"))
+        assertEquals(["a", "b"], headers.all("X-TAG"))
         assertTrue("CONTENT-TYPE" in headers)
         assertTrue(Headers.sameName("ETag", "etag"))
     }
 
     @Test
     fun `a header keeps the name as it was written`() {
-        assertEquals(listOf("Content-Type", "X-Tag", "x-tag"), List(headers.size) { headers.name(it) })
+        assertEquals(["Content-Type", "X-Tag", "x-tag"], List(headers.size) { headers.name(it) })
         assertEquals("[Content-Type: text/plain, X-Tag: a, x-tag: b]", headers.toString())
     }
 
@@ -30,14 +30,14 @@ class HeadersTest {
     fun `get is the first value and all is every value in order`() {
         assertEquals("a", headers["X-Tag"])
         assertNull(headers["Accept"])
-        assertEquals(emptyList(), headers.all("Accept"))
+        assertEquals([], headers.all("Accept"))
     }
 
     @Test
     fun `a query name compares with case`() {
         val query: QueryParameters = ["page" to "2", "Page" to "3"]
         assertEquals("2", query["page"])
-        assertEquals(listOf("3"), query.all("Page"))
+        assertEquals(["3"], query.all("Page"))
         assertFalse("PAGE" in query)
         assertEquals("[page=2, Page=3]", query.toString())
     }
@@ -62,7 +62,7 @@ class HeadersTest {
     fun `forEach goes over every field in order`() {
         val seen = ArrayList<String>()
         headers.forEach { name, value -> seen += "$name=$value" }
-        assertEquals(listOf("Content-Type=text/plain", "X-Tag=a", "x-tag=b"), seen)
+        assertEquals(["Content-Type=text/plain", "X-Tag=a", "x-tag=b"], seen)
     }
 
     @Test
@@ -79,8 +79,8 @@ class HeadersTest {
     fun `a field is kept as it is given`() {
         // What cannot be sent is refused by the runtime of an engine, and not here.
         val field = "X-\nName" to "a\r\nb\u0000 "
-        val expected = listOf(field)
-        for (headers in listOf(Headers.of(field), Headers.Builder().add(field.first, field.second).build(), Headers.Empty + field)) {
+        val expected = [field]
+        for (headers in [Headers.of(field), Headers.Builder().add(field.first, field.second).build(), Headers.Empty + field]) {
             val seen = ArrayList<Pair<String, String>>()
             headers.forEach { name, value -> seen += name to value }
             assertEquals(expected, seen)

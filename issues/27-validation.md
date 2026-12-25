@@ -1,7 +1,7 @@
 # 27. Value validation and field counts
 
 **Implemented in `http` for paths, parameters, headers, bodies, streams and [forms](../docs/forms.md).**
-The [interoperability checks](../experiments/forms/README.md) exercise these rules with Node.
+Its tests are in [ValidationTest.kt](../http/test/ValidationTest.kt).
 
 ## What an endpoint says
 
@@ -25,7 +25,7 @@ val scores = Endpoint(POST, "players" / Path.int("id").min(1) / "scores", ok(tex
 }
 ```
 
-[This endpoint runs](../experiments/forms/Values.kt). The same score declaration can be written
+The same score declaration can be written
 `Query.int("score").range(0..100).list(1, 5)`. A single score of 101 fails the value check.
 Six scores of 50 fail the count check. An absent label gives `null`. A present empty label fails
 the length check. The note has separate limits on decoded characters and incoming bytes.
@@ -139,7 +139,7 @@ When [OpenAPI](4-openapi.md) adds schemas, place scalar constraints on the item,
 presence in the containing object's required names. Store numeric bounds without converting
 integers to doubles. Distinguish item counts, byte counts and character counts. Do not promise
 a JSON Schema equivalent for an arbitrary Kotlin predicate, cross-field check or interleaving.
-The [schema comparison](../experiments/forms/Counts.kt) covers the multipart example only.
+The [schema comparison](../http-openapi/test/BodyTest.kt) covers the multipart example only.
 
 The library retains distinctness and combined bounds in the part documentation and rejects
 contradictory bounds at declaration. Only framed streams expose `items`. The

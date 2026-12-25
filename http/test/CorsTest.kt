@@ -68,13 +68,13 @@ class CorsTest {
 
     @Test
     fun `a preflight of another origin or method or header is refused with none of the headers`() = runTest {
-        for (request in listOf(
+        for (request in [
             preflight("https://evil.example.com", "PUT"),
             preflight("null", "PUT"),
             preflight(app, "PATCH"),
             preflight(app, "put"),
             preflight(app, "PUT", "authorization,x-other"),
-        )) {
+        ]) {
             val response = server(request)
             assertEquals(Status.Forbidden, response.status, "$request")
             assertNull(response.headers[HeaderName.AccessControlAllowOrigin])
@@ -94,7 +94,7 @@ class CorsTest {
 
     @Test
     fun `a response to an allowed origin names it whatever its status`() = runTest {
-        for (path in listOf("users", "denied")) {
+        for (path in ["users", "denied"]) {
             val response = server(Request(GET, [path], headers = [HeaderName.Origin to app]))
             assertEquals(app, response.headers[HeaderName.AccessControlAllowOrigin])
             assertEquals("true", response.headers[HeaderName.AccessControlAllowCredentials])
@@ -107,7 +107,7 @@ class CorsTest {
 
     @Test
     fun `a request of another origin or of none is served without the headers and varies on Origin`() = runTest {
-        for (headers in listOf(Headers.Empty, [HeaderName.Origin to "https://evil.example.com"], [HeaderName.Origin to "null"])) {
+        for (headers in [Headers.Empty, [HeaderName.Origin to "https://evil.example.com"], [HeaderName.Origin to "null"]]) {
             val response = server(Request(Method.POST, ["users"], headers = headers))
             assertEquals(Status.Ok, response.status)
             assertEquals(Headers.of("X-Total" to "3", HeaderName.Vary to HeaderName.Origin), response.headers)
@@ -139,7 +139,7 @@ class CorsTest {
     fun `a middleware with nothing to allow says nothing of it`() = runTest {
         val bare = handler.with(cors(origins = [Origin(app)]))
         val preflighted = bare(preflight(app, "GET")).headers
-        assertEquals(listOf(HeaderName.Vary, HeaderName.AccessControlAllowOrigin), (0 until preflighted.size).map(preflighted::name))
+        assertEquals([HeaderName.Vary, HeaderName.AccessControlAllowOrigin], (0 until preflighted.size).map(preflighted::name))
         assertEquals(Headers.of("X-Total" to "3", HeaderName.Vary to HeaderName.Origin, HeaderName.AccessControlAllowOrigin to app), bare(Request(GET, ["users"], headers = [HeaderName.Origin to app])).headers)
     }
 
@@ -147,14 +147,14 @@ class CorsTest {
     fun `a header of the handler's own is not sent twice`() = runTest {
         val own: HttpHandler = { Response(Status.Ok, [HeaderName.AccessControlAllowCredentials to "true", HeaderName.Vary to "*"]) }
         val response = own.with(cors(origins = [Origin(app)], credentials = true))(Request(GET, [], headers = [HeaderName.Origin to app]))
-        assertEquals(listOf("true"), response.headers.all(HeaderName.AccessControlAllowCredentials))
-        assertEquals(listOf("*"), response.headers.all(HeaderName.Vary))
+        assertEquals(["true"], response.headers.all(HeaderName.AccessControlAllowCredentials))
+        assertEquals(["*"], response.headers.all(HeaderName.Vary))
         assertEquals(app, response.headers[HeaderName.AccessControlAllowOrigin])
     }
 
     @Test
     fun `what cannot be sent is refused when the middleware is made`() {
-        for (name in listOf("*", "Authorization, X-Trace", "", "X Trace")) {
+        for (name in ["*", "Authorization, X-Trace", "", "X Trace"]) {
             assertFailsWith<IllegalArgumentException>(name) { cors(origins = [Origin(app)], headers = [name]) }
             assertFailsWith<IllegalArgumentException>(name) { cors(origins = [Origin(app)], exposed = [name]) }
         }
@@ -165,7 +165,7 @@ class CorsTest {
     @Test
     fun `Vary is added once and the handler's own Access-Control-Allow-Origin is kept`() = runTest {
         val varied = server(Request(GET, ["varied"], headers = [HeaderName.Origin to app]))
-        assertEquals(listOf("Accept-Encoding, origin"), varied.headers.all(HeaderName.Vary))
+        assertEquals(["Accept-Encoding, origin"], varied.headers.all(HeaderName.Vary))
         val own = server(Request(GET, ["own"], headers = [HeaderName.Origin to app]))
         assertEquals(Headers.of(HeaderName.AccessControlAllowOrigin to "*", HeaderName.Vary to HeaderName.Origin), own.headers)
     }
@@ -174,7 +174,7 @@ class CorsTest {
     fun `origins can be a rule`() = runTest {
         val ruled = handler.with(cors { it.secure && it.port == it.scheme.defaultPort && it.host.endsWith(".example.com") })
         assertEquals("https://a.example.com", ruled(Request(GET, [], headers = [HeaderName.Origin to "https://a.example.com"])).headers[HeaderName.AccessControlAllowOrigin])
-        for (other in listOf("http://a.example.com", "https://a.example.com:8443")) {
+        for (other in ["http://a.example.com", "https://a.example.com:8443"]) {
             assertNull(ruled(Request(GET, [], headers = [HeaderName.Origin to other])).headers[HeaderName.AccessControlAllowOrigin], other)
         }
     }

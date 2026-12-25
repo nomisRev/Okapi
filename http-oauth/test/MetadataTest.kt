@@ -106,7 +106,7 @@ class MetadataTest {
             Response(Status.Ok, ["Content-Type" to "text/html"], Content("<html>")) to "$place: body: is text/html",
             json("""{"token_endpoint":"https://id.example.com/token"}""") to "$place: body: ",
         )
-        for ((answer, said) in answers) {
+        for ([answer, said] in answers) {
             val problem = attempt { issuerMetadata(Web(mapOf(place to answer)).http, "https://id.example.com") }.leftOrNull()
             assertEquals(true, problem is BadResponse && problem.reason.startsWith(said), "$said: $problem")
         }
@@ -123,7 +123,7 @@ class MetadataTest {
             IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t", clientAuthentications = setOf("private_key_jwt")) to "https://id.example.com takes [private_key_jwt] of a client, and not client_secret_basic.",
             IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t", codeChallenges = setOf("plain")) to "https://id.example.com takes the code challenges [plain], and not S256.",
         )
-        for ((metadata, said) in cases) assertEquals(Either.Left(BadResponse(said)), attempt { OAuthClient(http, basic, metadata) }.map { })
+        for ([metadata, said] in cases) assertEquals(Either.Left(BadResponse(said)), attempt { OAuthClient(http, basic, metadata) }.map { })
         // An issuer that does not say takes Basic (RFC 8414, 2).
         assertEquals(true, attempt { OAuthClient(http, basic, IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t")) }.isRight())
         // A client without a secret is taken where the list does not say `none`: Google and Microsoft list none and take one.
@@ -141,7 +141,7 @@ class MetadataTest {
             IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t", authorizationEndpoint = "javascript:alert(1)") to "The authorization_endpoint of https://id.example.com is a URL of https, and of http only on this machine or a host of plainHttp, and this is `javascript:alert(1)`.",
             IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/t", authorizationEndpoint = "https://id.example.com/a#x") to "The authorization_endpoint of https://id.example.com has no fragment, and this is `https://id.example.com/a#x`.",
         )
-        for ((metadata, said) in cases) assertEquals(Either.Left(BadResponse(said)), attempt { OAuthClient(http, basic, metadata) }.map { })
+        for ([metadata, said] in cases) assertEquals(Either.Left(BadResponse(said)), attempt { OAuthClient(http, basic, metadata) }.map { })
         // And an issuer is asked over TLS, at a URL without a query (RFC 8414, 2).
         for (issuer in listOf("http://id.example.com", "id.example.com", "https://id.example.com?x=1", "https://id.example.com#x")) {
             val thrown = try {

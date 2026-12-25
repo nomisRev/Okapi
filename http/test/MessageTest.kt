@@ -21,7 +21,7 @@ class MessageTest {
                 seen += "left"
             }
         }).discard()
-        assertEquals(listOf("begun", "left"), seen)
+        assertEquals(["begun", "left"], seen)
     }
 
     @Test
@@ -47,12 +47,12 @@ class MessageTest {
     @Test
     fun `the path of one empty segment is the path of none`() {
         // Both are the target `/`: one target has one path, so a request arrives as it was sent.
-        assertEquals(listOf(), Request(Method.GET, listOf("")).path)
-        assertEquals(Request(Method.GET, listOf()), Request(Method.GET, listOf("")))
-        assertEquals(Request(Method.GET, listOf()).hashCode(), Request(Method.GET, listOf("")).hashCode())
-        assertEquals(listOf(), Request(Method.GET, listOf("a")).copy(path = listOf("")).path)
+        assertEquals([], Request(Method.GET, [""]).path)
+        assertEquals(Request(Method.GET, []), Request(Method.GET, [""]))
+        assertEquals(Request(Method.GET, []).hashCode(), Request(Method.GET, [""]).hashCode())
+        assertEquals([], Request(Method.GET, ["a"]).copy(path = [""]).path)
         // An empty segment beside another is not the same target: `/a/` and `//`.
-        assertEquals(listOf("a", ""), Request(Method.GET, listOf("a", "")).path)
-        assertEquals(listOf("", ""), Request(Method.GET, listOf("", "")).path)
+        assertEquals(["a", ""], Request(Method.GET, ["a", ""]).path)
+        assertEquals(["", ""], Request(Method.GET, ["", ""]).path)
     }
 }

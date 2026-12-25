@@ -68,7 +68,9 @@ internal fun bytesOf(message: JsAny): Promise<JsAny?> = js("message.arrayBuffer(
 internal fun methodOf(request: JsAny): String = js("request.method")
 
 /** The path and the query of a `Request`, as they were sent. */
-internal fun targetOf(request: JsAny): String = js("(() => { const url = new URL(request.url); return url.pathname + url.search; })()")
+// The target as it came where the server has it (`nodeServer`), and else as the runtime's WHATWG URL has it.
+internal fun targetOf(request: JsAny): String =
+    js("(() => { if (typeof request.typedHttpTarget === 'string') return request.typedHttpTarget; const url = new URL(request.url); return url.pathname + url.search; })()")
 
 /** The scheme, the host and the port of the URL of a `Request`: `https://api.example.com`. */
 internal fun originOf(request: JsAny): String = js("new URL(request.url).origin")

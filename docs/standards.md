@@ -21,7 +21,9 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | A CR, an LF or a NUL in a header is refused by the runtime of an engine, and never makes another header | RFC 9110, 5.5 | H4 in `docs/engines.md`; `EngineContract` |
 | Header list constraints count nonempty members separated by commas outside quotes on read and write | RFC 9110, 5.6.1 | `members` in `http/src/Part.kt`, `http/test/ValidationTest.kt` |
 | A request of HTTP/1.1 says its `Host` once | RFC 9112, 3.2 | `http-netty/src/Server.kt` |
+| A target sent with bytes past ASCII is read as UTF-8, and refused when it is not UTF-8: `caf\xC3\xA9` is `café`, as on Go and Deno. A target with `#` or `\` is refused: OkHttp, Netty and WHATWG cut at `#` and make `\` a `/`, Go and Node keep both, so a proxy and the handler could read two paths. `"{}\|^`` ` `` reach the handler as on Go, Netty and Node, though RFC 3986, 3.3, leaves them out of a path | RFC 9112, 3.2 and 3.2.1; RFC 3986, 3.3 (`pchar`) and 3.5 (a fragment is separated before a request); RFC 3987, 3.1 | `requestOrNull` in `http/src/Engine.kt`, `utf8` in `http-netty/src/Server.kt`, `BytesContract`, `OthersTest` |
 | A target in the absolute form (`GET http://host/x`) is read, and is the URL of the request: its scheme and its host are taken over those of the connection and of `Host` | RFC 9112, 3.2.2 and 3.3 | `requestOrNull` in `http/src/Engine.kt`; `http-fetch/src/Servers.kt` |
+| A response says when it was made in `Date`, unless the handler set one | RFC 9110, 6.6.1 | `DateHeader` in `http-netty/src/Server.kt`; Node does it by itself |
 | No `Content-Length` on a 1xx or a 204 | RFC 9110, 8.6 | `http-netty/src/Server.kt` |
 | A client goes on sending after a 2xx, and stops when the server answered and closed | RFC 9112, 9.5 | `answered` in `http-netty/src/Client.kt` |
 | A client of TLS checks the host name | RFC 9110, 4.3.4 | `http-netty/src/Client.kt` |
@@ -91,8 +93,8 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 |---|---|---|
 | Unreserved characters are written as they are, every other byte as `%XX` | RFC 3986, 2.3 | `http/src/Engine.kt` |
 | An empty port, as in `Host: a.example:`, is the port of the scheme | RFC 3986, 3.2.3 and 6.2.3 | `originOrNull` in `http/src/Message.kt` |
-| A host is an IPv6 address in brackets or a reg-name: unreserved characters, sub-delims and escapes, kept as written in small letters | RFC 3986, 3.2.2; RFC 9110, 7.2 | `validHost` in `http/src/Message.kt`, `http/test/WptTest.kt` |
-| A lone surrogate in a segment or a query is written as U+FFFD, the same on every platform | WHATWG URL, 4.4 (a scalar value string); RFC 3986, 2.5 | `escaped` in `http/src/Engine.kt`, `http/test/LawsTest.kt` |
+| A host is an IPv6 address in brackets or a reg-name of unreserved characters, sub-delims and escapes, kept as WHATWG URL writes it: in small letters, escapes decoded, IPv6 as RFC 5952, 4, has it, and a port without leading zeros; a name not in ASCII, raw or escaped, is refused, where WHATWG applies IDNA: a browser sends its A-label, and the constructor's message says to write that | RFC 5890, 2.3.2.1; RFC 3986, 3.2.2 and 3.2.3; RFC 9110, 7.2; RFC 4291, 2.2; RFC 5952, 4; URL Standard, 3.5 and 3.6 | `canonicalHost` and `originOrNull` in `http/src/Message.kt`, `http/test/WptTest.kt`, `EngineTest`, `LawsTest` |
+| A lone surrogate in a segment or a query is written as U+FFFD, and read as U+FFFD, the same on every platform | WHATWG URL, 4.4 (a scalar value string); RFC 3986, 2.5 | `escaped` and `unescaped` in `http/src/Engine.kt`, `http/test/LawsTest.kt`, `RfcTextTest` |
 | The `fetch` client refuses the segments `.` and `..`: a URL removes them. Elsewhere they are segments | RFC 3986, 5.2.4 | `http-fetch/src/Fetch.kt` |
 
 ## Media types and content negotiation
@@ -239,7 +241,7 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 | Behaviour | Standard | Where |
 |---|---|---|
 | An API has a title and version and may list server URLs | [OpenAPI 3.2, 4.1, 4.2 and 4.5](https://spec.openapis.org/oas/v3.2.0.html#openapi-object) | `http-openapi/src/OpenApi.kt` |
-| Each path template is unique. Literal braces are escaped and captures are required path parameters | [OpenAPI 3.2, 4.8.2 and 4.12.2](https://spec.openapis.org/oas/v3.2.0.html#path-templating) | `http/src/Path.kt`, `http-openapi/src/OpenApi.kt` |
+| Each path template is unique. Literal braces are escaped, a capture name is not empty and holds no brace, and captures are required path parameters | [OpenAPI 3.2, 4.8.2 and 4.12.2](https://spec.openapis.org/oas/v3.2.0.html#path-templating) | `http/src/Path.kt`, `http-openapi/src/OpenApi.kt` |
 | `QUERY` uses `query`. Methods without a fixed field keep their spelling under `additionalOperations` | [OpenAPI 3.2, 4.9.1](https://spec.openapis.org/oas/v3.2.0.html#path-item-object) | `http-openapi/src/OpenApi.kt` |
 | Each operation ID is unique and reserved request headers are omitted | [OpenAPI 3.2, 4.10.1 and 4.12.2](https://spec.openapis.org/oas/v3.2.0.html#operation-object) | `http-openapi/src/OpenApi.kt`, `Parameters.kt` |
 | Each declared status has a response, with at least one response code. Response headers and content belong to their case | [OpenAPI 3.2, 4.16, 4.17 and 4.21](https://spec.openapis.org/oas/v3.2.0.html#responses-object) | `http-openapi/src/Content.kt` |
@@ -253,6 +255,7 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 | Behaviour | Standard | Where |
 |---|---|---|
 | String lengths count Unicode code points and regular expressions match substrings unless explicitly anchored | [JSON Schema Validation 2020-12, 6.3.1–6.3.3](https://json-schema.org/draft/2020-12/json-schema-validation#section-6.3) | `http/src/Validation.kt`, `http/test/ValidationTest.kt` |
+| A body in a media type that is refused gets 415, and is not read first | RFC 9110, 15.5.16 | `receiver` in `http/src/Readings.kt`, `http/test/FormatTest.kt` |
 | A request above the declared byte maximum gets 413 | RFC 9110, 15.5.14 | `ByteSize` in `http/src/Validation.kt`, `http/test/ValidationTest.kt` |
 
 ## Forms
@@ -265,7 +268,7 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 | Read a form-data disposition with a name and optional filename, unfold header lines, parse quoted parameters and ignore unrelated fields | RFC 7578, 4.2 and 4.8, RFC 5322, 2.2.3, RFC 2183, 2 and RFC 2045, 5.1 | `http/src/MultipartHeaders.kt` |
 | Escape CR, LF and quotes in multipart parameters | [HTML, 4.10.22.8](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#multipart-form-data) | `http/src/MultipartHeaders.kt` |
 | Files under the same name arrive as separate sections in order. A text part can specify its own charset | RFC 7578, 4.3–4.5 and 5.2 | `http/src/MultipartBody.kt`, `http/src/Sections.kt`, `http/src/MultipartStream.kt` |
-| Both a list of files and repeated streamed files describe an array of binary items under one property | [OpenAPI 3.2, 4.15.4.5](https://spec.openapis.org/oas/v3.2.0.html#example-multipart-form-with-multiple-files) | `experiments/forms/Counts.kt` |
+| Both a list of files and repeated streamed files describe an array of binary items under one property | [OpenAPI 3.2, 4.15.4.5](https://spec.openapis.org/oas/v3.2.0.html#example-multipart-form-with-multiple-files) | `http-openapi/test/BodyTest.kt` |
 
 ## Configuration documents
 

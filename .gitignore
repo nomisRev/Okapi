@@ -4,3 +4,7 @@ build/
 .DS_Store
 .idecli.local
 .wrangler/
+__pycache__/
+research-frameworks/*
+!research-frameworks/README.md
+!research-frameworks/oauth-matrix.md

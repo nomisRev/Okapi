@@ -1,0 +1,56 @@
+# The documentation site on GitHub Pages: https://nomisrev.github.io/endpoint4k/
+# The samples on its pages are compiled and tested first, so a page never shows code that does not compile.
+# In the settings of the repository, Pages takes its source from "GitHub Actions".
+name: Docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [docs/**, docs-samples/**, "*/src/**", tools/dokka-*/**, mkdocs.yml, scripts/docs_links.py, .github/workflows/docs.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test the samples
+        run: ./kotlin test -m docs-samples
+      # The API reference: Dokka documents the modules into docs/api, and lists them in the nav of mkdocs.yml (tools/dokka-mkdocs-site).
+      - name: Embed the API reference
+        run: ./kotlin do embedDokka -m docs-samples
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: docs/requirements.txt
+      - run: pip install -r docs/requirements.txt
+      - name: Build the site
+        run: mkdocs build --strict --site-dir build/site
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: build/site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

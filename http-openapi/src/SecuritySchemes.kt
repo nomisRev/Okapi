@@ -30,7 +30,7 @@ internal class SecuritySchemes {
     }
 
     fun components(): JsonObject = buildJsonObject {
-        for ((scheme, name) in names) putJsonObject(name) {
+        for ([scheme, name] in names) putJsonObject(name) {
             when (scheme) {
                 Bearer, is Basic -> {
                     put("type", "http")

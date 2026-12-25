@@ -113,7 +113,7 @@ sealed class Security<C, out K : Security.Kind> {
         fun <C> apiKey(key: Parameter<C, InRequest>, trusted: Set<Origin> = []): Security<C, Required> = ApiKey(key, trusted)
 
         /** OAuth 2. On the wire it is a bearer token, and the flows say where a client gets one. */
-        fun oauth2(flow: OAuthFlow, vararg flows: OAuthFlow): OAuth2 = OAuth2(listOf(flow) + flows)
+        fun oauth2(flow: OAuthFlow, vararg flows: OAuthFlow): OAuth2 = OAuth2([flow] + flows)
     }
 }
 
@@ -125,7 +125,7 @@ internal object NoCredential
 
 private const val AUTHORIZATION = "Authorization"
 
-private fun unreadable(reason: String): Nothing = throw Rejected(listOf(Problem(In.Header, AUTHORIZATION, false, reason)))
+private fun unreadable(reason: String): Nothing = throw Rejected([Problem(In.Header, AUTHORIZATION, false, reason)])
 
 /**
  * The credential of the one `Authorization` header when it is of [scheme], or [NoCredential] when there is none of [scheme].
@@ -145,7 +145,7 @@ private fun Incoming.authorization(scheme: String): Any {
 
 data object Bearer : Security<String, Security.Required>() {
     override val scheme: Security<*, *> get() = this
-    override val docs: List<Doc> get() = listOf(Doc(In.Header, AUTHORIZATION, "bearer token", true))
+    override val docs: List<Doc> get() = [Doc(In.Header, AUTHORIZATION, "bearer token", true)]
     override val challenge: String get() = "Bearer"
 
     // A token is token68 (RFC 6750, 2.1): `Bearer a b c` carries no token, and not the token `a b c`.
@@ -185,7 +185,7 @@ data class BasicCredentials(val user: String, val password: String) {
 
 data class Basic(val realm: String) : Security<BasicCredentials, Security.Required>() {
     override val scheme: Security<*, *> get() = this
-    override val docs: List<Doc> get() = listOf(Doc(In.Header, AUTHORIZATION, "basic credentials", true))
+    override val docs: List<Doc> get() = [Doc(In.Header, AUTHORIZATION, "basic credentials", true)]
     override val challenge: String get() = "Basic realm=\"${realm.replace("\\", "\\\\").replace("\"", "\\\"")}\", charset=\"UTF-8\""
 
     override fun read(message: Incoming): Any {
@@ -455,7 +455,7 @@ private class With<A, B, C, K : Security.Kind>(
     }
 
     override fun read(message: Incoming): Any? {
-        var problems: List<Problem> = emptyList()
+        var problems: List<Problem> = []
         val credential = try {
             security.read(message)
         } catch (e: Rejected) {
@@ -607,7 +607,7 @@ fun <C, I, E, O> Secured<C, I, E, O>.documented(
     deprecated: Boolean = documentation.deprecated,
 ): Secured<C, I, E, O> = Secured(security, scopes, endpoint.documented(summary, description, tags, id, deprecated), stepUp)
 
-fun <C, I, E, O> Endpoint<I, E, O>.secured(security: Security<C, Security.Kind>): Secured<C, I, E, O> = Secured(security, emptySet(), this)
+fun <C, I, E, O> Endpoint<I, E, O>.secured(security: Security<C, Security.Kind>): Secured<C, I, E, O> = Secured(security, [], this)
 
 /** The scopes that a token needs for this endpoint. Only a security with OAuth 2 in it takes them. */
 fun <C, I, E, O> Endpoint<I, E, O>.secured(

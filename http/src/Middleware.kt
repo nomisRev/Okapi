@@ -69,7 +69,7 @@ fun Iterable<Route>.around(middleware: (Operation) -> Middleware): List<Route> =
  * [accept] is what the caller said that it reads, and it matters only for a body that can be in more than one format:
  * such a body is written in the format that is asked for, and without [accept] in the first one.
  */
-fun <O> Output<O>.response(value: O, accept: List<String> = emptyList()): Response = encode(value, accept)
+fun <O> Output<O>.response(value: O, accept: List<String> = []): Response = encode(value, accept)
 
 /** What a request says that it reads: the values of its `Accept` headers. */
 val Request.accept: List<String> get() = headers.all("Accept")

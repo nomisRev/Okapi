@@ -33,10 +33,10 @@ internal class Wire<A>(
  */
 internal fun preferred(accept: List<String>, offered: List<MediaType>): Int {
     if (offered.size < 2 || accept.isEmpty()) return 0
-    // A comma inside a quoted parameter does not end a range. A range whose `q` is not a weight is ignored: `q=Infinity` would win over every other.
+    // A comma or a `;` inside a quoted parameter (RFC 9110, 5.6.6) neither ends a range nor starts a parameter. A range whose `q` is not a weight is ignored: `q=Infinity` would win over every other.
     val ranges = accept.flatMap(::members).mapNotNull { range ->
-        val pieces = range.split(';').map { it.trim() }
-        val type = pieces[0].lowercase().takeIf { '/' in it } ?: return@mapNotNull null
+        val pieces = members(range, ';')
+        val type = pieces.firstOrNull()?.lowercase()?.takeIf { '/' in it } ?: return@mapNotNull null
         val q = pieces.drop(1).firstOrNull { it.startsWith("q=", ignoreCase = true) }?.let { weight(it.substring(2)) ?: return@mapNotNull null }
         type to (q ?: 1.0)
     }
@@ -52,7 +52,7 @@ internal fun preferred(accept: List<String>, offered: List<MediaType>): Int {
     }
     var best = 0
     var highest = 0.0
-    for ((index, mediaType) in offered.withIndex()) {
+    for ([index, mediaType] in offered.withIndex()) {
         val quality = quality(mediaType)
         if (quality > highest) {
             best = index
@@ -82,8 +82,8 @@ internal fun accepting(headers: Headers, expected: List<MediaType>): Int {
 
 /** [accepting], for a `Content-Type` of [text] that is [said] when it is a media type. */
 internal fun accepting(text: String, said: MediaType?, expected: List<MediaType>): Int {
-    if (said != null) for ((index, mediaType) in expected.withIndex()) if (mediaType.accepts(said)) return index
-    throw Rejected(listOf(Problem(In.Body, "body", false, "is ${said ?: text}, and ${expected.joinToString(" or ")} is expected", status = Status.UnsupportedMediaType)))
+    if (said != null) for ([index, mediaType] in expected.withIndex()) if (mediaType.accepts(said)) return index
+    throw Rejected([Problem(In.Body, "body", false, "is ${said ?: text}, and ${expected.joinToString(" or ")} is expected", status = Status.UnsupportedMediaType)])
 }
 
 /**
@@ -95,8 +95,8 @@ internal fun accepting(text: String, said: MediaType?, expected: List<MediaType>
 class Body<A> internal constructor(
     private val wires: List<Wire<A>>,
     private val limit: Long?,
-    private val prior: List<Constraint> = emptyList(),
-    private val rules: List<Rule<A>> = emptyList(),
+    private val prior: List<Constraint> = [],
+    private val rules: List<Rule<A>> = [],
     private val payloadSize: ByteSize? = null,
     private val description: String? = null,
 ) : Part<A, Anywhere>, Validatable<A, Body<A>> {
@@ -112,7 +112,7 @@ class Body<A> internal constructor(
 
     /** A body of your own: one media type, and the bytes of a value. [decode] may throw [IllegalArgumentException]. */
     constructor(mediaType: MediaType, encode: (A) -> ByteString, decode: (ByteString) -> A) :
-        this(listOf(Wire(mediaType, encode, { _, bytes -> decode(bytes) })), null)
+        this([Wire(mediaType, encode, { _, bytes -> decode(bytes) })], null)
 
     /** The media types that it is written in, the preferred one first. */
     val mediaTypes: List<MediaType> = wires.map { it.mediaType.declared() }
@@ -120,14 +120,14 @@ class Body<A> internal constructor(
     private val reads: List<MediaType> = wires.map { it.reads }
     private val mediaSchemas = if (wires.size == 1) emptyMap() else wires.associate { it.mediaType to it.schema }
 
-    override val docs: List<Doc> get() = listOf(
+    override val docs: List<Doc> get() = [
         Doc(In.Body, "body", mediaTypes.joinToString(" | "), true, mediaTypes, limit,
             constraints = constraints, schema = wires.first().schema, description = description, mediaSchemas = mediaSchemas),
-    )
+    ]
 
     override fun read(message: Incoming): A {
         val bytes = when (val body = message.body) {
-            Content.Empty -> throw Rejected(listOf(Problem(In.Body, "body", true, "missing")))
+            Content.Empty -> throw Rejected([Problem(In.Body, "body", true, "missing")])
             is Content.Bytes -> body.bytes
             // A server and a client read such a body to its end before they ask a part for it.
             is Content.Stream -> error("A body that is read whole needs all of its bytes: Content.toByteString() reads a stream to its end.")
@@ -139,7 +139,7 @@ class Body<A> internal constructor(
         return try {
             rules.check(wire.decode(said, bytes))
         } catch (e: IllegalArgumentException) {
-            throw Rejected(listOf(Problem(In.Body, "body", false, e.message ?: "invalid")))
+            throw Rejected([Problem(In.Body, "body", false, e.message ?: "invalid")])
         }
     }
 
@@ -237,13 +237,13 @@ open class Format internal constructor(@PublishedApi internal val codecs: List<C
 }
 
 /** A format that writes text. Its values can also be the elements of a stream: [lines] and [events]. */
-class TextFormat internal constructor(mediaType: MediaType, @PublishedApi internal val text: StringFormat) : Format(listOf(Codec(mediaType, text)))
+class TextFormat internal constructor(mediaType: MediaType, @PublishedApi internal val text: StringFormat) : Format([Codec(mediaType, text)])
 
 /** A format for the text formats of kotlinx.serialization: `Format(MediaType.Application.Json, Json { … })`. */
 fun Format(mediaType: MediaType, format: StringFormat): TextFormat = TextFormat(mediaType, format)
 
 /** A format for the binary formats of kotlinx.serialization: `Format(MediaType.Application.Cbor, Cbor)`. */
-fun Format(mediaType: MediaType, format: BinaryFormat): Format = Format(listOf(Codec(mediaType, format)))
+fun Format(mediaType: MediaType, format: BinaryFormat): Format = Format([Codec(mediaType, format)])
 
 /** JSON as `Json` writes it by default. */
 val json: TextFormat = Format(MediaType.Application.Json, Json)
@@ -258,7 +258,7 @@ fun text(mediaType: MediaType = MediaType.Text.Plain): Body<String> {
     require(charset == null || utf8(charset)) { "text() writes UTF-8, and $mediaType says $charset." }
     val written = if (charset == null && mediaType.type == "text") MediaType("$mediaType; charset=utf-8") else mediaType
     val wire = Wire(written, { it.encodeToByteString() }, { said, bytes -> bytes.decodeText(said?.parameter("charset")) }, mediaType.without("charset"), Schema.Primitive(Schema.Type.String))
-    return Body(listOf(wire), null)
+    return Body([wire], null)
 }
 
 /** `text/plain; charset=utf-8`: what [text] reads and writes by default, and what a request that cannot be read is answered in. */
@@ -266,4 +266,4 @@ internal val Utf8Text: MediaType = text().mediaTypes.single()
 
 /** Bytes as they are: `ok(bytes(MediaType.Image.Png))`. They are read whole: a file of any size is a [stream]. */
 fun bytes(mediaType: MediaType = MediaType.Application.OctetStream): Body<ByteString> =
-    Body(listOf(Wire(mediaType, { it }, { _, bytes -> bytes }, schema = Schema.Binary)), null)
+    Body([Wire(mediaType, { it }, { _, bytes -> bytes }, schema = Schema.Binary)], null)

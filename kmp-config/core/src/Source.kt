@@ -1,6 +1,5 @@
 package io.github.nomisrev.config
 
-import arrow.core.nonEmptyListOf
 import arrow.core.raise.Raise
 import arrow.core.raise.context.raise
 import arrow.core.raise.recover
@@ -12,7 +11,7 @@ internal class Layer(val name: String, val lookup: context(Raise<Unavailable>) (
 
 class Source internal constructor(internal val layers: List<Layer>) {
     constructor(name: String, lookup: context(Raise<Unavailable>) (String) -> String?) :
-        this(listOf(Layer(name) { key -> lookup(key)?.let(Input::Text) }))
+        this([Layer(name) { key -> lookup(key)?.let(Input::Text) }])
 
     /** Earlier sources win per key. A parse error or denied read stops the search. */
     infix fun overrides(other: Source): Source = Source(layers + other.layers)
@@ -21,7 +20,7 @@ class Source internal constructor(internal val layers: List<Layer>) {
     internal fun find(key: String): Pair<String, Input>? {
         for (layer in layers) {
             val value = recover({ layer.lookup(key) }) { _: Unavailable ->
-                raise(nonEmptyListOf(Problem.Unreadable(key, layer.name)))
+                raise([Problem.Unreadable(key, layer.name)])
             }
             if (value != null) return layer.name to value
         }
@@ -45,15 +44,15 @@ sealed interface Input {
 /** A nested record uses the same underscore separator as Config.prefixed. Reject ambiguous paths. */
 context(_: Raise<Problems>)
 fun document(name: String, root: Input): Source {
-    if (root !is Input.Record) raise(nonEmptyListOf(Problem.Malformed(name)))
+    if (root !is Input.Record) raise([Problem.Malformed(name)])
     val values = mutableMapOf<String, Input>()
     fun visit(record: Input.Record, prefix: String) {
-        for ((key, input) in record.entries) {
+        for ([key, input] in record.entries) {
             val path = prefix + key
-            if (values.put(path, input) != null) raise(nonEmptyListOf(Problem.Malformed(name)))
+            if (values.put(path, input) != null) raise([Problem.Malformed(name)])
             if (input is Input.Record) visit(input, "${path}_")
         }
     }
     visit(root, "")
-    return Source(listOf(Layer(name) { values[it] }))
+    return Source([Layer(name) { values[it] }])
 }

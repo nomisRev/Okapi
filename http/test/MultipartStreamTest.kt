@@ -13,7 +13,7 @@ class MultipartStreamTest {
 
     // The generated multi-case overload is exercised by the example.
     private fun <A : Any> typed(field: SectionCodec<A>) =
-        multipartStream(SectionCases<A>(listOf(field.readAs { it }), field::write))
+        multipartStream(SectionCases<A>([field.readAs { it }], field::write))
 
     private fun section(name: String, vararg chunks: String) =
         Section(name, null, null, chunks.asFlow().map { it.encodeToByteString() })
@@ -87,13 +87,13 @@ class MultipartStreamTest {
     fun `text sections parse one bounded value and ignore unknown sections`() = runTest {
         val score = typed(Section("score", Scalar.int.min(1), limit = 2).range(1..10).maybe())
         val field = score.docs.single().fields.single()
-        assertEquals(listOf<Constraint>(Constraint.Bounds(1, 10)), field.constraints)
+        assertEquals([Constraint.Bounds(1, 10)], field.constraints)
         assertFalse(field.required)
         assertNull(field.occurrences)
         assertEquals(0, score.read(input()).fold(0) { _, value -> value })
         assertEquals(10, score.read(input(section("other", "abc"), section("score", "10"))).fold(0) { _, value -> value })
         assertFailsWith<Rejected> { score.sent(Multipart(0)) }
-        for (bad in listOf(section("score", ""), section("score", "11"), section("score", "1").copy(filename = ""))) {
+        for (bad in [section("score", ""), section("score", "11"), section("score", "1").copy(filename = "")]) {
             assertFailsWith<Rejected> { score.read(input(bad)).forEachPart {} }
         }
         val large = assertFailsWith<Rejected> { score.read(input(section("score", "01", "0"))).forEachPart {} }
@@ -109,7 +109,7 @@ class MultipartStreamTest {
     fun `an excess case is never delivered and unmet minima are reported together`() = runTest {
         val a = Section.int("a").occurs(2, 2)
         val b = Section.int("b")
-        val readers = listOf(a.readAs { it }, b.readAs { it })
+        val readers = [a.readAs { it }, b.readAs { it }]
         assertFailsWith<IllegalArgumentException> { SectionCases(readers + readers, a::write) }
         val body = multipartStream(SectionCases(readers, a::write))
         val one = section("a", "1")
@@ -120,7 +120,7 @@ class MultipartStreamTest {
         assertEquals(2, delivered)
         assertEquals("expected at most 2, received 3", extra.problems.single().reason)
         val short = assertFailsWith<Rejected> { body.read(input(one)).forEachPart {} }
-        assertEquals(listOf("a" to false, "b" to true), short.problems.map { it.name to it.missing })
+        assertEquals(["a" to false, "b" to true], short.problems.map { it.name to it.missing })
         assertEquals(Repetition(2, 2, false), body.docs.single().fields.first().occurrences)
     }
 
@@ -129,12 +129,12 @@ class MultipartStreamTest {
         val first = "--b\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\n1\r\n--b\r\n"
         val bad = "broken\r\n\r\n"
         val body = typed(Section.int("x"))
-        for (chunks in listOf(listOf(first + bad), listOf(first, bad))) {
+        for (chunks in [[first + bad], [first, bad]]) {
             val stream = Content(chunks.asFlow().map { it.encodeToByteString() })
             val input = Incoming(emptyMap(), [], ["Content-Type" to "multipart/form-data; boundary=b"], stream)
             val delivered = mutableListOf<Int>()
             assertFailsWith<Rejected> { body.read(input).forEachPart { delivered.add(it) } }
-            assertEquals(listOf(1), delivered)
+            assertEquals([1], delivered)
         }
     }
 
@@ -191,7 +191,7 @@ class MultipartStreamTest {
             .encode(Multipart(section("unknown", "abc"), section("n", "42")))
         val length = request.body.toByteString().size.toLong()
         val knownFields = typed(Section.int("n"))
-        for (limit in listOf(length, length - 1)) {
+        for (limit in [length, length - 1]) {
             val expected = if (limit == length) Status.Ok else Status.ContentTooLarge
             val known = Endpoint(POST, "send", ok(text())) { knownFields.limit(limit) }
             val dynamic = Endpoint(POST, "send", ok(text())) { raw.limit(limit) }
@@ -219,7 +219,7 @@ class MultipartStreamTest {
     @Test
     fun `a handler failure or cancellation stops the producer and transport failures keep their cause`() = runTest {
         val body = typed(Section.file("x").occurs(min = 2))
-        for (error in listOf(IllegalArgumentException("storage"), CancellationException("stopped"))) {
+        for (error in [IllegalArgumentException("storage"), CancellationException("stopped")]) {
             var stopped = false
             val file = Section("x", null, null, flow {
                 try {

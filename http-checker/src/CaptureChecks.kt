@@ -46,11 +46,11 @@ private val CAPTURE = ClassId(HTTP, Name.identifier("Capture"))
 private val PARTS_CONSTRUCTOR = ClassId(HTTP, Name.identifier("PartsConstructor"))
 private val DIV = Name.identifier("div")
 private val TRANSFORM = Name.identifier("transform")
-private val CAPTURE_RULES = setOf("min", "max", "range", "length", "pattern", "size", "validate")
+private val CAPTURE_RULES: Set<String> = ["min", "max", "range", "length", "pattern", "size", "validate"]
 
 internal class CaptureChecks(session: FirSession) : FirAdditionalCheckersExtension(session) {
     override val expressionCheckers: ExpressionCheckers = object : ExpressionCheckers() {
-        override val functionCallCheckers: Set<FirFunctionCallChecker> = setOf(EndpointBlock)
+        override val functionCallCheckers: Set<FirFunctionCallChecker> = [EndpointBlock]
     }
 }
 
@@ -66,7 +66,7 @@ private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
         val parameters = lambda.anonymousFunction.valueParameters
         if (parameters.isEmpty()) return
         // Known when the path is written in the call, or is a `val` of this module. Otherwise only the uses are counted.
-        val captures = argument("path")?.let { captureNames(it, emptySet()) }?.takeIf { it.size == parameters.size }
+        val captures = argument("path")?.let { captureNames(it, []) }?.takeIf { it.size == parameters.size }
 
         val block = Block(parameters.map { it.symbol })
         lambda.anonymousFunction.body?.accept(block)
@@ -74,7 +74,7 @@ private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
         // A parameter that has the name of another capture: the block takes them in the order of the path.
         val misnamed = HashSet<Int>()
         if (captures != null) {
-            for ((index, parameter) in parameters.withIndex()) {
+            for ([index, parameter] in parameters.withIndex()) {
                 val name = parameter.name.asString()
                 if (name == captures[index] || name !in captures) continue
                 misnamed += index
@@ -82,7 +82,7 @@ private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
             }
         }
 
-        for ((index, parameter) in parameters.withIndex()) {
+        for ([index, parameter] in parameters.withIndex()) {
             val capture = captures?.get(index) ?: if (parameter.name.isSpecial) "_" else parameter.name.asString()
             val uses = block.uses.getValue(parameter.symbol)
             if (uses.isEmpty()) {
@@ -97,7 +97,7 @@ private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
         for (call in block.calls) {
             val constructor = call.calleeReference.toResolvedCallableSymbol() ?: continue
             if (!constructor.hasAnnotation(PARTS_CONSTRUCTOR, context.session)) continue
-            for ((given, property) in call.resolvedArgumentMapping.orEmpty()) {
+            for ([given, property] in call.resolvedArgumentMapping.orEmpty()) {
                 val index = parameters.indexOfFirst { it.symbol == given.capture() }
                 if (index < 0 || index in misnamed) continue
                 val name = property.name.asString()
@@ -115,7 +115,7 @@ private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
  * the path through a branch is its subject, the conditions up to its own, and its result.
  */
 private class Block(parameters: List<FirCallableSymbol<*>>) : FirVisitorVoid() {
-    var uses: Map<FirCallableSymbol<*>, List<FirQualifiedAccessExpression>> = parameters.associateWith { emptyList() }
+    var uses: Map<FirCallableSymbol<*>, List<FirQualifiedAccessExpression>> = parameters.associateWith { [] }
         private set
     val calls = LinkedHashSet<FirFunctionCall>()
 
@@ -137,7 +137,7 @@ private class Block(parameters: List<FirCallableSymbol<*>>) : FirVisitorVoid() {
             expression.branches[index].result.accept(this)
             uses
         }
-        uses = before.mapValues { (symbol, used) -> paths.maxByOrNull { it.getValue(symbol).size }?.getValue(symbol) ?: used }
+        uses = before.mapValues { [symbol, used] -> paths.maxByOrNull { it.getValue(symbol).size }?.getValue(symbol) ?: used }
     }
 }
 
@@ -158,7 +158,7 @@ private fun FirExpression.capture(): FirCallableSymbol<*>? {
  */
 private fun captureNames(path: FirExpression, seen: Set<FirPropertySymbol>): List<String>? {
     val expression = path.unwrapArgument()
-    if (expression.resolvedType.classId == StandardClassIds.String) return emptyList()
+    if (expression.resolvedType.classId == StandardClassIds.String) return []
     return when (expression) {
         is FirFunctionCall -> {
             val callee = expression.calleeReference.toResolvedCallableSymbol() ?: return null

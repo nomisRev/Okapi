@@ -1,0 +1,93 @@
+# Endpoint as a value
+
+endpoint4k is built around one idea: an HTTP endpoint is a _value_.
+In this page we're going to look at what that means, and what it buys us.
+
+Every snippet on this page is compiled and tested as part of the build, in [`docs-samples`](../docs-samples/src/Concepts.kt).
+
+!!! note "To write: why"
+    <!-- SIMON: your own take goes here. Why a value, and not annotations on a controller or a route in a DSL?
+    How it compares to Tapir, http4k and Ktor. -->
+
+## An endpoint describes, it does not run
+
+An `Endpoint` says _what_ crosses the wire: the method, the path, the input and the responses.
+It doesn't say what happens on either side, so the same value can be read by a server, a client, or a document generator.
+
+Since it's an ordinary Kotlin value, everything we know about values applies.
+For example, a path is a value too, so the endpoints of one resource share it.
+
+```kotlin
+--8<-- "docs-samples/src/Concepts.kt:path"
+```
+
+The capture `id` is declared once, in `user`, and both `get` and `delete` take an `Int` as their input.
+
+## The input is a block
+
+When an endpoint needs more than its captures, we describe the input in a block, as the last argument of `Endpoint`.
+Each property of our own class gets the _part_ of the request it comes from.
+
+```kotlin
+--8<-- "docs-samples/src/Concepts.kt:input"
+```
+
+`@Parts` asks `http-ksp` to generate `Parts.Search`, a function with one parameter for each property of `Search`.
+A missing `q` is an error in the request, while a missing `page` is `1`.
+
+When the path has captures, it hands them to the block, and we say which property each of them fills.
+
+```kotlin
+--8<-- "docs-samples/src/Concepts.kt:capture"
+```
+
+The input of `rename` is a `Rename`: the `id` from the path, and the `NewName` from the JSON body.
+
+## What the compiler cannot see is checked once
+
+Most mistakes are type errors: a capture of type `Int` cannot fill a property of type `String`.
+Some are not, like a block that forgets one of the captures of its path.
+`Endpoint` checks those when the value is created, so they fail at the start of the program, not at the first request.
+
+## Reading the value
+
+Since the endpoint only describes the request, anything can read it.
+A client _encodes_ an input as a request:
+
+```kotlin
+--8<-- "docs-samples/src/Concepts.kt:encode"
+```
+
+That `request` is a plain value as well:
+
+```text
+Request(method=GET, path=[users], query=[q=ada, page=2], headers=[Accept: application/json], body=Empty, origin=null)
+```
+
+`describe()` reads the endpoint as text, which is handy in a log or a test.
+
+```text
+GET /users
+  query q: string
+  query page: integer (optional)
+  -> 200 body: application/json
+```
+
+And `http-openapi` reads a list of endpoints as an OpenAPI 3.2 document.
+
+```kotlin
+--8<-- "docs-samples/src/Concepts.kt:openapi"
+```
+
+The server, the client and the document are three readers of the same value, so none of them can drift from the others.
+[OpenAPI](openapi.md) goes into the details of the document.
+
+## What is not an endpoint
+
+An endpoint holds no server logic, no client configuration, and no credentials.
+
+- **The handler** is given to `server { }`, where the endpoint is turned into a route.
+- **The engine**, Netty or `fetch`, is an `HttpHandler` that the client or server is given.
+- **Security** is described as a value with `secured(bearer)`, but _how_ a credential is verified is written on the server, once for each scheme.
+
+That separation is what lets one endpoint live in a module that both the server and its clients depend on.

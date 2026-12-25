@@ -14,7 +14,7 @@ private const val LF = '\n'.code.toByte()
 private const val DASH = '-'.code.toByte()
 
 internal fun badMultipart(reason: String, status: Status = Status.BadRequest): Nothing =
-    throw Rejected(listOf(Problem(In.Body, "body", false, reason, status)))
+    throw Rejected([Problem(In.Body, "body", false, reason, status)])
 
 // RFC 7578, 4.1 and RFC 2046, 5.1.1. The value is case-sensitive even when quoted.
 internal fun multipartBoundary(type: MediaType?): String {
@@ -132,10 +132,10 @@ internal class MultipartDecoder(boundary: String, private val limits: MultipartL
     // A closing delimiter need not have a final CRLF. Wait for EOF before deciding whether
     // "--boundary--" at the end of a chunk closes the body or is part of "--boundary--more".
     fun finish(): List<Frame> {
-        if (state == State.Done) return emptyList()
+        if (state == State.Done) return []
         if (state == State.Headers || !closing() || pending[used - 1] == CR) badMultipart("missing closing multipart boundary")
         val end = state == State.Body
         state = State.Done
-        return if (end) listOf(End) else emptyList()
+        return if (end) [End] else []
     }
 }

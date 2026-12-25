@@ -53,20 +53,20 @@ class CrossOriginBrowserTest {
                 val other = nettyServer({ html(page("http://127.0.0.1:$apiPort", "other")) }, host = "127.0.0.1")
 
                 // A form of another site, the forgery that the middleware is for.
-                assertEquals(listOf("other sent"), withContext(Dispatchers.IO) { Chrome.run("http://127.0.0.1:${other.port.number}/") })
-                assertEquals(emptyList(), reached.toList())
+                assertEquals(["other sent"], withContext(Dispatchers.IO) { Chrome.run("http://127.0.0.1:${other.port.number}/") })
+                assertEquals([], reached.toList())
 
-                assertEquals(listOf("no-referrer sent"), withContext(Dispatchers.IO) { Chrome.run("http://127.0.0.1:$apiPort/page") })
-                assertEquals(listOf("POST /submit same-origin null"), reached.toList())
+                assertEquals(["no-referrer sent"], withContext(Dispatchers.IO) { Chrome.run("http://127.0.0.1:$apiPort/page") })
+                assertEquals(["POST /submit same-origin null"], reached.toList())
 
                 // Plain http on a host that is not localhost: Chrome sends no Sec-Fetch-Site (Fetch Metadata, 3), and Origin
                 // decides. A form of the same origin says it and goes through; under no-referrer it says null and is refused,
                 // as in Go; a page of another host is refused.
                 reached.clear()
                 val names = "--host-resolver-rules=MAP *.test 127.0.0.1"
-                assertEquals(listOf("plain sent"), withContext(Dispatchers.IO) { Chrome.run("http://api.test:$apiPort/plain", names) })
-                assertEquals(listOf("POST /submit null http://api.test:$apiPort"), reached.toList())
-                assertEquals(listOf("no-referrer sent"), withContext(Dispatchers.IO) { Chrome.run("http://api.test:$apiPort/page", names) })
+                assertEquals(["plain sent"], withContext(Dispatchers.IO) { Chrome.run("http://api.test:$apiPort/plain", names) })
+                assertEquals(["POST /submit null http://api.test:$apiPort"], reached.toList())
+                assertEquals(["no-referrer sent"], withContext(Dispatchers.IO) { Chrome.run("http://api.test:$apiPort/page", names) })
                 // Chrome fires no load for this frame, so what reached the server is the answer.
                 val far = nettyServer({ html(page("http://api.test:$apiPort", "other")) }, host = "127.0.0.1")
                 withContext(Dispatchers.IO) { Chrome.run("http://other.test:${far.port.number}/", names) }
@@ -100,7 +100,7 @@ class CrossOriginBrowserTest {
                 val server = nettyServer({ request -> if (request.path.firstOrNull() == "trusted") trusted(request) else apart(request) }, host = "127.0.0.1")
                 apiPort = server.port.number
                 assertEquals(
-                    listOf("apart 403 A cross-origin request, as Sec-Fetch-Site says.", "trusted 200 ok"),
+                    ["apart 403 A cross-origin request, as Sec-Fetch-Site says.", "trusted 200 ok"],
                     withContext(Dispatchers.IO) { Chrome.run("http://127.0.0.1:${page.port.number}/") },
                 )
             }

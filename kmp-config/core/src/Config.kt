@@ -1,6 +1,5 @@
 package io.github.nomisrev.config
 
-import arrow.core.nonEmptyListOf
 import arrow.core.raise.Raise
 import arrow.core.raise.context.raise
 import arrow.core.raise.recover
@@ -54,7 +53,7 @@ class Setting<A : Any> internal constructor(
     private val key: String,
     private val decoder: Decoder<A>,
     private val description: String? = null,
-    private val rules: List<Pair<String, (A) -> Boolean>> = emptyList(),
+    private val rules: List<Pair<String, (A) -> Boolean>> = [],
 ) {
     fun described(text: String): Setting<A> = Setting(key, decoder, text, rules)
 
@@ -62,7 +61,7 @@ class Setting<A : Any> internal constructor(
         Setting(key, decoder, description, rules + (expected to test))
 
     fun required(): Config<A> = describe(Presence.Required) { found, name, source ->
-        found ?: raise(nonEmptyListOf(Problem.Missing(name, source.layers.map { it.name })))
+        found ?: raise([Problem.Missing(name, source.layers.map { it.name })])
     }
 
     fun optional(): Config<A?> = describe(Presence.Optional) { found, _, _ -> found }
@@ -76,19 +75,19 @@ class Setting<A : Any> internal constructor(
         presence: Presence,
         resolve: context(Raise<Problems>) (A?, String, Source) -> B,
     ): Config<B> {
-        val expected = (listOf(decoder.expected) + rules.map { it.first }).joinToString(", ")
-        return Config(listOf(Field(key, expected, presence, description))) { source, prefix ->
+        val expected = ([decoder.expected] + rules.map { it.first }).joinToString(", ")
+        return Config([Field(key, expected, presence, description)]) { source, prefix ->
             val name = prefix + key
             val found = source.find(name)
-            val value = found?.let { (label, input) ->
+            val value = found?.let { [label, input] ->
                 val decoded = decoder.decode(input)
-                    ?: raise(nonEmptyListOf(Problem.Invalid(name, label, decoder.expected)))
-                for ((reason, test) in rules) {
-                    if (!test(decoded)) raise(nonEmptyListOf(Problem.Invalid(name, label, reason)))
+                    ?: raise([Problem.Invalid(name, label, decoder.expected)])
+                for ([reason, test] in rules) {
+                    if (!test(decoded)) raise([Problem.Invalid(name, label, reason)])
                 }
                 decoded
             }
-            Loaded(resolve(value, name, source), listOf(Loaded.Origin(name, found?.first, presence)))
+            Loaded(resolve(value, name, source), [Loaded.Origin(name, found?.first, presence)])
         }
     }
 }

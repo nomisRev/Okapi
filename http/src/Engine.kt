@@ -47,7 +47,7 @@ class Certificate(val chain: String, val privateKey: String) {
 class Connection(val address: String, val port: Port) : AbstractCoroutineContextElement(Connection) {
     companion object Key : CoroutineContext.Key<Connection>
 
-    override fun toString(): String = "Connection(${if (':' in address) "[$address]" else address}:$port)"
+    override fun toString(): String = "Connection(${bracketed(address)}:$port)"
 }
 
 /**
@@ -122,7 +122,8 @@ private fun hex(char: Char): Int = when (char) {
 
 /** `null` for an escape that is not one, and for bytes that are not UTF-8. */
 private fun unescaped(text: String, plusIsSpace: Boolean): String? {
-    if ('%' !in text && !(plusIsSpace && '+' in text)) return text
+    // A lone surrogate, which no UTF-8 is, reads as U+FFFD, as it is written.
+    if ('%' !in text && !(plusIsSpace && '+' in text)) return scalars(text)
     // An escape is three characters for one byte, and a character is three bytes at most.
     val bytes = ByteArray(text.length * 3)
     var size = 0
@@ -149,7 +150,7 @@ private fun unescaped(text: String, plusIsSpace: Boolean): String? {
             else -> {
                 // What is not ASCII is not an escape either: it stands for its own UTF-8.
                 val end = if (char.isHighSurrogate() && index + 1 < text.length) index + 2 else index + 1
-                val encoded = text.substring(index, end).encodeToByteArray()
+                val encoded = scalars(text.substring(index, end)).encodeToByteArray()
                 encoded.copyInto(bytes, size)
                 size += encoded.size
                 index = end
@@ -178,7 +179,8 @@ fun Request.target(): String = buildString {
  * The request that a server engine received: [target] is the line that [Request.target] writes, and [origin] is where it was sent,
  * which [originOrNull] reads from the scheme of the connection and from `Host`.
  * In the absolute form, `http://host/users/7`, the origin is the one of the target and not of `Host` (RFC 9112, 3.2.2).
- * `null` when it cannot be read: it is neither a path nor the absolute form of `http` or `https`, an escape is not one, or the bytes are not UTF-8.
+ * `null` when it cannot be read: it is neither a path nor the absolute form of `http` or `https`, an escape is not one, the bytes are not UTF-8,
+ * or it holds `#` or `\`.
  * A segment `.` or `..` is one like any other: an engine whose runtime reads the target as a URL never gives one (docs/engines.md, 8.1).
  * A segment is unescaped after the path is cut, so an escaped `/` stays inside its segment. In a query `+` is a space.
  */
@@ -190,11 +192,16 @@ fun requestOrNull(method: Method, target: String, headers: Headers = Headers.Emp
         if (mark < 0) return null
         val scheme = Scheme.of(target.substring(0, mark)) ?: return null
         val start = mark + 3
-        val end = target.indexOfAny(charArrayOf('/', '?'), start).let { if (it < 0) target.length else it }
+        val end = target.indexOfAny(['/', '?'], start).let { if (it < 0) target.length else it }
         val named = originOrNull(scheme, target.substring(start, end)) ?: return null
         val rest = target.substring(end)
         return requestOrNull(method, if (rest.startsWith('/')) rest else "/$rest", headers, body, named)
     }
+    // A target is `absolute-path [ "?" query ]` (RFC 9112, 3.2.1): no fragment, which a client separates before it sends (RFC 3986, 3.5),
+    // and no `\`, which is no `pchar` (RFC 3986, 3.3). "Recipients of an invalid request-line SHOULD respond with ... 400" (RFC 9112, 3.2). Readers
+    // disagree on both: OkHttp, Netty's QueryStringDecoder and WHATWG URL cut at `#` and make `\` a `/`, Go and Node keep them.
+    // A proxy that reads `/public#/../admin` or `/a\..\admin` as one of them is told another path than the handler (issue 41, layer 3).
+    if ('#' in target || '\\' in target) return null
     val mark = target.indexOf('?')
     val rawPath = if (mark < 0) target else target.substring(0, mark)
     val path: List<String> = if (rawPath == "/") [] else rawPath.substring(1).split('/').map { unescaped(it, plusIsSpace = false) ?: return null }

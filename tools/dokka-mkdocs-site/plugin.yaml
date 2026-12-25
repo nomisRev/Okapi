@@ -1,0 +1,30 @@
+tasks:
+  publish:
+    action: !dokka.mkdocs.site.publishModules
+      modules: ${pluginSettings.modules}
+      documented: ${project.rootDir}/build/dokka-mkdocs/modules
+      dokka:
+        - org.jetbrains.dokka:dokka-cli:2.3.1
+      plugins:
+        - org.jetbrains.dokka:dokka-base:2.3.1
+        - org.jetbrains.dokka:analysis-kotlin-symbols:2.3.1
+        - org.jetbrains.dokka:all-modules-page-plugin:2.3.1
+        - org.jetbrains.dokka:templating-plugin:2.3.1
+        - dev.opensavvy.dokka.mkdocs:renderer:0.6.4
+        - dev.opensavvy.dokka.mkdocs:aggregator:0.6.4
+      outputDir: ${project.rootDir}/build/dokka-mkdocs/site
+  embed:
+    action: !dokka.mkdocs.site.embedIntoMkDocs
+      site: ${tasks.publish.action.outputDir}
+      api: ${project.rootDir}/docs/api
+      mkdocs: ${project.rootDir}/mkdocs.yml
+  remove:
+    action: !dokka.mkdocs.site.removeFromMkDocs
+      api: ${project.rootDir}/docs/api
+      mkdocs: ${project.rootDir}/mkdocs.yml
+
+commands:
+  - name: embedDokka
+    performedBy: embed
+  - name: removeDokka
+    performedBy: remove

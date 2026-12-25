@@ -38,7 +38,7 @@ class NettyTlsTest : TlsContract() {
     override suspend fun <A> servedOverTls(handler: HttpHandler, certificate: Certificate, trusted: Boolean, block: suspend (HttpClient) -> A): A =
         resourceScope {
             val server = nettyServer(handler, host = "127.0.0.1", tls = certificate)
-            block(nettyClient("https://127.0.0.1:${server.port}", trust = if (trusted) listOf(TestCertificates.authority) else emptyList()))
+            block(nettyClient("https://127.0.0.1:${server.port}", trust = if (trusted) [TestCertificates.authority] else []))
         }
 }
 
@@ -66,12 +66,12 @@ class NettyClientHttp2Test : SocketContract() {
 
     override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A = resourceScope {
         val server = nettyServer(handler, host = "127.0.0.1", context = context, tls = TestCertificates.localhost)
-        block(nettyClient("https://127.0.0.1:${server.port}", trust = listOf(TestCertificates.authority)))
+        block(nettyClient("https://127.0.0.1:${server.port}", trust = [TestCertificates.authority]))
     }
 
     override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A = resourceScope {
         val port = resourceScope { nettyServer({ Response(Status.NoContent) }, host = "127.0.0.1").port }
-        block(nettyClient("https://127.0.0.1:$port", trust = listOf(TestCertificates.authority)))
+        block(nettyClient("https://127.0.0.1:$port", trust = [TestCertificates.authority]))
     }
 }
 
@@ -85,5 +85,19 @@ class NettyClientH2cTest : SocketContract() {
     override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A = resourceScope {
         val port = resourceScope { nettyServer({ Response(Status.NoContent) }, host = "127.0.0.1").port }
         block(nettyClient("http://127.0.0.1:$port", h2c = true))
+    }
+}
+
+/** Bytes that no client of ours sends, on a socket of its own (issue 41, layer 4). */
+class NettyBytesTest : http.engine.BytesContract() {
+    override suspend fun <A> listening(handler: HttpHandler, block: suspend (port: Int) -> A): A = resourceScope {
+        block(nettyServer(handler, host = "127.0.0.1").port.number)
+    }
+
+    override suspend fun exchange(port: Int, bytes: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        java.net.Socket("127.0.0.1", port).use { socket ->
+            socket.getOutputStream().apply { write(bytes.toByteArray(Charsets.ISO_8859_1)); flush() }
+            socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
+        }
     }
 }

@@ -1,0 +1,16 @@
+# The API that HttpArena asks of every entry, written with this library. See README.md: how to run its suites here.
+product: jvm/app
+
+dependencies:
+  - ../http-netty
+
+settings:
+  kotlin:
+    version: 2.5.0
+    serialization: enabled
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+    ksp:
+      processors:
+        - ../http-ksp
+  jvm:
+    mainClass: arena.MainKt

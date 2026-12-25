@@ -115,11 +115,11 @@ fun <T, W : Place> record(
 
 @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
 fun <A, B, W : Place> Parts.Companion.Pair(first: Part<A, W>, second: Part<B, W>): Part<Pair<A, B>, W> =
-    Record(listOf(first, second), { arrayOf(it.first, it.second) }) { kotlin.Pair(it[0] as A, it[1] as B) }
+    Record([first, second], { [it.first, it.second] }) { kotlin.Pair(it[0] as A, it[1] as B) }
 
 @Suppress("UNCHECKED_CAST", "FunctionName", "UnusedReceiverParameter")
 fun <A, B, C, W : Place> Parts.Companion.Triple(first: Part<A, W>, second: Part<B, W>, third: Part<C, W>): Part<Triple<A, B, C>, W> =
-    Record(listOf(first, second, third), { arrayOf(it.first, it.second, it.third) }) {
+    Record([first, second, third], { [it.first, it.second, it.third] }) {
         kotlin.Triple(it[0] as A, it[1] as B, it[2] as C)
     }
 
@@ -129,7 +129,7 @@ fun <A, B, C, W : Place> Parts.Companion.Triple(first: Part<A, W>, second: Part<
 fun <A, B, C, D, W : Place> Parts.Companion.Tuple4(
     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>,
 ): Part<Tuple4<A, B, C, D>, W> =
-    Record(listOf(first, second, third, fourth), { arrayOf(it.first, it.second, it.third, it.fourth) }) {
+    Record([first, second, third, fourth], { [it.first, it.second, it.third, it.fourth] }) {
         arrow.core.Tuple4(it[0] as A, it[1] as B, it[2] as C, it[3] as D)
     }
 
@@ -137,7 +137,7 @@ fun <A, B, C, D, W : Place> Parts.Companion.Tuple4(
 fun <A, B, C, D, E, W : Place> Parts.Companion.Tuple5(
     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>,
 ): Part<Tuple5<A, B, C, D, E>, W> =
-    Record(listOf(first, second, third, fourth, fifth), { arrayOf(it.first, it.second, it.third, it.fourth, it.fifth) }) {
+    Record([first, second, third, fourth, fifth], { [it.first, it.second, it.third, it.fourth, it.fifth] }) {
         arrow.core.Tuple5(it[0] as A, it[1] as B, it[2] as C, it[3] as D, it[4] as E)
     }
 
@@ -145,7 +145,7 @@ fun <A, B, C, D, E, W : Place> Parts.Companion.Tuple5(
 fun <A, B, C, D, E, F, W : Place> Parts.Companion.Tuple6(
     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>, sixth: Part<F, W>,
 ): Part<Tuple6<A, B, C, D, E, F>, W> =
-    Record(listOf(first, second, third, fourth, fifth, sixth), { arrayOf(it.first, it.second, it.third, it.fourth, it.fifth, it.sixth) }) {
+    Record([first, second, third, fourth, fifth, sixth], { [it.first, it.second, it.third, it.fourth, it.fifth, it.sixth] }) {
         arrow.core.Tuple6(it[0] as A, it[1] as B, it[2] as C, it[3] as D, it[4] as E, it[5] as F)
     }
 
@@ -153,7 +153,7 @@ fun <A, B, C, D, E, F, W : Place> Parts.Companion.Tuple6(
 fun <A, B, C, D, E, F, G, W : Place> Parts.Companion.Tuple7(
     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>, sixth: Part<F, W>, seventh: Part<G, W>,
 ): Part<Tuple7<A, B, C, D, E, F, G>, W> =
-    Record(listOf(first, second, third, fourth, fifth, sixth, seventh), { arrayOf(it.first, it.second, it.third, it.fourth, it.fifth, it.sixth, it.seventh) }) {
+    Record([first, second, third, fourth, fifth, sixth, seventh], { [it.first, it.second, it.third, it.fourth, it.fifth, it.sixth, it.seventh] }) {
         arrow.core.Tuple7(it[0] as A, it[1] as B, it[2] as C, it[3] as D, it[4] as E, it[5] as F, it[6] as G)
     }
 
@@ -161,7 +161,7 @@ fun <A, B, C, D, E, F, G, W : Place> Parts.Companion.Tuple7(
 fun <A, B, C, D, E, F, G, H, W : Place> Parts.Companion.Tuple8(
     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>, sixth: Part<F, W>, seventh: Part<G, W>, eighth: Part<H, W>,
 ): Part<Tuple8<A, B, C, D, E, F, G, H>, W> =
-    Record(listOf(first, second, third, fourth, fifth, sixth, seventh, eighth), { arrayOf(it.first, it.second, it.third, it.fourth, it.fifth, it.sixth, it.seventh, it.eighth) }) {
+    Record([first, second, third, fourth, fifth, sixth, seventh, eighth], { [it.first, it.second, it.third, it.fourth, it.fifth, it.sixth, it.seventh, it.eighth] }) {
         arrow.core.Tuple8(it[0] as A, it[1] as B, it[2] as C, it[3] as D, it[4] as E, it[5] as F, it[6] as G, it[7] as H)
     }
 
@@ -169,6 +169,6 @@ fun <A, B, C, D, E, F, G, H, W : Place> Parts.Companion.Tuple8(
 fun <A, B, C, D, E, F, G, H, I, W : Place> Parts.Companion.Tuple9(
     first: Part<A, W>, second: Part<B, W>, third: Part<C, W>, fourth: Part<D, W>, fifth: Part<E, W>, sixth: Part<F, W>, seventh: Part<G, W>, eighth: Part<H, W>, ninth: Part<I, W>,
 ): Part<Tuple9<A, B, C, D, E, F, G, H, I>, W> =
-    Record(listOf(first, second, third, fourth, fifth, sixth, seventh, eighth, ninth), { arrayOf(it.first, it.second, it.third, it.fourth, it.fifth, it.sixth, it.seventh, it.eighth, it.ninth) }) {
+    Record([first, second, third, fourth, fifth, sixth, seventh, eighth, ninth], { [it.first, it.second, it.third, it.fourth, it.fifth, it.sixth, it.seventh, it.eighth, it.ninth] }) {
         arrow.core.Tuple9(it[0] as A, it[1] as B, it[2] as C, it[3] as D, it[4] as E, it[5] as F, it[6] as G, it[7] as H, it[8] as I)
     }

@@ -49,7 +49,7 @@ class SecuredTest {
 
     @OptIn(GeneratedApi::class)
     private val refusal: Output<Refusal> =
-        oneOf(listOf(only(case(Status.Unauthorized), Refusal.Unauthorized), only(case(Status.Forbidden), Refusal.Forbidden), only(case(Status.ServiceUnavailable), Refusal.Unavailable))) { it.ordinal }
+        oneOf([only(case(Status.Unauthorized), Refusal.Unauthorized), only(case(Status.Forbidden), Refusal.Forbidden), only(case(Status.ServiceUnavailable), Refusal.Unavailable)]) { it.ordinal }
 
     private val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
     private val me = Endpoint(GET, "me", ok(json<String>()), refusal).secured(oauth, "profile")
@@ -59,14 +59,14 @@ class SecuredTest {
     @Test
     fun `an API lets in the tokens that its issuer signed`() = runTest {
         var signing = SigningKey.generate(Algorithm.ES256, kid = "2026-12")
-        var published = listOf(signing)
+        var published = [signing]
         var requests = 0
         var down = false
         val served = routes(Endpoint(GET, ".well-known/jwks.json", ok(json<JsonObject>())).server { jwkSet(*published.toTypedArray()) })
         val issuer: HttpHandler = { request -> requests++; if (down) Response(Status.ServiceUnavailable) else served(request) }
 
         fun api(): HttpHandler {
-            val tokens = Jwt.verifier<Access>(Jwks(HttpClient(issuer), clock = clock), issuers = setOf("https://id.example.com"), audiences = setOf("api"), type = "at+jwt", clock = clock)
+            val tokens = Jwt.verifier<Access>(Jwks(HttpClient(issuer), clock = clock), issuers = ["https://id.example.com"], audiences = ["api"], type = "at+jwt", clock = clock)
             val authentication = Authentication(oauth, granted = { it.scopes }, unauthenticated = { Refusal.Unauthorized }, insufficient = { Refusal.Forbidden }) { token ->
                 // That the keys cannot be read says nothing about the caller.
                 withError({ problem: JwtProblem -> if (problem is JwtProblem.KeysUnavailable) Refusal.Unavailable else Refusal.Unauthorized }) {
@@ -97,12 +97,12 @@ class SecuredTest {
         assertEquals(Either.Left(Refusal.Unauthorized), call(token("profile", key = SigningKey.generate(Algorithm.ES256, kid = "2026-12"))))
         assertEquals(1, requests)
         // No token at all: the answer names the scheme.
-        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"]), api(Request(GET, listOf("me"))))
+        assertEquals(Response(Status.Unauthorized, headers = ["WWW-Authenticate" to "Bearer"]), api(Request(GET, ["me"])))
 
         // The issuer signs with a new key. The API finds it by itself, a minute after it last asked.
         val before = signing
         signing = SigningKey.generate(Algorithm.ES256, kid = "2027-01")
-        published = listOf(before, signing)
+        published = [before, signing]
         clock.instant += 2.minutes
         assertEquals(Either.Right("ada"), call(token("profile")))
         assertEquals(Either.Right("ada"), call(token("profile", key = before)))

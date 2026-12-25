@@ -50,7 +50,7 @@ private class Described<I, E, O>(
         // a block that leaves a capture out, and a capture that was carried out of the block of another path.
         val inPath = path.captures.associate { it.name to it.scalar.type }
         val inInput = input.docs.filter { it.location == In.Path }.associate { it.name to it.type }
-        for ((capture, type) in inPath) {
+        for ([capture, type] in inPath) {
             val used = inInput[capture]
             check(used != null) { "$name: the path has the capture '$capture', but the input does not use it, so a client could not fill it in." }
             check(used == type) { "$name: the capture '$capture' is $type in the path and $used in the input." }

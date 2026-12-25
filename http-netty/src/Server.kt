@@ -35,6 +35,7 @@ import io.netty.channel.group.DefaultChannelGroup
 import io.netty.channel.nio.NioIoHandler
 import io.netty.channel.socket.SocketChannel
 import io.netty.channel.socket.nio.NioServerSocketChannel
+import io.netty.handler.codec.DateFormatter
 import io.netty.handler.codec.TooLongFrameException
 import io.netty.handler.ssl.SslContextBuilder
 import io.netty.handler.codec.http.DefaultFullHttpResponse
@@ -66,12 +67,15 @@ import io.netty.util.ReferenceCountUtil
 import io.netty.util.concurrent.GlobalEventExecutor
 import io.netty.util.concurrent.ScheduledFuture
 import java.net.InetSocketAddress
+import java.time.ZoneId
+import java.util.Date
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
@@ -169,6 +173,8 @@ private const val PIECE = 16 * 1024
  *   of a body that the handler reads, and to take more of a response. It is not a limit on a whole request or response. Behind a proxy or a load
  *   balancer it is longer than theirs, or the server can close a connection as they send a request on it: 75 seconds is longer than the 60 that
  *   many have. `Duration.INFINITE` for no limit.
+ * @param clock the time that a response says it was made at, in `Date`. A handler that sets a `Date` of its own keeps it. The timeouts do not use this clock:
+ *   they measure how long something takes.
  * @param bootstrap options of the sockets, or an event loop group or a channel of your own. A channel of another transport needs the
  *   group of that transport. A group that is given is not shut down with the server: that is for who made it.
  *   `AUTO_READ` and the `childHandler` are the engine's: they are set after this, over yours.
@@ -195,6 +201,7 @@ suspend fun nettyServer(
     tls: Certificate? = null,
     headersTimeout: Duration = Duration.INFINITE,
     idleTimeout: Duration = 75.seconds,
+    clock: Clock = Clock.System,
     bootstrap: ServerBootstrap.() -> Unit = {},
     ssl: (SslContextBuilder.() -> Unit)? = null,
     http2: (Http2FrameCodecBuilder.() -> Unit)? = {},
@@ -215,6 +222,7 @@ suspend fun nettyServer(
         ssl?.invoke(this)
     }.build() }
     val parser = HttpDecoderConfig().apply(decoder)
+    val date = DateHeader(clock)
     val listening = resources.install({
         Listening.start(host, port?.number ?: 0, bootstrap) { exchanges, stopping ->
             val scheme = if (secure != null) Scheme.Https else Scheme.Http
@@ -226,7 +234,7 @@ suspend fun nettyServer(
             }
             fun ChannelPipeline.http1(): ServerConnection {
                 addLast("codec", HttpServerCodec(parser))
-                return serve(ServerConnection(handler, exchanges, context, stopping, scheme, headersTimeout, idleTimeout))
+                return serve(ServerConnection(handler, exchanges, context, stopping, date, scheme, headersTimeout, idleTimeout))
             }
             if (secure != null) addLast("tls", secure.newHandler(channel().alloc()))
             if (http2 == null || (secure == null && !h2c)) {
@@ -235,7 +243,7 @@ suspend fun nettyServer(
                 val versions = Versions(minOf(headersTimeout, idleTimeout), stopping, http1 = { spent -> http1().start(spent) }, http2 = {
                     http2(idleTimeout, parser.maxHeaderSize, http2) {
                         addStreamCodec()
-                        serve(ServerConnection(handler, exchanges, context, stopping, scheme, idleTimeout = idleTimeout, stream = true))
+                        serve(ServerConnection(handler, exchanges, context, stopping, date, scheme, idleTimeout = idleTimeout, stream = true))
                     }
                 })
                 addLast("version", if (secure != null) AgreedOverTls(versions) else KnownByPreface(versions))
@@ -283,6 +291,9 @@ private class Listening(
             configure: ServerBootstrap.() -> Unit,
             connection: ChannelPipeline.(exchanges: Job, stopping: AtomicBoolean) -> Unit,
         ): Listening {
+            // The first line that is logged reads the time zones of the JDK from a file. A server that has run out of descriptors cannot open it: the
+            // logger throws an Error, and that ends the event loop that accepts connections.
+            ZoneId.systemDefault().rules
             val bootstrap = ServerBootstrap().childOption(ChannelOption.TCP_NODELAY, true).apply(configure)
             // Netty refuses a second group and a second channel: these are for a bootstrap that was given none.
             if (bootstrap.config().channelFactory() == null) bootstrap.channel(NioServerSocketChannel::class.java)
@@ -310,6 +321,20 @@ private class Listening(
     }
 }
 
+/** The `Date` of the responses of a server (RFC 9110, 6.6.1). It names a second, so its text is made once for each. */
+internal class DateHeader(private val clock: Clock) {
+    private class Second(val epoch: Long, val text: String)
+
+    @Volatile
+    private var last: Second? = null
+
+    fun text(): String {
+        val now = clock.now().epochSeconds
+        last?.let { if (it.epoch == now) return it.text }
+        return DateFormatter.format(Date(now * 1000)).also { last = Second(now, it) }
+    }
+}
+
 /** A write that failed is a client that is gone. It ends the exchange, and it is nobody's failure. */
 private class Gone(cause: Throwable) : CancellationException("The client is gone") {
     init {
@@ -326,6 +351,7 @@ internal class ServerConnection(
     private val exchanges: Job,
     private val context: CoroutineContext,
     private val stopping: AtomicBoolean,
+    private val date: DateHeader,
     /** What the connection speaks, for the origin of its requests. */
     private val scheme: Scheme = Scheme.Http,
     private val headersTimeout: Duration = Duration.INFINITE,
@@ -374,8 +400,11 @@ internal class ServerConnection(
 
     private class Exchange(val head: HttpRequest, val request: Request) {
         /** The chunks that arrived before the handler was called. */
-        val early = ArrayList<ByteString>()
+        var early = ArrayList<ByteString>(0)
         var body: Inbound? = null
+
+        /** What this read brought of [body]. It is offered as one chunk: a client that sends a byte in each of its chunks costs no more than its bytes. */
+        var arrived = ArrayList<ByteString>(0)
         var dispatched = false
         var job: Job? = null
 
@@ -402,6 +431,12 @@ internal class ServerConnection(
 
         /** A short body of which the length is said is waited for, so that the handler gets it whole. */
         val waitsForWhole: Boolean = !HttpUtil.isTransferEncodingChunked(head) && HttpUtil.getContentLength(head, -1L) in 0..WHOLE_AT_MOST
+
+        fun offer() {
+            if (arrived.isEmpty()) return
+            body?.offer(joined(arrived))
+            arrived = ArrayList(0)
+        }
     }
 
     override fun handlerAdded(ctx: ChannelHandlerContext) {
@@ -552,14 +587,15 @@ internal class ServerConnection(
             hosts.isEmpty() && !head.protocolVersion().isKeepAliveDefault -> null
             else -> return refuse(HttpResponseStatus.BAD_REQUEST)
         }
-        val request = requestOrNull(method, head.uri(), headers, origin = origin) ?: return refuse(HttpResponseStatus.BAD_REQUEST)
+        val request = requestOrNull(method, utf8(head.uri()) ?: return refuse(HttpResponseStatus.BAD_REQUEST), headers, origin = origin)
+            ?: return refuse(HttpResponseStatus.BAD_REQUEST)
         current = Exchange(head, request)
     }
 
     /** A request that this engine cannot read is not a request for the handler. */
     private fun refuse(status: HttpResponseStatus) {
         val response = DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, Unpooled.EMPTY_BUFFER)
-        response.headers().set(HttpHeaderNames.CONTENT_LENGTH, 0).set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE)
+        response.headers().set(HttpHeaderNames.DATE, date.text()).set(HttpHeaderNames.CONTENT_LENGTH, 0).set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE)
         if (!stream) {
             over = true
             ctx.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE)
@@ -614,9 +650,10 @@ internal class ServerConnection(
             else -> {
                 if (chunk.bytes.size > 0) {
                     if (exchange.wanting) exchange.wanting = false else exchange.ahead += chunk.bytes.size
-                    body.offer(chunk.bytes)
+                    exchange.arrived += chunk.bytes
                 }
                 if (chunk.last) {
+                    exchange.offer()
                     exchange.received = true
                     body.end()
                 }
@@ -632,6 +669,7 @@ internal class ServerConnection(
             awaitHead()
         }
         decoded = false
+        current?.offer()
         if (!over) settle()
         ctx.fireChannelReadComplete()
     }
@@ -669,8 +707,8 @@ internal class ServerConnection(
             // A handler that stopped reading, and does something else, does not wait for the client any more.
             ended = { ctx.executor().onLoop { exchange.wanting = false } },
         )
-        exchange.early.forEach(inbound::offer)
-        exchange.early.clear()
+        if (exchange.early.isNotEmpty()) inbound.offer(joined(exchange.early))
+        exchange.early = ArrayList(0)
         exchange.body = inbound
         return Content.Stream(HttpUtil.getContentLength(exchange.head, -1L).takeIf { it >= 0 }, inbound.chunks)
     }
@@ -684,7 +722,7 @@ internal class ServerConnection(
     private suspend fun answer(exchange: Exchange, request: Request) {
         var failure: Throwable? = null
         try {
-            val (response, headers) = try {
+            val [response, headers] = try {
                 val response = handler(request).also { response ->
                     // RFC 9110, 15.2: a 1xx is an interim response, and never the final one. A handler cannot answer with one.
                     check(response.status.kind != Status.Kind.Informational) { "The handler answered ${response.status.code}, which is not a final response (RFC 9110, 15.2)." }
@@ -715,6 +753,8 @@ internal class ServerConnection(
     private fun nettyHeaders(response: Response): DefaultHttpHeaders {
         val headers = DefaultHttpHeaders()
         response.headers.forEach { name, value -> if (!framing(name)) headers.add(name, value) }
+        // An origin server with a clock says when a response was made (RFC 9110, 6.6.1).
+        if (!headers.contains(HttpHeaderNames.DATE)) headers.set(HttpHeaderNames.DATE, date.text())
         return headers
     }
 
@@ -903,5 +943,22 @@ internal class ServerConnection(
         // A request that is malformed ends its stream with the error that Netty gives it, and the other streams go on (RFC 9113, 8.1.1).
         over = true
         reset((cause as? Http2Exception ?: cause.cause as? Http2Exception)?.error() ?: Http2Error.INTERNAL_ERROR)
+    }
+}
+
+/**
+ * The target that Netty read one character for each byte, as the text that its bytes are. A target is ASCII (RFC 9112, 3.2); a client
+ * that sends bytes past it sends UTF-8 (RFC 3987, 3.1), and Go and Deno read them so: `caf\u00c3\u00a9` is `café`. One that is not
+ * UTF-8 is `null`, and refused. Issue 41, layer 4.
+ */
+internal fun utf8(target: String): String? {
+    if (target.all { it.code < 0x80 }) return target
+    val decoder = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+    return try {
+        decoder.decode(java.nio.ByteBuffer.wrap(target.toByteArray(Charsets.ISO_8859_1))).toString()
+    } catch (_: java.nio.charset.CharacterCodingException) {
+        null
     }
 }

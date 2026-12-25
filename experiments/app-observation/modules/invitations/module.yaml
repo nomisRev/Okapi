@@ -1,0 +1,45 @@
+product: jvm/app
+
+dependencies:
+  - io.opentelemetry:opentelemetry-extension-kotlin:1.68.0
+  - ../http-app
+  - ../http-netty
+  - ../http-jwt
+  - ../http-otel
+  - ../http-micrometer
+  - com.zaxxer:HikariCP:7.0.2
+  # OpenTelemetry at 1.68.0, and not the newest 1.69.1: the instrumentation API 2.34.0 was built for 1.68.0, and it calls
+  # an `-alpha` artifact whose methods changed in 1.69. Measured: AbstractMethodError with one mix, NoSuchMethodError with the other.
+  # What the application chose to be told by: the SDK of OpenTelemetry as the OTEL_* variables say, and a registry that Prometheus reads.
+  - io.opentelemetry:opentelemetry-sdk:1.68.0
+  - io.opentelemetry:opentelemetry-sdk-extension-autoconfigure:1.68.0
+  - io.opentelemetry:opentelemetry-exporter-logging:1.68.0
+  - io.opentelemetry:opentelemetry-exporter-otlp:1.68.0
+  - io.micrometer:micrometer-registry-prometheus:1.18.1
+  - io.micrometer:micrometer-tracing-bridge-otel:1.8.1
+  # What OpenTelemetry itself wrote for JDBC: a span for a statement.
+  - io.opentelemetry.instrumentation:opentelemetry-jdbc:2.34.0-alpha
+  # Its POM asks for this at run time, and the Toolchain did not bring it: NoClassDefFoundError without it.
+  - io.opentelemetry.instrumentation:opentelemetry-instrumentation-api-incubator:2.34.0-alpha
+  - com.h2database:h2:2.3.232
+  # Hikari says what it does through SLF4J.
+  - org.slf4j:slf4j-simple:2.0.17
+
+test-dependencies:
+  - ../http-app-test
+  - io.zipkin.brave:brave:6.1.0
+  - org.junit.jupiter:junit-jupiter:6.1.0
+  - org.jetbrains.kotlin:kotlin-reflect:2.5.0
+  - io.opentelemetry:opentelemetry-sdk-testing:1.68.0
+  # The other way to a span: Micrometer Tracing, with its bridge to OpenTelemetry. 1.8.1 was built for OpenTelemetry 1.68.0.
+
+settings:
+  kotlin:
+    version: 2.5.0
+    serialization: enabled
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+    ksp:
+      processors:
+        - ../http-ksp
+  jvm:
+    mainClass: invitations.MainKt

@@ -301,7 +301,7 @@ class OpenIdClient<C> private constructor(
 
     context(raise: Raise<OAuthProblem>)
     private fun accepted(read: C): C {
-        for ((claim, accepts) in required) if (!accepts(read)) raise.raise(BadIdToken("Its claim $claim is not what is required."))
+        for ([claim, accepts] in required) if (!accepts(read)) raise.raise(BadIdToken("Its claim $claim is not what is required."))
         return read
     }
 

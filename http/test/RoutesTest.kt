@@ -55,7 +55,7 @@ class RoutesTest {
     fun `validation preserves string precedence and numeric overlap`() = runTest {
         val name = named("name", GET, "users" / Path.string("name").length(1, 8).pattern("[a-z0-9]"))
         val id = named("id", GET, "users" / Path.int("id").min(1).max(10))
-        for (server in listOf(routes(name, id), routes(id, name))) {
+        for (server in [routes(name, id), routes(id, name)]) {
             assertEquals("id", server.answer(GET, "users", "7"))
             assertEquals("name", server.answer(GET, "users", "11"))
             assertEquals("404", server.answer(GET, "users", "ABCDEFGHI"))
@@ -181,9 +181,9 @@ class RoutesTest {
         val response = server(Request(PUT, ["users", "7"]))
         assertEquals(Status.MethodNotAllowed, response.status)
         // In the order of the first route of each method, and `HEAD` after `GET`, which answers it. `POST` has no route for this path.
-        assertEquals(listOf("GET, HEAD, DELETE"), response.headers.all("Allow"))
+        assertEquals(["GET, HEAD, DELETE"], response.headers.all("Allow"))
         // Each path has its own methods.
-        assertEquals(listOf("POST"), server(Request(PUT, ["users"])).headers.all("Allow"))
+        assertEquals(["POST"], server(Request(PUT, ["users"])).headers.all("Allow"))
     }
 
     @Test
@@ -192,7 +192,7 @@ class RoutesTest {
         // A capture that does not parse is another path: no method has `/users/ada`.
         val response = server(Request(PUT, ["users", "ada"]))
         assertEquals(Status.NotFound, response.status)
-        assertEquals(emptyList(), response.headers.all("Allow"))
+        assertEquals([], response.headers.all("Allow"))
         assertEquals("404", server.answer(PUT, "posts", "7"))
     }
 

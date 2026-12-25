@@ -32,7 +32,7 @@ class FailureTest {
         }
 
     @Test fun anExplicitSecretCannotDisappearBehindADefault() = runTest {
-        for (status in listOf(Status.Forbidden, Status.NotFound, Status.InternalServerError)) {
+        for (status in [Status.Forbidden, Status.NotFound, Status.InternalServerError]) {
             val client = HttpClient { Response(status, body = Content(marker)) }
             assertIs<Problem.UnavailableSource>(failure { azureKeyVault(client, marker, token) })
         }
@@ -49,7 +49,7 @@ class FailureTest {
         assertIs<Problem.Malformed>(failure { awsSecretsManager(marker) { null } })
         val metadata = client("""{"data":{"metadata":{"value":"$marker"}}}""")
         assertIs<Problem.Malformed>(failure { hashicorpVault(metadata, marker, token) })
-        for (text in listOf(marker, "[]", """{"value":12}""", """{"value":null}""")) {
+        for (text in [marker, "[]", """{"value":12}""", """{"value":null}"""]) {
             assertIs<Problem.Malformed>(failure { azureKeyVault(client(text), marker, token) })
         }
         val invalid = HttpClient {

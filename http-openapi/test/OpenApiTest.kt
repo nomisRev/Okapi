@@ -66,7 +66,7 @@ class OpenApiTest {
             }
             """,
         )
-        val servers = listOf(Origin("https://api.example.com"), Origin("http://localhost:8080"))
+        val servers = [Origin("https://api.example.com"), Origin("http://localhost:8080")]
         assertEquals(expected, openApi(api, [read, remove], servers))
         assertEquals(expected, Json.parseToJsonElement(openApiJson(api, [read, remove], servers)))
     }
@@ -79,7 +79,7 @@ class OpenApiTest {
 
     @Test
     fun `an empty description is explicit and server URLs keep their priority`() {
-        val servers = listOf(Origin("https://Z.example:443/"), Origin("http://[::1]:8080"), Origin("http://a.example:80"))
+        val servers = [Origin("https://Z.example:443/"), Origin("http://[::1]:8080"), Origin("http://a.example:80")]
         val document = openApi(ApiInfo("Users", "2", ""), [], servers)
         assertEquals(Json.parseToJsonElement("""{"title":"Users","version":"2","description":""}"""), document["info"])
         val urls = """[{"url":"https://z.example"},{"url":"http://[::1]:8080"},{"url":"http://a.example"}]"""

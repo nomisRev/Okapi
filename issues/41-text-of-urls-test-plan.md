@@ -1,7 +1,9 @@
 # 41. A test plan for the text of URLs, origins and headers
 
-**Status (2026-12-22): step 1 built.** [`WptTest`](../http/test/WptTest.kt) and [`RfcTextTest`](../http/test/RfcTextTest.kt)
-run on every platform; the rest is planned. The inventory below was made by reading every `src` folder.
+**Status (2026-12-23): built.** Every step of the order below is done. The WPT and RFC tables ([`WptTest`](../http/test/WptTest.kt),
+[`RfcTextTest`](../http/test/RfcTextTest.kt)), laws on generated input ([issue 42](42-properties-fuzzing-mutation.md)), other readers
+([`OthersTest`](../http/test@jvm/OthersTest.kt)), the same bytes through every engine
+([`BytesContract`](../http-engine-tests/src/BytesContract.kt)) and PIT. Every choice at the end is decided. The inventory below was made by reading every `src` folder.
 
 Every request that reaches a server goes through a few functions that read text: `requestOrNull`, `unescaped` and
 `originOrNull`. Every client call goes through `target()`/`escaped`. Today they are tested through about 40 hand-picked
@@ -23,7 +25,7 @@ into the same `Request`.
 Duplicated jobs found: the absolute form is parsed twice (`requestOrNull` and the Node regex); comma lists are split by
 `members` and by a plain `split(',')` in `cors` (Cors.kt:96, 132); a range of `Accept` by a plain `split(';')` (Format.kt:37);
 IPv6 brackets in `Origin.authority` and `Connection.toString`; the framing headers in `http.framing`, and in private, differing
-sets in http-java (Java.kt:133) and http-okhttp (OkHttp.kt:292). A form codec lives only in `experiments/forms`.
+sets in http-java (Java.kt:133) and http-okhttp (OkHttp.kt:292). The form codec was an experiment then, and is `http/src/Form.kt` now.
 
 ## Layer 1: oracles we did not write
 
@@ -83,15 +85,25 @@ three; this makes it every operator.
 Each is checked before anything is changed, and changed only with a standard or a real defect behind it
 (`.agents/memory/strictness-needs-a-standard.md`), or left to the engine if it already refuses it (docs/engines.md):
 
-- `validHost` takes in brackets what is not an IPv6address of RFC 3986, 3.2.2 (`[:::]`, `[0::0::0]`, `[::1.2.]`): found in step 1.
+- ~~`validHost` takes in brackets what is not an IPv6address of RFC 3986, 3.2.2 (`[:::]`, `[0::0::0]`, `[::1.2.]`): found in step 1.~~
+  Fixed (2026-12-23): brackets are read by the IPv6 parser of the URL Standard, 3.5.
   `a..b`, `-x` and `999.1.1.1` are not defects: each is a `reg-name` of RFC 3986, 3.2.2; only DNS is stricter.
 - `requestOrNull` takes `#`, a space and control characters, which are not `pchar` (RFC 3986, 3.3); whether Netty already
-  refuses them decides whether we must.
-- Netty may hand a raw UTF-8 target over as Latin-1 characters, which `unescaped` would read as other text (unverified).
-- `preferred` splits a range of `Accept` on every `;`, even inside a quoted parameter.
-- `cors` splits `Access-Control-Request-Headers` and `Vary` with `split(',')`, not `members`.
-- `cors` compares the parsed origin and echoes the header as it came; harmless for a browser, which sends the serialised form.
-- A capture name or a literal word may hold `/`, `{`, `?` or a space, which `template` writes as it is.
+  refuses them decides whether we must. Layer 4 (2026-12-23): every engine refuses a space and control characters. Layer 3
+  (2026-12-23): OkHttp and Netty's QueryStringDecoder cut at `#`, OkHttp makes `\` a `/`, where Go and Node keep both, so
+  `requestOrNull` refuses both (RFC 9112, 3.2), as Tomcat and Spring Security do. `"{}|^`` ` `` reach the handler, as on Go,
+  Netty and Node: no reader reads them otherwise, and a browser sends `|` as it is. **To review.**
+- ~~Netty may hand a raw UTF-8 target over as Latin-1 characters, which `unescaped` would read as other text (unverified).~~
+  Found by layer 4 and fixed (2026-12-23): `cafÃ©`. Netty's target is read as UTF-8, as Go and Deno read it.
+- Found by layer 4: `nodeServer` read the target from WHATWG's URL of the `Request` it made, so dot segments, a fragment and
+  `\` were changed before the handler, unlike Netty. Fixed (2026-12-23): it reads the target as Node gives it.
+- ~~`preferred` splits a range of `Accept` on every `;`, even inside a quoted parameter.~~ Fixed (2026-12-23): `members(range, ';')`.
+- ~~`cors` splits `Access-Control-Request-Headers` and `Vary` with `split(',')`, not `members`.~~ Not a defect: both are lists of
+  tokens, which hold no quote. Changed anyway (2026-12-23), so that one function cuts every list.
+- `cors` compares the parsed origin and echoes the header as it came. Not a defect: Fetch, 3.2.5 (CORS check), compares
+  `Access-Control-Allow-Origin` byte for byte with the origin the browser serialised and sent, so echoing it is what passes.
+- ~~A capture name or a literal word may hold `/`, `{`, `?` or a space, which `template` writes as it is.~~ A literal is escaped by
+  `template`. A capture name holds anything but `{` and `}`, and is not empty, as OpenAPI 3.2, 4.8.2, has it (2026-12-23).
 
 ## Step 1: what it found
 
@@ -103,20 +115,20 @@ decoder make of it. To update: download the three files of a newer commit and ru
 - **Targets: no difference.** Every path and query that WHATWG writes reads as its decoded form, ~280 cases.
 - **Queries**: the only differences are WHATWG's keeping of `%` that is no escape and its U+FFFD for bytes that are not UTF-8;
   a target is read in one spelling only (issue 12), so these are unreadable here.
-- **Hosts**: every difference is one of nine, each in `WptTest` with its reason, and a new one fails the test, as does a
+- **Hosts**: every difference was one of nine (six since 2026-12-23), each in `WptTest` with its reason, and a new one fails the test, as does a
   difference that no case shows any more:
 
 | Difference | Why |
 |---|---|
 | userinfo is refused | not in `Host` (RFC 9110, 7.2), must not be sent (RFC 9110, 4.2.4) |
 | a host not in ASCII is refused | names are read in the DNS form only (`xn--…`); WHATWG applies IDNA |
-| an escape in a host is kept as written | RFC 3986, 3.2.2; WHATWG decodes it and applies IDNA. Taken since Simon chose RFC 3986 |
+| ~~an escape in a host is kept as written~~ | decoded since 2026-12-23, as WHATWG does; one of a byte that is not ASCII is refused, as a host not in ASCII is |
 | `"`, `` ` ``, `{`, `}` are refused | RFC 3986, 3.2.2 does not have them; WHATWG takes them. `!$&'()*+,;=` are taken, as in Go's server |
 | `0x7f.1`, `1.2.3.4.5`, `foo.09` are names | RFC 3986, 3.2.2: what is not an IPv4address is a reg-name; WHATWG reads them as IPv4 or refuses them |
-| IPv6 is kept as written | WHATWG writes RFC 5952's form, so `[0:0::1]` and `[::1]` are two origins here. **To review** |
+| ~~IPv6 is kept as written~~ | written in RFC 5952's form since 2026-12-23, as WHATWG writes it (Simon: "Yes, please do") |
 | port 0 is refused | no request goes to port 0 |
-| **defect**: a port of more than five digits is refused | RFC 3986, 3.2.3 allows leading zeros: `h:000080` |
-| **defect**: brackets are not checked | `[:::]`, `[0:1:2:3:4:5:6:7:8]`, `[::1.2.]` are taken |
+| ~~**defect**: a port of more than five digits is refused~~ | fixed 2026-12-23: leading zeros are read, as RFC 3986, 3.2.3, and WHATWG do |
+| ~~**defect**: brackets are not checked~~ | fixed 2026-12-23 |
 
 Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a path, an empty port) each failed the new tests.
 
@@ -124,10 +136,20 @@ Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a
 
 1. ~~The script that turns the WPT and RFC tables into Kotlin, and layer 1 for percent-encoding, targets and origins.~~ Done.
 2. Layer 2, with the generator: [issue 42](42-properties-fuzzing-mutation.md), with Jazzer and layer 5.
-3. Fix what 1 and 2 found, one commit each, with the standard cited.
-4. Layer 4, the raw-bytes contract, then layer 3.
-5. One place for each duplicated job, under the tests of 1 to 4.
-6. Layer 5, and tests for what survives.
+3. ~~Fix what 1 and 2 found, one commit each, with the standard cited.~~ Done 2026-12-23, but for what layer 4 decides.
+4. ~~Layer 4, the raw-bytes contract, then layer 3.~~ Done 2026-12-23. Layer 4: `BytesContract`, on Netty, Node and Deno.
+   Layer 3: `http/test@jvm/OthersTest.kt`, OkHttp and Netty's QueryStringDecoder on 20,000 generated targets, and OkHttp on
+   20,000 spellings of origins, each disagreement one of eight named differences. `java.net.URI` was left out: it follows
+   RFC 2396 and refuses most of what a browser sends. WHATWG `URL`, on Wasm, is the oracle of `WptTest` already.
+5. ~~One place for each duplicated job, under the tests of 1 to 4.~~ Done 2026-12-23: Node's absolute form is read by
+   `requestOrNull`, comma lists and the parameters of `Accept` by `members`, IPv6 brackets by `bracketed`, and the headers of the
+   framing by `framing` in both JVM clients (the JDK's client sent a caller's `Keep-Alive`). The form codec was
+   left to the work on forms.
+6. ~~Layer 5, and tests for what survives.~~ Done 2026-12-23. After steps 3 to 5, PIT on `PartKt`, `CorsKt`, `EngineKt`
+   and `FormatKt`: 375 mutants, 326 killed. Every mutant of `members` is killed. What survives is equivalent: boundaries of
+   `requestOrNull` on an index that cannot be 0, the empty-collection shortcut of an inlined `any` or `all` (line numbers past
+   the end of `Cors.kt` and `Engine.kt`), `1.` read by `toDouble()` in `weight`; or out of scope as in issue 42 (optional and
+   default parts, the uncalled copy of the inline `orElse`). `Message.kt` and `Origin` were run on 2026-12-23 with the new hosts.
 
 ## Decided (Simon, 2026-12-22)
 
@@ -138,8 +160,21 @@ Three mutations by hand (the digits `a` to `f` of an escape, `+` as a space in a
 
 ## Choices, to review
 
+Decided (Simon, 2026-12-23): 1. Netty reading raw UTF-8 is kept: "falls under engine specific behavior which we don't generally
+fix". 2. `#` and `\` refused: "Fine", with RFC 9112, 3.2 and 3.2.1, and RFC 3986, 3.3 and 3.5, cited. 3. Deno's differences
+stay documented: engine-specific. 4. `cors` echoing `Origin`: "Sounds good". So every choice below is decided.
+
 - **The WPT files are converted, not read at run time**, because Wasm and native tests read no files today.
-- **IPv6 kept as written**, in the table of step 1.
+- ~~**IPv6 kept as written**~~: decided otherwise. An origin is kept as WHATWG URL writes it, so that two spellings of one host are
+  one origin, as in the `Origin` that a browser sends (Simon, 2026-12-23: "Okay so we follow whatwg, no? Makes little sense
+  going against it?", then "Yes, please do" to IPv6 in RFC 5952's form and escapes decoded).
+- **A raw UTF-8 target is read as UTF-8 on Netty** (`caf\xC3\xA9` is `café`), as Go and Deno read it. Refusing every byte past
+  ASCII, as Node does, is what RFC 9112, 3.2 asks for; reading it serves curl and other clients that do not escape.
+- **`#` and `\` in a target are refused** (RFC 9112, 3.2), as Tomcat and Spring Security do, since OkHttp, Netty and WHATWG
+  read them as a fragment and a `/`, where Go and Node keep them. **`"{}|^`` ` `` are taken**, as on Go, Netty and Node.
+- **Deno's differences are documented, not fixed**: `Deno.serve` gives a WHATWG URL only, so dot segments, a fragment and `\`
+  are changed, an IDN `Host` made an A-label and userinfo dropped before the handler (docs/engines.md, 8.1).
+- **A capture name holds anything but `{` and `}`**, `/` too, as OpenAPI 3.2, 4.8.2, allows.
 
 Decided after step 1: a host follows RFC 3986, 3.2.2 (Simon: "Yes"), as Go's `ValidHostHeader` does; two `Host` that a
 runtime joined hold a space, which is still refused.

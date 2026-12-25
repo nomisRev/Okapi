@@ -144,7 +144,7 @@ import kotlinx.io.bytestring.ByteString
 context(resources: ResourceScope)
 suspend fun nettyClient(
     origin: String? = null,
-    trust: List<String> = emptyList(),
+    trust: List<String> = [],
     lingeringTimeout: Duration = 30.seconds,
     bootstrap: Bootstrap.() -> Unit = {},
     ssl: SslContextBuilder.() -> Unit = {},

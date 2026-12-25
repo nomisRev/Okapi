@@ -20,7 +20,7 @@ class FormTest {
         val save = Endpoint(POST, "projects" / Path.int("id") / "drafts", ok(text())) { id ->
             Parts.Triple(id, Query.string("title"), draft)
         }
-        val input = Triple(42, "outside", Triple("Café + A&B=~*", listOf("", "x,y", "-._🚀"), 1))
+        val input = Triple(42, "outside", Triple("Café + A&B=~*", ["", "x,y", "-._🚀"], 1))
         val request = save.encode(input)
         assertEquals("/projects/42/drafts?title=outside", request.target())
         assertEquals(type, request.headers["Content-Type"])
@@ -38,19 +38,19 @@ class FormTest {
     fun `a name may be empty or bare and values keep their order and commas`() {
         val body = form(Parts.Triple(Field.string(""), Field.string("q").list(), Field.string("Q").nullable()))
         val parsed = body.read(message("&&=A=B&q=one%2Ctwo&unknown=x&q&Q&q=+%2b&&"))
-        assertEquals(Triple("A=B", listOf("one,two", "", " +"), ""), parsed)
-        assertEquals(Triple("", emptyList(), null), body.read(message("=")))
+        assertEquals(Triple("A=B", ["one,two", "", " +"], ""), parsed)
+        assertEquals(Triple("", [], null), body.read(message("=")))
     }
 
     @Test
     fun `escaped bytes and literal bytes are decoded together as UTF-8`() {
         val body = form(Field.string("q").list())
         assertEquals(
-            listOf("%", "%2", "%zz", "\uFFFD", "\uFEFF", "é", "a&b=c"),
+            ["%", "%2", "%zz", "\uFFFD", "\uFEFF", "é", "a&b=c"],
             body.read(message("q=%&q=%2&q=%zz&q=%FF&q=%EF%BB%BF&q=é&q=a%26b%3Dc", "$type; charset=UTF-8")),
         )
         val mixed = ByteString("q=%C3".encodeToByteArray() + 0xA9.toByte())
-        assertEquals(listOf("é"), body.read(Outgoing().arrives().with(Content(mixed))))
+        assertEquals(["é"], body.read(Outgoing().arrives().with(Content(mixed))))
     }
 
     @Test
@@ -72,7 +72,7 @@ class FormTest {
         val save = Endpoint(POST, "save", ok(text())) { form(Field.string("q").default("all")) }
         val app = routes(save.server { it })
         val request = save.encode("all")
-        for (header in listOf("application/json", "?", "$type; charset=iso-8859-1")) {
+        for (header in ["application/json", "?", "$type; charset=iso-8859-1"]) {
             val response = app(request.copy(headers = ["Content-Type" to header], body = Content.Empty))
             assertEquals(Status.UnsupportedMediaType, response.status)
         }
@@ -97,12 +97,12 @@ class FormTest {
         val body = form(Parts.Triple(Field.string("title"), Field.int("n").range(1..9).default(1), Field.string("note").nullable()))
         val invalid = message("n=10&note=a&note=b")
         val problems = assertFailsWith<Rejected> { body.read(invalid) }.problems
-        assertEquals(listOf("title", "n", "note"), problems.map { it.name })
+        assertEquals(["title", "n", "note"], problems.map { it.name })
         assertTrue(problems.all { it.location == In.Field })
-        assertEquals(listOf(true, false, false), problems.map { it.missing })
+        assertEquals([true, false, false], problems.map { it.missing })
         val save = Endpoint(POST, "save", ok(text())) { body }
         val app = routes(save.server { error("Malformed form reached the handler") })
-        val response = app(Request(POST, listOf("save"), body = invalid.body))
+        val response = app(Request(POST, ["save"], body = invalid.body))
         assertEquals(Status.BadRequest, response.status)
         val reason = response.body.decodeToString()
         for (problem in problems) assertTrue(problem.message in reason, reason)
@@ -120,13 +120,13 @@ class FormTest {
         assertEquals(In.Field, field.location)
         assertFalse(field.file)
         assertTrue(field.required)
-        assertEquals(listOf(Constraint.Bounds(1, 10)), field.constraints)
+        assertEquals([Constraint.Bounds(1, 10)], field.constraints)
         assertEquals(Repetition(1, 2, distinct = true), field.occurrences)
-        assertEquals(setOf(1, 2), body.read(message("n=1pt&n=01pt&n=2pt")))
-        assertEquals(Content("n=1pt"), body.sent(setOf(1)).body)
+        assertEquals([1, 2], body.read(message("n=1pt&n=01pt&n=2pt")))
+        assertEquals(Content("n=1pt"), body.sent([1]).body)
         assertFailsWith<Rejected> { body.read(message("")) }
-        assertFailsWith<Rejected> { body.sent(setOf(1, 2, 3)) }
-        assertFailsWith<Rejected> { body.sent(setOf(11)) }
+        assertFailsWith<Rejected> { body.sent([1, 2, 3]) }
+        assertFailsWith<Rejected> { body.sent([11]) }
         assertFailsWith<IllegalArgumentException> { Field.int("n").min(1).default(0) }
         assertFailsWith<IllegalStateException> { Parts.Pair(scores, Field.string("n")) }
         assertFailsWith<IllegalStateException> { Parts.Pair(body, text()) }

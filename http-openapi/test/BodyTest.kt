@@ -28,7 +28,7 @@ class BodyTest {
         val save = Endpoint(POST, "tree", ok(json<Node>()), case(Status.Conflict, json<Other>())) { json<Node>() }
         val document = openApi(ApiInfo("Tree", "1"), [save])
         val schemas = document.at("components", "schemas")
-        assertEquals(setOf("Node", "Node2"), schemas.keys)
+        assertEquals(["Node", "Node2"], schemas.keys)
         val node = schemas.at("Node")
         assertEquals(Json.parseToJsonElement("""["id","next","names"]"""), node["required"])
         val properties = node.at("properties")
@@ -48,7 +48,7 @@ class BodyTest {
     @Test
     fun `encoded JSON includes required nullable fields and omits defaults`() = runTest {
         val save = Endpoint(POST, "tree", noContent()) { json<Node>() }
-        val value = Node(Id(1), null, listOf("root", null))
+        val value = Node(Id(1), null, ["root", null])
         val encoded = Json.parseToJsonElement(save.encode(value).body.decodeToString()).jsonObject
         val node = openApi(ApiInfo("Tree", "1"), [save]).at("components", "schemas", "Node")
         assertEquals(node.getValue("required").jsonArray.map { it.jsonPrimitive.content }.toSet(), encoded.keys)
@@ -75,7 +75,7 @@ class BodyTest {
             assertEquals(ref, mapping[tag.content])
             tag
         }
-        val values = listOf(Reply.Found(2), Reply.Missing)
+        val values = [Reply.Found(2), Reply.Missing]
         assertEquals(values.map { codec.encodeToJsonElement<Reply>(it).jsonObject.getValue("kind") }.toSet(), tags.toSet())
         assertFalse("kind" in schemas.at("found","properties"))
     }
@@ -86,7 +86,7 @@ class BodyTest {
         val read = Endpoint(GET, "reply", ok((json or alternate)<Reply>()))
         val document = openApi(ApiInfo("Test", "1"), [read])
         val content = document.at("paths", "/reply", "get", "responses", "200", "content")
-        for ((media, field) in mapOf("application/json" to "type", "application/vnd.reply+json" to "kind")) {
+        for ([media, field] in mapOf("application/json" to "type", "application/vnd.reply+json" to "kind")) {
             val ref = content.at(media, "schema").getValue("\$ref").jsonPrimitive.content
             val schema = document.at("components", "schemas", ref.substringAfterLast('/'))
             assertEquals(JsonPrimitive(field), schema.at("discriminator")["propertyName"])
@@ -106,7 +106,7 @@ class BodyTest {
         val response = operation.at("responses","201")
         assertEquals(JsonPrimitive("Saved"), response["description"])
         assertEquals(JsonPrimitive("string"), response.at("headers","Location","schema")["type"])
-        assertEquals(setOf("application/json","application/cbor"), request.at("content").keys)
+        assertEquals(["application/json","application/cbor"], request.at("content").keys)
         assertEquals(request["content"], response["content"])
         assertEquals(request.at("content","application/json"), request.at("content","application/cbor"))
     }
@@ -136,5 +136,32 @@ class BodyTest {
         val photos = upload.at("requestBody","content","multipart/form-data","schema","properties","photos")
         assertEquals(JsonPrimitive(3), photos["maxItems"])
         assertEquals(JsonPrimitive("binary"), photos.at("items")["format"])
+    }
+
+    @OptIn(GeneratedApi::class)
+    @Test
+    fun `an upload read as a record and one read as a stream have the same schema`() {
+        val whole = multipart(Parts.Triple(
+            Field.string("title").length(max = 80),
+            Field.int("copies").range(1..10).nullable(),
+            Field.file("file").list(min = 1, max = 3),
+        ))
+        // What the generated `Cases.TheType(…)` calls.
+        val sections = SectionCases<Any>([
+            Section.string("title").length(max = 80).readAs { it },
+            Section.int("copies").range(1..10).maybe().readAs { it },
+            Section.file("file").occurs(min = 1, max = 3).readAs { it },
+        ]) { error("not written") }
+        fun schema(body: Part<*, InRequest>) =
+            operationOf(Endpoint(POST, "upload", noContent()) { body }).at("requestBody", "content", "multipart/form-data", "schema")
+        val schema = schema(whole)
+        assertEquals(schema, schema(multipartStream(sections)))
+        assertEquals(Json.parseToJsonElement("""["title","file"]"""), schema["required"])
+        val properties = schema.at("properties")
+        assertEquals(JsonPrimitive(80), properties.at("title")["maxLength"])
+        assertEquals(JsonPrimitive(10), properties.at("copies")["maximum"])
+        // OpenAPI 3.2, 4.15.4.5: files under one name are an array under one property.
+        assertEquals(JsonPrimitive("array"), properties.at("file")["type"])
+        assertEquals([JsonPrimitive(1), JsonPrimitive(3)], [properties.at("file")["minItems"], properties.at("file")["maxItems"]])
     }
 }

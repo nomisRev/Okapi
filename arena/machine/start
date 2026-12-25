@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Inside the machine: starts its Docker daemon, prepares its network, and runs a script of HttpArena as it is.
+set -euo pipefail
+
+# cgroup v2 gives controllers to children only from a group without processes, so ours move into one of their own.
+mkdir -p /sys/fs/cgroup/machine
+xargs -rn1 < /sys/fs/cgroup/cgroup.procs > /sys/fs/cgroup/machine/cgroup.procs || true
+sed -e 's/ / +/g' -e 's/^/+/' < /sys/fs/cgroup/cgroup.controllers > /sys/fs/cgroup/cgroup.subtree_control
+
+rm -f /var/run/docker.pid
+dockerd > /var/log/dockerd.log 2>&1 &
+for _ in $(seq 60); do
+    docker info > /dev/null 2>&1 && break
+    sleep 0.5
+done
+docker info > /dev/null || { tail -30 /var/log/dockerd.log >&2; exit 1; }
+
+# What `system_tune` of HttpArena sets, for the part that belongs to this network namespace. The rest of it is for a whole
+# host: it restarts Docker with systemd and drops the page cache, so the scripts run with SKIP_TUNE.
+sysctl -qw net.core.somaxconn=65535 net.ipv4.tcp_max_syn_backlog=65535 net.ipv4.tcp_tw_reuse=1 net.ipv4.tcp_max_tw_buckets=131072 \
+    net.ipv4.ip_local_port_range='1024 65535' net.ipv4.ip_local_reserved_ports='5432,6379,8080,8081,8082,8443,9090'
+export SKIP_TUNE=true
+
+command="${1:-}"
+framework="${2:-typed-http}"
+shift $(( $# < 2 ? $# : 2 ))
+case "$command" in
+    validate)   exec scripts/validate.sh "$framework" "$@" ;;
+    resilience) exec scripts/resilience.sh "$framework" "$@" ;;
+    spec)       exec scripts/spec.sh "$framework" "$@" ;;
+    bench)      # As system_tune does for a benchmark, and not for the attacks.
+                ip link set lo mtu 1500
+                HOST_PROFILE=mac exec scripts/benchmark.sh "$framework" "$@" --save ;;
+    shell)      exec bash ;;
+    *)          echo "unknown command: $command" >&2; exit 2 ;;
+esac

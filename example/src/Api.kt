@@ -149,7 +149,7 @@ object RepositoryApi {
 enum class Level { Info, Warning, Error }
 
 @Parts
-data class Events(val id: Int, val since: Instant? = null, val levels: Set<Level> = emptySet(), val request: Uuid? = null)
+data class Events(val id: Int, val since: Instant? = null, val levels: Set<Level> = [], val request: Uuid? = null)
 
 // A path value under a prefix keeps its capture.
 val events = Endpoint(GET, "audit" / UserApi.user / "events", ok(json<List<String>>())) { id ->

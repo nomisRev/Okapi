@@ -14,12 +14,12 @@ class RfcTextTest {
     @Test
     fun `the four forms of a request target`() {
         // RFC 9112, 3.2.1: origin-form.
-        assertEquals(listOf("a", "b") to listOf("q" to ""), read("/a/b?q"))
-        assertEquals(emptyList<String>() to emptyList(), read("/"))
+        assertEquals(["a", "b"] to ["q" to ""], read("/a/b?q"))
+        assertEquals(emptyList<String>() to [], read("/"))
         // RFC 9112, 3.2.2: absolute-form, whose authority is the origin of the request (3.3).
         assertEquals(Origin("http://h.example"), requestOrNull(GET, "http://h.example/x")?.origin)
         assertEquals(Origin("https://h.example:8443"), requestOrNull(GET, "https://h.example:8443/x?y")?.origin)
-        assertEquals(emptyList(), requestOrNull(GET, "http://h.example")?.path)
+        assertEquals([], requestOrNull(GET, "http://h.example")?.path)
         assertEquals(Origin("http://h.example"), requestOrNull(GET, "HTTP://H.EXAMPLE/x")?.origin) // RFC 3986, 3.1 and 6.2.2.1
         // RFC 9112, 3.2.3 and 3.2.4: authority-form is for CONNECT and asterisk-form for OPTIONS of the server; neither is a resource.
         assertEquals(null, requestOrNull(GET, "h.example:443"))
@@ -29,45 +29,55 @@ class RfcTextTest {
     @Test
     fun `an escape is read as one byte`() {
         // RFC 3986, 2.1: the digits of an escape are of either case.
-        assertEquals(listOf("~"), read("/%7e")?.first)
-        assertEquals(listOf("~"), read("/%7E")?.first)
-        assertEquals(listOf("é"), read("/%c3%a9")?.first)
+        assertEquals(["~"], read("/%7e")?.first)
+        assertEquals(["~"], read("/%7E")?.first)
+        assertEquals(["é"], read("/%c3%a9")?.first)
         // RFC 3986, 2.2: an escaped delimiter is data, not a delimiter.
-        assertEquals(listOf("a/b"), read("/a%2Fb")?.first)
-        assertEquals(listOf("a&b" to "c=d"), read("/?a%26b=c%3Dd")?.second)
-        assertEquals(listOf("a?b"), read("/a%3Fb")?.first)
+        assertEquals(["a/b"], read("/a%2Fb")?.first)
+        assertEquals(["a&b" to "c=d"], read("/?a%26b=c%3Dd")?.second)
+        assertEquals(["a?b"], read("/a%3Fb")?.first)
         // RFC 3986, 2.2: `+` is a sub-delim, data in a path; only the query of a form reads it as a space (WHATWG URL, 5.1).
-        assertEquals(listOf("a+b") to listOf("c d" to "e f"), read("/a+b?c+d=e+f"))
+        assertEquals(["a+b"] to ["c d" to "e f"], read("/a+b?c+d=e+f"))
         // RFC 3986, 2.4: a text is decoded once.
-        assertEquals(listOf("%41"), read("/%2541")?.first)
+        assertEquals(["%41"], read("/%2541")?.first)
         // RFC 3986, 6.2.2.2: an escaped unreserved character is the character.
         assertEquals(read("/A-._~"), read("/%41%2D%2E%5F%7E"))
         // RFC 3986, 2.1: `%` that is not followed by two digits of sixteen is no escape, and is not read (issue 12).
         assertEquals(null, read("/%"))
         assertEquals(null, read("/%4"))
         assertEquals(null, read("/%4g"))
+        // Found by PIT: the characters after `9`, `f` and `F`. `%c2%:0` would be U+00A0, and `%G0` a NUL.
+        assertEquals(null, read("/%c2%:0"))
+        assertEquals(null, read("/a%G0"))
+        assertEquals(null, read("/a%g0"))
+        // A target is ASCII (RFC 9112, 3.2). What is not, an engine that let it through, stands for its own UTF-8.
+        assertEquals(["é\u0080", "😀"], read("/é\u0080/😀")?.first)
+        assertEquals(["Aé\u0080", "A😀b"], read("/%41é\u0080/%41😀b")?.first)
+        // A lone surrogate is U+FFFD, as it is written (LawsTest), on every platform.
+        assertEquals(["a\uFFFD", "\uFFFDb"], read("/a\uD800/\uDC00b")?.first)
+        assertEquals(["A\uFFFD", "A\uFFFDb", "A\uFFFD"], read("/%41\uD800/%41\uDC00b/%41\uDBFF")?.first)
     }
 
     @Test
     fun `a target is written with the escapes of RFC 3986`() {
         // RFC 3986, 2.3: unreserved characters are not escaped. 2.1: escapes in capitals.
-        assertEquals("/-._~AZaz09", Request(GET, listOf("-._~AZaz09")).target())
-        assertEquals("/%C3%A9", Request(GET, listOf("é")).target())
+        assertEquals("/-._~AZaz09", Request(GET, ["-._~AZaz09"]).target())
+        assertEquals("/%C3%A9", Request(GET, ["é"]).target())
         // RFC 3986, 2.2: a delimiter in data is escaped.
-        assertEquals("/%2F%3F%23%5B%5D%40", Request(GET, listOf("/?#[]@")).target())
-        assertEquals("/?a%26b=c%3Dd%2B", Request(GET, emptyList(), ["a&b" to "c=d+"]).target())
+        assertEquals("/%2F%3F%23%5B%5D%40", Request(GET, ["/?#[]@"]).target())
+        assertEquals("/?a%26b=c%3Dd%2B", Request(GET, [], ["a&b" to "c=d+"]).target())
     }
 
     @Test
     fun `segments are what is between slashes`() {
         // RFC 3986, 3.3: a segment may be empty.
-        assertEquals(listOf("a", "", "b"), read("/a//b")?.first)
-        assertEquals(listOf("a", ""), read("/a/")?.first)
+        assertEquals(["a", "", "b"], read("/a//b")?.first)
+        assertEquals(["a", ""], read("/a/")?.first)
         // RFC 3986, 5.2.4 removes dot segments when a reference is resolved; a target is no reference, and an engine that
         // reads it as a URL never gives one (docs/engines.md, 8.1).
-        assertEquals(listOf("a", "..", "b"), read("/a/../b")?.first)
+        assertEquals(["a", "..", "b"], read("/a/../b")?.first)
         // RFC 3986, 3.4: the query begins at the first `?` and may hold `?` and `/`.
-        assertEquals(listOf("a") to listOf("b" to "c?d/e"), read("/a?b=c?d/e"))
+        assertEquals(["a"] to ["b" to "c?d/e"], read("/a?b=c?d/e"))
     }
 
     @Test

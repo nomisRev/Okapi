@@ -32,7 +32,7 @@ class HttpCompilerPlugin : CompilerPluginRegistrar() {
 /** The plugin has no options. This gives it the id that a build tool names it by. */
 class HttpCommandLine : CommandLineProcessor {
     override val pluginId: String get() = PLUGIN_ID
-    override val pluginOptions: Collection<AbstractCliOption> get() = emptyList()
+    override val pluginOptions: Collection<AbstractCliOption> get() = []
 }
 
 private class Checkers : FirExtensionRegistrar() {

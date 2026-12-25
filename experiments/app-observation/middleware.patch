@@ -1,0 +1,9 @@
+--- a/http/src/Middleware.kt
++++ b/http/src/Middleware.kt
+@@ -56 +56,5 @@
+-    return Route(operation) { request -> if (operation.answers(request)) wrapped(request) else null }
++    return Route(operation) { request ->
++        if (!operation.answers(request)) return@Route null
++        routed(operation)
++        wrapped(request)
++    }

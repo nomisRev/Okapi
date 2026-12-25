@@ -26,7 +26,7 @@ class MisuseTest {
     }
 
     private fun right(name: String, code: () -> String) {
-        uses += Use(name, code(), emptyList())
+        uses += Use(name, code(), [])
     }
 
     init {
@@ -175,6 +175,18 @@ class MisuseTest {
         }
         wrong("a repeated section delivers one file at a time", "SectionCodec<List<FilePart>>") {
             """val x: SectionCodec<List<FilePart>> = Section.file("file").occurs(1, 3)"""
+        }
+        wrong("maybe twice on a section", "unresolved reference 'maybe' on receiver of type 'SectionCodec<Int>'") {
+            """val x = Section.int("x").maybe().maybe()"""
+        }
+        wrong("a count on a section that is already maybe", "unresolved reference 'occurs' on receiver of type 'SectionCodec<Int>'") {
+            """val x = Section.int("x").maybe().occurs(1, 3)"""
+        }
+        wrong("nullable twice", "none of the following candidates is applicable") {
+            """val x = Query.int("x").nullable().nullable()"""
+        }
+        wrong("nullable belongs to fields and not to sections", "none of the following candidates is applicable") {
+            """val x = Section.int("x").nullable()"""
         }
         wrong("maybe belongs only to sections", "unresolved reference 'maybe'") {
             """val x = Field.file("file").maybe()"""
@@ -901,7 +913,7 @@ class MisuseTest {
         dynamicTest(use.name) {
             val said = errors[index].orEmpty()
             if (System.getenv("MISUSE_PRINT") != null) println("${use.name}\n" + said.joinToString("\n") { "    $it" })
-            if (use.messages.isEmpty()) assertEquals(emptyList(), said, "should compile")
+            if (use.messages.isEmpty()) assertEquals([], said, "should compile")
             else {
                 assertTrue(said.isNotEmpty(), "should not compile")
                 for (message in use.messages) assertTrue(said.any { message in it }, "expected \"$message\" in:\n" + said.joinToString("\n"))

@@ -18,7 +18,7 @@ sealed class Output<O> {
     abstract val cases: List<CaseDoc>
 
     /** [accept] is what the request said in its `Accept` headers: a body that can be in more than one format is written in the one asked for. */
-    internal abstract fun encode(value: O, accept: List<String> = emptyList()): Response
+    internal abstract fun encode(value: O, accept: List<String> = []): Response
 
     /** `null` when [status] is not one of the cases. A body that is read whole is read to its end first. */
     internal abstract fun decoder(status: Status): (suspend (Response) -> O)?
@@ -72,7 +72,7 @@ class Case<A> internal constructor(val status: Status, internal val part: Part<A
         val body = try {
             if (whole == null) response.body else response.body.whole(whole)
         } catch (e: TooLarge) {
-            throw Rejected(listOf(tooLarge(e.limit)))
+            throw Rejected([tooLarge(e.limit)])
         }
         // A case without a body does not read one that came all the same.
         if (bodiless) body.discard()

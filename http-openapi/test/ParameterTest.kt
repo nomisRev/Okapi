@@ -33,7 +33,7 @@ class ParameterTest {
             ]
         """)
         assertEquals(expected, operationOf(read)["parameters"])
-        assertEquals("/repos/2?state=Open&state=Closed", read.encode(Triple("2", setOf(State.Open, State.Closed), listOf("ada")), 1).target())
+        assertEquals("/repos/2?state=Open&state=Closed", read.encode(Triple("2", [State.Open, State.Closed], ["ada"]), 1).target())
     }
 
     @Test
@@ -55,7 +55,7 @@ class ParameterTest {
             Scalar.int to "int32", Scalar.long to "int64", Scalar.float to "float", Scalar.double to "double",
             Scalar.uuid to "uuid", Scalar.instant to "date-time", Scalar.duration to "duration",
         )
-        for ((scalar, format) in formats) {
+        for ([scalar, format] in formats) {
             val read = Endpoint(GET, "items" / Path("id", scalar), noContent())
             val parameter = operationOf(read).getValue("parameters").jsonArray.single().jsonObject
             assertEquals(JsonPrimitive(format), parameter.at("schema")["format"])

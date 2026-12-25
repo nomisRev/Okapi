@@ -167,7 +167,7 @@ class JwksTest {
         assertEquals(11, requests)
 
         // A document that is not one is the same as none.
-        for ((document, reason) in listOf("{}" to "A JWKS document has its keys under \"keys\".", "[]" to null, "<html>" to null)) {
+        for ([document, reason] in ["{}" to "A JWKS document has its keys under \"keys\".", "[]" to null, "<html>" to null]) {
             val broken = Jwt.verifier<Joe>(Jwks(clock = clock) { document }, clock = clock).read(token).leftOrNull()
             assertEquals(true, broken is JwtProblem.KeysUnavailable, document)
             if (reason != null) assertEquals(JwtProblem.KeysUnavailable(reason), broken)

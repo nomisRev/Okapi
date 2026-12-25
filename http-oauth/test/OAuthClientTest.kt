@@ -103,7 +103,7 @@ class OAuthClientTest {
             Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"a","token_type":"Bearer","expires_in":"soon"}""")) to "The answer of the token endpoint is not the JSON of a token (RFC 6749, 5.1).",
             Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"a","token_type":"mac"}""")) to "The token type is mac, and Bearer is expected.",
         )
-        for ((answer, said) in answers) {
+        for ([answer, said] in answers) {
             val problem = attempt { OAuthClient(HttpClient { answer }, ClientAuthentication.Basic("app", "s")).clientCredentials() }.leftOrNull()
             assertEquals(true, problem is BadResponse && problem.reason.startsWith(said), "$said: $problem")
         }
@@ -321,7 +321,7 @@ class OAuthClientTest {
         // An issuer that says who it is in every redirect did not send one that does not say (RFC 9207, 2.4).
         val strict = OAuthClient(http, ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = authorize, issuer = "https://id.example.com", issuerInRedirect = true)
         assertEquals(Either.Left(BadCallback("The issuer is null, and https://id.example.com is expected.")), attempt { strict.exchange(login, Callback("code", login.state)) })
-        for ((callback, problem) in callbacks) assertEquals(Either.Left(problem), attempt { app.exchange(login, callback) }, "$callback")
+        for ([callback, problem] in callbacks) assertEquals(Either.Left(problem), attempt { app.exchange(login, callback) }, "$callback")
         assertEquals(emptyList(), issuer.seen)
     }
 

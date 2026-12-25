@@ -7,7 +7,7 @@ import http.server
 import http.target
 import kotlinx.coroutines.awaitCancellation
 
-private val users = listOf(User(1, "Zoë & Ada"), User(2, "Grace Hopper"))
+private val users = [User(1, "Zoë & Ada"), User(2, "Grace Hopper")]
 
 val pages = routes(
     detail.server { id ->

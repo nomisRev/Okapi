@@ -40,7 +40,7 @@ fun openApi(info: ApiInfo, operations: List<Operation>, servers: List<Origin> = 
     putJsonObject("paths") {
         // OpenAPI 3.2, 4.8.2.1. /pets/{name} and /pets/{id} cannot be separate paths.
         val shapes = mutableMapOf<String, String>()
-        for ((template, endpoints) in operations.groupBy { it.path.template }) {
+        for ([template, endpoints] in operations.groupBy { it.path.template }) {
             val shape = capture.replace(template, "{}")
             val previous = shapes.put(shape, template)
             require(previous == null) { "OpenAPI treats $previous and $template as the same path. Give their captures the same names." }
@@ -116,7 +116,7 @@ private fun Document.operation(operation: Operation): JsonObject = buildJsonObje
     val extra = when (operation) {
         is Given<*, *, *, *> -> operation.part.docs
         is Secured<*, *, *, *> -> operation.security.parameters
-        is Endpoint<*, *, *> -> emptyList()
+        is Endpoint<*, *, *> -> []
     }
     if (secured != null) put("security", security.requirements(secured))
     val inputs = endpoint.input.docs + extra

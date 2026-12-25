@@ -1,6 +1,5 @@
 package io.github.nomisrev.config
 
-import arrow.core.nonEmptyListOf
 import arrow.core.raise.Raise
 import arrow.core.raise.context.raise
 import java.io.IOException
@@ -31,9 +30,9 @@ inline fun file(path: Path, parse: (String, String) -> Source): Source {
     val text = try {
         Files.readString(path)
     } catch (_: IOException) {
-        raise(nonEmptyListOf(Problem.UnavailableSource(name)))
+        raise([Problem.UnavailableSource(name)])
     } catch (_: SecurityException) {
-        raise(nonEmptyListOf(Problem.UnavailableSource(name)))
+        raise([Problem.UnavailableSource(name)])
     }
     return parse(text, name)
 }

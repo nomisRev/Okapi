@@ -29,13 +29,13 @@ class ConfigTest {
         val file = source("file", mapOf("A_SIZE" to "1", "B_TOKEN" to "secret", "B_MODE" to "invalid"))
         val errors = assertFailsWith<ConfigException> { both.loadOrThrow(env overrides file) }.problems
         assertEquals(
-            listOf<Problem>(
-                Problem.Missing("A_HOST", listOf("env", "file")),
+            [
+                Problem.Missing("A_HOST", ["env", "file"]),
                 Problem.Invalid("A_SIZE", "env", "positive"),
-                Problem.Missing("A_TOKEN", listOf("env", "file")),
+                Problem.Missing("A_TOKEN", ["env", "file"]),
                 Problem.Invalid("B_TOKEN", "env", "non-empty secret"),
                 Problem.Invalid("B_MODE", "file", "Read or Write"),
-            ),
+            ],
             errors.toList(),
         )
     }
@@ -43,7 +43,7 @@ class ConfigTest {
     @Test fun reusePreservesDocumentationAndReportsTheSourcePerKey() {
         val config = database.prefixed("PRIMARY").prefixed("APP")
         val prefix = "APP_PRIMARY_"
-        assertEquals(listOf("HOST", "SIZE", "TOKEN", "MODE").map { prefix + it }, config.fields.map { it.key })
+        assertEquals(["HOST", "SIZE", "TOKEN", "MODE"].map { prefix + it }, config.fields.map { it.key })
         assertTrue(config.help().contains("Database host"))
         assertTrue(config.help().contains("positive"))
         assertEquals("HOST=\n# SIZE=\nTOKEN=\n# MODE=", database.envTemplate())
@@ -56,7 +56,7 @@ class ConfigTest {
         assertEquals(10, loaded.value.size)
         assertEquals(Mode.Read, loaded.value.mode)
         assertEquals(marker, loaded.value.token.reveal())
-        assertEquals(listOf(".env", null, "env", null), loaded.origins.map { it.source })
+        assertEquals([".env", null, "env", null], loaded.origins.map { it.source })
         assertEquals(config.fields.map { it.key }, loaded.origins.map { it.key })
         assertTrue("APP_PRIMARY_SIZE  default" in loaded.explain())
         assertTrue("APP_PRIMARY_MODE  absent" in loaded.explain())
@@ -83,7 +83,7 @@ class ConfigTest {
         data class Values(val enabled: Boolean, val timeout: Duration, val ids: List<Long>)
         val config = config(boolean("ON").required(), duration("WAIT").required(), list(long, "IDS").required(), ::Values)
         val input = source("env", mapOf("ON" to "true", "WAIT" to "2s", "IDS" to "1, 2,1"))
-        assertEquals(Values(true, 2.seconds, listOf(1L, 2L, 1L)), config.loadOrThrow(input))
+        assertEquals(Values(true, 2.seconds, [1L, 2L, 1L]), config.loadOrThrow(input))
         val bad = source("env", mapOf("ON" to "tru", "WAIT" to ".", "IDS" to "1,bad"))
         assertEquals(3, assertFailsWith<ConfigException> { config.loadOrThrow(bad) }.problems.size)
     }

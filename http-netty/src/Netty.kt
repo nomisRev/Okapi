@@ -77,7 +77,19 @@ internal fun ByteBuf.toByteString(): ByteString =
 internal fun whole(chunks: List<ByteString>): Content = when (chunks.size) {
     0 -> Content.Empty
     1 -> Content.Bytes(chunks[0])
-    else -> Content.Bytes(ByteStringBuilder().also { all -> chunks.forEach { all.append(it) } }.toByteString())
+    else -> Content.Bytes(joined(chunks))
+}
+
+@OptIn(UnsafeByteStringApi::class)
+internal fun joined(chunks: List<ByteString>): ByteString {
+    if (chunks.size == 1) return chunks[0]
+    val all = ByteArray(chunks.sumOf { it.size })
+    var at = 0
+    for (chunk in chunks) {
+        chunk.copyInto(all, at)
+        at += chunk.size
+    }
+    return UnsafeByteStringOperations.wrapUnsafe(all)
 }
 
 /**

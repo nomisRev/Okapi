@@ -1,0 +1,48 @@
+--- a/http-netty/src/Server.kt
++++ b/http-netty/src/Server.kt
+@@ -371 +371 @@
+-    /** What arrived for the next exchanges while this one is not over: [HttpRequest] and [Chunk]. */
++    /** What arrived for the next exchanges while this one is not over: [Incoming] and [Chunk]. */
+@@ -402 +402,2 @@
+-    private class Exchange(val head: HttpRequest, val request: Request) {
++    private class Incoming(val head: HttpRequest, val captured: CoroutineContext)
++    private class Exchange(val head: HttpRequest, val request: Request, val captured: CoroutineContext) {
+@@ -522 +523 @@
+-                accept(message)
++                accept(Incoming(message, capture()))
+@@ -527 +528 @@
+-            is HttpRequest -> accept(message)
++            is HttpRequest -> accept(Incoming(message, capture()))
+@@ -539,0 +541,7 @@
++    // Take the snapshot before queuing a head. A later body chunk can arrive on another call stack.
++    private fun capture(): CoroutineContext {
++        val captured = context[ContextCapture]?.snapshot() ?: return EmptyCoroutineContext
++        require(captured[Job] == null && captured[kotlin.coroutines.ContinuationInterceptor] == null)
++        return captured
++    }
++
+@@ -543 +551 @@
+-        if (later.isNotEmpty() || (event is HttpRequest && current != null)) later += event else process(event)
++        if (later.isNotEmpty() || (event is Incoming && current != null)) later += event else process(event)
+@@ -548 +556 @@
+-            is HttpRequest -> begin(event)
++            is Incoming -> begin(event.head, event.captured)
+@@ -562 +570 @@
+-    private fun begin(head: HttpRequest) {
++    private fun begin(head: HttpRequest, captured: CoroutineContext) {
+@@ -593 +601 @@
+-        current = Exchange(head, request)
++        current = Exchange(head, request, captured)
+@@ -720 +728,3 @@
+-        exchange.job = scope.launch(start = if (inline) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) { answer(exchange, request) }
++        exchange.job = scope.launch(exchange.captured, start = if (inline) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) {
++            answer(exchange, request)
++        }
+@@ -886 +896 @@
+-                if (later.first() is HttpRequest && current != null) break
++                if (later.first() is Incoming && current != null) break
+@@ -967,0 +978,4 @@
++
++class ContextCapture(val snapshot: () -> CoroutineContext) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
++    companion object Key : CoroutineContext.Key<ContextCapture>
++}

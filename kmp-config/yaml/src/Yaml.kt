@@ -1,6 +1,5 @@
 package io.github.nomisrev.config
 
-import arrow.core.nonEmptyListOf
 import arrow.core.raise.Raise
 import arrow.core.raise.context.raise
 import com.charleskorn.kaml.Yaml
@@ -17,7 +16,7 @@ fun yaml(text: String, name: String = "yaml"): Source {
     val root = try {
         Yaml.default.parseToYamlNode(text)
     } catch (e: YamlException) {
-        raise(nonEmptyListOf(Problem.Malformed(name, e.line)))
+        raise([Problem.Malformed(name, e.line)])
     }
     return document(name, root.input())
 }

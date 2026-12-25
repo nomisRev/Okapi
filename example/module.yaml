@@ -22,6 +22,7 @@ settings:
     # start it in the root of the project.
     freeCompilerArgs:
       - "-XXLanguage:+CollectionLiterals"
+      - "-Xname-based-destructuring=complete"
       - "-XXLanguage:+CompanionBlocks"
       - "-Xplugin=build/artifacts/CompiledJvmArtifact/http-checkerjvm/kotlin-output,build/artifacts/CompiledJvmArtifact/http-checkerjvm/resources-output"
     ksp:

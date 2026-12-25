@@ -12,13 +12,18 @@ import kotlin.uuid.Uuid
  * It is not a part: the endpoint turns it into one for the block that builds the input.
  */
 class Capture<A>(val name: String, internal val scalar: Scalar<A>, private val description: String? = null) : Validatable<A, Capture<A>> {
+    init {
+        // OpenAPI 3.2, 4.8.2: `template-expression-param-name = 1*( %x00-7A / %x7C / %x7E-10FFFF )`, so that `template` is one.
+        require(name.isNotEmpty() && '{' !in name && '}' !in name) { "A capture name is not empty and holds neither `{` nor `}` (OpenAPI 3.2, 4.8.2): `$name`." }
+    }
+
     override fun validate(rule: Rule<A>): Capture<A> = Capture(name, scalar.validate(rule), description)
 
     fun description(text: String): Capture<A> = Capture(name, scalar, text)
 
-    operator fun div(next: String): Path1<A> = Path1(listOf<Any>(this) + words(next), this)
+    operator fun div(next: String): Path1<A> = Path1([this] + words(next), this)
 
-    operator fun <B> div(next: Capture<B>): Path2<A, B> = Path2(listOf(this, next), this, next)
+    operator fun <B> div(next: Capture<B>): Path2<A, B> = Path2([this, next], this, next)
 
     /**
      * The same segment, seen as another type: `Path.string("owner").transform(::Owner, Owner::value)`.
@@ -30,7 +35,7 @@ class Capture<A>(val name: String, internal val scalar: Scalar<A>, private val d
     fun <B> map(to: (A) -> B): Capture<B> = throw UnsupportedOperationException()
 
     internal fun part(): Part<A, InRequest> = PartOf(
-        listOf(Doc(In.Path, name, scalar.type, true, constraints = scalar.constraints, schema = scalar.schema, description = description)),
+        [Doc(In.Path, name, scalar.type, true, constraints = scalar.constraints, schema = scalar.schema, description = description)],
         { message ->
             // A capture that a router matched was parsed then: its value is kept, and not parsed again.
             val captures = message.captures

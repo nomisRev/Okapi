@@ -66,7 +66,7 @@ class FormatTest {
         assertEquals("application/cbor", written("text/html", "application/cbor"))
         assertEquals("application/json", written("text/html"))
         // A weight is from 0 to 1 with three decimals at most. A range with another is ignored, and does not win over every other.
-        for (q in listOf("Infinity", "NaN", "1.5", "2", "-1", "0.1234", "1.001", "1e0", "")) {
+        for (q in ["Infinity", "NaN", "1.5", "2", "-1", "0.1234", "1.001", "1e0", ""]) {
             assertEquals("application/json", written("application/cbor;q=$q, application/json;q=0.5"), q)
         }
         assertEquals("application/cbor", written("application/cbor;q=1., application/json;q=0.999"))
@@ -77,12 +77,12 @@ class FormatTest {
         val server = routes(move.server { it.copy(y = it.y + 1) })
         // A client writes the first format, and says that it reads both.
         assertEquals(
-            Request(POST, listOf("points"), headers = [asJson, "Accept" to "application/json, application/cbor"], body = Content("""{"x":1}""")),
+            Request(POST, ["points"], headers = [asJson, "Accept" to "application/json, application/cbor"], body = Content("""{"x":1}""")),
             move.encode(Point(1)),
         )
         // Another client speaks CBOR to the same server.
         val inCbor = cbor<Point>().sent(Point(1, 2))
-        val answer = server(Request(POST, listOf("points"), headers = inCbor.headers.build() + ("Accept" to "application/cbor"), body = inCbor.body))
+        val answer = server(Request(POST, ["points"], headers = inCbor.headers.build() + ("Accept" to "application/cbor"), body = inCbor.body))
         assertEquals(["Content-Type" to "application/cbor"], answer.headers)
         assertEquals(Point(1, 3), move.output.decode(answer))
         // And the client of this library reads the answer of a server that prefers CBOR.
@@ -103,7 +103,7 @@ class FormatTest {
         // A body is still a body in another type, in every format.
         val xs = either<Point>().transform({ it.x }, { Point(it) })
         assertEquals(7, xs.read(cbor<Point>().sent(Point(7)).arrives()))
-        assertEquals(listOf(MediaType.Application.Json, MediaType.Application.Cbor), xs.mediaTypes)
+        assertEquals([MediaType.Application.Json, MediaType.Application.Cbor], xs.mediaTypes)
     }
 
     @Test
@@ -124,11 +124,11 @@ class FormatTest {
         // A body is in one media type, and not in a range of them (RFC 9110, 8.3): a range is for `Accept` alone (12.5.1).
         // OpenAPI allows a range for a request body, and 33 APIs of the corpus have one: such a body cannot be declared. See docs/standards.md.
         val image = bytes(MediaType.Image.Png)
-        for (range in listOf("image/*", "*/*")) {
+        for (range in ["image/*", "*/*"]) {
             val said = assertFailsWith<Rejected>(range) { image.read(message("x", range)) }.problems.single()
             assertEquals(Status.UnsupportedMediaType, said.status, range)
         }
-        for (range in listOf("image/*", "*/*")) {
+        for (range in ["image/*", "*/*"]) {
             assertFailsWith<IllegalArgumentException>(range) { bytes(MediaType(range)) }
             assertFailsWith<IllegalArgumentException>(range) { stream(MediaType(range)) }
             assertFailsWith<IllegalArgumentException>(range) { Format(MediaType(range), Json)<Point>() }
@@ -137,14 +137,14 @@ class FormatTest {
         val png = ByteString(0x89.toByte(), 0x50, 0x4E, 0x47)
         assertEquals(png, bytes(MediaType.Image.Png).read(bytes(MediaType.Image.Png).sent(png).arrives()))
         // Content prints as its text when it is text.
-        assertEquals(listOf("héllo ✓", "<4 bytes>", "Empty"), listOf(written.body, Content(png), Content.Empty).map { it.toString() })
+        assertEquals(["héllo ✓", "<4 bytes>", "Empty"], [written.body, Content(png), Content.Empty].map { it.toString() })
     }
 
     @Test
     fun `a body is read whole and not past its limit`() = runTest {
         val echo = Endpoint(POST, "echo", ok(text())) { text().limit(8) }
         val server = routes(echo.server { it })
-        suspend fun answer(body: Content): Pair<Status, String> = server(Request(POST, listOf("echo"), body = body)).let { it.status to it.body.decodeToString() }
+        suspend fun answer(body: Content): Pair<Status, String> = server(Request(POST, ["echo"], body = body)).let { it.status to it.body.decodeToString() }
 
         assertEquals(Status.Ok to "12345678", answer(Content("12345678")))
         assertEquals(
@@ -169,14 +169,14 @@ class FormatTest {
 
         // A body that says no limit has the one of the server.
         val length = routes(Endpoint(POST, "length", ok(json<Int>())) { text() }.server { it.length })
-        suspend fun status(size: Int): Status = length(Request(POST, listOf("length"), body = Content("x".repeat(size)))).status
-        assertEquals(listOf(Status.Ok, Status.ContentTooLarge), listOf(status(1 shl 20), status((1 shl 20) + 1)))
+        suspend fun status(size: Int): Status = length(Request(POST, ["length"], body = Content("x".repeat(size)))).status
+        assertEquals([Status.Ok, Status.ContentTooLarge], [status(1 shl 20), status((1 shl 20) + 1)])
 
         // With `malformed` the answer is an error of the API, as for every request that cannot be read.
         val problems = case(Status.UnprocessableContent, json<List<Int>>()).malformed { problems -> problems.map { it.status.code } }
         val strict = routes(Endpoint(POST, "echo", ok(text()), problems) { text().limit(8) }.server { it })
-        assertEquals(jsonResponse(Status.UnprocessableContent, "[413]"), strict(Request(POST, listOf("echo"), body = Content("123456789"))))
-        assertEquals(jsonResponse(Status.UnprocessableContent, "[415]"), strict(Request(POST, listOf("echo"), headers = [asJson], body = Content("1"))))
+        assertEquals(jsonResponse(Status.UnprocessableContent, "[413]"), strict(Request(POST, ["echo"], body = Content("123456789"))))
+        assertEquals(jsonResponse(Status.UnprocessableContent, "[415]"), strict(Request(POST, ["echo"], headers = [asJson], body = Content("1"))))
     }
 
     @Test
@@ -197,5 +197,22 @@ class FormatTest {
     fun `a body says its media type so a header for it is refused`() {
         val refused = assertFailsWith<IllegalStateException> { Parts.Pair(Header.string("content-type"), json<Point>()) }
         assertEquals("A record reads the header 'Content-Type', and that is the media type of its body: the body reads and writes it.", refused.message)
+    }
+
+    // RFC 9110, 15.5.16.
+    @Test
+    fun `a body in a media type that is refused is not read`() = runTest {
+        var read = false
+        val body = Content(flow { read = true; emit("é".encodeToByteString()) })
+        val latin = Content(flow { emit(ByteString(0xE9.toByte())) })
+        suspend fun answer(part: Part<*, InRequest>, type: String, content: Content): Pair<Status, String> =
+            routes(Endpoint(POST, "x", ok(text())) { part }.server { "$it" })(Request(POST, ["x"], headers = ["Content-Type" to type], body = content)).let { it.status to it.body.decodeToString() }
+        for (part in [json<Point>(), json<Point>().optional(), form(Field.string("a")), multipart(Field.string("a"))]) for (type in ["text/csv", "nonsense"]) {
+            assertEquals(Status.UnsupportedMediaType, answer(part, type, body).first)
+        }
+        assertEquals(false, read)
+        // `text()` declares UTF-8 and reads other charsets too.
+        assertEquals(Status.Ok to "é", answer(text(), "text/plain; charset=iso-8859-1", latin))
+        assertEquals(Status.UnsupportedMediaType, answer(text(), "text/plain; charset=koi8-r", latin).first)
     }
 }

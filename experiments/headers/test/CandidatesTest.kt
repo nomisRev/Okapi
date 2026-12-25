@@ -31,7 +31,7 @@ class CandidatesTest {
     @Test
     fun `every candidate keeps the values of a name in order`() {
         for (candidate in candidates) {
-            assertEquals(listOf("application/json", "application/problem+json;q=0.9"), answers(candidate).accept, candidate.name)
+            assertEquals(["application/json", "application/problem+json;q=0.9"], answers(candidate).accept, candidate.name)
         }
     }
 
@@ -50,10 +50,10 @@ class CandidatesTest {
     fun `only a map loses the order between names that interleave`() {
         val interleaved = io.netty.handler.codec.http.DefaultHttpHeaders().add("A", "1").add("B", "2").add("a", "3")
         val orders = candidates.associate { it.name to order(it, interleaved) }
-        assertEquals(listOf("A", "B", "a"), orders.getValue("flat"))
-        assertEquals(listOf("A", "B", "a"), orders.getValue("pairs"))
-        assertEquals(listOf("A", "B", "a"), orders.getValue("fields"))
-        assertEquals(listOf("A", "A", "B"), orders.getValue("map"))
+        assertEquals(["A", "B", "a"], orders.getValue("flat"))
+        assertEquals(["A", "B", "a"], orders.getValue("pairs"))
+        assertEquals(["A", "B", "a"], orders.getValue("fields"))
+        assertEquals(["A", "A", "B"], orders.getValue("map"))
     }
 
     private fun <H> score(candidate: Candidate<H>): Int {
