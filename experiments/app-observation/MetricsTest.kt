@@ -12,12 +12,14 @@ import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor
 import kotlin.test.assertEquals
 import org.junit.jupiter.api.Test
 
-private class Micrometer(private val registry: MeterRegistry) : Meter {
+internal class Micrometer(private val registry: MeterRegistry) : Meter {
     override fun <A> increment(counter: Counter<A>, value: A) {
         val dimension = counter.dimension
-        val handle = if (dimension == null) registry.counter(counter.name)
-        else registry.counter(counter.name, dimension, counter.label(value)!!)
-        handle.increment()
+        if (dimension == null) registry.counter(counter.name).increment()
+        else project {
+            val category = counter.category(value)!!
+            registry.counter(counter.name, dimension, category.label).increment()
+        }
     }
 }
 

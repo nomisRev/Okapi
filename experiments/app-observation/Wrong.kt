@@ -64,7 +64,7 @@ private val wrongNested = Attributes<String>(row.from { it })
 context(_: Tracer)
 suspend fun missingInput() = create { 42 }
 
-private val checked = Span("check", error = SpanError(AttributeKey.string("reason")), result = row)
+private val checked = Span("check", error = ErrorClassifier.from<String, Outcome>("reason") { Outcome.Rejected }, result = row)
 
 context(_: Tracer)
 suspend fun missingRaise() = checked { 1L }
@@ -74,3 +74,13 @@ suspend fun wrongRaise() = checked { 1L }
 
 context(_: Tracer, _: arrow.core.raise.Raise<String>)
 suspend fun wrongFailure(): Long = checked { raise(42) }
+
+private val errors = invitations.apiError.classifyForServer()
+private val rejected = Counter("rejected", dimension = errors)
+
+context(_: Meter)
+fun wrongDomain() = rejected.increment("private data")
+
+private val unbounded = ErrorClassifier.from<invitations.ApiError, String>("reason") { it.toString() }
+
+private val wrongPolicy = errors.failWhen { it == Outcome.Rejected }

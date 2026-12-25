@@ -26,6 +26,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.*
 import org.junit.jupiter.api.Test
 
+private enum class Fault { Delivery }
 private data class Batch(val lifetime: Duration, val size: Int)
 private val seconds = AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds)
 private val count = AttributeKey.long("batch.size")
@@ -175,8 +176,11 @@ class SpanTest {
         ).build().use { sdk ->
             val batch = Batch(1.hours, 42)
             val broken = AttributeKey.string("invalid").from<Batch> { error("private data") }
-            val send = Span("deliver", error = SpanError(batchFields) { "delivery_failed" }, result = count)
-            val reject = Span("reject", attributes = broken, error = SpanError(broken) { error("broken") })
+            val delivery = ErrorClassifier.from<Batch, Fault>("reason", { "delivery_failed" }) { Fault.Delivery }
+                .failWhen { true }.withAttributes(batchFields)
+            val brokenError = ErrorClassifier.from<Batch, Fault>("reason") { error("broken") }.withAttributes(broken)
+            val send = Span("deliver", error = delivery, result = count)
+            val reject = Span("reject", attributes = broken, error = brokenError)
             context(sdk.instruments("invitations").tracer) {
                 val caught = either<Batch, Long> { send { raise(batch) } }
                 assertSame(batch, caught.leftOrNull())

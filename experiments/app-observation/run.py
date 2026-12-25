@@ -28,6 +28,7 @@ def instruments(root):
     (lib / "src").mkdir(parents=True)
     shutil.copy2(here / "observability.yaml", lib / "module.yaml")
     shutil.copy2(here / "Instruments.kt", lib / "src")
+    shutil.copy2(here / "ErrorClassifier.kt", lib / "src")
     # Kotlin Toolchain 0.15 has no WASI test task. Run its generated Node entry point.
     smoke = root / "smoke"
     (smoke / "src").mkdir(parents=True)
@@ -75,14 +76,15 @@ def check(root, common, agent):
     if common:
         return
 
-    subprocess.run(["patch", "-p1", "-s", "-i", str(here / "capture.patch")], cwd=root, check=True)
+    for patch in ["status.patch", "capture.patch"]:
+        subprocess.run(["patch", "-p1", "-s", "-i", str(here / patch)], cwd=root, check=True)
     app = root / "invitations"
     (app / "test").rename(root / "compose-tests")
     (app / "test").mkdir()
-    for name in ["Routes.kt", "Server.kt", "OpenTelemetry.kt", "RaiseSpan.kt", "Main.kt", "Health.kt"]:
+    for name in ["Routes.kt", "Server.kt", "OpenTelemetry.kt", "RaiseSpan.kt", "HttpErrors.kt", "Main.kt", "Health.kt"]:
         shutil.copy2(here / name, app / "src")
     for name in ["RouteTesting.kt", "ApplicationTesting.kt", "TraceTest.kt", "InvitationsTest.kt",
-                 "MetricsTest.kt", "UploadTest.kt", "HealthTest.kt", "SpanTest.kt", "CallbackTest.kt"]:
+                 "MetricsTest.kt", "UploadTest.kt", "HealthTest.kt", "SpanTest.kt", "CallbackTest.kt", "ClassificationTest.kt"]:
         shutil.copy2(here / name, app / "test")
     module = app / "module.yaml"
     extension = "  - io.opentelemetry:opentelemetry-extension-kotlin:1.68.0\n"
@@ -94,9 +96,9 @@ def check(root, common, agent):
   - org.jetbrains.kotlin:kotlin-reflect:2.5.0
 """))
     output = kotlin(root, "test", "-m", "invitations")
-    if not re.search(r"\[\s*23 tests successful", output):
-        raise SystemExit(output + "\nExpected all 23 Jupiter tests")
-    print("Jupiter: 23 tests passed", flush=True)
+    if not re.search(r"\[\s*26 tests successful", output):
+        raise SystemExit(output + "\nExpected all 26 Jupiter tests")
+    print("Jupiter: 26 tests passed", flush=True)
 
     settings = {"DATABASE_URL": "jdbc:h2:mem:app", "ISSUER": "https://id.example.com"}
     invalid = subprocess.run(["./kotlin", "run", "-m", "invitations"], cwd=root,
@@ -124,11 +126,11 @@ def check(root, common, agent):
     shutil.copy2(here / "Wrong.kt", bad)
     try:
         output = kotlin(root, "test", "-m", "invitations", reject=True)
-        expected = {"6", "9", "14", "19", "23", "28", "29", "30", "31", "39", "43", "48", "50", "57", "60", "62", "65", "70", "73", "76"}
+        expected = {"6", "9", "14", "19", "23", "28", "29", "30", "31", "39", "43", "48", "50", "57", "60", "62", "65", "70", "73", "76", "82", "84", "86"}
         if (set(re.findall(r"Wrong.kt:(\d+):", output)) != expected
                 or output.count("The server owns this scope.") != 4):
             raise SystemExit(output + "\nMissing or unexpected diagnostic")
-        print("Compiler: rejected all twenty mistakes including four direct cancellations")
+        print("Compiler: rejected all 23 mistakes including four direct cancellations")
     finally:
         bad.rename(root / "Wrong.kt")
 

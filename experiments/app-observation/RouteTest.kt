@@ -57,7 +57,7 @@ class RouteTest {
             val input = AttributeKey.long("id").from<Int> { error("unused input") }
             val output = AttributeKey.string("reply").from<String> { error("unused output") }
             val read = Span("read", attributes = input, result = output)
-            val check = Span("check", error = SpanError(output) { error("unused classification") })
+            val check = Span("check", error = ErrorClassifier.from<String, http.Status.Kind>("reason") { error("unused") })
             hello.server { id ->
                 val source = load { currentSpanLink() }
                 batch(links = [source], parent = SpanParent.Root) {

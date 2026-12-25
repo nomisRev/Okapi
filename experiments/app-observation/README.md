@@ -49,14 +49,7 @@ private val invitation = Attributes<Invitation>(
     AttributeKey.long("invitation.expires").from { it.expires.epochSeconds },
 )
 private val lifetimeSeconds = AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds)
-private val reason = AttributeKey.string("invitation.rejection").from<ApiError> {
-    when (it) {
-        is Invalid -> "invalid"
-        is NotFound -> "not_found"
-        Unauthorized -> "unauthorized"
-    }
-}
-private val rejection = SpanError(reason)
+private val rejection = apiError.classifyForServer()
 private val createInvitation = Span(
     "create invitation", attributes = lifetimeSeconds, error = rejection, result = invitation,
 )
@@ -89,7 +82,7 @@ can return any type. The invocation preserves the block's precise return type.
 The [declarations](Instruments.kt) support all eight combinations of input, error and
 result. A positional second argument of type `Attributes<A>` always selects input.
 Write `result =` for a result alone. Kotlin rejects overloads differing only in parameter
-names. Using `SpanError<E>` for the error policy distinguishes `attributes, error` from
+names. Using `ErrorClassifier<E, *>` for the error policy distinguishes `attributes, error` from
 `error, result`. The cost of the named syntax is seven factories plus the constructor.
 
 ## What counts as an error?
@@ -106,22 +99,73 @@ The span description and tracer still compile with the Kotlin standard library a
    recovered inside the block stay there. Explicitly raising through a captured outer
    receiver bypasses the inner one, as does a rejection in authentication before the block.
 
-[The application test](InvitationsTest.kt) gets the original typed 404. The lookup
-span contains only `invitation.rejection = not_found`. The HTTP server span follows
-[HTTP status conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
-The application span independently treats absence as expected. To require the invitation
-for a different operation, reuse the same attributes with another policy.
+## One classifier for a span and a counter
+
+The application owns the sealed `ApiError`. The library knows `Output<E>` and the
+cases declared on that value. Two APIs could map the same error to different statuses.
+The [HTTP adapter](HttpErrors.kt) can therefore derive a server policy from either
+`apiError` or `Api.find.errors`. It needs no reflection, class names or error messages.
 
 ```kotlin
-val required = SpanError(reason) { error ->
-    if (error is NotFound) "missing_invitation" else null
-}
+val lookup = Api.find.errors.classifyForServer()
+val required = lookup.failWhen { it == Status.NotFound }
+
 val deliver = Span("deliver invitation", error = required)
+val rejected = Counter("delivery.rejections", dimension = required)
 ```
 
-A non-null failure type sets `error.type` and status `ERROR`. Use stable labels that
-exclude IDs and messages. A null result or omitted classifier leaves status unset.
-This matches the contextual distinction in [Recording errors](https://opentelemetry.io/docs/specs/semconv/general/recording-errors/).
+Kotlin infers `ErrorClassifier<ApiError, Status>` for both policies and
+`Counter<ApiError>` for the counter. Only declared statuses supply labels. A small
+[patch](status.patch) to the temporary copy of `Output` exposes `statusOf(value)`.
+It runs the existing generated case selector without encoding headers or a body.
+The adapter uses the declared status as a string called `api.error.status`. The actual
+HTTP response may differ, for example if an outer operation recovers the error.
+
+The [application test](InvitationsTest.kt) receives the original typed 404. The
+lookup span contains only `api.error.status = "404"`. The proposed server default
+marks 5xx cases as failures. A 4xx leaves status unset. This follows the
+[server convention](https://opentelemetry.io/docs/specs/semconv/http/http-spans/)
+for the initial policy. An internal operation can add failures independently.
+Here `required` also treats 404 as a failure while `lookup` stays unchanged.
+
+For domain labels, declare a finite set and an exhaustive mapping. The optional
+`Reason::code` keeps the exported name stable when a Kotlin enum entry changes name.
+
+```kotlin
+enum class Reason(val code: String) {
+    Missing("missing_invitation"), InvalidAddress("bad_address"), Denied("denied")
+}
+
+val reasons = ErrorClassifier.from<ApiError, Reason>("invitation.reason", Reason::code) {
+    when (it) {
+        is NotFound -> Reason.Missing
+        is Invalid -> Reason.InvalidAddress
+        Unauthorized -> Reason.Denied
+    }
+}
+
+val delivery = reasons.failWhen { it == Reason.Missing }
+val deliver = Span("deliver", error = delivery)
+val rejected = Counter("delivery.rejections", dimension = delivery)
+```
+
+[ErrorClassifier](ErrorClassifier.kt) constructs a table of categories at declaration time.
+The label function and failure predicate see only a category. Each observation selects one
+entry. The enum overload rejects an unconstrained string result at compile time. The
+explicit list overload checks membership at runtime. A value outside that list causes a
+projection failure. The table bounds the possible labels per declaration, though the
+author still chooses the size of the table and whether the labels are safe to export.
+Extra fields supplied by `withAttributes` are evaluated only for spans.
+
+[ClassificationTest](ClassificationTest.kt) checks both OpenTelemetry signals. A
+failure adds the same `error.type` to each and sets the span status to `ERROR`.
+An expected rejection keeps the reason on both and omits `error.type`, following
+[Recording errors](https://opentelemetry.io/docs/specs/semconv/general/recording-errors/).
+The two calls share a policy. Counting is explicit and each call runs the selector,
+so it should be pure. This counter measures rejections only. A total request metric
+would also need successful calls. The Micrometer example always uses one reason tag,
+keeping the [set of tag keys stable](https://docs.micrometer.io/micrometer/reference/implementations/prometheus.html).
+
 Rust's [tracing](https://docs.rs/tracing-attributes/latest/tracing_attributes/attr.instrument.html)
 also lets an operation select the success and error paths of a typed result. Here the
 application explicitly selects the fields each path can expose. Unexpected exceptions
@@ -381,8 +425,8 @@ fun record(outcome: Outcome) {
 ```
 
 [Micrometer](https://docs.micrometer.io/micrometer/reference/observation/components.html)
-uses low-cardinality values for metric tags. This experiment permits a single enum dimension.
-An email cannot be passed to `increment`. The enum name is the exported value, so renaming it
+uses low-cardinality values for metric tags. This experiment accepts an enum dimension or a classifier.
+The ordinary enum counter above rejects a string. Its enum name is the exported value, so renaming it
 changes the series. Names of counters and dimensions are still strings. A trace can carry
 a wider range of values using [typed keys](Instruments.kt). Only strings and longs have keys.
 
@@ -390,7 +434,8 @@ a wider range of values using [typed keys](Instruments.kt). Only strings and lon
 In the mixed case Micrometer gets the application counter and OpenTelemetry gets the span.
 One backend still owns HTTP tracing, propagation and automatic HTTP metrics.
 
-The runner builds [Instruments.kt](Instruments.kt) as a [separate KMP library](observability.yaml)
+The runner builds [Instruments.kt](Instruments.kt) and [ErrorClassifier.kt](ErrorClassifier.kt)
+as a [separate KMP library](observability.yaml)
 with only the standard library. The [counter](CounterExample.kt) and [attribute](AttributeExample.kt)
 examples execute on JVM, macOS Arm64, Wasm/JS and Wasm/WASI with recording backends. Only the JVM has a real SDK adapter.
 The demonstration keeps counter descriptions stable and caches the OpenTelemetry handles
@@ -429,5 +474,5 @@ API against a copy of the unpatched library on JVM, Wasm/JS and macOS, plus the 
 and attribute examples. The second uses the sibling app-compose runner and local app-stack prototype to build
 a temporary project. It runs the Jupiter tests, rejects invalid settings, starts Netty, probes
 readiness, requests a missing invitation, sends SIGTERM and checks the shutdown order. It also
-checks [twenty rejected expressions](Wrong.kt). The third adds two agent runs with local JSON
+checks [23 rejected expressions](Wrong.kt). The third adds two agent runs with local JSON
 export. Use `--keep <new-directory>` to inspect the project.

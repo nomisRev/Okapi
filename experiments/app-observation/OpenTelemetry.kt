@@ -31,7 +31,7 @@ private class Running(val span: OtelSpan) : AttributeWriter {
 private val diagnostics = Logger.getLogger("observation.attributes")
 
 // Only guard telemetry projections. A store failure or cancellation must still reach the caller.
-private inline fun project(block: () -> Unit) {
+internal inline fun project(block: () -> Unit) {
     try {
         block()
     } catch (cancelled: CancellationException) {
@@ -55,7 +55,7 @@ private class OtelTracer(otel: OpenTelemetry, name: String) : Tracer {
         input: I,
         parent: SpanParent,
         links: List<SpanLink>,
-        error: SpanError<E>,
+        error: ErrorClassifier<E, *>?,
         block: suspend ((E) -> Unit) -> R,
     ): R {
         val builder = tracer.spanBuilder(span.name)
@@ -69,13 +69,15 @@ private class OtelTracer(otel: OpenTelemetry, name: String) : Tracer {
         try {
             return withContext(base.with(child).asContextElement()) {
                 val result = block { failure ->
-                    if (child.isRecording) {
+                    if (child.isRecording && error != null) {
                         val writer = Running(child)
                         project { error.attributes.writeTo(writer, failure) }
                         project {
-                            error.failureType?.invoke(failure)?.let { type ->
+                            val category = error(failure)
+                            error.dimension.writeTo(writer, category.label)
+                            if (category.isFailure) {
                                 child.setStatus(StatusCode.ERROR)
-                                SpanError.errorType.writeTo(writer, type)
+                                ErrorClassifier.errorType.writeTo(writer, category.label)
                             }
                         }
                     }
@@ -105,7 +107,14 @@ private class OtelMeter(otel: OpenTelemetry, name: String) : Meter {
         val handle = counters.computeIfAbsent(counter) { meter.counterBuilder(it.name).build() }
         val dimension = counter.dimension
         if (dimension == null) handle.add(1)
-        else handle.add(1, OtelAttributes.of(OtelKey.stringKey(dimension), counter.label(value)!!))
+        else project {
+            val category = counter.category(value)!!
+            val key = OtelKey.stringKey(dimension)
+            val labels = if (category.isFailure) {
+                OtelAttributes.of(key, category.label, OtelKey.stringKey("error.type"), category.label)
+            } else OtelAttributes.of(key, category.label)
+            handle.add(1, labels)
+        }
     }
 }
 

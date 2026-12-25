@@ -30,14 +30,7 @@ private val invitation = Attributes<Invitation>(
     AttributeKey.long("invitation.expires").from { it.expires.epochSeconds },
 )
 private val lifetimeSeconds = AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds)
-private val reason = AttributeKey.string("invitation.rejection").from<ApiError> {
-    when (it) {
-        is Invalid -> "invalid"
-        is NotFound -> "not_found"
-        Unauthorized -> "unauthorized"
-    }
-}
-private val rejection = SpanError(reason)
+private val rejection = apiError.classifyForServer()
 private val createInvitation = Span(
     "create invitation", attributes = lifetimeSeconds, error = rejection, result = invitation,
 )

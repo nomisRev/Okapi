@@ -1,0 +1,14 @@
+--- a/http/src/Output.kt
++++ b/http/src/Output.kt
+@@ -18,0 +19,3 @@
++
++    /** The declared status for this value without encoding its headers or body. */
++    abstract fun statusOf(value: O): Status
+@@ -55,0 +59 @@
++    override fun statusOf(value: A): Status = status
+@@ -135,0 +140 @@
++    override fun statusOf(value: O): Status = all.statusOf(value)
+@@ -154,0 +160 @@
++    override fun statusOf(value: O): Status = all[index(value)].status
+@@ -172,0 +179 @@
++    override fun statusOf(value: Nothing): Status = value
