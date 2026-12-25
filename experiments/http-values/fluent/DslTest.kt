@@ -82,7 +82,7 @@ class DslTest {
 
     @Test
     fun `zero and nine captures both support custom inputs`() {
-        val create = Endpoint.post("holds").parameters { json<Order>() }.returns(ok(json<Ticket>()))
+        val create = Endpoint.post { "holds" }.parameters { json<Order>() }.returns(ok(json<Ticket>()))
         assertEquals("/holds", create.encode(Order(2)).target())
         val nine = Path {
             "a" / int("a") / int("b") / int("c") / int("d") / int("e") /

@@ -1,6 +1,6 @@
 # A path, an endpoint and an optional group
 
-[Contract](Api.kt) · [DSL](Dsl.kt) · [Path changes](paths.patch) · [Generated client processor](ClientProcessor.kt) · [Tests](DslTest.kt)
+[Contract](Api.kt) · [DSL](Dsl.kt) · [Composing security and errors](Composition.md) · [Path changes](paths.patch) · [Generated client processor](ClientProcessor.kt) · [Tests](DslTest.kt)
 
 ```kotlin
 class Holds(private val root: String) : Group() {
@@ -15,15 +15,25 @@ class Holds(private val root: String) : Group() {
 
 object Office : Group() {
     val holds by Holds("v1/holds")
-    val available by Endpoint.get("available").returns(ok(json<Int>()))
+    val available by Endpoint.get { "available" }.returns(ok(json<Int>()))
 }
 ```
 
 The two inputs to `confirm` are an integer in the path and an order in the body.
 The property has type `Endpoint<Pair<Int, Order>, Refusal, Ticket>`. Both handlers and
 clients use the same pair. The existing `Parts.Pair` combines their codecs.
-The DSL also supports literal paths and the default input of a captured path.
+Plain segments and captures use the same path block. For a reusable path pass
+the constructed value directly, as in `Endpoint.get(path)`. The overloaded builders
+use Kotlin's lambda return type resolution to distinguish a string from a captured path.
 The experiment exposes GET and POST, plus `Endpoint.request(method, path)` for other verbs.
+
+A reusable base can also own authentication and shared failures.
+See [the full example](Composition.md) for what the handler and the client each see.
+
+```kotlin
+val authenticated = Endpoint.secured(bearer).errors(unauthorized)
+val lookup by authenticated.get { "staff/holds" / int("key") }.returns(ticket)
+```
 
 ## Binding the client
 
@@ -70,15 +80,17 @@ Direct endpoint bindings and the entire contract compile with KSP disabled.
 The prototype targets public top-level classes and objects extending `Group` directly,
 with nested groups in the same package and a separate consumer module. It assumes
 each public delegated property is an endpoint or a child group. A public `by lazy`
-helper would also be selected. Secured and given operations need separate binding
-rules. No change to the production processor or FIR checker is included.
+helper would also be selected. Secured operations reuse the
+[credential-aware binding](../../app-observation/modules/http/src/SecuredBinding.kt).
+`Given` operations still need a separate binding rule. No change to the production
+processor or FIR checker is included.
 
 ## What delegation means
 
 ```kotlin
 val unnamed = Endpoint.get()
 val index by Endpoint.get()
-val health by Endpoint.get("health").returns(ok(text())).documented(id = "ping")
+val health by Endpoint.get { "health" }.id("ping").returns(ok(text()))
 ```
 
 For these examples a bare `get()` means GET on the root with an empty 200 response.
@@ -93,7 +105,7 @@ That default is a choice to review. Paths with a response description use `.retu
 
 A group also collects delegated operations in declaration order. Use
 `openApi(info, Office.operations)`. A plain `=` inside a group opts out of both
-collection and generated bindings. An explicit `.documented(id = …)` wins over
+collection and generated bindings. An explicit `.id(…)` wins over
 the property name. This matters when renaming Kotlin properties or including
 two versions in one document. The existing OpenAPI writer rejects duplicate IDs
 at run time when building the document. The duplicate test mounts two instances

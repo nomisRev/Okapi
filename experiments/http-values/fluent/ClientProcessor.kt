@@ -25,6 +25,8 @@ private class ClientProcessor(private val generator: CodeGenerator) : SymbolProc
             generator.createNewFile(Dependencies(false, api.containingFile!!), pkg, client).bufferedWriter().use { out ->
                 if (pkg.isNotEmpty()) out.appendLine("package $pkg")
                 out.appendLine("import http.client")
+                out.appendLine("import http.bindSecured as client")
+                out.appendLine("@OptIn(http.GeneratedApi::class)")
                 out.appendLine("class $client internal constructor(api: `$name`, http: http.HttpClient) {")
                 for (property in api.getDeclaredProperties()) {
                     if (property.getVisibility() != Visibility.PUBLIC || !property.isDelegated()) continue

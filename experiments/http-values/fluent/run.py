@@ -22,6 +22,8 @@ def project(root):
         (root / name / "module.yaml").write_text(descriptor)
     subprocess.run(["patch", "-p1", "-s", "-i", str(here / "paths.patch")], cwd=root, check=True)
     shutil.copy2(here / "Dsl.kt", root / "http/src")
+    shutil.copy2(here / "SecuredDsl.kt", root / "http/src")
+    shutil.copy2(repo / "experiments/app-observation/modules/http/src/SecuredBinding.kt", root / "http/src")
     (root / "http/test").mkdir()
     shutil.copy2(repo / "http/test/PathTest.kt", root / "http/test")
     shutil.copy2(repo / "http/test/Wire.kt", root / "http/test")
@@ -39,6 +41,7 @@ def project(root):
     descriptor = api.read_text().split("    ksp:")[0].replace("../http: exported", "../api\n  - ../http-openapi")
     (root / "consumer/module.yaml").write_text(descriptor + "\ntest-dependencies:\n  - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0\n")
     shutil.copy2(here / "DslTest.kt", root / "consumer/test")
+    shutil.copy2(here / "CompositionTest.kt", root / "consumer/test")
 
 
 def without_generator(root):
@@ -53,7 +56,8 @@ def check(root):
     project(root)
     without_generator(root)
     cases = ("generated clients", "property names", "a reusable path", "a built path",
-             "zero and nine", "duplicate names", "a missing capture")
+             "zero and nine", "duplicate names", "a missing capture", "access and operation",
+             "OpenAPI inherits", "an ambiguous response", "a local malformed response", "a shared request")
     for platform in ("jvm", "wasmJs", "macosArm64"):
         result = subprocess.run(["./kotlin", "test", "-m", "consumer", "-p", platform], cwd=root,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

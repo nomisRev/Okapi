@@ -118,7 +118,7 @@
 @@ -22,4 +22,6 @@
   */
  sealed interface Endpoint<I, E, O> : Operation {
-+    companion object {}
++    companion object : EndpointBase {}
 +
      override val method: Method
      override val path: Path<*>
@@ -156,3 +156,12 @@
 +    path: Captures<F, *>,
      output: Output<O>,
      errors: Output<E>,
+--- a/http/src/Security.kt
++++ b/http/src/Security.kt
+@@ -705,5 +705,5 @@
+ }
+
+-private class Verifying<C, P, E>(
++internal class Verifying<C, P, E>(
+     override val security: Security<C, Security.Kind>,
+     /** The error that answers a request without a credential. Null: the plain 401 answers it. Never asked when the credential may be missing. */
