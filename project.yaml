@@ -21,6 +21,7 @@ modules:
   - http-netty
   - http-oauth
   - http-oidc
+  - http-oidc-keycloak
   - http-okhttp
   - http-openapi
   - kmp-config/core

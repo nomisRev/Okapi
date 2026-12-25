@@ -104,6 +104,17 @@ The client:
   A resource is an absolute URL without a fragment (2), or the call throws `IllegalArgumentException`.
 - The device flow takes none.
 
+## Against an issuer that we did not write
+
+`http-oidc-keycloak/test/KeycloakTest.kt` runs against Keycloak in Docker: tokens of a client, introspection and revocation,
+a login of a user with and without a pushed request, the UserInfo endpoint, a refresh, and a token that is bound to a key, at
+the token endpoint, at the UserInfo endpoint and at an API of ours. The device flow and a logout that the issuer tells of are
+not in it. Two things that Keycloak does and that are no mistake of either side:
+
+- It says of a token only to a client that is in the `aud` of the token, and `{"active": false}` to every other: `introspect`
+  is `null` then. A resource server is made an audience of the tokens that it asks about.
+- It answers a pushed login with a redirect to its login page, where a login in the URL gets the page at once.
+
 ## Not built
 
 | What | Standard | When |
