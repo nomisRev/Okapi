@@ -25,8 +25,8 @@ private enum class Reason(val code: String) {
     Missing("missing_invitation"), InvalidAddress("bad_address"), Denied("denied")
 }
 
-private val reasons = ErrorClassifier.from("invitation.reason", Reason::code) { error: ApiError ->
-    when (error) {
+private val reasons = ErrorClassifier.from<ApiError, _>("invitation.reason", Reason::code) {
+    when (it) {
         is NotFound -> Reason.Missing
         is Invalid -> Reason.InvalidAddress
         Unauthorized -> Reason.Denied

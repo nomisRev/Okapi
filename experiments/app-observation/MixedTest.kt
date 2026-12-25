@@ -22,7 +22,7 @@ import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor
 import kotlin.test.*
 import org.junit.jupiter.api.Test
 
-private val reasons = apiError.reasons("invitation.reason")
+private val reasons = apiError.reasons("invitation.reason", NotFound::class to "missing")
 private val lookup = Endpoint(GET, "lookup", ok(text()), apiError)
 private val read = Span("read", error = reasons)
 private val misses = Counter("invitation.misses", dimension = reasons)
@@ -84,12 +84,12 @@ class MixedTest {
             assertEquals(StatusCode.UNSET, server.status.statusCode)
             assertEquals(StatusCode.UNSET, child.status.statusCode)
             assertEquals(StatusCode.ERROR, client.status.statusCode)
-            assertEquals("not_found", child.attributes[OtelKey.stringKey("invitation.reason")])
+            assertEquals("missing", child.attributes[OtelKey.stringKey("invitation.reason")])
             assertNull(child.attributes[OtelKey.stringKey("api.error.status")])
             assertTrue(metrics.collectAllMetrics().isEmpty())
 
             val scrape = registry.scrape()
-            assertContains(scrape, """invitation_misses_total{invitation_reason="not_found"} 1.0""")
+            assertContains(scrape, """invitation_misses_total{invitation_reason="missing"} 1.0""")
             assertFalse(scrape.contains("private"))
             for (side in ["server", "client"]) {
                 val line = scrape.lines().single { it.startsWith("http_${side}_requests_seconds_count{") }

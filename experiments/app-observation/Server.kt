@@ -54,11 +54,22 @@ fun application(instruments: Instruments, setup: Setup) = Application(instrument
 fun Application.run(engine: http.app.Engine, args: Array<String> = []) =
     http.app.serverApp(engine, args) { start(this, contextOf<Clock>(), contextOf<HttpClient>()) }
 
+// Validation precedes acquisition. Only resource management is available to the factory.
+fun runApplication(
+    engine: http.app.Engine,
+    args: Array<String> = [],
+    app: suspend context(ResourceScope) () -> Application,
+) = http.app.serverApp(engine, args) {
+    val application = context(this) { app() }
+    application.start(this, contextOf<Clock>(), contextOf<HttpClient>())
+}
+
 fun <S> runApplication(
     engine: http.app.Engine,
     settings: Config<S>,
     args: Array<String> = [],
-    app: (S) -> Application,
+    app: suspend context(ResourceScope) (S) -> Application,
 ) = http.app.serverApp(engine, settings, args) { values ->
-    app(values).start(this, contextOf<Clock>(), contextOf<HttpClient>())
+    val application = context(this) { app(values) }
+    application.start(this, contextOf<Clock>(), contextOf<HttpClient>())
 }

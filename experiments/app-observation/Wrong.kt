@@ -89,3 +89,12 @@ fun unrelatedError(trace: RecordedTrace) = trace.spans(checked).single().raised(
 
 fun swappedSignals(registry: io.micrometer.core.instrument.MeterRegistry) =
     application(tracing = registry.metrics()) { [] }
+
+fun unrelatedLabel() = invitations.apiError.reasons("reason", String::class to "other")
+
+@OptIn(kotlin.experimental.ExperimentalTypeInference::class)
+@OverloadResolutionByLambdaReturnType
+private inline fun <E, reified K : Enum<K>> classification(name: String, noinline select: (E) -> K) =
+    ErrorClassifier.from<E, K>(name, select = select)
+
+private val missingTypeArgument = classification<invitations.ApiError>("reason") { Outcome.Rejected }

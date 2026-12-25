@@ -31,6 +31,38 @@ its own SDK directly to `app(settings, sdk)`. The SDK test supplies a JDBC wrapp
 the SDK after teardown. Only use one source of JDBC instrumentation. Neither path needs
 a separate switch to observe declared errors.
 
+## Owning telemetry in main
+
+[ManagedMain](ManagedMain.kt) uses the launcher's existing resource scope. The factory has
+type `suspend context(ResourceScope) (S) -> Application`. Without settings, the factory
+takes no argument. In either form, `application` still takes ordinary values.
+
+```kotlin
+context(_: ResourceScope)
+suspend fun prometheus() = install({
+    PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
+}) { registry, _ -> registry.close() }
+
+fun main(args: Array<String>) = runApplication(netty(), settings, args) { config ->
+    val registry = prometheus()
+    val api = invitations(config)
+    application(metrics = registry.metrics()) {
+        api() + [scrape.server { registry.scrape() }]
+    }
+}
+```
+
+The registry has a `close()` method but does not implement `AutoCloseable` in the
+tested version. Arrow's `install` registers its finalizer. The same instance supplies
+the meter and the optional scrape route. This demo serves it on the application listener.
+The default launcher borrows the global SDK and exposes no scrape route.
+
+The host validates settings and acquires its client before the factory runs. Telemetry
+can observe setup, request handling and application cleanup. On SIGTERM the server
+stops, the host cancels and joins its jobs, then Hikari closes before the registry.
+[ManagedTest](ManagedTest.kt) also starts an owned SDK twice. Both a normal run and
+a failed migration export the migration and store cleanup spans before the SDK closes.
+
 ## Choosing tracing and metrics separately
 
 [MixedTest](MixedTest.kt) constructs both objects at the outermost call site. The
@@ -261,18 +293,11 @@ Here `required` also treats 404 as a failure while `lookup` stays unchanged.
 
 ### Reusing a declared reason
 
-When the operation needs the existing API cases, [MixedTest](MixedTest.kt) uses
-the case table directly. The [invitations example](invitations.patch) pins the
-labels alongside the status codes.
+Use `apiError.reasons()` to reuse all generated labels. [MixedTest](MixedTest.kt)
+pins one name locally and shares the classifier between a span and a counter.
 
 ```kotlin
-val apiError = Cases.ApiError(
-    notFound = case(Status.NotFound, json(), reason = "not_found"),
-    invalid = case(Status.UnprocessableContent, json(), reason = "invalid"),
-    unauthorized = case(Status.Unauthorized, reason = "denied"),
-).malformed { problems -> ApiError.Invalid(problems.map { it.message }) }
-
-val reasons = apiError.reasons("invitation.reason")
+val reasons = apiError.reasons("invitation.reason", NotFound::class to "missing")
 val read = Span("read", error = reasons)
 val misses = Counter("invitation.misses", dimension = reasons)
 ```
@@ -280,10 +305,21 @@ val misses = Counter("invitation.misses", dimension = reasons)
 `reasons()` defaults to the key `api.error.reason`. Its categories remain typed
 as `Status`, so `failWhen { it == Status.NotFound }` works. Only the exported
 label changes. The set of possible values is fixed when the classifier is built.
-For an unnamed standalone case the label falls back to the decimal status.
-No error value is serialized to obtain a label. A named argument keeps the
-expected type of `json()` available to the compiler. In a separate Kotlin 2.5
-probe, `case(Status.NotFound, json()).reason("missing")` lost that inference.
+The compiler rejects unrelated types such as `String::class`. The classifier
+rejects duplicate entries and types without a generated case, including the sealed
+base itself. It resolves overrides once. Recording uses the generated selector
+without serializing an error or inspecting its fields.
+
+For comparison, the [earlier design](invitations.patch) put `reason` on `case`.
+The runner now leaves the invitations API unchanged. The experimental generator
+still supports an explicit case reason, then a class-level `@SerialName`, then
+the Kotlin name converted to snake case. An unnamed standalone case falls back
+to the decimal status. Inferred labels can change on a rename.
+
+A separate KSP probe read a source-retained `@ReasonCode` independently of
+`@SerialName`, including on a bodyless error. That gives the type a single shared
+name. Local overrides let lookup call the same case `missing` and delivery call
+it `undeliverable`. They affect only the operations using that classifier.
 
 The [before and after types](ReasonExample.kt) already declare the same
 class-level `@SerialName("invitation.missing")`. [ReasonTest](ReasonTest.kt)
@@ -311,8 +347,8 @@ enum class Reason(val code: String) {
     Missing("missing_invitation"), InvalidAddress("bad_address"), Denied("denied")
 }
 
-val reasons = ErrorClassifier.from("invitation.reason", Reason::code) { error: ApiError ->
-    when (error) {
+val reasons = ErrorClassifier.from<ApiError, _>("invitation.reason", Reason::code) {
+    when (it) {
         is NotFound -> Reason.Missing
         is Invalid -> Reason.InvalidAddress
         Unauthorized -> Reason.Denied
@@ -323,6 +359,12 @@ val delivery = reasons.failWhen { it == Reason.Missing }
 val deliver = Span("deliver", error = delivery)
 val rejected = Counter("delivery.rejections", dimension = delivery)
 ```
+
+Kotlin's [underscore](https://kotlinlang.org/docs/generics.html#underscore-operator-for-type-arguments)
+lets the compiler infer the enum type while the caller specifies the error type.
+[`@OverloadResolutionByLambdaReturnType`](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-overload-resolution-by-lambda-return-type/)
+helps choose between overloads. Kotlin 2.5 still rejects a single explicit argument
+for a function with two type parameters, as checked in [Wrong.kt](Wrong.kt).
 
 [ErrorClassifier](ErrorClassifier.kt) constructs a table of categories at declaration time.
 The label function and failure predicate see only a category. Each observation selects one
@@ -628,7 +670,7 @@ receiver. A locally recovered error that never leaves the block remains invisibl
 
 The same business miss has three useful representations in [MixedTest](MixedTest.kt).
 Tests refer to `NotFound::class`, the application span and counter use the explicit
-label `not_found`, and the HTTP client receives 404. The label survives a rename of the
+label `missing`, and the HTTP client receives 404. The label survives a rename of the
 Kotlin type. Only the server's final response is 200.
 
 `record` retains all steps and their descriptions for the duration of the snapshot.
@@ -721,5 +763,6 @@ The second uses the sibling app-compose runner and local app-stack prototype to 
 a temporary project. It tests failure diagnostics on JVM, Wasm/JS and macOS, then
 runs the Jupiter tests, rejects invalid settings, starts Netty, probes
 readiness, requests a missing invitation, sends SIGTERM and checks the shutdown order. It also
-checks [25 rejected expressions](Wrong.kt). The third adds two agent runs with local JSON
+starts the managed launcher, reads its scrape endpoint, verifies that the registry closes
+once and checks [27 rejected expressions](Wrong.kt). The third adds two agent runs with local JSON
 export. Use `--keep <new-directory>` to inspect the project.

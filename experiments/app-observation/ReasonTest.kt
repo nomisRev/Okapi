@@ -12,6 +12,21 @@ import org.junit.jupiter.api.Test
 
 class ReasonTest {
     @Test
+    fun `a local policy can name one case without changing the others or the API`() {
+        val lookup = after.reasons("lookup.reason", After.Absent::class to "missing")
+        val delivery = after.reasons("delivery.reason", After.Absent::class to "undeliverable")
+        val absent = After.Absent("private")
+        assertEquals("missing", lookup(absent).label)
+        assertEquals("undeliverable", delivery(absent).label)
+        assertEquals("invitation.missing", after.reasons()(absent).label)
+        assertEquals("denied", lookup(After.Unauthorized).label)
+        assertFailsWith<IllegalArgumentException> { after.reasons("reason", After::class to "all") }
+        assertFailsWith<IllegalArgumentException> {
+            after.reasons("reason", After.Absent::class to "a", After.Absent::class to "b")
+        }
+    }
+
+    @Test
     suspend fun `a renamed case keeps its serial name and the HTTP body stays concrete`() {
         val old = Before.NotFound("private")
         val current = After.Absent("private")
@@ -43,6 +58,6 @@ class ReasonTest {
         )
         assertEquals("missing", custom.reasons()(After.Absent("private")).label)
         assertEquals("unauthorized", custom.reasons()(After.Unauthorized).label)
-        assertEquals("denied", Api.find.errors.reasons()(Unauthorized).label)
+        assertEquals("unauthorized", Api.find.errors.reasons()(Unauthorized).label)
     }
 }

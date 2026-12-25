@@ -56,7 +56,9 @@ fun app(
     settings: Settings,
     otel: OpenTelemetry? = null,
     jdbc: JdbcTelemetry? = null,
-) = application(otel?.instruments("invitations") ?: Instruments()) {
+) = application(otel?.instruments("invitations") ?: Instruments(), invitations(settings, jdbc))
+
+internal fun invitations(settings: Settings, jdbc: JdbcTelemetry? = null): Setup = {
     val pool = autoCloseable { HikariDataSource().apply { jdbcUrl = settings.jdbcUrl } }
     val db = Store(jdbc?.wrap(pool) ?: pool).apply { migrate() }
     val verifier = Jwt.verifier<Access>(settings.issuer, "invitations", type = "at+jwt")
@@ -67,7 +69,7 @@ fun app(
     invitations(db, users, settings.lifetime) + health(database)
 }
 
-private val settings = config(
+internal val settings = config(
     string("DATABASE_URL").required(),
     string("ISSUER").required(),
     duration("INVITATION_LIFETIME").validate("positive") { it.isPositive() }.default(7.days),

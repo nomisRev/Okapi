@@ -86,14 +86,13 @@ def check(root, common, agent):
 
     subprocess.run(["patch", "-p1", "-s", "-i", str(here / "capture.patch")], cwd=root, check=True)
     subprocess.run(["patch", "-p1", "-s", "-i", str(here / "tracing.patch")], cwd=root, check=True)
-    subprocess.run(["patch", "-p1", "-s", "-i", str(here / "invitations.patch")], cwd=root, check=True)
     app = root / "invitations"
     (app / "test").rename(root / "compose-tests")
     (app / "test").mkdir()
-    for name in ["Routes.kt", "Server.kt", "Installation.kt", "Micrometer.kt", "OpenTelemetry.kt", "RaiseSpan.kt", "HttpErrors.kt", "ReasonExample.kt", "Main.kt", "Health.kt"]:
+    for name in ["Routes.kt", "Server.kt", "Installation.kt", "Micrometer.kt", "OpenTelemetry.kt", "RaiseSpan.kt", "HttpErrors.kt", "ReasonExample.kt", "Main.kt", "ManagedMain.kt", "Health.kt"]:
         shutil.copy2(here / name, app / "src")
     for name in ["RouteTesting.kt", "ApplicationTesting.kt", "TestTrace.kt", "RecordedTrace.kt", "ApplicationTraceTest.kt", "TraceTest.kt", "InvitationsTest.kt",
-                 "MetricsTest.kt", "MixedTest.kt", "ReasonTest.kt", "UploadTest.kt", "HealthTest.kt", "SpanTest.kt", "CallbackTest.kt", "ClassificationTest.kt", "DefaultErrorsTest.kt"]:
+                 "MetricsTest.kt", "MixedTest.kt", "ManagedTest.kt", "ReasonTest.kt", "UploadTest.kt", "HealthTest.kt", "SpanTest.kt", "CallbackTest.kt", "ClassificationTest.kt", "DefaultErrorsTest.kt"]:
         shutil.copy2(here / name, app / "test")
     module = app / "module.yaml"
     extension = "  - io.opentelemetry:opentelemetry-extension-kotlin:1.68.0\n"
@@ -105,9 +104,9 @@ def check(root, common, agent):
   - org.jetbrains.kotlin:kotlin-reflect:2.5.0
 """))
     output = kotlin(root, "test", "-m", "invitations")
-    if not re.search(r"\[\s*35 tests successful", output):
-        raise SystemExit(output + "\nExpected all 35 Jupiter tests")
-    print("Jupiter: 35 tests passed", flush=True)
+    if not re.search(r"\[\s*37 tests successful", output):
+        raise SystemExit(output + "\nExpected all 37 Jupiter tests")
+    print("Jupiter: 37 tests passed", flush=True)
 
     settings = {"DATABASE_URL": "jdbc:h2:mem:app", "ISSUER": "https://id.example.com"}
     invalid = subprocess.run(["./kotlin", "run", "-m", "invitations"], cwd=root,
@@ -126,6 +125,30 @@ def check(root, common, agent):
     helpers["in_order"](log, ["the server has stopped", "the jobs have ended", "Shutdown completed"])
     print("Netty: validated startup, served a typed error and closed Hikari after the jobs", flush=True)
 
+    # The second launcher explicitly owns the registry and opts in to serving its scrape.
+    original = module.read_text()
+    try:
+        module.write_text(original.replace("mainClass: invitations.MainKt", "mainClass: managed.ManagedMainKt"))
+        invalid = subprocess.run(["./kotlin", "run", "-m", "invitations"], cwd=root,
+                                 env={**os.environ, **settings, "PORT": "bad"},
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
+        if invalid.returncode != 78 or "opened registry" in invalid.stdout:
+            raise SystemExit(invalid.stdout + "\nExpected validation before acquisition")
+        port = helpers["free"]()
+
+        def measured():
+            requests()
+            status, body = helpers["call"](port, "/metrics")
+            assert status == 200 and 'uri="/invitations/{id}"' in body, body
+
+        log = helpers["program"](root, "invitations", port, settings, measured)
+        helpers["in_order"](log, ["opened registry", "listening on", "the server has stopped",
+                                  "the jobs have ended", "Shutdown completed", "closed registry"])
+        assert log.count("closed registry") == 1
+        print("Netty: scraped Prometheus and closed the registry once after Hikari", flush=True)
+    finally:
+        module.write_text(original)
+
     if agent:
         check_agent = runpy.run_path(str(here / "agent.py"))["check_agent"]
         for enabled in ["true", "false"]:
@@ -135,11 +158,11 @@ def check(root, common, agent):
     shutil.copy2(here / "Wrong.kt", bad)
     try:
         output = kotlin(root, "test", "-m", "invitations", reject=True)
-        expected = {"6", "9", "14", "19", "23", "28", "29", "30", "31", "39", "43", "48", "50", "57", "60", "62", "65", "70", "73", "76", "82", "84", "86", "88", "91"}
+        expected = {"6", "9", "14", "19", "23", "28", "29", "30", "31", "39", "43", "48", "50", "57", "60", "62", "65", "70", "73", "76", "82", "84", "86", "88", "91", "93", "100"}
         if (set(re.findall(r"Wrong.kt:(\d+):", output)) != expected
                 or output.count("The server owns this scope.") != 4):
             raise SystemExit(output + "\nMissing or unexpected diagnostic")
-        print("Compiler: rejected all 25 mistakes including four direct cancellations")
+        print("Compiler: rejected all 27 mistakes including four direct cancellations")
     finally:
         bad.rename(root / "Wrong.kt")
 
