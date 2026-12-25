@@ -98,6 +98,11 @@ class CookiesTest {
         // A value in quotes is a value, and a `Max-Age` that is no number is not there (RFC 6265, 4.1.1 and 5.2.2).
         val loose = HttpClient { Response(Status.SeeOther, ["Location" to "/", "Set-Cookie" to "q=\"v\"; Max-Age=soon; Path=/"]) }
         assertEquals(listOf(SetCookie("q", "\"v\"", secure = false, httpOnly = false, sameSite = null)), login.client(loose)().second)
+        // What another server wrote is read as a browser reads it (RFC 6265, 5.2), and a server here does not write it (4.1.1).
+        val foreign = HttpClient { Response(Status.SeeOther, ["Location" to "/", "Set-Cookie" to "seen=Mon, 21 Dec; Path=/"]) }
+        val theirs = login.client(foreign)().second.single()
+        assertEquals("Mon, 21 Dec", theirs.value)
+        assertFailsWith<IllegalArgumentException> { theirs.render() }
         val broken = HttpClient { Response(Status.SeeOther, ["Location" to "/", "Set-Cookie" to "novalue"]) }
         assertFailsWith<Rejected> { login.client(broken)() }
         assertEquals("a=1", SetCookie("a", "1", path = null, secure = false, httpOnly = false, sameSite = null).render())

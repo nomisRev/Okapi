@@ -77,7 +77,10 @@ data class SetCookie(
 ) {
     init {
         require(cookieName(name)) { "The name of a cookie is a token (RFC 6265, 4.1.1), and this is `$name`." }
-        require(cookieValue(value)) { "The value of the cookie $name has a character that a cookie cannot carry (RFC 6265, 4.1.1)." }
+        // What ends a value, or a header, is in none. The rest of what a server may not write (4.1.1) is asked by [render]: a cookie
+        // that was read from the response of another server has what that server wrote, a space or a comma, and a browser keeps
+        // it (5.2).
+        require(value.none { it == ';' || it < ' ' || it == '\u007f' }) { "The value of the cookie $name has a character that ends it (RFC 6265, 4.1.1)." }
         // An attribute ends at a `;`, and a header at a line (RFC 6265, 4.1.1).
         require(path == null || path.startsWith('/') && path.all { it in ' '..'~' && it != ';' }) { "The path of the cookie $name has a character that it cannot carry (RFC 6265, 4.1.1)." }
         require(domain == null || (domain.isNotEmpty() && domain.all { it.isLetterOrDigit() && it < '\u0080' || it == '.' || it == '-' })) { "The domain of the cookie $name is a host name." }
@@ -88,8 +91,9 @@ data class SetCookie(
         require(sameSite != SameSite.None || secure) { "A cookie with SameSite=None is secure." }
     }
 
-    /** The value of the `Set-Cookie` header. */
+    /** The value of the `Set-Cookie` header. It throws for a value that a server does not write: a space, a comma, a quote inside it or a backslash (RFC 6265, 4.1.1). */
     fun render(): String = buildString {
+        require(cookieValue(value)) { "The value of the cookie $name has a character that a cookie cannot carry (RFC 6265, 4.1.1)." }
         append(name).append('=').append(value)
         // Whole seconds, and part of one is one: `Max-Age=0` takes the cookie away.
         if (maxAge != null) append("; Max-Age=").append(if (maxAge.isPositive()) maxOf(1, maxAge.inWholeSeconds) else 0)
