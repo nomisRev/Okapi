@@ -12,7 +12,17 @@ suspend fun Application.test(
     upstream: HttpHandler = { Response(Status.NotFound) },
     check: Check,
 ) {
-    val trace = TestTrace()
+    observe(clock, upstream, check, record = false)
+}
+
+suspend fun Application.record(
+    clock: Clock = Clock.System,
+    upstream: HttpHandler = { Response(Status.NotFound) },
+    check: Check,
+): RecordedTrace = observe(clock, upstream, check, record = true).snapshot()
+
+private suspend fun Application.observe(clock: Clock, upstream: HttpHandler, check: Check, record: Boolean): TestTrace {
+    val trace = TestTrace(record)
     val observed = Instruments(trace + instruments.http, trace.observing(instruments.tracer), instruments.meter)
     // The host joins the supervisor before testApp returns, including on failure.
     val uncaught = ConcurrentLinkedQueue<Throwable>()
@@ -21,7 +31,7 @@ suspend fun Application.test(
         withContext(handler) {
             testApp(upstream, clock, app = { start(this, clock, contextOf<HttpClient>(), observed) }) { check() }
         }
-        uncaught.poll() ?: return
+        uncaught.poll() ?: return trace
     } catch (failure: Throwable) {
         failure
     }

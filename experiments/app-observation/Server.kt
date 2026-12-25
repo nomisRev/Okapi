@@ -30,12 +30,6 @@ class ServerScope internal constructor(private val jobs: http.app.ApplicationSco
 context(scope: ServerScope)
 val server: ServerScope get() = scope
 
-class Instruments(
-    val http: Telemetry = Telemetry.None,
-    val tracer: Tracer = Tracer.None,
-    val meter: Meter = Meter.None,
-)
-
 typealias Setup = suspend context(ResourceScope, ServerScope, Clock, HttpClient, Tracer, Meter) () -> Routes
 
 class Application internal constructor(internal val instruments: Instruments, private val setup: Setup) {
@@ -49,7 +43,13 @@ class Application internal constructor(internal val instruments: Instruments, pr
     }
 }
 
-fun application(instruments: Instruments = Instruments(), setup: Setup) = Application(instruments, setup)
+fun application(
+    tracing: Tracing = Tracing(Tracer.None),
+    metrics: Metrics = Metrics(Meter.None),
+    setup: Setup,
+) = Application(Instruments(tracing, metrics), setup)
+
+fun application(instruments: Instruments, setup: Setup) = Application(instruments, setup)
 
 fun Application.run(engine: http.app.Engine, args: Array<String> = []) =
     http.app.serverApp(engine, args) { start(this, contextOf<Clock>(), contextOf<HttpClient>()) }

@@ -84,3 +84,8 @@ fun wrongDomain() = rejected.increment("private data")
 private val unbounded = ErrorClassifier.from<invitations.ApiError, String>("reason") { it.toString() }
 
 private val wrongPolicy = errors.failWhen { it == Outcome.Rejected }
+
+fun unrelatedError(trace: RecordedTrace) = trace.spans(checked).single().raised(Int::class)
+
+fun swappedSignals(registry: io.micrometer.core.instrument.MeterRegistry) =
+    application(tracing = registry.metrics()) { [] }

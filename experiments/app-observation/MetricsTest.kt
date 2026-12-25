@@ -1,6 +1,5 @@
 package observation
 
-import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.opentelemetry.api.common.AttributeKey as OtelKey
 import io.opentelemetry.sdk.OpenTelemetrySdk
@@ -11,17 +10,6 @@ import io.opentelemetry.sdk.trace.SdkTracerProvider
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor
 import kotlin.test.assertEquals
 import org.junit.jupiter.api.Test
-
-internal class Micrometer(private val registry: MeterRegistry) : Meter {
-    override fun <A> increment(counter: Counter<A>, value: A) {
-        val dimension = counter.dimension
-        if (dimension == null) registry.counter(counter.name).increment()
-        else project {
-            val category = counter.category(value)!!
-            registry.counter(counter.name, dimension, category.label).increment()
-        }
-    }
-}
 
 private enum class Result { Created, Rejected }
 private val importBatch = Span("import")
@@ -47,8 +35,7 @@ class MetricsTest {
             val otel = sdk.instruments("invitations")
             val registry = SimpleMeterRegistry()
             try {
-                val mixed = Instruments(otel.http, otel.tracer, Micrometer(registry))
-                application(mixed) {
+                application(tracing = sdk.tracing("invitations"), metrics = registry.metrics()) {
                     importBatch { recordAttempts() }
                     []
                 }.test {}

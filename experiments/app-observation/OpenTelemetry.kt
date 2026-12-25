@@ -5,6 +5,7 @@ import http.Response
 import http.Status
 import http.Telemetry
 import http.plus
+import http.otel.httpTracing
 import http.otel.telemetry
 import io.opentelemetry.api.OpenTelemetry
 import io.opentelemetry.api.common.AttributeKey as OtelKey
@@ -152,6 +153,9 @@ private class OtelMeter(otel: OpenTelemetry, name: String) : Meter {
         }
     }
 }
+
+fun OpenTelemetry.tracing(name: String) =
+    Tracing(OtelTracer(this, name), httpTracing() + DefaultErrors)
 
 fun OpenTelemetry.instruments(name: String) =
     Instruments(telemetry() + DefaultErrors, OtelTracer(this, name), OtelMeter(this, name))

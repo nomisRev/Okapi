@@ -31,6 +31,46 @@ its own SDK directly to `app(settings, sdk)`. The SDK test supplies a JDBC wrapp
 the SDK after teardown. Only use one source of JDBC instrumentation. Neither path needs
 a separate switch to observe declared errors.
 
+## Choosing tracing and metrics separately
+
+[MixedTest](MixedTest.kt) installs a tracing provider and a metrics registry once.
+
+```kotlin
+val app = application(
+    tracing = sdk.tracing("invitations"),
+    metrics = registry.metrics(),
+) {
+    [lookupRoute()]
+}
+```
+
+Each [installation](Installation.kt) pairs the capability used by features with its
+HTTP observer. The application installs the observers around the routes and host client.
+Feature code still uses `context(_: Tracer, _: Meter)`. Omit either installation to
+disable that signal. For both signals from the same OpenTelemetry SDK, the existing
+`application(sdk.instruments("invitations"))` shares a single HTTP instrumenter.
+
+The [tracing-only path](tracing.patch) skips registration of the OpenTelemetry HTTP
+metrics. Changing the application meter alone previously left those metrics enabled.
+[Micrometer](Micrometer.kt) supplies the application counters and the two HTTP timers.
+In the mixed test a real Prometheus registry reports each exchange once, and the SDK
+metric reader stays empty. This covers the framework's own instruments. A Java agent
+configured to emit metrics independently still needs its own configuration.
+
+### Why keep a separate HTTP observer?
+
+An application span brackets a suspending block. An HTTP exchange has more steps.
+The server extracts the remote parent before routing and learns the route template
+later. A client injects the trace header before sending. A streamed response can
+outlive the handler. An agent may already own the server span. Requiring every
+application tracer to handle those cases would put HTTP concerns in the portable API.
+Likewise, a counter cannot measure elapsed time. The HTTP observer keeps these
+responsibilities in the adapters and gives them the same exchange boundaries.
+
+Those boundaries matter for [duration metrics](https://opentelemetry.io/docs/specs/semconv/http/http-metrics/).
+The mixed adapters start and stop their own clocks. Their timestamps can differ
+slightly. See the [upload limitation](#when-does-an-exchange-finish) below.
+
 ## One way to trace an operation
 
 Declare a span once and call it like a function. The same description can be used by
@@ -499,6 +539,45 @@ For a deployed server, use the same check with `client.test { ... }` on an exist
 exercise that boundary in memory. A JVM test also calls a Netty server over loopback.
 Seeing spans inside a different process would require a separate correlation mechanism.
 
+### A trace as a test value
+
+Use `record` for assertions after the check. It uses the same host as `test`, which
+still returns `Unit` for existing test runners.
+
+```kotlin
+val trace = app.record(upstream = remote) {
+    assertEquals("fallback", either { lookup() }.getOrNull())
+}
+val request = trace.server(lookup).single()
+val work = trace.spans(read).single()
+val call = trace.client(Api.find).single()
+
+assertEquals(Status.Ok, request.status)
+assertEquals(request.id, work.parent)
+assertTrue(work.raised(NotFound::class))
+assertEquals(work.id, call.parent)
+assertEquals(Status.NotFound, call.status)
+```
+
+The [snapshot](RecordedTrace.kt) matches the actual endpoint and span descriptions.
+Two declarations named `read` remain distinct. An explicit `FallibleSpan` reports its
+error type as a class token. The check compares exact classes, and the compiler
+checks the argument against the error domain. A plain span has no typed error
+receiver. A locally recovered error that never leaves the block remains invisible.
+
+The same business miss has three useful representations in [MixedTest](MixedTest.kt).
+Tests refer to `NotFound::class`, the application span and counter use the explicit
+label `missing`, and the HTTP client receives 404. The label survives a rename of the
+Kotlin type or enum entry. Only the server's final response is 200.
+
+`record` retains all steps and their descriptions for the duration of the snapshot.
+Use it for finite scenarios. Automatic diagnostics still show only the last 32 steps.
+The IDs are local to the test. The snapshot describes work the test host observed,
+independently of sampling, export or the backend's choice of names. The mixed test
+checks the actual exported spans and scraped metrics separately.
+
+### Failures during shutdown
+
 A supervised `launch { error("worker") }` followed by `join()` logged an exception and left
 Jupiter green. [Application.test](ApplicationTesting.kt) collects uncaught failures in the
 test host and throws after cleanup. If the test already failed, the worker failures are
@@ -537,7 +616,7 @@ a wider range of values using [typed keys](Instruments.kt). Only strings and lon
 
 [MetricsTest](MetricsTest.kt) sends the same three increments through both implementations.
 In the mixed case Micrometer gets the application counter and OpenTelemetry gets the span.
-One backend still owns HTTP tracing, propagation and automatic HTTP metrics.
+[MixedTest](MixedTest.kt) also checks HTTP tracing, propagation and automatic HTTP metrics.
 
 The runner builds [Instruments.kt](Instruments.kt) and [ErrorClassifier.kt](ErrorClassifier.kt)
 as a [separate KMP library](observability.yaml)
@@ -581,5 +660,5 @@ The second uses the sibling app-compose runner and local app-stack prototype to 
 a temporary project. It tests failure diagnostics on JVM, Wasm/JS and macOS, then
 runs the Jupiter tests, rejects invalid settings, starts Netty, probes
 readiness, requests a missing invitation, sends SIGTERM and checks the shutdown order. It also
-checks [23 rejected expressions](Wrong.kt). The third adds two agent runs with local JSON
+checks [25 rejected expressions](Wrong.kt). The third adds two agent runs with local JSON
 export. Use `--keep <new-directory>` to inspect the project.

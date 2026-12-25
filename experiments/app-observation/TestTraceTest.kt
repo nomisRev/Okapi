@@ -9,7 +9,47 @@ import kotlinx.coroutines.test.runTest
 
 private val item = Endpoint(GET, "items" / Path.int("id"), ok(text()), case(Status.NotFound, text()))
 
+private sealed interface ReadError {
+    data class Missing(val detail: String) : ReadError
+    data object Denied : ReadError
+}
+
 class TestTraceTest {
+    @Test
+    fun `a typed snapshot distinguishes same named spans without evaluating projections`() = runTest {
+        val history = TestTrace(record = true)
+        val fields = AttributeKey.string("reason").from<ReadError> { error("unused projection") }
+        val read = Span("read", error = fields)
+        val other = Span("read", error = fields)
+        context(history.observing(Tracer.None)) {
+            either<ReadError, Unit> { read { raise(ReadError.Missing("private")) } }
+            either<ReadError, Unit> { other { } }
+        }
+        val trace = history.snapshot()
+        val failure = trace.spans(read).single()
+        assertTrue(failure.raised(ReadError.Missing::class))
+        assertFalse(failure.raised(ReadError.Denied::class))
+        assertFalse(trace.spans(other).single().reportedError)
+    }
+
+    @Test
+    fun `a snapshot keeps exact counts beyond the diagnostic history and matches endpoint identity`() = runTest {
+        val samePath = Endpoint(GET, "items" / Path.int("id"), ok(text()), case(Status.NotFound, text()))
+        val route = item.server { id -> if (id == 1) raise("missing") else "present" }
+        val trace = route.record {
+            coroutineScope {
+                repeat(40) { id -> launch { either { item(id) } } }
+            }
+        }
+        val calls = trace.client(item)
+        assertEquals(40, calls.size)
+        assertEquals(1, calls.count { it.status == Status.NotFound })
+        assertEquals(39, calls.count { it.status == Status.Ok })
+        assertTrue(calls.all { it.completion == RecordedTrace.Completion.Completed })
+        assertTrue(trace.client(samePath).isEmpty())
+        assertTrue(trace.server(item).isEmpty())
+    }
+
     @Test
     fun `a failed route check keeps its assertion and shows only the template and status`() = runTest {
         val route = item.server { id -> raise("private message $id") }
