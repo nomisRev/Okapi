@@ -148,3 +148,6 @@ The code shows each of these, and this note keeps who decided and why. All are f
   bearer scheme, and he took the function with its run-time check ("I agree").
   Sessions are kept on the server only: "Remove cookie-only mode" (2026-12-25), after "That is unsafe, right?". No logout could end a
   session in the cookie. The login behind a session is kept by the library beside it, and no counter of login attempts: "Let's leave it out".
+  A credential sends its own calls (2026-12-25): I had `AccessTokens` remember its last eight tokens to recognise them in a middleware, and
+  recommended keeping that. "That is alarming though. Research the other frameworks and compare." None looks a token up, so `HttpClient.sending(security) { call -> }`
+  replaced the middleware `renewedOnce()` ("b sounds good"). A bound or a heuristic of mine is a sign that the design is off: compare first. The names `sending` and `Call` are mine.
