@@ -10,6 +10,7 @@ import http.Method
 import http.Middleware
 import http.OAuth2
 import http.Origin
+import http.Request
 import http.Security
 import http.Status
 import http.StepUp
@@ -62,8 +63,16 @@ class AccessTokens internal constructor(
 
     /** The proofs that [token] is sent with, when it is an access token of these that the issuer bound to the key of the client (RFC 9449, 5). */
     internal suspend fun proves(token: String): Proofs? = proofs?.takeIf {
-        mutex.withLock { listOfNotNull(kept?.tokens, before).any { it.accessToken == token && it.tokenType.equals("DPoP", ignoreCase = true) } }
+        // A token from before the last two, of a call that waited while others renewed, is not known any more. It is bound as
+        // well, unless the issuer ever gave this client a token that was not: then it goes as it was written.
+        mutex.withLock { listOfNotNull(kept?.tokens, before).firstOrNull { it.accessToken == token }?.tokenType?.equals("DPoP", ignoreCase = true) ?: !plain }
     }
+
+    /** The proofs of the client's key, for a call that says its token as one that is bound: the security of the API says so. */
+    internal val proving: Proofs? get() = proofs
+
+    // Whether the issuer ever answered a token that is bound to no key.
+    @Volatile private var plain = false
 
     // An issuer that does not say how long a token lives is taken at its word: the token is used until an API refuses it (RFC 6749, 5.1), and then [forget].
     // The margin is at most half of the life of a token, or one of a minute would be asked for at every call.
@@ -87,6 +96,7 @@ class AccessTokens internal constructor(
                 val tokens = if (answer.refreshToken == null && before?.refreshToken != null) answer.copy(refreshToken = before.refreshToken) else answer
                 // Kept first: when `renewed` throws, this call fails, and the next one still has the new refresh token.
                 this@AccessTokens.before = before
+                if (!tokens.tokenType.equals("DPoP", ignoreCase = true)) plain = true
                 kept = keep(tokens, asked)
                 renewed(tokens)
                 tokens.accessToken
@@ -167,7 +177,7 @@ fun HttpClient.with(security: Security<String, Security.Kind>, tokens: AccessTok
  * A call that an API answers with a 401 is made once more, with a new token: the API no longer takes the one that was believed good,
  * revoked or run out by a clock that is ahead (RFC 6750, 3.1). The second answer is the answer, whatever it is.
  *
- * Only a request that carried a token of these as `Authorization: Bearer`, and whose body is not a stream, which is sent once.
+ * Only a request that carried a token of these as `Authorization: Bearer` or `DPoP`, and whose body is not a stream, which is sent once.
  * A 401 whose body is a stream is given back as it is, and so is the 401 when no new token can be had: the call is answered
  * what the API said. So is a 401 that asks for another login of the user (RFC 9470), which no new token of the same login answers.
  *
@@ -178,9 +188,15 @@ fun HttpClient.with(security: Security<String, Security.Kind>, tokens: AccessTok
  */
 fun AccessTokens.renewedOnce(origin: Origin? = null): Middleware = { handler ->
     val next: HttpHandler = { request ->
-        val token = request.headers["Authorization"]?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)
-        val proofs = token?.let { proves(it) }
-        if (proofs == null) {
+        val [scheme, token] = credential(request)
+        // A security of bound tokens says the token as `DPoP` itself, and one that takes both says `Bearer` for a token that
+        // these tokens know to be bound.
+        val proofs = when {
+            token == null -> null
+            scheme == "DPoP" -> proving
+            else -> proves(token)
+        }
+        if (proofs == null || token == null) {
             handler(request)
         } else {
             val at = request.origin ?: origin
@@ -190,7 +206,7 @@ fun AccessTokens.renewedOnce(origin: Origin? = null): Middleware = { handler ->
     }
     { request ->
         val response = next(request)
-        val sent = request.headers["Authorization"]?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)
+        val [scheme, sent] = credential(request)
         // A token of another credential is not these tokens' to replace: theirs would go to a call that it was not meant for.
         if (response.status != Status.Unauthorized || sent == null || request.body is Content.Stream || response.body is Content.Stream || !gave(sent)) {
             response
@@ -201,7 +217,17 @@ fun AccessTokens.renewedOnce(origin: Origin? = null): Middleware = { handler ->
             // Another call may have renewed it already: then that token is tried, and the issuer is not asked again.
             forget(sent)
             val token = recover<OAuthProblem, String?>({ token() }) { null }
-            if (token == null) response else next(request.copy(headers = request.headers.without("Authorization") + ("Authorization" to "Bearer $token")))
+            if (token == null) response else next(request.copy(headers = request.headers.without("Authorization") + ("Authorization" to "$scheme $token")))
         }
+    }
+}
+
+// The scheme and the token of a request that has one as `Bearer` or as `DPoP`.
+private fun credential(request: Request): Pair<String, String?> {
+    val said = request.headers["Authorization"] ?: return "Bearer" to null
+    return when {
+        said.startsWith("Bearer ", ignoreCase = true) -> "Bearer" to said.substring(7)
+        said.startsWith("DPoP ", ignoreCase = true) -> "DPoP" to said.substring(5)
+        else -> "Bearer" to null
     }
 }

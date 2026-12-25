@@ -301,7 +301,8 @@ open class OAuth2 internal constructor(val flows: List<OAuthFlow>, resource: Str
  * With [orBearer], a token that is bound to no key is taken as `Authorization: Bearer` as well, for clients that have no key
  * yet. A token that is bound to a key is refused as a bearer token: it would be of use to who stole it (7.2).
  *
- * A client writes the token as the bearer token of [oauth]: the `AccessTokens` of `http-oauth` send it as `DPoP`, with its proof.
+ * A client writes the token as `Authorization: DPoP`, and the `AccessTokens` of `http-oauth` add the proof. A client of its own
+ * making adds it with `OAuthClient.proving`; a call without one is refused by the API, for the proof.
  *
  * @param algorithms the algorithms of a proof that [proves] takes, as a 401 names them in `algs` (7.1).
  * @param proves whether what a request shows proves the key of its token.
@@ -330,7 +331,14 @@ class DPoP(val oauth: OAuth2.Named, val orBearer: Boolean, val algorithms: List<
         return if (orBearer) Bearer.read(message) else NoCredential
     }
 
-    override fun write(credential: String, message: Outgoing) = Bearer.write(credential, message)
+    // A token of this security is said as what the API takes. To an API of bound tokens alone that is `DPoP`, so a call
+    // that nothing gave a proof is refused for the proof, and is never a bearer token on its way (RFC 9449, 7.1). To an API
+    // that takes both it is `Bearer`, and what knows that the token is bound says it as `DPoP`, with the proof.
+    override fun write(credential: String, message: Outgoing) {
+        if (orBearer) return Bearer.write(credential, message)
+        require(Bearer.token68(credential)) { "A token is letters, digits and -._~+/, then = for padding (RFC 6750, 2.1)." }
+        message.headers.add("Authorization", "DPoP $credential")
+    }
 
     override fun toString(): String = "oauth2 with DPoP"
 }

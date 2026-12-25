@@ -13,6 +13,7 @@ import http.Response
 import http.Shown
 import http.Status
 import http.decodeToString
+import http.discard
 import http.requestOrNull
 import http.target
 import io.github.nomisrev.jwt.Algorithm
@@ -23,8 +24,12 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.io.bytestring.ByteStringBuilder
+import kotlinx.io.bytestring.append
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -45,7 +50,17 @@ internal class Proofs(val key: SigningKey, private val clock: Clock) {
     }
 
     private val mutex = Mutex()
-    private val nonces = mutableMapOf<Origin, String>()
+    // The nonce of an issuer and the one of an API are two (RFC 9449, 8 and 9), also when both are at one origin: whether the
+    // request has a token tells them apart. The last [NONCES] servers are kept, so that calls to ever new origins fill nothing.
+    private val nonces = LinkedHashMap<Pair<Origin, Boolean>, String>()
+
+    private suspend fun nonce(of: Pair<Origin, Boolean>): String? = mutex.withLock { nonces[of] }
+
+    private suspend fun keep(of: Pair<Origin, Boolean>, nonce: String) = mutex.withLock {
+        nonces.remove(of)
+        nonces[of] = nonce
+        if (nonces.size > NONCES) nonces.remove(nonces.keys.first())
+    }
 
     /** What a token that is bound to the key says of it, `cnf.jkt`, and a login as `dpop_jkt` (RFC 9449, 6.1 and 10). */
     suspend fun thumbprint(): String = key.thumbprint()
@@ -68,14 +83,27 @@ internal class Proofs(val key: SigningKey, private val clock: Clock) {
      * carries that access token as `Authorization: DPoP` (RFC 9449, 7.1).
      */
     suspend fun send(next: HttpHandler, request: Request, origin: Origin, token: String?): Response {
-        val first = next(proved(request, origin, token, mutex.withLock { nonces[origin] }))
+        val server = origin to (token != null)
+        var first = next(proved(request, origin, token, nonce(server)))
         val nonce = first.headers["DPoP-Nonce"]?.takeIf { it.isNotEmpty() } ?: return first
-        mutex.withLock { nonces[origin] = nonce }
+        keep(server, nonce)
         // A body that is a stream is sent once.
-        if (!asksNonce(first) || request.body is Content.Stream || first.body is Content.Stream) return first
+        if (request.body is Content.Stream) return first
+        // An issuer says in the JSON of a 400 that it asks for a nonce, and an engine may give that body as a stream: it is
+        // read here, up to what such an answer can be, so that how the answer was framed does not decide whether it is asked again.
+        if (first.status == Status.BadRequest && first.body is Content.Stream) first = first.copy(body = read(first.body))
+        if (!asksNonce(first)) return first
+        first.body.discard()
         val second = next(proved(request, origin, token, nonce))
-        second.headers["DPoP-Nonce"]?.takeIf { it.isNotEmpty() }?.let { mutex.withLock { nonces[origin] = it } }
+        second.headers["DPoP-Nonce"]?.takeIf { it.isNotEmpty() }?.let { keep(server, it) }
         return second
+    }
+
+    // The body of a refusal, whole: a few hundred bytes. One that is longer is no refusal of the standard, and is cut there.
+    private suspend fun read(body: Content): Content {
+        val all = ByteStringBuilder()
+        (body as Content.Stream).chunks.takeWhile { chunk -> (all.size + chunk.size <= REFUSAL_LIMIT).also { fits -> if (fits) all.append(chunk) } }.collect()
+        return Content(all.toByteString())
     }
 
     private suspend fun proved(request: Request, origin: Origin, token: String?, nonce: String?): Request {
@@ -86,6 +114,9 @@ internal class Proofs(val key: SigningKey, private val clock: Clock) {
         return request.copy(headers = headers)
     }
 }
+
+private const val NONCES = 64
+private const val REFUSAL_LIMIT = 64 * 1024
 
 // An issuer says it in the JSON of a 400, and an API in the `WWW-Authenticate` of a 401 (RFC 9449, 8 and 9).
 private suspend fun asksNonce(response: Response): Boolean = when (response.status) {
@@ -128,6 +159,9 @@ fun OAuth2.Named.dpop(
     leeway: Duration = 30.seconds,
     clock: Clock = Clock.System,
 ): DPoP {
+    // A proof is taken for a limited time (RFC 9449, 11.1), and what is remembered of it is dropped after that.
+    require(window.isPositive() && window.isFinite()) { "A proof is taken for a limited time (RFC 9449, 11.1), and this is $window." }
+    require(!leeway.isNegative() && leeway.isFinite()) { "The leeway of a clock is a time that is not negative, and this is $leeway." }
     require(algorithms.isNotEmpty() && algorithms.all { it in ASYMMETRIC }) { "A proof is signed with a private key (RFC 9449, 4.2), and these are $algorithms." }
     return DPoP(this, orBearer, algorithms.map { it.name }) { shown -> proves(shown, seen, algorithms, window, leeway, clock) }
 }

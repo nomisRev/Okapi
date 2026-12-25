@@ -29,7 +29,9 @@ import io.github.nomisrev.jwt.Jwt
 import io.github.nomisrev.jwt.JwtProblem
 import io.github.nomisrev.jwt.SelfSigned
 import io.github.nomisrev.jwt.SigningKey
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
@@ -37,6 +39,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -103,7 +106,66 @@ class DPoPTest {
         val unbound = Asked { _, _ -> json("""{"access_token":"a","token_type":"Bearer"}""") }
         assertEquals(Either.Right(Tokens("a", "Bearer")), attempt { OAuthClient(unbound.http, basic, tokenUrl = "https://id.example.com/token", dpop = key).clientCredentials() })
         // A secret proves nothing.
-        assertFailsWith<IllegalArgumentException> { OAuthClient(unbound.http, basic, dpop = SigningKey.secret(Algorithm.HS256, ByteArray(32))) }
+        assertFailsWith<IllegalArgumentException> { OAuthClient(unbound.http, basic, tokenUrl = "https://id.example.com/token", dpop = SigningKey.secret(Algorithm.HS256, ByteArray(32))) }
+        // A token endpoint that is a path alone has no URL to sign: such a client is not made, and no request goes without its proof.
+        assertFailsWith<IllegalArgumentException> { OAuthClient(unbound.http, basic, dpop = key) }
+        assertFailsWith<IllegalArgumentException> { OAuthClient(unbound.http, basic, tokenUrl = "/token", dpop = key) }
+        assertEquals(1, unbound.requests.size)
+    }
+
+    @Test
+    fun `the nonce of an issuer is not the one of an API at its origin and a refusal that is a stream is asked again`() = runTest {
+        val key = SigningKey.generate(Algorithm.ES256)
+        // The engine gives the body of the refusal as a stream.
+        val issuer = Asked { request, _ ->
+            if (request.headers["Authorization"]?.startsWith("DPoP ") == true) Response(Status.Ok, ["DPoP-Nonce" to "api-1"])
+            else if (read(request.headers["DPoP"]).claims.said("nonce") == null)
+                Response(Status.BadRequest, ["Content-Type" to "application/json", "DPoP-Nonce" to "as-1"], Content(flowOf("""{"error":"use_""".encodeToByteString(), """dpop_nonce"}""".encodeToByteString())))
+            else json("""{"access_token":"a","token_type":"DPoP"}""")
+        }
+        val app = OAuthClient(issuer.http, basic, tokenUrl = "https://id.example.com/token", dpop = key)
+        assertEquals(Either.Right(Tokens("a", "DPoP")), attempt { app.clientCredentials() })
+        assertEquals(listOf(null, "as-1"), issuer.proofs.map { read(it).claims.said("nonce") })
+
+        // The UserInfo endpoint of that issuer is an API (RFC 9449, 9): the nonce of the token endpoint (8) is not said to it,
+        // and its own is not said to the token endpoint.
+        val byHand = app.proving(issuer.http).at("https://id.example.com/userinfo").http
+        byHand(Request(GET, [], headers = ["Authorization" to "DPoP a"]))
+        assertEquals(null, read(issuer.proofs.last()).claims.said("nonce"))
+        byHand(Request(GET, [], headers = ["Authorization" to "DPoP a"]))
+        assertEquals("api-1", read(issuer.proofs.last()).claims.said("nonce"))
+        attempt { app.clientCredentials() }
+        assertEquals("as-1", read(issuer.proofs.last()).claims.said("nonce"))
+    }
+
+    @Test
+    fun `an API of bound tokens alone is never sent a bearer token`() = runTest {
+        val key = SigningKey.generate(Algorithm.ES256)
+        val oauth = Security.oauth2(clientCredentials("https://id.example.com/token")).protectedResource("https://api.example.com")
+        val dpop = oauth.dpop()
+        val users = Endpoint(GET, "users", ok(text())).secured(dpop)
+        val api = Asked { _, _ -> Response(Status.Ok, ["Content-Type" to "text/plain"], Content("hello")) }
+        suspend fun call(client: HttpClient): String? = either<Unit, String> { context(client) { users() } }.getOrNull()
+
+        // A token that nothing proves is said as `DPoP`: the API refuses the call for its proof, and no bearer token was on its way (RFC 9449, 7.1).
+        call(api.http.with(dpop) { "by-hand" })
+        assertEquals(listOf("DPoP by-hand", null), listOf(api.requests.last().headers["Authorization"], api.proofs.last()))
+        // An issuer that binds nothing to a client with a key: the token is still said as `DPoP`, with a proof, and the API decides.
+        val issuer = Asked { _, _ -> json("""{"access_token":"plain","token_type":"Bearer"}""") }
+        val app = OAuthClient(issuer.http, basic, tokenUrl = "https://id.example.com/token", dpop = key)
+        call(api.http.with(dpop, app.clientCredentialsTokens()))
+        assertEquals("DPoP plain", api.requests.last().headers["Authorization"])
+        assertEquals(challenge("plain"), read(api.proofs.last()).claims.said("ath"))
+        // And of a client without a key, without one: there is nothing to prove with.
+        val keyless = OAuthClient(issuer.http, basic, tokenUrl = "https://id.example.com/token")
+        call(api.http.with(dpop, keyless.clientCredentialsTokens()))
+        assertEquals(listOf("DPoP plain", null), listOf(api.requests.last().headers["Authorization"], api.proofs.last()))
+
+        // An API that takes both is written to as `Bearer`, and a token that is bound goes as `DPoP` with its proof.
+        val both = oauth.dpop(orBearer = true)
+        val either = Endpoint(GET, "users", ok(text())).secured(both)
+        either<Unit, String> { context(api.http.with(both, app.clientCredentialsTokens())) { either() } }
+        assertEquals(listOf("Bearer plain", null), listOf(api.requests.last().headers["Authorization"], api.proofs.last()))
     }
 
     @Test
@@ -244,6 +306,18 @@ class DPoPTest {
         val twice = mine.proof("GET", url, "bound", null)
         assertEquals(listOf(Status.Ok, Status.Ok), listOf(call("bound", twice, on = open).status, call("bound", twice, on = open).status))
         assertFailsWith<IllegalArgumentException> { oauth.dpop(algorithms = setOf(Algorithm.HS256)) }
+        // A proof is taken for a limited time (11.1).
+        assertFailsWith<IllegalArgumentException> { oauth.dpop(window = Duration.INFINITE) }
+        assertFailsWith<IllegalArgumentException> { oauth.dpop(window = Duration.ZERO) }
+        assertFailsWith<IllegalArgumentException> { oauth.dpop(leeway = (-1).seconds) }
+        // At the last moment that a proof is taken, it is still remembered.
+        val exact = oauth.dpop(leeway = Duration.ZERO, clock = clock)
+        val strict = HttpClient(routes(Endpoint(GET, "users", ok(text()), case(Status.Unauthorized)).secured(exact, "read").server(authentication(exact)) { who -> who }))
+        val last = mine.proof("GET", url, "bound", null)
+        assertEquals(Status.Ok, call("bound", last, on = strict).status)
+        clock.instant += 60.seconds
+        assertEquals(Status.Unauthorized, call("bound", last, on = strict).status)
+        assertEquals(Status.Ok, call("bound", mine.proof("GET", url, "bound", null), on = strict).status)
 
         // And the client of this module is let in: its token is of its key, and each call has a proof of its own.
         val issuer = Asked { _, _ -> json("""{"access_token":"bound","token_type":"DPoP"}""") }

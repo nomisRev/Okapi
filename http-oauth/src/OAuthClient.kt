@@ -295,7 +295,13 @@ class OAuthClient private constructor(
         dpop: SigningKey? = null,
     ) : this(
         http, client, tokenUrl, authorizationUrl, issuer, issuerInRedirect, revocationUrl, deviceAuthorizationUrl, introspectionUrl,
-        pushedAuthorizationUrl, jwksUrl, idTokens, plainHttp, dpop?.let { Proofs(it, idTokens.clock) }, Unit,
+        pushedAuthorizationUrl, jwksUrl, idTokens, plainHttp,
+        dpop?.let {
+            // The proof of a request says its URL (RFC 9449, 4.2): a path alone, which the engine completes, cannot be signed.
+            require("://" in tokenUrl) { "A client with a key signs the URL of each request to its issuer (RFC 9449, 4.2): say the token endpoint as a whole URL, and not `$tokenUrl`." }
+            Proofs(it, idTokens.clock)
+        },
+        Unit,
     )
 
     // The proofs are made once, for the endpoints and for the client. `Unit` tells this constructor from the one above.
@@ -818,8 +824,15 @@ private fun said(problem: JwtProblem): String = when (problem) {
 
 // A request of the token endpoint has a proof of the client's key, when it has one (RFC 9449, 5). It is made where the request
 // has its URL: inside `at`, which is why the client is wrapped first.
+// A request whose URL is not known here would go without a proof, and the issuer would answer a token that is bound to nothing:
+// it is not sent.
 private fun proving(http: HttpClient, proofs: Proofs?): HttpClient =
-    if (proofs == null) http else http.with({ next -> { request -> request.origin?.let { proofs.send(next, request, it, null) } ?: next(request) } })
+    if (proofs == null) http else http.with({ next ->
+        { request ->
+            val origin = request.origin ?: error("A client with a key signs the URL of each request to its issuer (RFC 9449, 4.2), and this one has a path alone: say the endpoints as whole URLs, `tokenUrl = \"https://id.example.com/token\"`.")
+            proofs.send(next, request, origin, null)
+        }
+    })
 
 private fun <I, A> sender(
     http: HttpClient,
