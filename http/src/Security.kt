@@ -240,20 +240,54 @@ class ApiKey<C> internal constructor(val key: Parameter<C, InRequest>, private v
 }
 
 /** OAuth 2, as [Security.oauth2] makes it. An endpoint can ask a token for scopes: `.secured(oauth, "users:write")`. */
-class OAuth2 internal constructor(val flows: List<OAuthFlow>) : Security<String, Security.RequiredScoped>() {
+class OAuth2 internal constructor(val flows: List<OAuthFlow>, val resource: String? = null) : Security<String, Security.RequiredScoped>() {
     override val scheme: Security<*, *> get() = this
     override val docs: List<Doc> get() = Bearer.docs
-    override val challenge: String get() = Bearer.challenge
+
+    // A 401 says where the metadata of the resource is, so that a client finds the issuer to ask for a token (RFC 9728, 5.1).
+    override val challenge: String get() = if (resource == null) Bearer.challenge else "Bearer resource_metadata=\"${resourceMetadataUrl(resource)}\""
+
+    /**
+     * This security for the API that is named [resource], `https://api.example.com` or `https://example.com/billing`: a 401 of
+     * its endpoints says where the metadata of the API is, `resource_metadata` in `WWW-Authenticate` (RFC 9728, 5.1), and a
+     * client that knows nothing of the API reads there which issuer gives its tokens. `http-oauth` serves that document:
+     * `protectedResource`.
+     */
+    fun protectedResource(resource: String): OAuth2 {
+        // A resource is named by a URL without a fragment (RFC 9728, 1.2), and it is written in a quoted string here.
+        require("://" in resource && requestOrNull(Method.GET, resource) != null && resource.none { it == '#' || it == '"' || it == '\\' || it <= ' ' }) {
+            "A protected resource is named by a URL without a fragment (RFC 9728, 1.2), and this is `$resource`."
+        }
+        return OAuth2(flows, resource)
+    }
 
     override fun read(message: Incoming): Any = Bearer.read(message)
 
     override fun write(credential: String, message: Outgoing) = Bearer.write(credential, message)
 
-    override fun equals(other: Any?): Boolean = other is OAuth2 && other.flows == flows
+    override fun equals(other: Any?): Boolean = other is OAuth2 && other.flows == flows && other.resource == resource
 
-    override fun hashCode(): Int = flows.hashCode()
+    override fun hashCode(): Int = 31 * flows.hashCode() + resource.hashCode()
 
     override fun toString(): String = "oauth2"
+}
+
+/**
+ * Where the metadata of the API that is named [resource] is: `/.well-known/oauth-protected-resource` between the host and the
+ * path of its name (RFC 9728, 3.1). `https://example.com/billing` has it at `https://example.com/.well-known/oauth-protected-resource/billing`.
+ */
+fun resourceMetadataUrl(resource: String): String {
+    val start = resource.indexOf("://") + 3
+    val mark = resource.indexOfFirst(start) { it == '/' || it == '?' }
+    val host = if (mark < 0) resource else resource.substring(0, mark)
+    // The name of a host alone, with or without the slash, has no path to put after it.
+    val rest = if (mark < 0) "" else resource.substring(mark).let { if (it == "/") "" else it }
+    return "$host/.well-known/oauth-protected-resource$rest"
+}
+
+private inline fun String.indexOfFirst(from: Int, predicate: (Char) -> Boolean): Int {
+    for (index in from until length) if (predicate(this[index])) return index
+    return -1
 }
 
 /** Where a client gets a token, as OAuth 2 names the ways: [authorizationCode], [clientCredentials]. */
@@ -684,14 +718,16 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     // A bearer token that cannot be read is answered with `error="invalid_request"`, one that is refused with `error="invalid_token"`,
     // and one without the scopes of the endpoint with `error="insufficient_scope"` and those scopes (RFC 6750, 3.1). A request
     // without a token is told no error (3). No other scheme has an error code.
-    val bearer = challenge == "Bearer"
+    val bearer = challenge != null && (challenge == "Bearer" || challenge.startsWith("Bearer "))
+    // An error is said next to what the challenge says already: where the metadata of the resource is (RFC 9728, 5.1).
+    fun saying(error: String): String = if (challenge == "Bearer") "Bearer $error" else "$challenge, $error"
     // A principal whose login falls short is answered as one that is not let in. A bearer token is told what to ask for
     // (RFC 9470, 3); the standard has no such words for a scheme without a challenge, such as a cookie.
-    val stepUpChallenge = if (bearer) stepUp?.challenge else challenge
+    val stepUpChallenge = if (bearer) stepUp?.challenge?.let { saying(it.removePrefix("Bearer ")) } else challenge
     val steppedUp = Response(Status.Unauthorized, headers = if (stepUpChallenge == null) Headers.Empty else ["WWW-Authenticate" to stepUpChallenge])
-    val invalid = if (bearer) "Bearer error=\"invalid_request\"" else null
-    val refusedToken = if (bearer) "Bearer error=\"invalid_token\"" else challenge
-    val lacking = "Bearer error=\"insufficient_scope\", scope=\"${scopes.joinToString(" ")}\""
+    val invalid = if (bearer) saying("error=\"invalid_request\"") else null
+    val refusedToken = if (bearer) saying("error=\"invalid_token\"") else challenge
+    val lacking = "error=\"insufficient_scope\", scope=\"${scopes.joinToString(" ")}\"".let { if (bearer) saying(it) else "Bearer $it" }
     val notAllowed = Response(Status.Forbidden, headers = ["WWW-Authenticate" to lacking])
     return Route(this) { request ->
         val message = endpoint.match(request) ?: return@Route null

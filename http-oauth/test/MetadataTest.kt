@@ -3,6 +3,9 @@ package http.oauth
 import arrow.core.Either
 import http.Content
 import http.HttpClient
+import http.decodeToString
+import http.Method
+import http.routes
 import http.Origin
 import http.Request
 import http.Response
@@ -156,5 +159,45 @@ class MetadataTest {
         attempt { OAuthClient(http, basic, "/oauth/token").clientCredentials() }
         assertEquals(listOf(Origin("https://id.example.com:8443"), null), seen.map { it.origin })
         assertEquals(listOf(listOf("oauth", "token"), listOf("oauth", "token")), seen.map { it.path })
+    }
+
+    @Test
+    fun `an API says which issuer gives its tokens and a client reads it there`() = runTest {
+        val billing = ProtectedResource("https://example.com/billing", ["https://id.example.com"], scopes = ["read", "write"], bearerMethods = ["header"], name = "Billing")
+        val api = routes(protectedResource(billing))
+        val served = api(Request(Method.GET, listOf(".well-known", "oauth-protected-resource", "billing")))
+        assertEquals(Status.Ok, served.status)
+        val document = served.body.decodeToString()
+        assertEquals(
+            """{"resource":"https://example.com/billing","authorization_servers":["https://id.example.com"],"scopes_supported":["read","write"],"bearer_methods_supported":["header"],"resource_name":"Billing"}""",
+            document,
+        )
+        assertEquals(Status.NotFound, api(Request(Method.GET, listOf(".well-known", "oauth-protected-resource"))).status)
+        // An API that is named by its host alone has the document at the root of the well-known place.
+        val root = routes(protectedResource(ProtectedResource("https://api.example.com")))
+        assertEquals("""{"resource":"https://api.example.com"}""", root(Request(Method.GET, listOf(".well-known", "oauth-protected-resource"))).body.decodeToString())
+
+        // The client of that API, which knows its name, or was told where to look by a 401.
+        val web = Web(mapOf(
+            "https://example.com/.well-known/oauth-protected-resource/billing" to json(document),
+            "https://example.com/elsewhere" to json("""{"resource":"https://example.com/billing","authorization_servers":["https://id.example.com"],"new":1}"""),
+            "https://example.com/.well-known/oauth-protected-resource/other" to json("""{"resource":"https://example.com/billing"}"""),
+            "https://example.com/.well-known/oauth-protected-resource/moved" to Response(Status.Found, ["Location" to "https://evil.example.com/"]),
+            "https://example.com/.well-known/oauth-protected-resource/text" to json("[]"),
+        ))
+        assertEquals(Either.Right(billing), attempt { protectedResource(web.http, "https://example.com/billing") })
+        assertEquals(
+            Either.Right(ProtectedResource("https://example.com/billing", ["https://id.example.com"])),
+            attempt { protectedResource(web.http, "https://example.com/billing", at = "https://example.com/elsewhere") },
+        )
+        // A document of another resource, no document, a redirect, and what is no document (RFC 9728, 3.3).
+        assertEquals(
+            Either.Left(BadResponse("https://example.com/.well-known/oauth-protected-resource/other: the resource is https://example.com/billing, and https://example.com/other was asked")),
+            attempt { protectedResource(web.http, "https://example.com/other") },
+        )
+        for (name in ["nothing", "moved", "text"]) assertEquals(true, attempt { protectedResource(web.http, "https://example.com/$name") }.leftOrNull() is BadResponse, name)
+        // Read over TLS, as the metadata of an issuer is.
+        assertFailsWith<IllegalArgumentException> { attempt { protectedResource(web.http, "http://example.com/billing") } }
+        assertEquals(true, attempt { protectedResource(web.http, "https://example.com/billing", at = "http://example.com/x") }.leftOrNull() is BadResponse)
     }
 }

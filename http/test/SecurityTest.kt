@@ -710,4 +710,40 @@ class SecurityTest {
         val tenant = Endpoint(GET, "tenant", ok(json<String>()), refusal).secured(visitor.with(Header.string("X-Tenant")))
         assertFailsWith<IllegalStateException> { either<Refusal, String> { context(http.with(bearer) { "t-ada" }) { tenant() } } }
     }
+
+    @Test
+    fun `a 401 of an API that is named says where its metadata is`() = runTest {
+        val flow = clientCredentials("https://id.example.com/token")
+        val api = Security.oauth2(flow).protectedResource("https://example.com/billing")
+        assertEquals("https://example.com/billing", api.resource)
+        assertEquals(false, api == Security.oauth2(flow))
+        val where = "Bearer resource_metadata=\"https://example.com/.well-known/oauth-protected-resource/billing\""
+        val logins = mapOf("fresh" to Login("mfa", Clock.System.now()), "old" to Login("mfa", Clock.System.now() - 1.hours))
+        val tokens = Authentication(api, granted = { ["read"] }, login = { it }) { token -> logins[token] ?: raise(Refusal.Unauthorized) }
+        val server = routes(
+            Endpoint(GET, "invoices", ok(json<Int>()), refusal).secured(api, "read").server(tokens) { 1 },
+            Endpoint(POST, "invoices", ok(json<Int>()), refusal).secured(api, "write").server(tokens) { 2 },
+            Endpoint(GET, "recent", ok(json<Int>()), refusal).secured(api).stepUp(StepUp(maxAge = 5.minutes)).server(tokens) { 3 },
+        )
+        suspend fun answer(method: Method, path: String, vararg headers: Pair<String, String>): Pair<Status, String?> =
+            server(Request(method, listOf(path), headers = Headers.of(*headers))).let { it.status to it.headers["WWW-Authenticate"] }
+
+        // Without a token, and with every error that a bearer token is told (RFC 9728, 5.1; RFC 6750, 3.1; RFC 9470, 3).
+        assertEquals(Status.Unauthorized to where, answer(GET, "invoices"))
+        assertEquals(Status.Unauthorized to "$where, error=\"invalid_token\"", answer(GET, "invoices", "Authorization" to "Bearer nobody"))
+        assertEquals(Status.BadRequest to "$where, error=\"invalid_request\"", answer(GET, "invoices", "Authorization" to "Bearer"))
+        assertEquals(Status.Forbidden to "$where, error=\"insufficient_scope\", scope=\"write\"", answer(POST, "invoices", "Authorization" to "Bearer fresh"))
+        assertEquals(Status.Unauthorized to "$where, error=\"insufficient_user_authentication\", max_age=\"300\"", answer(GET, "recent", "Authorization" to "Bearer old"))
+        assertEquals(StepUp(maxAge = 5.minutes), StepUp.asked(Headers.of("WWW-Authenticate" to "$where, error=\"insufficient_user_authentication\", max_age=\"300\"")))
+        assertEquals(Status.Ok to null, answer(GET, "invoices", "Authorization" to "Bearer fresh"))
+
+        // Where the metadata of a name is (RFC 9728, 3.1).
+        assertEquals("https://api.example.com/.well-known/oauth-protected-resource", resourceMetadataUrl("https://api.example.com"))
+        assertEquals("https://api.example.com/.well-known/oauth-protected-resource", resourceMetadataUrl("https://api.example.com/"))
+        assertEquals("https://api.example.com:8443/.well-known/oauth-protected-resource/a/b?tenant=1", resourceMetadataUrl("https://api.example.com:8443/a/b?tenant=1"))
+        // A name is a URL without a fragment (1.2).
+        for (name in ["billing", "https://example.com/#a", "https://example.com/a b", "https://example.com/\"a"]) {
+            assertFailsWith<IllegalArgumentException>(name) { Security.oauth2(flow).protectedResource(name) }
+        }
+    }
 }
