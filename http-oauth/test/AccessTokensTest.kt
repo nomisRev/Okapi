@@ -27,6 +27,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import kotlin.test.Test
@@ -191,6 +192,30 @@ class AccessTokensTest {
         assertEquals(listOf("grant_type=refresh_token&refresh_token=refresh-0", "grant_type=refresh_token&refresh_token=refresh-1"), issuer.bodies)
         // What is written is what the next renewal needs: the refresh token that is in use.
         assertEquals(listOf(Tokens("user-1", "Bearer", 300, "refresh-1"), Tokens("user-2", "Bearer", 300, "refresh-1")), written)
+    }
+
+    @Test
+    fun `a renewed token is used by nobody before the application was told of it`() = runTest {
+        issuer.answer = { number, _ -> refreshed(number, "refresh-$number") }
+        // Writing the tokens to the session takes a while.
+        val written = CompletableDeferred<Unit>()
+        val tokens = app.userTokens(Tokens("user-0", "Bearer", 300, "refresh-0"), clock.instant - 300.seconds, clock = clock) { written.await() }
+        val first = async { attempt { tokens.token() } }
+        runCurrent()
+        // A call that comes meanwhile waits: the refresh token that the issuer just spent the old one for is not kept anywhere yet (RFC 9700, 2.2.2).
+        val second = async { attempt { tokens.token() } }
+        runCurrent()
+        assertEquals(listOf(false, false), listOf(first.isCompleted, second.isCompleted))
+        written.complete(Unit)
+        assertEquals(listOf(Either.Right("user-1"), Either.Right("user-1")), listOf(first.await(), second.await()))
+        assertEquals(1, issuer.bodies.size)
+    }
+
+    @Test
+    fun `a token that lives for no time is asked for again`() = runTest {
+        issuer.answer = { number, _ -> Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"app-$number","token_type":"Bearer","expires_in":0}""")) }
+        val tokens = app.clientCredentialsTokens(clock = clock)
+        assertEquals(listOf(Either.Right("app-1"), Either.Right("app-2")), listOf(attempt { tokens.token() }, attempt { tokens.token() }))
     }
 
     @Test

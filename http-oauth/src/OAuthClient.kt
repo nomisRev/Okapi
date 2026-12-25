@@ -26,6 +26,7 @@ import io.github.nomisrev.jwt.Jwt
 import io.github.nomisrev.jwt.JwtProblem
 import io.github.nomisrev.jwt.JwtVerifier
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import io.github.nomisrev.jwt.SigningKey
@@ -121,12 +122,15 @@ sealed interface ClientAuthentication {
  * [decryption] is the key of a client that registered one with its issuer, for tokens that the issuer encrypts for it (OpenID
  * Connect Core, 10.2): a token that is encrypted is decrypted with it and then checked as any other, and an ID token that is
  * not encrypted is then refused (3.1.3.7, 1). Its public part, `decryption.jwk`, is what the issuer is given.
+ *
+ * [trustedAudiences] are who an ID token may be for besides this client: one that names any other audience is refused (3.1.3.7, 3).
  */
 class IdTokenChecks(
     val algorithms: Set<Algorithm> = emptySet(),
     val leeway: Duration = 30.seconds,
     val clock: Clock = Clock.System,
     val decryption: DecryptionKey? = null,
+    val trustedAudiences: Set<String> = emptySet(),
 )
 
 /**
@@ -459,6 +463,8 @@ class OAuthClient private constructor(
             }
             val answer = asked("pushed authorization request endpoint", expected) { push(sent) }
             if (answer.requestUri.isEmpty()) raise.raise(BadResponse("The answer of the pushed authorization request endpoint is not $expected: it has no request_uri."))
+            // The reference is a URI (RFC 9126, 2.2), and it goes into the URL that the browser is sent to.
+            if (!absoluteUri(answer.requestUri)) raise.raise(BadResponse("The answer of the pushed authorization request endpoint is not $expected: its request_uri is no URI."))
             query = ["client_id" to client.id, "request_uri" to answer.requestUri]
         } else {
             query += parameters
@@ -529,7 +535,16 @@ class OAuthClient private constructor(
     suspend fun revoke(token: String, hint: String? = null) {
         val endpoints = endpoints()
         val revoke = checkNotNull(endpoints.revoke) { "This client was told no revocation endpoint, so it cannot revoke a token." }
+        taken("revocation endpoint", endpoints.metadata?.revocationAuthentications)
         asked("revocation endpoint", "an answer to a revocation (RFC 7009, 2.2)") { revoke(authenticated(ClientForm(token = token, tokenTypeHint = hint), endpoints)) }
+    }
+
+    // An endpoint whose issuer lists how a client says who it is there (RFC 8414, 2), and not the way of this client, is not
+    // sent its secret in a way that it does not read. One that lists nothing is asked as the token endpoint is.
+    context(raise: Raise<OAuthProblem>)
+    private fun taken(endpoint: String, methods: Set<String>?) {
+        val method = method(client)
+        if (methods != null && method != null && method !in methods) raise.raise(BadResponse("The $endpoint of $issuer takes $methods of a client, and not $method."))
     }
 
     /**
@@ -548,6 +563,7 @@ class OAuthClient private constructor(
     suspend fun introspect(token: String, audience: String? = null, hint: String? = null): Introspection? {
         val endpoints = endpoints()
         val introspect = checkNotNull(endpoints.introspect) { "This client was told no introspection endpoint, so it cannot ask about a token." }
+        taken("introspection endpoint", endpoints.metadata?.introspectionAuthentications)
         val expected = "the JSON of an introspection (RFC 7662, 2.2)"
         val claims = asked("introspection endpoint", expected) { introspect(authenticated(ClientForm(token = token, tokenTypeHint = hint), endpoints)) }
         // `active` is the one member that is required, and a boolean (RFC 7662, 2.2). What is not `true` lets nobody in.
@@ -559,7 +575,9 @@ class OAuthClient private constructor(
         val now = idTokens.clock.now()
         if (said.expiresAt?.let { it + idTokens.leeway <= now } == true) return null
         if (said.notBefore?.let { it - idTokens.leeway > now } == true) return null
-        if (audience != null && said.audiences.isNotEmpty() && audience !in said.audiences) return null
+        // An issuer that says no `aud` at all leaves the question to the resource server (RFC 7662, 2.2). One that says it, also
+        // as an empty list or as something that is no name, has answered: the token is not for [audience].
+        if (audience != null && claims["aud"] != null && audience !in said.audiences) return null
         return said
     }
 
@@ -649,7 +667,8 @@ class OAuthClient private constructor(
         if (answer.error != null) raise.raise(OAuthError(answer.error, answer.errorDescription, answer.errorUri))
         if (answer.accessToken.isNullOrEmpty()) raise.raise(BadResponse("The answer of the token endpoint has no access_token (RFC 6749, 5.1)."))
         val tokenType = answer.tokenType ?: raise.raise(BadResponse("The answer of the token endpoint has no token_type (RFC 6749, 5.1)."))
-        val tokens = Tokens(answer.accessToken, tokenType, answer.expiresIn?.takeIf { it > 0 }, answer.refreshToken, answer.scope, answer.idToken)
+        // A life of nothing, or of less, is a token that is over, and not one whose life is not known (RFC 6749, 5.1).
+        val tokens = Tokens(answer.accessToken, tokenType, answer.expiresIn?.coerceAtLeast(0), answer.refreshToken, answer.scope, answer.idToken)
         // A token of a type that the client does not know is not used (RFC 6749, 7.1). The type compares without case (5.1).
         // A client with a key takes a token that is bound to it, `DPoP` (RFC 9449, 5), and still one that is not.
         val bound = proofs != null && tokens.tokenType.equals("DPoP", ignoreCase = true)
@@ -730,7 +749,7 @@ class OAuthClient private constructor(
 
     /**
      * The claims of [idToken], checked (OpenID Connect Core, 3.1.3.7): [signedClaims], and it has a `sub`, it says when it was
-     * issued, an `azp` that it has is this client, and its `nonce` is [nonce], the one of the login that it answers.
+     * issued, it is for no audience besides this client that [IdTokenChecks.trustedAudiences] does not have, an `azp` that it has is this client, and its `nonce` is [nonce], the one of the login that it answers.
      * An ID token that came with a refresh has no nonce to compare (12.2), and is read with `nonce = null`.
      *
      * An ID token of the token endpoint is held to more by [exchange]: its `at_hash`, when it has one, is of the access token of the
@@ -749,6 +768,14 @@ class OAuthClient private constructor(
         // `sub` and `iat` are required of an ID token (OpenID Connect Core, 2). `exp`, `iss` and `aud` were required by the verifier.
         if ((payload["sub"] as? JsonPrimitive)?.takeIf { it.isString }?.content.isNullOrEmpty()) raise.raise(BadIdToken("It has no sub."))
         if (payload["iat"].let { it == null || it is JsonNull }) raise.raise(BadIdToken("It does not say when it was issued."))
+        // The verifier found this client among the audiences. Any other is one that the client was told to trust (3.1.3.7, 3), and
+        // a token for several says which of them it was issued to (4).
+        val others = when (val audience = payload["aud"]) {
+            is JsonArray -> audience.mapNotNull { (it as? JsonPrimitive)?.content }.filter { it != client.id }
+            else -> emptyList()
+        }
+        if (others.any { it !in idTokens.trustedAudiences }) raise.raise(BadIdToken("It is for an audience that this client does not trust."))
+        if (others.isNotEmpty() && payload["azp"] == null) raise.raise(BadIdToken("It is for several audiences, and does not say which it was issued to."))
         // The party that the token was issued to, when it says one, is this client (3.1.3.7, 5).
         payload["azp"]?.let { azp -> if ((azp as? JsonPrimitive)?.content != client.id) raise.raise(BadIdToken("It was issued to another client.")) }
         // The nonce binds the token to the login of this browser: a token of another login is not taken (3.1.3.7, 11).
@@ -938,13 +965,7 @@ private fun read(
     unsafe(tokenUrl, plainHttp)?.let { raise.raise(BadResponse("The token_endpoint of ${metadata.issuer} $it")) }
     metadata.authorizationEndpoint?.let { url -> unsafe(url, plainHttp)?.let { raise.raise(BadResponse("The authorization_endpoint of ${metadata.issuer} $it")) } }
     // A client without a secret is never refused by this list: Google and Microsoft take one and do not list `none`.
-    val method = when (client) {
-        is ClientAuthentication.Basic -> "client_secret_basic"
-        is ClientAuthentication.Post -> "client_secret_post"
-        is ClientAuthentication.Public -> null
-        is ClientAuthentication.PrivateKeyJwt -> "private_key_jwt"
-        is ClientAuthentication.SecretJwt -> "client_secret_jwt"
-    }
+    val method = method(client)
     if (method != null && method !in metadata.clientAuthentications) {
         raise.raise(BadResponse("${metadata.issuer} takes ${metadata.clientAuthentications} of a client, and not $method."))
     }
@@ -992,13 +1013,38 @@ private fun read(
     )
 }
 
+// The name of this client's way of saying who it is, in the metadata of an issuer (RFC 8414, 2). A client without a secret says nothing.
+private fun method(client: ClientAuthentication): String? = when (client) {
+    is ClientAuthentication.Basic -> "client_secret_basic"
+    is ClientAuthentication.Post -> "client_secret_post"
+    is ClientAuthentication.Public -> null
+    is ClientAuthentication.PrivateKeyJwt -> "private_key_jwt"
+    is ClientAuthentication.SecretJwt -> "client_secret_jwt"
+}
+
 // An absolute URI without a fragment (RFC 8707, 2): `https://api.example.com/v1`, `urn:example:api`.
 private fun resourceIndicator(resource: String) {
-    val scheme = resource.substringBefore(':', "")
-    require(scheme.isNotEmpty() && scheme[0].isLetter() && scheme.all { it.isLetterOrDigit() || it in "+-." } && resource.length > scheme.length + 1 && '#' !in resource) {
-        "A resource is an absolute URI without a fragment (RFC 8707, 2), and this is `$resource`."
-    }
+    require(absoluteUri(resource) && '#' !in resource) { "A resource is an absolute URI without a fragment (RFC 8707, 2), and this is `$resource`." }
 }
+
+// `scheme ":" hier-part [ "?" query ]` (RFC 3986, 4.3), by its letters: a scheme of ASCII, then the characters of a URI, and
+// every `%` before two hex digits. What the parts of one scheme or another may be is for who reads it.
+internal fun absoluteUri(text: String): Boolean {
+    val scheme = text.substringBefore(':', "")
+    if (scheme.isEmpty() || scheme[0] !in 'a'..'z' && scheme[0] !in 'A'..'Z' || !scheme.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "+-." }) return false
+    val rest = text.substring(scheme.length + 1)
+    if (rest.isEmpty()) return false
+    for ([index, char] in rest.withIndex()) {
+        when {
+            char == '%' -> if (index + 2 >= rest.length || !hex(rest[index + 1]) || !hex(rest[index + 2])) return false
+            char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' || char in "-._~:/?#[]@!$&'()*+,;=" -> Unit
+            else -> return false
+        }
+    }
+    return true
+}
+
+private fun hex(char: Char): Boolean = char in '0'..'9' || char in 'a'..'f' || char in 'A'..'F'
 
 private val RESERVED = listOf("response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope", "dpop_jkt")
 

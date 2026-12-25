@@ -145,6 +145,8 @@ class GrantsTest {
             when (form["token"]) {
                 "good" -> json("""{"active":true,"scope":"read write","client_id":"web","sub":"joe","username":"Joe","aud":["https://api.example.com","other"],"iss":"https://id.example.com","exp":${now + 60},"tenant":"a"}""")
                 "bare" -> json("""{"active":true}""")
+                "nobody" -> json("""{"active":true,"aud":[]}""")
+                "odd" -> json("""{"active":true,"aud":7}""")
                 "old" -> json("""{"active":true,"exp":${now - 600}}""")
                 "early" -> json("""{"active":true,"nbf":${now + 600}}""")
                 "foreign" -> json("""{"active":true,"iss":"https://evil.example.com"}""")
@@ -171,6 +173,8 @@ class GrantsTest {
         assertEquals(good, attempt { api.introspect("good", audience = "https://api.example.com") }.getOrNull())
         assertEquals(Either.Right(null), attempt { api.introspect("good", audience = "https://billing.example.com") })
         assertEquals(emptySet(), attempt { api.introspect("bare", audience = "https://api.example.com") }.getOrNull()!!.scopes)
+        // An audience that is said, and is nobody or no name, is not this resource server.
+        for (token in ["nobody", "odd"]) assertEquals(Either.Right(null), attempt { api.introspect(token, audience = "https://api.example.com") }, token)
 
         // Not in use: the issuer says so, or says a time that is over or not yet there.
         for (token in ["revoked", "old", "early"]) assertEquals(Either.Right(null), attempt { api.introspect(token) }, token)
@@ -183,6 +187,15 @@ class GrantsTest {
         assertEquals(true, attempt { away.introspect("good") }.leftOrNull() is BadResponse)
         assertFailsWith<IllegalStateException> { attempt { OAuthClient(issuer.http, basic).introspect("good") } }
         assertFailsWith<IllegalArgumentException> { OAuthClient(issuer.http, basic, introspectionUrl = "http://id.example.com/introspect") }
+
+        // An issuer that says how a client is known at this endpoint, and not as this one is, is not sent its secret (RFC 8414, 2).
+        val asked = issuer.forms.size
+        val signed = attempt { OAuthClient(issuer.http, basic, metadata.copy(introspectionAuthentications = setOf("private_key_jwt"), revocationEndpoint = "https://id.example.com/revoke", revocationAuthentications = setOf("private_key_jwt"))) }.getOrNull()!!
+        assertEquals(Either.Left(BadResponse("The introspection endpoint of https://id.example.com takes [private_key_jwt] of a client, and not client_secret_basic.")), attempt { signed.introspect("good") })
+        assertEquals(true, attempt { signed.revoke("good") }.leftOrNull() is BadResponse)
+        assertEquals(asked, issuer.forms.size)
+        val listed = attempt { OAuthClient(issuer.http, basic, metadata.copy(introspectionAuthentications = setOf("client_secret_basic"))) }.getOrNull()!!
+        assertEquals(setOf("read", "write"), attempt { listed.introspect("good") }.getOrNull()!!.scopes)
     }
 
     @Test
@@ -193,6 +206,8 @@ class GrantsTest {
                 form["scope"] == "root" -> json("""{"error":"invalid_scope"}""", Status.BadRequest)
                 form["scope"] == "empty" -> json("""{"expires_in":60}""", Status.Created)
                 form["scope"] == "ok" -> json("""{"request_uri":"$reference"}""")
+                form["scope"] == "words" -> json("""{"request_uri":"not a uri","expires_in":60}""", Status.Created)
+                form["scope"] == "escape" -> json("""{"request_uri":"urn:x%zz","expires_in":60}""", Status.Created)
                 else -> json("""{"request_uri":"$reference","expires_in":60}""", Status.Created)
             }
         }
@@ -217,7 +232,7 @@ class GrantsTest {
 
         // A refusal of the issuer is told where the login starts, and so is what is no answer of the standard: without a reference, or a 200.
         assertEquals(Either.Left(OAuthError("invalid_scope")), attempt { app.authorization("https://app.example.com/callback", ["root"]) })
-        for (scope in ["empty", "ok"]) assertEquals(true, attempt { app.authorization("https://app.example.com/callback", [scope]) }.leftOrNull() is BadResponse, scope)
+        for (scope in ["empty", "ok", "words", "escape"]) assertEquals(true, attempt { app.authorization("https://app.example.com/callback", [scope]) }.leftOrNull() is BadResponse, scope)
         // What is pushed is a request, and no reference to another one.
         assertFailsWith<IllegalArgumentException> { attempt { app.authorization("https://app.example.com/callback", parameters = ["request_uri" to "urn:x"]) } }
 

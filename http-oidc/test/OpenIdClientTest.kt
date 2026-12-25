@@ -135,8 +135,18 @@ class OpenIdClientTest {
         // An answer without an ID token is not a login with OpenID Connect.
         provider.idToken = null
         assertEquals(Either.Left(BadResponse("The answer of the token endpoint has no id_token (OpenID Connect Core, 3.1.3.3).")), openId.ended(login))
-        // And a right one is still taken, with an audience of several that has this client and says so.
+        // A token for this client and another is taken by a client that was told to trust the other, when it says that it was
+        // issued to this one (OpenID Connect Core, 3.1.3.7, 3 and 4).
         provider.sign(login) { putJsonArray("aud") { add(JsonPrimitiveOf("other")); add(JsonPrimitiveOf("app")) }; put("azp", "app") }
+        assertEquals(Either.Left(BadIdToken("It is for an audience that this client does not trust.")), openId.ended(login))
+        val trusting = OpenIdClient<StandardClaims>(provider.http, ISSUER, client, idTokens = IdTokenChecks(trustedAudiences = setOf("other")))
+        val again = trusting.started()
+        provider.sign(again) { putJsonArray("aud") { add(JsonPrimitiveOf("other")); add(JsonPrimitiveOf("app")) }; put("azp", "app") }
+        assertEquals("user-1", trusting.ended(again).getOrNull()!!.claims.subject)
+        provider.sign(again) { putJsonArray("aud") { add(JsonPrimitiveOf("other")); add(JsonPrimitiveOf("app")) } }
+        assertEquals(Either.Left(BadIdToken("It is for several audiences, and does not say which it was issued to.")), trusting.ended(again))
+        // An array of this client alone is an audience of one.
+        provider.sign(login) { putJsonArray("aud") { add(JsonPrimitiveOf("app")) } }
         assertEquals("user-1", openId.ended(login).getOrNull()!!.claims.subject)
     }
 

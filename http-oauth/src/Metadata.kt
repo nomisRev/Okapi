@@ -36,6 +36,9 @@ data class IssuerMetadata(
     @SerialName("scopes_supported") val scopes: Set<String> = emptySet(),
     /** Without it an issuer takes `client_secret_basic` (RFC 8414, 2). */
     @SerialName("token_endpoint_auth_methods_supported") val clientAuthentications: Set<String> = setOf("client_secret_basic"),
+    /** How a client says who it is at the introspection and the revocation endpoint, when the issuer lists it (RFC 8414, 2). */
+    @SerialName("introspection_endpoint_auth_methods_supported") val introspectionAuthentications: Set<String>? = null,
+    @SerialName("revocation_endpoint_auth_methods_supported") val revocationAuthentications: Set<String>? = null,
     @SerialName("code_challenge_methods_supported") val codeChallenges: Set<String> = emptySet(),
     /** The issuer says who it is in the redirect back from a login (RFC 9207, 3). */
     @SerialName("authorization_response_iss_parameter_supported") val issuerInRedirect: Boolean = false,

@@ -52,8 +52,13 @@ class AccessTokens internal constructor(
 
     private val mutex = Mutex()
 
-    @Volatile
+    // Read and written with the mutex.
     private var kept: Kept? = first?.let { keep(it, obtained) }
+
+    // What a call reads without waiting: the tokens that are kept, once [renewed] has been told of them. A call that came while
+    // they were being written to a session would otherwise use an access token whose refresh token is not kept anywhere yet.
+    @Volatile
+    private var published: Kept? = kept
 
     // The access token before the one that is kept: a call that was sent with it may still be answered.
     private var before: Tokens? = null
@@ -84,7 +89,7 @@ class AccessTokens internal constructor(
     /** The access token, renewed first when it has run out. */
     context(raise: Raise<OAuthProblem>)
     suspend fun token(): String {
-        kept?.takeIf { it.fresh() }?.let { return it.tokens.accessToken }
+        published?.takeIf { it.fresh() }?.let { return it.tokens.accessToken }
         return mutex.withLock {
             // Another caller renewed it while this one waited.
             kept?.takeIf { it.fresh() }?.let { return it.tokens.accessToken }
@@ -98,7 +103,11 @@ class AccessTokens internal constructor(
                 this@AccessTokens.before = before
                 if (!tokens.tokenType.equals("DPoP", ignoreCase = true)) plain = true
                 kept = keep(tokens, asked)
-                renewed(tokens)
+                try {
+                    renewed(tokens)
+                } finally {
+                    published = kept
+                }
                 tokens.accessToken
             }
         }
@@ -114,6 +123,7 @@ class AccessTokens internal constructor(
     suspend fun forget(refused: String? = null) {
         mutex.withLock {
             kept = kept?.let { if (refused == null || it.tokens.accessToken == refused) Kept(it.tokens, Instant.DISTANT_PAST) else it }
+            published = kept
         }
     }
 }

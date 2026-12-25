@@ -1,6 +1,9 @@
 package http.oauth
 
+import http.Anywhere
 import http.BasicCredentials
+import http.Header
+import http.Parts
 import http.Doc
 import http.Incoming
 import http.Outgoing
@@ -16,6 +19,7 @@ import http.Part
 import http.Secured
 import http.Security
 import http.Status
+import http.Triple
 import http.case
 import http.form
 import http.malformed
@@ -94,7 +98,12 @@ private val refusals: Output<OAuthError> = oneOf(
  * `tokenEndpoint().server(Authentication(clientBasic) { it }) { client, request -> … }`.
  */
 fun tokenEndpoint(path: String = "token"): Secured<BasicCredentials?, TokenRequest, OAuthError, Tokens> =
-    Endpoint(POST, path, ok(oauthJson<Tokens>()), refusals) { form(fields) }.secured(clientBasic)
+    Endpoint(POST, path, ok(tokens), refusals) { form(fields) }.secured(clientBasic)
+
+// An answer with a token says that nothing keeps it (RFC 6749, 5.1). A client reads the answer of an issuer that does not say so.
+private val tokens: Part<Tokens, Anywhere> =
+    Parts.Triple(Header.string("Cache-Control").optional(), Header.string("Pragma").optional(), oauthJson<Tokens>())
+        .transform({ it.third }, { tokens: Tokens -> kotlin.Triple("no-store", "no-cache", tokens) })
 
 // ---- What the client sends and reads. One form for its three endpoints, as it authenticates alike at each (RFC 7009, 2.1; RFC 8628, 3.1).
 

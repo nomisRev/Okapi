@@ -10,6 +10,9 @@ import http.Origin
 import http.Request
 import http.Response
 import http.Status
+import http.requestOrNull
+import http.clientCredentials
+import http.Security
 import http.target
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -176,6 +179,14 @@ class MetadataTest {
         // An API that is named by its host alone has the document at the root of the well-known place.
         val root = routes(protectedResource(ProtectedResource("https://api.example.com")))
         assertEquals("""{"resource":"https://api.example.com"}""", root(Request(Method.GET, listOf(".well-known", "oauth-protected-resource"))).body.decodeToString())
+
+        // A name with an escape in its path is served where a request for it arrives: with the escape undone.
+        val spaced = routes(protectedResource(ProtectedResource("https://example.com/my%20api/v1")))
+        assertEquals(Status.Ok, spaced(requestOrNull(Method.GET, "/.well-known/oauth-protected-resource/my%20api/v1")!!).status)
+        // A name is a URL of https (RFC 9728, 1.2), or of this machine.
+        val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
+        assertFailsWith<IllegalArgumentException> { oauth.protectedResource("http://api.example.com") }
+        assertEquals("http://localhost:8080/v1", oauth.protectedResource("http://localhost:8080/v1").resource)
 
         // The client of that API, which knows its name, or was told where to look by a 401.
         val web = Web(mapOf(

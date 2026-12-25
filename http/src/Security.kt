@@ -265,9 +265,11 @@ open class OAuth2 internal constructor(val flows: List<OAuthFlow>, resource: Str
      * the URL that the client signed with this name, and not with the `Host` that a request says of itself.
      */
     fun protectedResource(resource: String): Named {
-        // A resource is named by a URL without a fragment (RFC 9728, 1.2), and it is written in a quoted string here.
-        require("://" in resource && requestOrNull(Method.GET, resource) != null && resource.none { it == '#' || it == '"' || it == '\\' || it <= ' ' }) {
-            "A protected resource is named by a URL without a fragment (RFC 9728, 1.2), and this is `$resource`."
+        // A resource is named by a URL of https without a fragment (RFC 9728, 1.2), and it is written in a quoted string here.
+        // `http` is for a server on this machine, where a test and a developer run one.
+        val url = if ("://" in resource && resource.none { it == '#' || it == '"' || it == '\\' || it <= ' ' }) requestOrNull(Method.GET, resource) else null
+        require(url != null && (url.origin?.scheme == Scheme.Https || url.origin?.host in LOOPBACK)) {
+            "A protected resource is named by a URL of https without a fragment (RFC 9728, 1.2), and this is `$resource`."
         }
         return Named(flows, resource)
     }
@@ -368,6 +370,8 @@ fun resourceMetadataUrl(resource: String): String {
     val rest = if (mark < 0) "" else resource.substring(mark).let { if (it == "/") "" else it }
     return "$host/.well-known/oauth-protected-resource$rest"
 }
+
+private val LOOPBACK: Set<String> = ["localhost", "127.0.0.1", "[::1]", "::1"]
 
 private inline fun String.indexOfFirst(from: Int, predicate: (Char) -> Boolean): Int {
     for (index in from until length) if (predicate(this[index])) return index

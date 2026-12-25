@@ -2,6 +2,7 @@ package http.oauth
 
 import arrow.core.Either
 import arrow.core.raise.either
+import http.Method
 import http.Authentication
 import http.Content
 import http.Endpoint
@@ -158,13 +159,22 @@ class OAuthClientTest {
     }
 
     @Test
+    fun `a token endpoint that is served says that its answer is kept nowhere`() = runTest {
+        val served = routes(tokenEndpoint().server(Authentication(clientBasic) { it }) { _, _ -> Tokens("a", "Bearer") })
+        val answer = served(Request(Method.POST, listOf("token"), headers = ["Content-Type" to "application/x-www-form-urlencoded"], body = Content("grant_type=client_credentials")))
+        // RFC 6749, 5.1.
+        assertEquals(listOf(Status.Ok, "no-store", "no-cache"), listOf(answer.status, answer.headers["Cache-Control"], answer.headers["Pragma"]))
+    }
+
+    @Test
     fun `what issuers answer besides the standard is read as what they mean`() = runTest {
         fun client(status: Status, body: String) = OAuthClient(HttpClient { Response(status, ["Content-Type" to "application/json"], Content(body)) }, ClientAuthentication.Basic("app", "s"))
         // `expires_in` in a string, and with a fraction; `scope` as a list (Twitch).
         assertEquals(Either.Right(Tokens("a", "bearer", 3600, scope = "a b")), attempt { client(Status.Ok, """{"access_token":"a","token_type":"bearer","expires_in":"3600","scope":["a","b"]}""").clientCredentials() })
         assertEquals(Either.Right(Tokens("a", "Bearer", 3599)), attempt { client(Status.Ok, """{"access_token":"a","token_type":"Bearer","expires_in":3599.9}""").clientCredentials() })
-        // A life that is no life is none that is known.
-        assertEquals(Either.Right(Tokens("a", "Bearer")), attempt { client(Status.Ok, """{"access_token":"a","token_type":"Bearer","expires_in":-5}""").clientCredentials() })
+        // A life of less than nothing is a token that is over, and not one that lives for ever (RFC 6749, 5.1).
+        assertEquals(Either.Right(Tokens("a", "Bearer", 0)), attempt { client(Status.Ok, """{"access_token":"a","token_type":"Bearer","expires_in":-5}""").clientCredentials() })
+        assertEquals(Either.Right(Tokens("a", "Bearer", 0)), attempt { client(Status.Ok, """{"access_token":"a","token_type":"Bearer","expires_in":0}""").clientCredentials() })
         // GitHub answers a refusal with a 200, and others with a 403.
         assertEquals(Either.Left(OAuthError("invalid_grant", "The code is over.")), attempt { client(Status.Ok, """{"error":"invalid_grant","error_description":"The code is over."}""").clientCredentials() })
         assertEquals(Either.Left(OAuthError("unauthorized_client")), attempt { client(Status.Forbidden, """{"error":"unauthorized_client"}""").clientCredentials() })

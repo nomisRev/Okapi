@@ -9,6 +9,7 @@ import http.Route
 import http.UnexpectedStatus
 import http.client
 import http.ok
+import http.requestOrNull
 import http.resourceMetadataUrl
 import http.server
 import kotlinx.serialization.SerialName
@@ -41,9 +42,10 @@ data class ProtectedResource(
  * `Security.oauth2(flow).protectedResource(resource.resource)`.
  */
 fun protectedResource(resource: ProtectedResource): Route {
-    val place = resourceMetadataUrl(resource.resource)
-    val path = place.substring(place.indexOf('/', place.indexOf("://") + 3) + 1).substringBefore('?')
-    return Endpoint(GET, path, ok(oauthJson<ProtectedResource>())).server { resource }
+    // The path as a request has it, with its escapes undone: `/a%20b` is asked for as the segment `a b`.
+    val place = requireNotNull(requestOrNull(GET, resourceMetadataUrl(resource.resource))) { "A protected resource is named by a URL (RFC 9728, 1.2), and this is `${resource.resource}`." }
+    require(place.path.none { '/' in it }) { "The metadata of a resource is served at the path of its name, and one with an escaped `/` in a segment has none: `${resource.resource}`." }
+    return Endpoint(GET, place.path.joinToString("/"), ok(oauthJson<ProtectedResource>())).server { resource }
 }
 
 // As the metadata of an issuer: a few kB.

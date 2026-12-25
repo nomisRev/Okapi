@@ -48,23 +48,48 @@ The API:
 The client:
 
 - **One key for each `OAuthClient`.** It is not renewed.
-- **A nonce is always honoured** (8, 9): kept for each origin, and a request that is refused for it is sent once more. Not a
-  request whose body is a stream.
+- **A nonce is always honoured** (8, 9): kept for each origin, the one of an issuer apart from the one of an API there, and a
+  request that is refused for it is sent once more. Not a request whose body is a stream. The nonces of the last 64 servers
+  are kept, and the JSON of a refusal that comes as a stream is read up to 64 kB: both numbers are ours.
+- **Every request to the issuer has a proof.** The token endpoint of a client with a key is said as a whole URL, or the client
+  is not made (`IllegalArgumentException`): a path alone has no URL to sign, and the token that came back would be bound to nothing.
+- **A `dpop()` security writes `Authorization: DPoP`**, so a call that nothing proves, `http.with(dpop) { token }`, is refused by
+  the API for its proof, and no bearer token was sent. With `orBearer = true` it writes `Bearer`, and a token that
+  `AccessTokens` know to be bound goes as `DPoP` with its proof.
 - **Where the API is, has to be known**, because the proof says it: the origin of the request, or `with(oauth, tokens, origin)`,
   or the name of the security. With none of them the call throws `IllegalStateException`: this is found when the call is
   made, not by the compiler. A `dpop()` security always has a name.
-- **A token of type `Bearer` is taken** by a client with a key, and sent without a proof: the issuer decides.
+- **A token of type `Bearer` is taken** by a client with a key: the issuer decides. It goes without a proof to an API that
+  takes bearer tokens, and to an API of bound tokens alone it goes as `DPoP` with a proof, which that API refuses.
 - **A call that is written by hand** is proved by `app.proving(http)`, when it says `Authorization: DPoP <token>`.
 - **A pushed login says `dpop_jkt`** (10) and has no proof of its own.
 
 ## Tokens and their life (RFC 6749)
 
-- **`expires_in` of zero or less is a life that is not known**, as when the issuer leaves it out: the token is used until an API
-  refuses it, and then renewed. Some issuers write `0` for a token that does not expire, and one that is taken as expired
-  would be asked for again at every call. Spring takes it as expired a second after it was given
-  (`OAuth2AccessTokenResponse.java:219` in `research-frameworks/spring-security`).
+- **`expires_in` of zero or less is a token that is over**: it is used for the call that asked for it, and the next call asks
+  again. RFC 6749, 5.1 says that it is the lifetime in seconds, and nothing of a zero that means for ever. Spring takes it as
+  expired a second after it was given (`OAuth2AccessTokenResponse.java:219` in `research-frameworks/spring-security`).
+  Without `expires_in` the life is not known, and the token is used until an API refuses it.
+- **A renewed token is used by no call before `renewed` returned**: a call that comes while the application writes the tokens
+  to a session waits for it.
+- **A redirect of the token endpoint is not followed**, by any client of this library: `okHttpClient { }` is built without
+  OkHttp's following of redirects, which would send the form again to where a 307 says. An `OkHttpClient` of your own is as
+  you built it.
+- **`tokenEndpoint()`, served, answers `Cache-Control: no-store` and `Pragma: no-cache`** (5.1).
+
+## ID tokens (OpenID Connect Core, 3.1.3.7)
+
+- **An ID token for this client and others is refused**, unless the others are in `IdTokenChecks(trustedAudiences = …)` (step 3),
+  and then it says in `azp` that it was issued to this client (steps 4 and 5). openidconnect-rs refuses the others by default
+  as well (`set_other_audience_verifier_fn`, `research-frameworks/openidconnect-rs/src/verification/mod.rs:159`). Spring and
+  oauth4webapi take them when `azp` is this client (`OidcIdTokenValidator.java:80–92` in `research-frameworks/spring-security`,
+  `research-frameworks/oauth4webapi/src/index.ts:4254`), and Nimbus checks only that this client is among them
+  (`IDTokenClaimsVerifier.java:174` in `research-frameworks/nimbus-oauth-sdk`).
 
 ## Logins of a browser
+
+- **A callback takes the answer to a login that was started for it**: the redirect URI of the pending login is its own, or it
+  is a `BadCallback` and no issuer is asked (RFC 9700, 4.4.2.2). Two logins on one site may share their sessions.
 
 - **A login that is started is kept on the server** for ten minutes, `lifetime`, and a browser that starts another replaces
   its own. A client that keeps no cookie leaves one for each `GET /login` until they are over: what limits that is a
@@ -83,7 +108,10 @@ The client:
 - `introspect(token)` is `null` for a token that is not in use, whatever the reason (2.2).
 - Nothing is kept: the issuer is asked at every call, so a revoked token is refused at once. Keep answers yourself when the
   issuer is too far.
-- `audience` is optional. With it, a token that the issuer says is for others is not in use.
+- `audience` is optional. With it, a token that the issuer says is for others is not in use, and neither is one whose `aud`
+  is an empty list or no name. A token of which the issuer says no `aud` at all is taken: the member is optional (2.2).
+- An issuer whose metadata lists `introspection_endpoint_auth_methods_supported` or `revocation_endpoint_auth_methods_supported`
+  without the way of this client is not asked: a `BadResponse` (RFC 8414, 2).
 - A token that the issuer says another issuer gave is a `BadResponse`.
 
 ## The metadata of an API (RFC 9728)
@@ -91,17 +119,24 @@ The client:
 - The name of an API is said on the security: `Security.oauth2(flow).protectedResource(name)`. A 401 then says where the
   metadata is, and `protectedResource(ProtectedResource(…))` is the route that serves it.
 - A client reads it with `protectedResource(http, name)`. Nothing reads `resource_metadata` out of a 401 by itself.
+- **A URL out of a 401 is a URL that a stranger wrote.** `protectedResource(http, name, at = …)` asks it with the client that
+  it is given, over https, without following a redirect, and reads 256 kB at most. It does not know which addresses are
+  inside your network: a client that reads such URLs of APIs that it does not know is given an `http` that cannot reach them
+  (RFC 9728, 7.7).
+- A name is a URL of https, or of http on this machine (1.2).
 
 ## Pushed logins (RFC 9126)
 
 - `PushedRequests.WhenOffered` is the default: pushed when the metadata of the issuer has the endpoint. `Never` and `Always`
   are the others.
-- Only a 201 is read (2.2). `expires_in` is not used: the user is sent at once.
+- Only a 201 is read (2.2), and its `request_uri` is a URI. `expires_in` is not used, whatever it says: the user is sent at once.
+- A client that signs who it is says the token endpoint as the audience of its JWT, also here: an issuer has to take that
+  (2). `ClientAuthentication.PrivateKeyJwt` takes another audience.
 
 ## Which API a token is for (RFC 8707)
 
 - `resources` is said for each call: `authorization`, `refresh`, `clientCredentials`, `clientCredentialsTokens`, `userTokens`.
-  A resource is an absolute URL without a fragment (2), or the call throws `IllegalArgumentException`.
+  A resource is an absolute URI without a fragment (2), by its letters (RFC 3986, 4.3), or the call throws `IllegalArgumentException`.
 - The device flow takes none.
 
 ## Against an issuer that we did not write
