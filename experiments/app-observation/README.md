@@ -5,8 +5,9 @@ The server uses the same application function in a process and in memory.
 
 ```kotlin
 fun main(args: Array<String>) {
-    val capture = ContextCapture { Context.current().asContextElement() }
-    runApplication(netty(capture = capture), settings, args, ::app)
+    val otel = if (GlobalOpenTelemetry.isSet()) GlobalOpenTelemetry.get() else null
+    val capture = otel?.let { ContextCapture { Context.current().asContextElement() } }
+    runApplication(netty(capture = capture), settings, args) { app(it, otel) }
 }
 ```
 
@@ -22,10 +23,13 @@ Each feature returns [Routes](Routes.kt). Two can be combined with `+`.
 
 `application(otel.instruments("invitations"))` instruments the host client before setup runs
 and wraps the returned routes once. A separately created client is outside this arrangement.
-The CLI uses [GlobalOpenTelemetry.getOrNoop()](https://opentelemetry.io/docs/languages/java/api/)
-and lets the agent instrument JDBC. The in-memory test passes its own recording SDK and
-a JDBC wrapper and closes the SDK after teardown. Only use one source of JDBC instrumentation.
-Plain `application { ... }` supplies no-op instruments without any SDK.
+Plain `application { ... }` and `app(settings)` supply no-op instruments. The JVM launcher
+checks for a [global provider](https://opentelemetry.io/docs/languages/java/api/#globalopentelemetry)
+once at startup. When present it installs the adapter and coroutine context capture.
+The Java agent can supply that provider and instrument JDBC. An application can also pass
+its own SDK directly to `app(settings, sdk)`. The SDK test supplies a JDBC wrapper and closes
+the SDK after teardown. Only use one source of JDBC instrumentation. Neither path needs
+a separate switch to observe declared errors.
 
 ## One way to trace an operation
 
@@ -145,6 +149,24 @@ val deliver = Span("deliver", error = apiError.classifyForServer().failWhen { it
 The [Arrow adapter](RaiseSpan.kt) uses a fresh `Raise<E>` only for these explicit
 forms. It reports an escaping error and raises the same value to the surrounding
 receiver. Errors recovered inside the block stay there.
+
+For example, consider an endpoint with a text response. The `recover` outside `read`
+provides the receiver to which `read` raises the miss.
+
+```kotlin
+val lookup = Endpoint(GET, "lookup", ok(text()), apiError)
+val read = Span("read", error = apiError)
+
+lookup.server {
+    recover<ApiError, String>({
+        read { raise(NotFound("local")) }
+    }) { "fallback" }
+}
+```
+
+The adapter records `api.error.status = "404"` on `read` before it ends. Its OpenTelemetry
+status stays `UNSET` under the server policy. The only response is `200` with body
+`fallback`. Moving the recovery inside `read` would make the block return normally.
 
 The declarations support all eight combinations of input, error and result.
 A positional `Attributes<A>` selects input. Write `result =` or `error =` to
@@ -446,6 +468,37 @@ the router and codecs. `Routes` adds composition and dispatch. An `Application` 
 background jobs, HTTP observation and shutdown. Tests of prebuilt routes see the dependencies
 captured when those routes were built.
 
+### A trace on failure
+
+[The test recorder](TestTrace.kt) is local to each `.test` call. No SDK, collector or
+global installation is required. An explicitly supplied backend continues to work.
+For example, [this test](ApplicationTraceTest.kt) calls an upstream route inside
+`read`, recovers a missing invitation and then deliberately fails a check.
+
+```text
+HTTP test trace
+  #1 SERVER GET /lookup → 200
+  #2 SPAN read → typed error [parent #1]
+  #3 CLIENT GET /invitations/{id} → 404 [parent #2]
+```
+
+Here the upstream really returned 404. Even for a fake upstream, a client call has
+its own exchange. Its rejection cannot label the calling server's response.
+The recorder does not run custom attribute projections or classifiers to explain
+an explicit span. It records that a typed error escaped. The server exchange can
+also report a generated case label when a rejection reaches its endpoint.
+
+The recorder attaches the last 32 operations in start order as a suppressed assertion
+on the failure. A runner can collapse suppressed exceptions. Success and cancellation
+produce no report. Use stable, non-sensitive span names and route templates. The recorder
+omits path arguments, query values, headers, bodies, attributes and exception messages.
+The original assertion and any configured exporters have their own content.
+
+For a deployed server, use the same check with `client.test { ... }` on an existing
+`HttpClient`. This sees only the client side. The [portable tests](TestTraceTest.kt)
+exercise that boundary in memory. A JVM test also calls a Netty server over loopback.
+Seeing spans inside a different process would require a separate correlation mechanism.
+
 A supervised `launch { error("worker") }` followed by `join()` logged an exception and left
 Jupiter green. [Application.test](ApplicationTesting.kt) collects uncaught failures in the
 test host and throws after cleanup. If the test already failed, the worker failures are
@@ -523,8 +576,10 @@ python3 experiments/app-observation/run.py --agent /path/to/opentelemetry-javaag
 
 All runs require Node with WASI support (tested with Node 22). The first tests the portable
 API against a copy of the unpatched library on JVM, Wasm/JS and macOS, plus the WASI counter
-and attribute examples. The second uses the sibling app-compose runner and local app-stack prototype to build
-a temporary project. It runs the Jupiter tests, rejects invalid settings, starts Netty, probes
+and attribute examples. That baseline lacks the HTTP observation hooks and skips the recorder.
+The second uses the sibling app-compose runner and local app-stack prototype to build
+a temporary project. It tests failure diagnostics on JVM, Wasm/JS and macOS, then
+runs the Jupiter tests, rejects invalid settings, starts Netty, probes
 readiness, requests a missing invitation, sends SIGTERM and checks the shutdown order. It also
 checks [23 rejected expressions](Wrong.kt). The third adds two agent runs with local JSON
 export. Use `--keep <new-directory>` to inspect the project.

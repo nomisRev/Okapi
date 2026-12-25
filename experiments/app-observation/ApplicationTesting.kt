@@ -12,17 +12,20 @@ suspend fun Application.test(
     upstream: HttpHandler = { Response(Status.NotFound) },
     check: Check,
 ) {
+    val trace = TestTrace()
+    val observed = Instruments(trace + instruments.http, trace.observing(instruments.tracer), instruments.meter)
     // The host joins the supervisor before testApp returns, including on failure.
     val uncaught = ConcurrentLinkedQueue<Throwable>()
     val handler = CoroutineExceptionHandler { _, failure -> uncaught.add(failure) }
     val problem = try {
         withContext(handler) {
-            testApp(upstream, clock, app = { start(this, clock, contextOf<HttpClient>()) }) { check() }
+            testApp(upstream, clock, app = { start(this, clock, contextOf<HttpClient>(), observed) }) { check() }
         }
         uncaught.poll() ?: return
     } catch (failure: Throwable) {
         failure
     }
     for (other in uncaught) if (other !== problem) problem.addSuppressed(other)
+    trace.attachTo(problem)
     throw problem
 }

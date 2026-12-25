@@ -1,6 +1,5 @@
 package observation
 
-import http.EndpointObserver
 import http.Request
 import http.Response
 import http.Status
@@ -53,9 +52,8 @@ internal inline fun project(block: () -> Unit) {
 // Only the innermost application span without an explicit error policy may receive these fields.
 private val automatic = ContextKey.named<OtelSpan>("application.defaultErrors")
 
-private object DefaultErrors : EndpointObserver(), Telemetry, Telemetry.Exchange {
+private object DefaultErrors : Telemetry, Telemetry.Exchange {
     override suspend fun server(request: Request) = this
-    override val context: kotlin.coroutines.CoroutineContext get() = this
     override fun end(response: Response?, failure: Throwable?) {}
     override fun rejected(status: Status, reason: String?) = project {
         val current = Context.current()

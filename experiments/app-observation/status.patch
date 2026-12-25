@@ -26,19 +26,11 @@
 +    override fun caseOf(value: Nothing): DeclaredCase = value
 --- a/http/src/Readings.kt
 +++ b/http/src/Readings.kt
-@@ -4,0 +5,3 @@
-+import kotlin.coroutines.AbstractCoroutineContextElement
-+import kotlin.coroutines.CoroutineContext
+@@ -4,0 +5 @@
 +import kotlinx.coroutines.currentCoroutineContext
-@@ -68,0 +72,16 @@
-+/** Only the declared case crosses this boundary. The error payload stays in the handler. */
-+abstract class EndpointObserver : AbstractCoroutineContextElement(Key) {
-+    companion object Key : CoroutineContext.Key<EndpointObserver>
-+    abstract fun rejected(status: Status, reason: String?)
-+}
-+
+@@ -68,0 +70,10 @@
 +internal class ObservedRaise<E>(
-+    val outer: Raise<E>, val errors: Output<E>, val observer: EndpointObserver,
++    val outer: Raise<E>, val errors: Output<E>, val observer: Telemetry.Exchange,
 +) : Raise<E> {
 +    override fun raise(r: E): Nothing {
 +        val case = errors.caseOf(r)
@@ -47,11 +39,11 @@
 +    }
 +}
 +
-@@ -70,2 +89,3 @@
+@@ -70,2 +81,3 @@
 -internal inline fun <E, O> Endpoint<*, E, O>.answer(accept: List<String>, block: Raise<E>.() -> O): Response = try {
 -    encode(accept, block)
 +internal suspend inline fun <E, O> Endpoint<*, E, O>.answer(accept: List<String>, block: Raise<E>.() -> O): Response = try {
-+    val observer = currentCoroutineContext()[EndpointObserver]
++    val observer = currentCoroutineContext()[Routed]?.exchange
 +    encode(accept) { block(if (observer == null) this else ObservedRaise(this, errors, observer)) }
 --- a/http-ksp/src/PartsProcessor.kt
 +++ b/http-ksp/src/PartsProcessor.kt
@@ -64,3 +56,22 @@
 @@ -140 +145 @@
 -                "    oneOf(listOf($cases)) {\n        when (it) {\n$branches\n        }\n    }\n"
 +                "    oneOf(listOf($cases), listOf($reasons)) {\n        when (it) {\n$branches\n        }\n    }\n"
+--- a/http/src/Telemetry.kt
++++ b/http/src/Telemetry.kt
+@@ -45,0 +46,3 @@
++
++        /** The declared case of a rejection raised to this endpoint. Never receives the payload. */
++        fun rejected(status: Status, reason: String?) {}
+@@ -82,0 +86,5 @@
++
++            override fun rejected(status: Status, reason: String?) {
++                first.rejected(status, reason)
++                second.rejected(status, reason)
++            }
+@@ -129 +137 @@
+-    val within = if (server) context + Routed(heard::routed) else context
++    val within = if (server) context + Routed(heard) else context
+@@ -148 +156,2 @@
+-internal class Routed(@Volatile var tell: ((Operation) -> Unit)?) : AbstractCoroutineContextElement(Routed) {
++internal class Routed(val exchange: Telemetry.Exchange?) : AbstractCoroutineContextElement(Routed) {
++    @Volatile var tell: ((Operation) -> Unit)? = exchange?.let { it::routed }

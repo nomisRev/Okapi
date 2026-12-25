@@ -6,9 +6,9 @@ import kotlinx.coroutines.test.runTest
 
 typealias Check = suspend context(HttpClient) () -> Unit
 
-suspend fun Routes.test(check: Check) = context(HttpClient(routes(values))) { check() }
+suspend fun Routes.test(check: Check) = HttpClient(routes(values)).test(check)
 
-suspend fun Route.test(check: Check) = context(HttpClient(routes(this))) { check() }
+suspend fun Route.test(check: Check) = HttpClient(routes(this)).test(check)
 
 fun runHttpTest(route: Route, check: Check): TestResult = runTest { route.test(check) }
 

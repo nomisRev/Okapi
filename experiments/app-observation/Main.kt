@@ -54,9 +54,9 @@ private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
 
 fun app(
     settings: Settings,
-    otel: OpenTelemetry = GlobalOpenTelemetry.getOrNoop(),
+    otel: OpenTelemetry? = null,
     jdbc: JdbcTelemetry? = null,
-) = application(otel.instruments("invitations")) {
+) = application(otel?.instruments("invitations") ?: Instruments()) {
     val pool = autoCloseable { HikariDataSource().apply { jdbcUrl = settings.jdbcUrl } }
     val db = Store(jdbc?.wrap(pool) ?: pool).apply { migrate() }
     val verifier = Jwt.verifier<Access>(settings.issuer, "invitations", type = "at+jwt")
@@ -75,6 +75,7 @@ private val settings = config(
 )
 
 fun main(args: Array<String>) {
-    val capture = ContextCapture { Context.current().asContextElement() }
-    runApplication(netty(capture = capture), settings, args, ::app)
+    val otel = if (GlobalOpenTelemetry.isSet()) GlobalOpenTelemetry.get() else null
+    val capture = otel?.let { ContextCapture { Context.current().asContextElement() } }
+    runApplication(netty(capture = capture), settings, args) { app(it, otel) }
 }

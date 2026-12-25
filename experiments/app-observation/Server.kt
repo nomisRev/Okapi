@@ -38,9 +38,10 @@ class Instruments(
 
 typealias Setup = suspend context(ResourceScope, ServerScope, Clock, HttpClient, Tracer, Meter) () -> Routes
 
-class Application internal constructor(private val instruments: Instruments, private val setup: Setup) {
+class Application internal constructor(internal val instruments: Instruments, private val setup: Setup) {
     internal suspend fun start(
         scope: http.app.ApplicationScope, clock: Clock, upstream: HttpClient,
+        instruments: Instruments = this.instruments,
     ): HttpHandler {
         val client = upstream.with(instruments.http)
         val api = context(scope, ServerScope(scope), clock, client, instruments.tracer, instruments.meter) { setup() }

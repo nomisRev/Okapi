@@ -68,22 +68,29 @@ def check(root, common, agent):
     module.write_text(module.read_text().replace("test-dependencies:\n", "test-dependencies:\n  - ../observability\n"))
     for name in ["Routes.kt", "RouteTesting.kt", "RouteTest.kt", "RaiseSpan.kt", "CounterExample.kt", "CounterTest.kt", "AttributeExample.kt"]:
         shutil.copy2(here / name, tests)
+    expected_cases = ["one route through its endpoint", "routes compose", "one counter description", "span descriptions preserve"]
+    if common:
+        shutil.copy2(here / "UninstrumentedClient.kt", tests)
+    else:
+        subprocess.run(["patch", "-p1", "-s", "-i", str(here / "status.patch")], cwd=root, check=True)
+        for name in ["TestTrace.kt", "TestTraceTest.kt"]:
+            shutil.copy2(here / name, tests)
+        expected_cases += ["a failed route check", "client test histories", "a cancelled call is distinct"]
     for platform in ["jvm", "wasmJs", "macosArm64"]:
         output = kotlin(root, "test", "-m", "http", "-p", platform)
-        if not all(case in output for case in ["one route through its endpoint", "routes compose", "one counter description", "span descriptions preserve"]):
+        if not all(case in output for case in expected_cases):
             raise SystemExit(output + "\nMissing route tests")
         print(f"{platform}: routes, spans and counters passed", flush=True)
     if common:
         return
 
-    for patch in ["status.patch", "capture.patch"]:
-        subprocess.run(["patch", "-p1", "-s", "-i", str(here / patch)], cwd=root, check=True)
+    subprocess.run(["patch", "-p1", "-s", "-i", str(here / "capture.patch")], cwd=root, check=True)
     app = root / "invitations"
     (app / "test").rename(root / "compose-tests")
     (app / "test").mkdir()
     for name in ["Routes.kt", "Server.kt", "OpenTelemetry.kt", "RaiseSpan.kt", "HttpErrors.kt", "Main.kt", "Health.kt"]:
         shutil.copy2(here / name, app / "src")
-    for name in ["RouteTesting.kt", "ApplicationTesting.kt", "TraceTest.kt", "InvitationsTest.kt",
+    for name in ["RouteTesting.kt", "ApplicationTesting.kt", "TestTrace.kt", "ApplicationTraceTest.kt", "TraceTest.kt", "InvitationsTest.kt",
                  "MetricsTest.kt", "UploadTest.kt", "HealthTest.kt", "SpanTest.kt", "CallbackTest.kt", "ClassificationTest.kt", "DefaultErrorsTest.kt"]:
         shutil.copy2(here / name, app / "test")
     module = app / "module.yaml"
@@ -96,9 +103,9 @@ def check(root, common, agent):
   - org.jetbrains.kotlin:kotlin-reflect:2.5.0
 """))
     output = kotlin(root, "test", "-m", "invitations")
-    if not re.search(r"\[\s*28 tests successful", output):
-        raise SystemExit(output + "\nExpected all 28 Jupiter tests")
-    print("Jupiter: 28 tests passed", flush=True)
+    if not re.search(r"\[\s*32 tests successful", output):
+        raise SystemExit(output + "\nExpected all 32 Jupiter tests")
+    print("Jupiter: 32 tests passed", flush=True)
 
     settings = {"DATABASE_URL": "jdbc:h2:mem:app", "ISSUER": "https://id.example.com"}
     invalid = subprocess.run(["./kotlin", "run", "-m", "invitations"], cwd=root,
