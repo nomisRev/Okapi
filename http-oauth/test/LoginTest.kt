@@ -380,4 +380,22 @@ class LoginTest {
         forged.cookies["__Host-login"] = forged.cookies["__Host-login"]!!.let { it.dropLast(1) + if (it.last() == 'A') 'B' else 'A' }
         refused(forged, answer, "The login took too long, or was not started in this browser. Start again.")
     }
+
+    @Test
+    fun `the answer to the login of one issuer is not taken at the callback of another`() = runTest {
+        // Two issuers that were said by hand, without a name, and one client id at both: nothing but the callback tells their logins apart.
+        val other = Issuer()
+        fun client(of: Issuer) = OAuthClient(HttpClient(of.handler), ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = "https://id.example.com/authorize")
+        val sessions = Sessions<User>(store, clock = clock)
+        val a = OAuthLogin(client(issuer), "https://app.example.com/callback/a", sessions)
+        val b = OAuthLogin(client(other), "https://app.example.com/callback/b", sessions)
+        val browser = Browser(routes(a.start("login/a"), a.callback { User("joe", it.scopes) }, b.start("login/b"), b.callback { User("joe", it.scopes) }))
+
+        val sent = requestOrNull(GET, browser.ask("/login/a").headers["Location"]!!)!!
+        val code = issuer.login(sent.query["code_challenge"]!!, sent.query["redirect_uri"]!!)
+        // The code and the verifier of the first issuer are not sent to the second (RFC 9700, 4.4.2.2).
+        val mixed = browser.ask("/callback/b?code=$code&state=${sent.query["state"]}")
+        assertEquals(Status.BadRequest to "This is not the answer to your login. Start again.", mixed.status to mixed.body.decodeToString())
+        assertEquals(emptyList(), other.seen)
+    }
 }

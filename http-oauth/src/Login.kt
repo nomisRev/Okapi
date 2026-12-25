@@ -173,6 +173,10 @@ class OAuthLogin<S, T>(
         }.server { [callback, cookie, before] ->
             recover({
                 val login = pending.read(cookie) ?: raise(NoLogin)
+                // A login is ended where it was started: a browser that is sent to the callback of another issuer with the answer
+                // of this one would have its code and its verifier sent there (RFC 9700, 4.4.2.2). Two logins on one site may
+                // share their sessions and the name of their cookie, and never their redirect URI.
+                if (login.authorization.redirectUri != redirectUri) raise(BadCallback("The login was started for another callback."))
                 val tokens = client.exchange(login.authorization, callback)
                 val behind = client.login(tokens)
                 // What the page asked for is held to the login here as the page will hold the session to it, so the browser is not
