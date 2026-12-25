@@ -36,6 +36,7 @@ See [HTTP as a value](../experiments/http-values/Research.md) for endpoint decla
 | `openiddict-core` | https://github.com/openiddict/openiddict-core.git | 8293c42 | 2026-12-22 |
 | `orpc` | https://github.com/unnoq/orpc.git | 2b2e28c | 2026-10-27 |
 | `quarkus` (only: docs/src/main/asciidoc extensions/oidc extensions/oidc-client extensions/oidc-client-filter extensions/oidc-common extensions/oidc-token-propagation-common) | https://github.com/quarkusio/quarkus.git | e5a274a5 | 2026-12-24 |
+| `rsocket-kotlin` | https://github.com/rsocket/rsocket-kotlin.git | 2047f4d | 2025-03-12 |
 | `servant` | https://github.com/haskell-servant/servant.git | 854e7bf | 2026-12-23 |
 | `spring-framework` (link) | https://github.com/spring-projects/spring-framework.git | fd5db19 | 2026-12-18 |
 | `spring-security` | https://github.com/spring-projects/spring-security.git | c09e55a | 2026-12-22 |

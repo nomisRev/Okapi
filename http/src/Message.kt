@@ -388,6 +388,11 @@ class Request(
 }
 
 /** A response. [status] is an `Int` at run time: see [Status]. */
-data class Response(val status: Status, val headers: Headers = Headers.Empty, val body: Content = Content.Empty)
+data class Response(
+    val status: Status,
+    val headers: Headers = Headers.Empty,
+    val body: Content = Content.Empty,
+    val webSocket: WebSocketUpgrade? = null,
+)
 
 typealias HttpHandler = suspend (Request) -> Response

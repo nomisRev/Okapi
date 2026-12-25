@@ -171,7 +171,7 @@ thread, on the JVM).
 |---|---|---|
 | The handler throws before it returned a response. | `500` with no body. The connection goes on. | The exception. |
 | The handler throws a `CancellationException` while the exchange is not cancelled (a `withTimeout` of its own). | `500`. | An `IllegalStateException` with that cancellation as its cause. |
-| The handler answers with a 1xx, which is never a final response (RFC 9110, 15.2). | `500`. | An `IllegalStateException`. |
+| The handler returns a plain 1xx as a final response (RFC 9110, 15.2). | `500`. | An `IllegalStateException`. |
 | The handler answers with a header that its runtime refuses to send: on Netty, a value that starts with a space or a tab, or holds a control character or DEL (H4). | `500`. | The runtime's exception: an `IllegalArgumentException` on Netty. |
 | The stream of the response throws after the head was sent. | A body that ends too soon: the connection is closed, and a client of this library fails with `ConnectionFailed`. The status was sent and cannot be taken back. | The exception. |
 | The stream of the response says a `length` and produces more or fewer bytes. | The same as a stream that throws. | A `LengthMismatch`. |
@@ -362,6 +362,12 @@ handler has not asked for, and no more, so that it sees a client that leaves (S9
 server must not send content with it). A 204 and a 304 say no `Content-Length`: a 304 may say only the length of the 200
 that it stands for, which the engine does not know, and should not say it (RFC 9110, 8.6 and 15.4.5). A 1xx is never a final response (RFC 9110, 15.2): a handler that answers one
 has failed (S11).
+
+**Switching to WebSocket.** On Netty, `webSocket { … }` accepts a validated HTTP/1.1 upgrade
+(RFC 6455, 4.2). A bare `Response(Status.SwitchingProtocols)` still fails. The application
+checks the path and credentials in its HTTP handler. The engine validates the handshake and
+browser origin before it calls the block. The block receives whole messages and runs within
+the exchange lifetime. No WebSocket upgrade is implemented on Fetch or HTTP/2.
 
 **B6. A request body lives as long as its exchange.** What the handler did not read when the response is sent is
 dropped: up to 1 MiB is read and thrown away so that the connection can go on, and past that the connection is

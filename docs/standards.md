@@ -28,7 +28,7 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | A client goes on sending after a 2xx, and stops when the server answered and closed | RFC 9112, 9.5 | `answered` in `http-netty/src/Client.kt` |
 | A client of TLS checks the host name | RFC 9110, 4.3.4 | `http-netty/src/Client.kt` |
 | A request that does not come in time: 408, and the connection is closed | RFC 9110, 15.5.9 | `late` in `http-netty/src/Server.kt`; Node does it by itself |
-| A handler that answers 1xx has failed: 500 | RFC 9110, 15.2 | `answer` in `http-netty/src/Server.kt` and `http-fetch/src/Fetch.kt` |
+| A plain 1xx as a final response produces a 500 | RFC 9110, 15.2 | `answer` in `http-netty/src/Server.kt` and `http-fetch/src/Fetch.kt` |
 | A 205 is sent without content, with `Content-Length: 0` | RFC 9110, 15.3.6 | `http-netty/src/Server.kt`, `http-fetch/src/Fetch.kt` |
 | A kept connection of HTTP/1.0 is told `keep-alive` | RFC 9112, 9.3 and C.2.2 | `keepAlive` in `http-netty/src/Server.kt` |
 | No request is taken after a response that says `close`; a stopping server says it | RFC 9112, 9.6 and 9.3.2 | `http-netty/src/Server.kt`, `http-fetch/src/Servers.kt` |
@@ -130,6 +130,8 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 
 | Behaviour | Standard | Where |
 |---|---|---|
+| A WebSocket upgrade checks version, key and browser origin before switching protocols | RFC 6455, 4.2 and 10.2 | `http/src/WebSocket.kt` and `http-netty/src/Server.kt` |
+| Reassemble fragments, answer ping and close, validate text as UTF-8 | RFC 6455, 5.4–6, 7.1 and 8.1 | `http-netty/src/WebSocket.kt` |
 | Weights, explicit exclusions, wildcards, identity and `Vary` for response compression | RFC 9110, 12.4.2, 12.5.3 and 12.5.5 | `http/src/Compression.kt` |
 | Gzip changes representation bytes and invalidates a strong ETag | RFC 9110, 8.4.1.3 and 8.8.3.3 | `http/src@jvm/Gzip.kt`, `http/src/Compression.kt` |
 | A public directory serves GET and HEAD and checks individual decoded path components | RFC 9110, 9.3.2, 15.5.6 and 17.3 | `http/src@jvm/StaticFiles.kt` |

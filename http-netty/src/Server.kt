@@ -91,6 +91,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.bytestring.ByteString
 
@@ -723,9 +724,17 @@ internal class ServerConnection(
         var failure: Throwable? = null
         try {
             val [response, headers] = try {
-                val response = handler(request).also { response ->
-                    // RFC 9110, 15.2: a 1xx is an interim response, and never the final one. A handler cannot answer with one.
-                    check(response.status.kind != Status.Kind.Informational) { "The handler answered ${response.status.code}, which is not a final response (RFC 9110, 15.2)." }
+                val answer = handler(request)
+                val upgrade = answer.webSocket
+                val response = when {
+                    // RFC 6455, 4.2. Only a negotiated upgrade can end HTTP with a 101.
+                    answer.status == Status.SwitchingProtocols && upgrade != null -> {
+                        if (stream || exchange.head.protocolVersion() != HttpVersion.HTTP_1_1) Response(Status.BadRequest)
+                        else upgrade.refusal(request) ?: answer
+                    }
+                    // RFC 9110, 15.2. An interim response cannot be the final response.
+                    answer.status.kind == Status.Kind.Informational -> error("The handler answered ${answer.status.code}, which is not a final response (RFC 9110, 15.2).")
+                    else -> answer
                 }
                 // Netty refuses a header value that it cannot send (a space or a tab at its start, a control character, DEL)
                 // with an `IllegalArgumentException`. Nothing is sent yet, so that fails as the handler did: 500, as Ktor
@@ -736,6 +745,16 @@ internal class ServerConnection(
                 if (e is CancellationException) currentCoroutineContext().ensureActive()
                 failure = e
                 Response(Status.InternalServerError).let { it to nettyHeaders(it) }
+            }
+            if (response.status == Status.SwitchingProtocols) {
+                val upgrade = checkNotNull(response.webSocket)
+                val socket = withContext(ctx.executor().asCoroutineDispatcher()) {
+                    over = true
+                    idleTimer?.cancel(false)
+                    ctx.upgrade(exchange.head, headers, upgrade)
+                }
+                socket.serve(upgrade)
+                return
             }
             val keep = write(exchange, response, headers)
             ctx.executor().onLoop { finished(exchange, keep) }
