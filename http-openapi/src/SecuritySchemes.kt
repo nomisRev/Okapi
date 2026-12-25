@@ -10,7 +10,8 @@ internal class SecuritySchemes {
     private val scopes = mutableMapOf<OAuth2, MutableSet<String>>()
 
     fun requirements(operation: Secured<*, *, *, *>): JsonArray {
-        val scheme = operation.security.scheme
+        // OpenAPI has no words for a token that is bound to a key: it is the OAuth 2 that it is made of.
+        val scheme = operation.security.scheme.let { (it as? DPoP)?.oauth ?: it }
         val name = names.getOrPut(scheme) {
             val base = when (scheme) {
                 Bearer -> "bearer"

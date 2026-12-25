@@ -33,7 +33,8 @@ Check that diagnostics and request logs contain no credentials.
 | RFC 9068, JWT access tokens | `typ: at+jwt`, `aud`, `scope` | In `kmp-jwt` (`type` of the verifier) |
 | RFC 8707, resource indicators | `resource` in the requests | Built: a `resource` in `parameters` of `authorization` is said again by `exchange`; `refresh`, `clientCredentials` and the two token caches take `resources`. Not in the device flow |
 | RFC 9126, pushed authorization requests | The login is sent to the issuer by the client, and the browser carries a reference | Built: `authorization` pushes when the metadata has the endpoint, as ASP.NET Core does; `PushedRequests` says otherwise |
-| RFC 9449 (DPoP), RFC 8705 (mTLS), RFC 9101 (JAR) | What FAPI 2.0 asks of a client besides | DPoP next, after a design; mTLS later; JAR not planned |
+| RFC 9449 (DPoP) | A token that is of use with the key of its client alone | Built, client and API: `OAuthClient(dpop = key)`, `oauth.dpop()`. The API issues no nonces yet |
+| RFC 8705 (mTLS), RFC 9101 (JAR) | What FAPI 2.0 asks of a client besides | mTLS later; JAR not planned |
 | RFC 9728, metadata of the API | Which issuer gives the tokens of an API, said by the API | Built: `Security.oauth2(flow).protectedResource(name)` for the 401, `protectedResource` for the document and for reading it |
 | RFC 8693 token exchange, RFC 7591 dynamic registration | | Not planned |
 | OAuth 2.1 (draft-ietf-oauth-v2-1) | RFC 6749 with RFC 7636, RFC 8252 and RFC 9700 in one text | It is what the rows above add up to; cited when it is an RFC |

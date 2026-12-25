@@ -46,6 +46,11 @@ sealed class Security<C, out K : Security.Kind> {
     /** OAuth 2, and a credential may be there. */
     sealed interface OptionalScoped : Scoped
 
+    // Not a `RequiredScoped`: then the verification of OAuth 2, which says no key of a token, would take it, and no proof would be asked.
+
+    /** OAuth 2 whose tokens are bound to a key: its authentication says the key of a token, and a credential must be there. See [DPoP]. */
+    sealed interface RequiredBound : Scoped
+
     /** The scheme that this security is made of. A scheme is its own. */
     abstract val scheme: Security<*, *>
 
@@ -154,7 +159,7 @@ data object Bearer : Security<String, Security.Required>() {
     }
 
     /** `1*( ALPHA / DIGIT / "-" / "." / "_" / "~" / "+" / "/" ) *"="` */
-    private fun token68(text: String): Boolean {
+    internal fun token68(text: String): Boolean {
         var end = text.length
         while (end > 0 && text[end - 1] == '=') end--
         if (end == 0) return false
@@ -271,6 +276,65 @@ class OAuth2 internal constructor(val flows: List<OAuthFlow>, val resource: Stri
 
     override fun toString(): String = "oauth2"
 }
+
+/**
+ * OAuth 2 whose tokens are bound to a key of the client (RFC 9449): a request says its token as `Authorization: DPoP`, and
+ * shows a proof of the key in the `DPoP` header, a JWT about this one request. A token that leaks is then of no use to who
+ * has it. `http-oauth` makes one, with the check of a proof: `oauth.dpop()`.
+ *
+ * Its authentication says the key that a token is bound to, [Bound], and the route of every endpoint checks the proof against
+ * it before the handler runs: `Authentication(dpop, granted = { it.scopes }) { token -> Bound(claims, claims.confirmation) }`.
+ * A proof that does not hold is answered with a 401 and `WWW-Authenticate: DPoP error="invalid_dpop_proof"` (7.1).
+ *
+ * With [orBearer], a token that is bound to no key is taken as `Authorization: Bearer` as well, for clients that have no key
+ * yet. A token that is bound to a key is refused as a bearer token: it would be of use to who stole it (7.2).
+ *
+ * A client writes the token as the bearer token of [oauth]: the `AccessTokens` of `http-oauth` send it as `DPoP`, with its proof.
+ *
+ * @param algorithms the algorithms of a proof that [proves] takes, as a 401 names them in `algs` (7.1).
+ * @param proves whether what a request shows proves the key of its token.
+ */
+class DPoP(val oauth: OAuth2, val orBearer: Boolean, val algorithms: List<String>, internal val proves: suspend (Shown) -> Boolean) : Security<String, Security.RequiredBound>() {
+    init {
+        require(algorithms.isNotEmpty() && algorithms.all { name -> name.isNotEmpty() && name.all { it.isLetterOrDigit() || it in "-_+." } }) {
+            "The algorithms of a proof are names of JWS algorithms, like ES256, and these are $algorithms."
+        }
+    }
+
+    override val scheme: Security<*, *> get() = this
+    override val docs: List<Doc> get() = Bearer.docs
+
+    // `algs` says what a proof is signed with, and the metadata of the resource is said as for a bearer token (RFC 9449, 7.1; RFC 9728, 5.1).
+    internal val bound: String =
+        "DPoP algs=\"${algorithms.joinToString(" ")}\"" + (oauth.resource?.let { ", resource_metadata=\"${resourceMetadataUrl(it)}\"" } ?: "")
+
+    // A server that takes both says both (RFC 9449, 7.2).
+    override val challenge: String get() = if (orBearer) "${oauth.challenge}, $bound" else bound
+
+    override fun read(message: Incoming): Any {
+        val token = message.authorization("DPoP")
+        if (token is String) return if (Bearer.token68(token)) token else unreadable("is not a token")
+        // `Bearer` is another scheme to a server that takes bound tokens alone: a request without a credential.
+        return if (orBearer) Bearer.read(message) else NoCredential
+    }
+
+    override fun write(credential: String, message: Outgoing) = Bearer.write(credential, message)
+
+    override fun toString(): String = "oauth2 with DPoP"
+}
+
+/**
+ * The principal of a token, and the key that the token is bound to: [thumbprint] is the `cnf.jkt` of the token, as its claims
+ * or its introspection say it (RFC 9449, 6.1 and 6.2), and `null` for a token that is bound to no key.
+ */
+class Bound<out P>(val principal: P, val thumbprint: String?)
+
+/**
+ * What a request shows for a token that is bound to a key (RFC 9449, 4.3 and 7.1): every `DPoP` header that it has, where it
+ * was sent, and the token with the thumbprint of its key. [origin] is the one of the name of the API when the security has
+ * one, `protectedResource`, and else where the engine says that the request was sent.
+ */
+class Shown(val proofs: List<String>, val method: Method, val origin: Origin?, val path: List<String>, val token: String, val thumbprint: String)
 
 /**
  * Where the metadata of the API that is named [resource] is: `/.well-known/oauth-protected-resource` between the host and the
@@ -604,6 +668,8 @@ private class Verifying<C, P, E>(
     val verify: suspend Raise<E>.(C) -> P,
     /** In the place of [verify] and [login], for what is kept as one: the principal with the login behind it. */
     val verified: (suspend Raise<E>.(C) -> Verified<P>)? = null,
+    /** In the place of [verify], for a token that is bound to a key: the principal with the thumbprint of that key. */
+    val bound: (suspend Raise<E>.(C) -> Bound<P>)? = null,
 ) : Authentication<C, P, E>
 
 /** A principal with the login behind it, as [verifiedWithLogin] reads the two at once. */
@@ -674,6 +740,24 @@ fun <C, P, E> Authentication(
 ): Authentication<C, P, E> = Verifying(security, unauthenticated, granted, insufficient, login, insufficientLogin, verify)
 
 /**
+ * As for OAuth 2, for tokens that are bound to a key (RFC 9449). [verify] says the principal of a token and the key that the
+ * token is bound to, `Bound(claims, claims.confirmation)`, and the route checks the proof of the request against that key
+ * before anything else: see [DPoP]. A handler never runs for a token whose key was not proved.
+ *
+ * [scopes] is what `granted` is for OAuth 2. It has a name of its own so that the compiler still says which security is wrong
+ * when the scopes of a principal are said for a scheme that has none: with two functions that take `granted`, it says only that it cannot infer a type.
+ */
+fun <P, E> Authentication(
+    security: DPoP,
+    scopes: (principal: P) -> Set<String>,
+    unauthenticated: (Raise<E>.() -> E)? = null,
+    insufficient: (Raise<E>.(missing: Set<String>) -> E)? = null,
+    login: ((principal: P) -> Login)? = null,
+    insufficientLogin: (Raise<E>.(asked: StepUp) -> E)? = null,
+    verify: suspend Raise<E>.(token: String) -> Bound<P>,
+): Authentication<String, P, E> = Verifying(security, unauthenticated, scopes, insufficient, login, insufficientLogin, { verify(it).principal }, bound = verify)
+
+/**
  * For a security whose credential may be missing: see [optional]. Nobody is answered before [verify],
  * and it gets null where the request has no credential: `Authentication(bearer.optional()) { token -> token?.let { sessions[it] } }`.
  */
@@ -713,22 +797,21 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     check(stepUp == null || login != null || verified != null) {
         "$endpoint asks for a login ($stepUp), and this authentication does not say the login of a principal: `Authentication(…, login = { … })`."
     }
+    val bound = verifying.bound
+    // The types say it already: only the authentication of a `DPoP` takes one. Checked again where the route is created, because a
+    // handler that runs for a token whose key was not proved is what this security is there to prevent.
+    val dpop = security.scheme as? DPoP
+    check(dpop == null || (security === dpop && bound != null)) {
+        "$endpoint takes tokens that are bound to a key, and this authentication does not say the key of a token: `Authentication(dpop, granted = { … }) { token -> Bound(…, thumbprint) }`."
+    }
     val challenge = security.challenge
     val notLetIn = Response(Status.Unauthorized, headers = if (challenge == null) Headers.Empty else ["WWW-Authenticate" to challenge])
-    // A bearer token that cannot be read is answered with `error="invalid_request"`, one that is refused with `error="invalid_token"`,
-    // and one without the scopes of the endpoint with `error="insufficient_scope"` and those scopes (RFC 6750, 3.1). A request
-    // without a token is told no error (3). No other scheme has an error code.
-    val bearer = challenge != null && (challenge == "Bearer" || challenge.startsWith("Bearer "))
-    // An error is said next to what the challenge says already: where the metadata of the resource is (RFC 9728, 5.1).
-    fun saying(error: String): String = if (challenge == "Bearer") "Bearer $error" else "$challenge, $error"
-    // A principal whose login falls short is answered as one that is not let in. A bearer token is told what to ask for
-    // (RFC 9470, 3); the standard has no such words for a scheme without a challenge, such as a cookie.
-    val stepUpChallenge = if (bearer) stepUp?.challenge?.let { saying(it.removePrefix("Bearer ")) } else challenge
-    val steppedUp = Response(Status.Unauthorized, headers = if (stepUpChallenge == null) Headers.Empty else ["WWW-Authenticate" to stepUpChallenge])
-    val invalid = if (bearer) saying("error=\"invalid_request\"") else null
-    val refusedToken = if (bearer) saying("error=\"invalid_token\"") else challenge
-    val lacking = "error=\"insufficient_scope\", scope=\"${scopes.joinToString(" ")}\"".let { if (bearer) saying(it) else "Bearer $it" }
-    val notAllowed = Response(Status.Forbidden, headers = ["WWW-Authenticate" to lacking])
+    val whole = Challenges(challenge, stepUp, scopes)
+    // A security that takes a token in two ways says an error in the challenge of the way that the token came (RFC 9449, 7.2).
+    val asDPoP = dpop?.let { Challenges(it.bound, stepUp, scopes) }
+    val asBearer = dpop?.let { Challenges(it.oauth.challenge, stepUp, scopes) }
+    // The name of the API is where its clients send, whatever is in front of this server.
+    val known = dpop?.oauth?.resource?.let { requestOrNull(Method.GET, it)?.origin }
     return Route(this) { request ->
         val message = endpoint.match(request) ?: return@Route null
         security.scheme.refusal(request)?.let { return@Route it }
@@ -736,6 +819,7 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
         var given = false
         var short = false
         var stale = false
+        var said = whole
         val response = endpoint.answer(request.accept) {
             val credential = try {
                 security.read(message)
@@ -753,11 +837,28 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
             given = credential != null
             var together: Login? = null
             @Suppress("UNCHECKED_CAST")
-            val principal = if (verified == null) verify(credential as C) else verified(credential as C).let { together = it.login; it.principal }
+            val principal = when {
+                bound != null && dpop != null -> {
+                    val asBound = request.headers[AUTHORIZATION]?.trim()?.startsWith("DPoP", ignoreCase = true) == true
+                    said = if (asBound) asDPoP!! else asBearer!!
+                    val answer = bound(credential as C)
+                    val thumbprint = answer.thumbprint
+                    when {
+                        // A token of a key is of no use without the key: as a bearer token it is refused (RFC 9449, 7.2).
+                        // And a token of no key is not one that this scheme carries (7.1).
+                        asBound == (thumbprint == null) -> return@Route Response(Status.Unauthorized, headers = ["WWW-Authenticate" to said.refusedToken!!])
+                        thumbprint != null && !dpop.proves(Shown(request.headers.all("DPoP"), request.method, known ?: request.origin, request.path, credential as String, thumbprint)) ->
+                            return@Route Response(Status.Unauthorized, headers = ["WWW-Authenticate" to said.saying("error=\"invalid_dpop_proof\"")])
+                    }
+                    answer.principal
+                }
+                verified == null -> verify(credential as C)
+                else -> verified(credential as C).let { together = it.login; it.principal }
+            }
             if (granted != null) {
                 val missing = granted(principal)?.let { scopes - it }
                 if (!missing.isNullOrEmpty()) {
-                    if (insufficient == null) return@Route notAllowed
+                    if (insufficient == null) return@Route said.notAllowed
                     short = true
                     raise(insufficient(missing))
                 }
@@ -765,7 +866,7 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
             if (stepUp != null) {
                 val behind = if (verified == null) login!!(principal) else together
                 if (behind != null && !stepUp.metBy(behind, Clock.System.now())) {
-                    if (insufficientLogin == null) return@Route steppedUp
+                    if (insufficientLogin == null) return@Route said.steppedUp
                     stale = true
                     raise(insufficientLogin(stepUp))
                 }
@@ -774,16 +875,36 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
         }
         // A 401 names the scheme, whoever raised it.
         val named = challenge == null || response.status != Status.Unauthorized || "WWW-Authenticate" in response.headers
-        val told = invalid == null || !broken || response.status != Status.BadRequest || "WWW-Authenticate" in response.headers
+        val told = said.invalid == null || !broken || response.status != Status.BadRequest || "WWW-Authenticate" in response.headers
         when {
-            stale && stepUpChallenge != null && response.status == Status.Unauthorized && "WWW-Authenticate" !in response.headers ->
-                response.copy(headers = response.headers + ("WWW-Authenticate" to stepUpChallenge))
-            !named -> response.copy(headers = response.headers + ("WWW-Authenticate" to if (given) refusedToken!! else challenge))
-            !told -> response.copy(headers = response.headers + ("WWW-Authenticate" to invalid))
-            short && response.status == Status.Forbidden && "WWW-Authenticate" !in response.headers -> response.copy(headers = response.headers + ("WWW-Authenticate" to lacking))
+            stale && said.stepUpChallenge != null && response.status == Status.Unauthorized && "WWW-Authenticate" !in response.headers ->
+                response.copy(headers = response.headers + ("WWW-Authenticate" to said.stepUpChallenge))
+            !named -> response.copy(headers = response.headers + ("WWW-Authenticate" to if (given) said.refusedToken!! else challenge))
+            !told -> response.copy(headers = response.headers + ("WWW-Authenticate" to said.invalid))
+            short && response.status == Status.Forbidden && "WWW-Authenticate" !in response.headers -> response.copy(headers = response.headers + ("WWW-Authenticate" to said.lacking))
             else -> response
         }
     }
+}
+
+/** What `WWW-Authenticate` says for each way that a request is refused, next to what the [challenge] of the scheme says already. */
+private class Challenges(private val challenge: String?, stepUp: StepUp?, scopes: Set<String>) {
+    // A token that cannot be read is answered with `error="invalid_request"`, one that is refused with `error="invalid_token"`,
+    // and one without the scopes of the endpoint with `error="insufficient_scope"` and those scopes (RFC 6750, 3.1; RFC 9449, 7.1).
+    // A request without a token is told no error (RFC 6750, 3). No other scheme has an error code.
+    private val token = challenge != null && (challenge == "Bearer" || challenge.startsWith("Bearer ") || challenge.startsWith("DPoP "))
+
+    // An error is said next to what the challenge says already: where the metadata of the resource is (RFC 9728, 5.1).
+    fun saying(error: String): String = if (challenge == "Bearer") "Bearer $error" else "$challenge, $error"
+
+    // A principal whose login falls short is answered as one that is not let in. A token is told what to ask for
+    // (RFC 9470, 3); the standard has no such words for a scheme without a challenge, such as a cookie.
+    val stepUpChallenge: String? = if (token) stepUp?.challenge?.let { saying(it.removePrefix("Bearer ")) } else challenge
+    val steppedUp = Response(Status.Unauthorized, headers = if (stepUpChallenge == null) Headers.Empty else ["WWW-Authenticate" to stepUpChallenge])
+    val invalid: String? = if (token) saying("error=\"invalid_request\"") else null
+    val refusedToken: String? = if (token) saying("error=\"invalid_token\"") else challenge
+    val lacking: String = "error=\"insufficient_scope\", scope=\"${scopes.joinToString(" ")}\"".let { if (token) saying(it) else "Bearer $it" }
+    val notAllowed = Response(Status.Forbidden, headers = ["WWW-Authenticate" to lacking])
 }
 
 /** The response as the endpoint reads it. A 401 that asks for another login is a [StepUpRequired], whatever the endpoint declares for a 401. */

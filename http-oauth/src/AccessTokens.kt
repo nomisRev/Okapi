@@ -3,6 +3,7 @@ package http.oauth
 import arrow.core.raise.Raise
 import arrow.core.raise.recover
 import http.Content
+import http.DPoP
 import http.HttpClient
 import http.HttpHandler
 import http.Method
@@ -160,7 +161,7 @@ fun OAuthClient.userTokens(
  * name that [security] gives the API, `Security.oauth2(flow).protectedResource("https://api.example.com")`.
  */
 fun HttpClient.with(security: Security<String, Security.Kind>, tokens: AccessTokens, origin: Origin? = null): HttpClient =
-    with(tokens.renewedOnce(origin ?: (security as? OAuth2)?.resource?.let { requestOrNull(Method.GET, it)?.origin })).with(security) { tokens.tokenOrThrow() }
+    with(tokens.renewedOnce(origin ?: (security as? OAuth2 ?: (security as? DPoP)?.oauth)?.resource?.let { requestOrNull(Method.GET, it)?.origin })).with(security) { tokens.tokenOrThrow() }
 
 /**
  * A call that an API answers with a 401 is made once more, with a new token: the API no longer takes the one that was believed good,

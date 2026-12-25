@@ -2,7 +2,14 @@ package http.oauth
 
 import arrow.core.Either
 import arrow.core.raise.either
+import http.Authentication
+import http.Bound
 import http.Content
+import http.Headers
+import http.case
+import http.routes
+import http.server
+import http.with
 import http.Endpoint
 import http.HttpClient
 import http.Method.GET
@@ -29,6 +36,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 /** A client whose tokens are bound to its key (RFC 9449). */
 class DPoPTest {
@@ -150,5 +160,95 @@ class DPoPTest {
         type = "Bearer"
         assertEquals("hello", call(api.http.with(oauth, app.clientCredentialsTokens())))
         assertEquals(listOf("Bearer token-5", null), listOf(api.requests.last().headers["Authorization"], api.proofs.last()))
+    }
+
+    private class Now(var instant: Instant) : Clock {
+        override fun now(): Instant = instant
+    }
+
+    @Test
+    fun `an API takes a token of a key with a proof of that key about the call`() = runTest {
+        val clock = Now(Instant.parse("2026-12-25T12:00:00Z"))
+        val key = SigningKey.generate(Algorithm.ES256)
+        val mine = Proofs(key, clock)
+        val oauth = Security.oauth2(clientCredentials("https://id.example.com/token")).protectedResource("https://api.example.com")
+        val dpop = oauth.dpop(clock = clock)
+        // The tokens of this API: one of the key, one of another key, and one of no key.
+        val keys = mapOf("bound" to key.thumbprint(), "other" to SigningKey.generate(Algorithm.ES256).thumbprint(), "plain" to null)
+        var scopes = setOf("read")
+        fun authentication(security: http.DPoP) = Authentication(security, scopes = { _: String -> scopes }) { token: String ->
+            if (token in keys) Bound(token, keys[token]) else raise(Unit)
+        }
+        val users = Endpoint(GET, "users", ok(text()), case(Status.Unauthorized)).secured(dpop, "read")
+        val api = HttpClient(routes(users.server(authentication(dpop)) { who -> who }))
+        val url = "https://api.example.com/users"
+        suspend fun call(token: String, vararg proofs: String, scheme: String = "DPoP", on: HttpClient = api): Response =
+            on(Request(GET, ["users"], query = ["page" to "2"], headers = proofs.fold<String, Headers>(["Authorization" to "$scheme $token"]) { headers, proof -> headers + ("DPoP" to proof) }))
+        suspend fun refused(token: String, vararg proofs: String): String? =
+            call(token, *proofs).let { assertEquals(Status.Unauthorized, it.status); it.headers["WWW-Authenticate"] }
+        val said = """DPoP algs="RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 EdDSA", resource_metadata="https://api.example.com/.well-known/oauth-protected-resource""""
+        val badProof = """$said, error="invalid_dpop_proof""""
+
+        val proof = mine.proof("GET", url, "bound", null)
+        assertEquals(Status.Ok, call("bound", proof).status)
+        // A proof is of use once (RFC 9449, 11.1).
+        assertEquals(badProof, refused("bound", proof))
+        // The URL is compared as URLs are, without its query and its fragment (4.3, 9).
+        assertEquals(Status.Ok, call("bound", mine.proof("GET", "HTTPS://API.example.com:443/users?page=9#top", "bound", null)).status)
+
+        // One proof, of this method, this URL and this token, by the key of the token, made now (4.3).
+        assertEquals(badProof, refused("bound"))
+        assertEquals(badProof, refused("bound", mine.proof("GET", url, "bound", null), mine.proof("GET", url, "bound", null)))
+        assertEquals(badProof, refused("bound", mine.proof("POST", url, "bound", null)))
+        assertEquals(badProof, refused("bound", mine.proof("get", url, "bound", null)))
+        assertEquals(badProof, refused("bound", mine.proof("GET", "https://api.example.com/users/7", "bound", null)))
+        assertEquals(badProof, refused("bound", mine.proof("GET", "https://evil.example.com/users", "bound", null)))
+        assertEquals(badProof, refused("bound", mine.proof("GET", url, null, null)))
+        assertEquals(badProof, refused("bound", mine.proof("GET", url, "plain", null)))
+        assertEquals(badProof, refused("other", mine.proof("GET", url, "other", null)))
+        assertEquals(badProof, refused("bound", "not a proof"))
+        assertEquals(badProof, refused("bound", Jwt.sign(JsonObject.serializer(), read(mine.proof("GET", url, "bound", null)).claims, key, "JWT", carryKey = true)))
+        val old = mine.proof("GET", url, "bound", null)
+        clock.instant += 91.seconds
+        assertEquals(badProof, refused("bound", old))
+        val early = Proofs(key, Now(clock.instant + 31.seconds)).proof("GET", url, "bound", null)
+        assertEquals(badProof, refused("bound", early))
+        // A clock that is a little off is no reason.
+        assertEquals(Status.Ok, call("bound", Proofs(key, Now(clock.instant - 80.seconds)).proof("GET", url, "bound", null)).status)
+
+        // A token of no key is not one of this scheme, and a token that the API does not know is refused as ever (7.1).
+        assertEquals("""$said, error="invalid_token"""", refused("plain", mine.proof("GET", url, "plain", null)))
+        assertEquals("""$said, error="invalid_token"""", refused("unknown", mine.proof("GET", url, "unknown", null)))
+        // To an API of bound tokens alone, `Bearer` is another scheme: a request without a credential.
+        assertEquals(said, call("bound", scheme = "Bearer").let { it.status to it.headers["WWW-Authenticate"] }.second)
+        // The scopes are asked as of any token.
+        scopes = emptySet()
+        assertEquals(
+            Status.Forbidden to """$said, error="insufficient_scope", scope="read"""",
+            call("bound", mine.proof("GET", url, "bound", null)).let { it.status to it.headers["WWW-Authenticate"] },
+        )
+        scopes = setOf("read")
+
+        // An API that takes both takes a token of no key as a bearer token, and never one of a key (7.2).
+        val both = oauth.dpop(orBearer = true, clock = clock)
+        val either = HttpClient(routes(Endpoint(GET, "users", ok(text()), case(Status.Unauthorized)).secured(both, "read").server(authentication(both)) { who -> who }))
+        val bearer = """Bearer resource_metadata="https://api.example.com/.well-known/oauth-protected-resource""""
+        assertEquals(Status.Ok, call("plain", scheme = "Bearer", on = either).status)
+        assertEquals(Status.Ok, call("bound", mine.proof("GET", url, "bound", null), on = either).status)
+        assertEquals("""$bearer, error="invalid_token"""", call("bound", scheme = "Bearer", on = either).headers["WWW-Authenticate"])
+        assertEquals("$bearer, $said", either(Request(GET, ["users"])).headers["WWW-Authenticate"])
+
+        // Without a store, a proof is of use for as long as it is not too old.
+        val forgetful = oauth.dpop(seen = null, clock = clock)
+        val open = HttpClient(routes(Endpoint(GET, "users", ok(text()), case(Status.Unauthorized)).secured(forgetful, "read").server(authentication(forgetful)) { who -> who }))
+        val twice = mine.proof("GET", url, "bound", null)
+        assertEquals(listOf(Status.Ok, Status.Ok), listOf(call("bound", twice, on = open).status, call("bound", twice, on = open).status))
+        assertFailsWith<IllegalArgumentException> { oauth.dpop(algorithms = setOf(Algorithm.HS256)) }
+
+        // And the client of this module is let in: its token is of its key, and each call has a proof of its own.
+        val issuer = Asked { _, _ -> json("""{"access_token":"bound","token_type":"DPoP"}""") }
+        val app = OAuthClient(issuer.http, basic, tokenUrl = "https://id.example.com/token", dpop = key, idTokens = IdTokenChecks(clock = clock))
+        val calling = api.with(dpop, app.clientCredentialsTokens(clock = clock))
+        assertEquals(listOf("bound", "bound"), listOf(1, 2).map { either<Unit, String> { context(calling) { users() } }.getOrNull() })
     }
 }
