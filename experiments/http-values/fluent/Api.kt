@@ -9,15 +9,18 @@ data class Order(val seats: Int)
 @Serializable
 data class Ticket(val key: Int)
 
+sealed interface BookingFailure
+data object SignInRequired : BookingFailure
+
 @Serializable
-enum class Refusal { Expired }
+enum class Refusal : BookingFailure { Expired }
 
 private val conflict = case(Status.Conflict, json<Refusal>())
 private val ticket = ok(json<Ticket>())
 
 val unnamed = Endpoint.get()
 val index by Endpoint.get()
-val health by Endpoint.get { "health" }.id("ping").returns(ok(text()))
+val health by Endpoint.get("health").id("ping").returns(ok(text()))
 
 class Holds(private val root: String) : Group() {
     val confirm by Endpoint
@@ -39,7 +42,7 @@ val bearer = Security.bearer()
 private val unauthorized = case(Status.Unauthorized).transform({ Unauthorized }, { })
 val authenticated = Endpoint.secured(bearer).errors(unauthorized)
 
-object Staff : Group() {
+object Staff : AuthenticatedGroup<Unauthorized>() {
     val confirm by authenticated
         .post { "staff/holds" / int("key") / "confirm" }
         .parameters { key -> Parts.Pair(key, json<Order>()) }

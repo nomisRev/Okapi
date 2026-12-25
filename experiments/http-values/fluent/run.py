@@ -15,7 +15,8 @@ def project(root):
         if name == "http-ksp":
             (root / name / "src").mkdir(parents=True)
         else:
-            shutil.copytree(repo / name / "src", root / name / "src")
+            for source in (repo / name).glob("src*"):
+                shutil.copytree(source, root / name / source.name)
         descriptor = (repo / name / "module.yaml").read_text().split("\nplugins:")[0]
         if name == "http-ksp":
             descriptor = descriptor.split("\ntest-dependencies:")[0]
@@ -23,6 +24,7 @@ def project(root):
     subprocess.run(["patch", "-p1", "-s", "-i", str(here / "paths.patch")], cwd=root, check=True)
     shutil.copy2(here / "Dsl.kt", root / "http/src")
     shutil.copy2(here / "SecuredDsl.kt", root / "http/src")
+    shutil.copy2(here / "Session.kt", root / "http/src")
     shutil.copy2(repo / "experiments/app-observation/modules/http/src/SecuredBinding.kt", root / "http/src")
     (root / "http/test").mkdir()
     shutil.copy2(repo / "http/test/PathTest.kt", root / "http/test")
@@ -42,6 +44,7 @@ def project(root):
     (root / "consumer/module.yaml").write_text(descriptor + "\ntest-dependencies:\n  - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0\n")
     shutil.copy2(here / "DslTest.kt", root / "consumer/test")
     shutil.copy2(here / "CompositionTest.kt", root / "consumer/test")
+    shutil.copy2(here / "SessionTest.kt", root / "consumer/test")
 
 
 def without_generator(root):
@@ -57,7 +60,8 @@ def check(root):
     without_generator(root)
     cases = ("generated clients", "property names", "a reusable path", "a built path",
              "zero and nine", "duplicate names", "a missing capture", "access and operation",
-             "OpenAPI inherits", "an ambiguous response", "a local malformed response", "a shared request")
+             "OpenAPI inherits", "an ambiguous response", "a local malformed response", "a shared request",
+             "a flat application error", "a session handles", "literal paths")
     for platform in ("jvm", "wasmJs", "macosArm64"):
         result = subprocess.run(["./kotlin", "test", "-m", "consumer", "-p", platform], cwd=root,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

@@ -50,21 +50,23 @@ fun <S : EndpointBase, F, I> S.request(method: Method, path: Captures<F, I>) =
 
 fun Endpoint.Companion.get() = Endpoint(Method.GET, "", case(Status.Ok))
 fun <I, E, O> Endpoint<I, E, O>.id(value: String) = documented(id = value)
+fun <S : EndpointBase> S.get(path: String) = get(Path(path))
 fun <S : EndpointBase, F, I> S.get(path: Captures<F, I>) = request(Method.GET, path)
 inline fun <S : EndpointBase, F, I> S.get(build: PathDSL.() -> Captures<F, I>) = get(PathDSL.build())
 
 @OptIn(ExperimentalTypeInference::class)
 @OverloadResolutionByLambdaReturnType
 @JvmName("getLiteral")
-inline fun <S : EndpointBase> S.get(build: PathDSL.() -> String) = get(Path(PathDSL.build()))
+inline fun <S : EndpointBase> S.get(build: PathDSL.() -> String) = get(PathDSL.build())
 
+fun <S : EndpointBase> S.post(path: String) = post(Path(path))
 fun <S : EndpointBase, F, I> S.post(path: Captures<F, I>) = request(Method.POST, path)
 inline fun <S : EndpointBase, F, I> S.post(build: PathDSL.() -> Captures<F, I>) = post(PathDSL.build())
 
 @OptIn(ExperimentalTypeInference::class)
 @OverloadResolutionByLambdaReturnType
 @JvmName("postLiteral")
-inline fun <S : EndpointBase> S.post(build: PathDSL.() -> String) = post(Path(PathDSL.build()))
+inline fun <S : EndpointBase> S.post(build: PathDSL.() -> String) = post(PathDSL.build())
 
 // A delegated value names the operation even without a group. A documented ID wins.
 abstract class Group {

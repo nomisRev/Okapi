@@ -14,8 +14,11 @@ suspend fun invalid(http: HttpClient) {
     office.holds.confirm(7 to Order(2)) // reject
 }
 
-val directString = Endpoint.get("health") // reject
 val noAccess: Secured<String, Pair<Int, Order>, Refusal, Ticket> = Staff.confirm // reject
 val noDomain: Secured<String, Pair<Int, Order>, Unauthorized, Ticket> = Staff.confirm // reject
 val users = Authentication(bearer, unauthenticated = { Unauthorized }) { it }
 val wrongFailure = Staff.confirm.server(users) { _, _ -> raise(Unauthorized) } // reject
+
+suspend fun sessionErrors(staff: StaffSession) {
+    staff.confirm(7 to Order(1)) // reject
+}
