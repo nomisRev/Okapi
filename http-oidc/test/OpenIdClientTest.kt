@@ -442,6 +442,11 @@ class OpenIdClientTest {
         provider.sign(nonce = null, change = event)
         assertEquals(Status.Ok, told())
         assertEquals(listOf(LogoutToken("user-1", "s-9", "j-1")), ended)
+        // It is taken once (2.6), unless the application keeps none.
+        assertEquals(Status.BadRequest, told())
+        val forgetful = routes(openId.backChannelLogout(seen = null) { })
+        suspend fun again(): Status = forgetful(requestOrNull(POST, "/backchannel-logout", ["Content-Type" to "application/x-www-form-urlencoded"], Content("logout_token=${provider.idToken}"))!!).status
+        assertEquals(listOf(Status.Ok, Status.Ok), listOf(again(), again()))
         // An ID token is no logout token, nor is one with a nonce, of another key, or that names nobody.
         provider.sign(nonce = "n")
         assertEquals(Status.BadRequest, told())
@@ -475,8 +480,9 @@ class OpenIdClientTest {
             provider.sign(sent.query["nonce"]) { put("sub", user); put("sid", sid) }
             return cookies(app(requestOrNull(GET, "/callback?code=c&state=${sent.query["state"]}", ["Cookie" to cookies(start)])!!)).substringAfter("session=")
         }
+        var told = 0
         suspend fun told(change: JsonObjectBuilder.() -> Unit): Response {
-            provider.sign(nonce = null) { put("nonce", null as String?); put("jti", "j"); put("events", buildJsonObject { put("http://schemas.openid.net/event/backchannel-logout", buildJsonObject { }) }); change() }
+            provider.sign(nonce = null) { put("nonce", null as String?); put("jti", "j-${told++}"); put("events", buildJsonObject { put("http://schemas.openid.net/event/backchannel-logout", buildJsonObject { }) }); change() }
             return app(requestOrNull(POST, "/backchannel-logout", ["Content-Type" to "application/x-www-form-urlencoded"], Content("logout_token=${provider.idToken}"))!!)
         }
         val phone = loggedIn("s-1")

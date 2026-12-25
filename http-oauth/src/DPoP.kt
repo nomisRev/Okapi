@@ -103,39 +103,6 @@ private suspend fun asksNonce(response: Response): Boolean = when (response.stat
 // ---- The API: a proof is checked against the key of its token.
 
 /**
- * The proofs that an API has seen, so that one is of use once (RFC 9449, 11.1): a proof that someone read on its way, or in a
- * log, opens nothing a second time. [first] remembers [proof] until [until], when the proof is too old to be taken anyway, and
- * says whether it was not there before; `now` is the time of the API, of which [until] is counted. [proof] is a hash, of the same length whatever the client sent.
- *
- * [SeenProofs.inMemory] is of one server. Servers that share an API share a store, such as `SET proof 1 NX PXAT until` in Redis:
- * without one, a proof is of use once at each of them.
- */
-fun interface SeenProofs {
-    suspend fun first(proof: String, now: Instant, until: Instant): Boolean
-
-    companion object {
-        /** The proofs that this server has seen, in its memory: a few dozen bytes for each request of the last [DPoP] window. */
-        fun inMemory(): SeenProofs = InMemory()
-    }
-}
-
-private class InMemory : SeenProofs {
-    private val mutex = Mutex()
-    private val seen = mutableMapOf<String, Instant>()
-    private var swept = 0
-
-    override suspend fun first(proof: String, now: Instant, until: Instant): Boolean = mutex.withLock {
-        // What is over is dropped when the map has doubled since the last time: each proof is looked at once more, on average.
-        if (seen.size >= 2 * swept + 64) {
-            seen.entries.removeAll { it.value <= now }
-            swept = seen.size
-        }
-        val before = seen[proof]
-        if (before != null && before > now) false else true.also { seen[proof] = until }
-    }
-}
-
-/**
  * This OAuth 2 for tokens that are bound to a key of the client (RFC 9449): see [DPoP]. An endpoint is secured with it as with
  * any security, and its authentication says the key of a token: `Authentication(dpop, scopes = { … }) { token -> Bound(claims, claims.confirmation) }`.
  *
@@ -155,7 +122,7 @@ private class InMemory : SeenProofs {
  */
 fun OAuth2.Named.dpop(
     orBearer: Boolean = false,
-    seen: SeenProofs? = SeenProofs.inMemory(),
+    seen: SeenOnce? = SeenOnce.inMemory(),
     algorithms: Set<Algorithm> = ASYMMETRIC,
     window: Duration = 60.seconds,
     leeway: Duration = 30.seconds,
@@ -168,7 +135,7 @@ fun OAuth2.Named.dpop(
 /** Every algorithm of a key pair: a proof is of none other (RFC 9449, 4.3). */
 private val ASYMMETRIC: Set<Algorithm> = Algorithm.entries.filterNot { it.name.startsWith("HS") }.toSet()
 
-private suspend fun proves(shown: Shown, seen: SeenProofs?, algorithms: Set<Algorithm>, window: Duration, leeway: Duration, clock: Clock): Boolean {
+private suspend fun proves(shown: Shown, seen: SeenOnce?, algorithms: Set<Algorithm>, window: Duration, leeway: Duration, clock: Clock): Boolean {
     // One proof, and not two to choose from (RFC 9449, 4.3, 1).
     val proof = shown.proofs.singleOrNull() ?: return false
     // Its type, its algorithm, its key and its signature (2 to 7), and `iat` not after now.
@@ -187,5 +154,5 @@ private suspend fun proves(shown: Shown, seen: SeenProofs?, algorithms: Set<Algo
     if (made < now - window - leeway) return false
     // And not shown before (11.1). Asked last, so that only a proof that holds is remembered.
     val id = said("jti")?.takeIf { it.isNotEmpty() } ?: return false
-    return seen == null || seen.first(challenge("${read.thumbprint} $id"), now, made + window + leeway + leeway)
+    return seen == null || seen.firstOf("dpop ${read.thumbprint}", id, now, made + window + leeway + leeway)
 }

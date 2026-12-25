@@ -39,7 +39,9 @@ import http.oauth.OAuthProblem
 import http.oauth.PlainHttpHosts
 import http.oauth.PushedRequests
 import io.github.nomisrev.jwt.SigningKey
+import http.oauth.SeenOnce
 import http.oauth.SessionOwner
+import http.oauth.firstOf
 import http.oauth.Sessions
 import http.oauth.Tokens
 import http.oauth.at
@@ -64,6 +66,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Instant
 import kotlinx.serialization.serializer
 import kotlin.time.Duration
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 
 // What a provider says of one user is small: as its metadata and its keys, an answer is read up to here.
 private const val USERINFO_LIMIT = 256L * 1024
@@ -154,6 +158,7 @@ class OpenIdClient<C> private constructor(
     /** The OAuth 2 client of the same provider: [OAuthClient.refresh], [OAuthClient.revoke], and what else has no claims in it. */
     val oauth: OAuthClient,
     private val required: List<Pair<String, (C) -> Boolean>>,
+    private val clock: Clock,
 ) : LoginClient<OpenIdTokens<C>> {
     constructor(
         http: HttpClient,
@@ -164,7 +169,7 @@ class OpenIdClient<C> private constructor(
         idTokens: IdTokenChecks = IdTokenChecks(),
         pushed: PushedRequests = PushedRequests.WhenOffered,
         dpop: SigningKey? = null,
-    ) : this(http, issuer, claims, plainHttp, OAuthClient(http, issuer, client, plainHttp, idTokens, pushed, dpop), emptyList())
+    ) : this(http, issuer, claims, plainHttp, OAuthClient(http, issuer, client, plainHttp, idTokens, pushed, dpop), emptyList(), idTokens.clock)
 
     /**
      * This client, which also refuses an ID token whose claims [accepts] does not take, with a [BadIdToken] that names [claim]:
@@ -175,7 +180,7 @@ class OpenIdClient<C> private constructor(
      * It is the same provider and the same [oauth]: what was read of the provider is not read again.
      */
     fun require(claim: String, accepts: (C) -> Boolean): OpenIdClient<C> =
-        OpenIdClient(http, issuer, claims, plainHttp, oauth, required + (claim to accepts))
+        OpenIdClient(http, issuer, claims, plainHttp, oauth, required + (claim to accepts), clock)
 
     // A provider has keys (OpenID Connect Discovery, 3): one without them is told as what it is, before a login asks for `openid`.
     context(raise: Raise<OAuthProblem>)
@@ -405,7 +410,11 @@ class OpenIdClient<C> private constructor(
      * ID token does not pass for one. It says when it was issued and has a `jti`, as each has (2.4).
      */
     context(raise: Raise<OAuthProblem>)
-    suspend fun logoutToken(token: String): LogoutToken {
+    suspend fun logoutToken(token: String): LogoutToken = logout(token).first
+
+    // With when it expires, which [OAuthClient.signedClaims] has asked for: it is remembered until then.
+    context(raise: Raise<OAuthProblem>)
+    private suspend fun logout(token: String): Pair<LogoutToken, Instant> {
         val payload = oauth.signedClaims(token)
         if ((payload["events"] as? JsonObject)?.get(LOGOUT_EVENT) !is JsonObject) raise.raise(BadIdToken("It is not the event of a logout."))
         if (payload["nonce"].let { it != null && it !is JsonNull }) raise.raise(BadIdToken("It has a nonce, which a logout token has not."))
@@ -414,7 +423,8 @@ class OpenIdClient<C> private constructor(
         if (subject == null && session == null) raise.raise(BadIdToken("It names no user and no session."))
         if (payload["iat"].let { it == null || it is JsonNull }) raise.raise(BadIdToken("It does not say when it was issued."))
         val id = payload.string("jti") ?: raise.raise(BadIdToken("It has no jti."))
-        return LogoutToken(subject, session, id)
+        val expires = (payload["exp"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: raise.raise(BadIdToken("It does not say when it expires."))
+        return LogoutToken(subject, session, id) to Instant.fromEpochSeconds(expires.toLong())
     }
 
     /**
@@ -422,11 +432,16 @@ class OpenIdClient<C> private constructor(
      * (OpenID Connect Back-Channel Logout 1.0, 2.5). [ended] ends the sessions that the token names: those that were started with
      * its [LogoutToken.sessionId], or all of its [LogoutToken.subject], which the application finds in its store.
      *
+     * A token is taken once, until it expires: [seen] remembers its `jti` (2.6), so that one that was read on its way does not
+     * end the sessions that the user started since. With `null` it is taken for as long as it has not expired.
+     *
      * A token that is refused is answered with a 400 (2.8), and [ended] is not called.
      */
-    fun backChannelLogout(path: String = "backchannel-logout", ended: suspend (LogoutToken) -> Unit): Route =
+    fun backChannelLogout(path: String = "backchannel-logout", seen: SeenOnce? = SeenOnce.inMemory(), ended: suspend (LogoutToken) -> Unit): Route =
         Endpoint(POST, path, case(Status.Ok, Header.string("Cache-Control")), case(Status.BadRequest, text())) { form(Field.string("logout_token")) }.server { token ->
-            val logout = recover<OAuthProblem, LogoutToken>({ logoutToken(token) }) { raise("The logout token is refused.") }
+            val [logout, expires] = recover<OAuthProblem, Pair<LogoutToken, Instant>>({ logout(token) }) { raise("The logout token is refused.") }
+            // A minute more than it says, for a clock that is off: longer than any leeway that it was read with would be odd.
+            if (seen != null && !seen.firstOf("logout $issuer", logout.id, clock.now(), expires + 1.minutes)) raise("The logout token is refused.")
             ended(logout)
             // The answer is kept by nobody (2.8).
             "no-store"
@@ -436,8 +451,8 @@ class OpenIdClient<C> private constructor(
      * `POST /backchannel-logout` for [sessions] that a login of this client started ([OAuthLogin]): the sessions that the token names
      * are over, the one of its `sid`, or all of its `sub` when it names no session ([Sessions.endOf]). Nothing is written by hand.
      */
-    fun backChannelLogout(sessions: Sessions<*>, path: String = "backchannel-logout"): Route =
-        backChannelLogout(path) { logout -> sessions.endOf(issuer, logout.subject, logout.sessionId) }
+    fun backChannelLogout(sessions: Sessions<*>, path: String = "backchannel-logout", seen: SeenOnce? = SeenOnce.inMemory()): Route =
+        backChannelLogout(path, seen) { logout -> sessions.endOf(issuer, logout.subject, logout.sessionId) }
 
     override fun toString(): String = "OpenIdClient($issuer)"
 }
