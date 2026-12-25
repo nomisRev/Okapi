@@ -132,6 +132,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 |---|---|---|
 | A WebSocket upgrade checks version, key and browser origin before switching protocols | RFC 6455, 4.2 and 10.2 | `http/src/WebSocket.kt` and `http-netty/src/Server.kt` |
 | Reassemble fragments, answer ping and close, validate text as UTF-8 | RFC 6455, 5.4–6, 7.1 and 8.1 | `http-netty/src/WebSocket.kt` |
+| A WebSocket over HTTP/2 uses extended CONNECT and a 200 on one stream. Only an explicit handshake opens the tunnel | RFC 8441, 3–5 and RFC 9110, 9.3.6 | `http-netty/src/Http2.kt`, `http-netty/src/WebSocketHttp2.kt`, `http/src/WebSocket.kt` |
 | Weights, explicit exclusions, wildcards, identity and `Vary` for response compression | RFC 9110, 12.4.2, 12.5.3 and 12.5.5 | `http/src/Compression.kt` |
 | The `br` coding carries a Brotli stream | RFC 9110, 8.4 and RFC 7932, 9 | `http-compression-brotli/src/Brotli.kt` |
 | The `zstd` coding carries a Zstandard stream with a window of at most 8 MiB | RFC 8878, 7.2 and RFC 9659, 3 | `http-compression-zstd/src/Zstd.kt` |

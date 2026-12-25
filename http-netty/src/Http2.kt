@@ -16,7 +16,6 @@ import io.netty.handler.codec.http2.Http2MultiplexHandler
 import io.netty.handler.codec.http2.Http2Settings
 import io.netty.handler.codec.http2.Http2StreamChannel
 import io.netty.handler.codec.http2.Http2StreamChannelOption
-import io.netty.handler.codec.http2.Http2StreamFrameToHttpObjectCodec
 import io.netty.handler.ssl.ApplicationProtocolConfig
 import io.netty.handler.ssl.ApplicationProtocolConfig.Protocol
 import io.netty.handler.ssl.ApplicationProtocolConfig.SelectedListenerFailureBehavior
@@ -168,17 +167,21 @@ internal fun ChannelPipeline.http2(
     idleTimeout: Duration,
     maxHeaderSize: Int,
     configure: Http2FrameCodecBuilder.() -> Unit,
-    stream: ChannelPipeline.() -> ServerConnection,
+    stream: ChannelPipeline.(Boolean) -> ServerConnection,
 ) {
     val settings = Http2Settings.defaultSettings().maxHeaderListSize(maxHeaderSize.toLong()).initialWindowSize(STREAM_WINDOW)
+    // RFC 8441, 3. Advertise extended CONNECT on this connection before accepting it.
+    settings.connectProtocolEnabled(true)
     val connection = Http2ServerConnection(idleTimeout)
     // RFC 9113, 8.3.1: a request without `:method`, `:scheme` or `:path` is malformed. Netty serves it unless it is told to check, as Ktor tells it.
-    addLast("http2", Http2FrameCodecBuilder.forServer().initialSettings(settings).validateRequiredPseudoHeaders(true).apply(configure).build())
+    val builder = Http2FrameCodecBuilder.forServer().initialSettings(settings).validateRequiredPseudoHeaders(true).apply(configure)
+    val extended = builder.initialSettings().connectProtocolEnabled() == true
+    addLast("http2", builder.build())
     addLast("streams", Http2MultiplexHandler(object : ChannelInitializer<Channel>() {
         override fun initChannel(channel: Channel) {
             // A stream is read when there is someone for what it brings, as a connection of HTTP/1.1 is: its client may send as much as was read.
             channel.config().isAutoRead = false
-            connection.opened(channel, channel.pipeline().stream())
+            connection.opened(channel, channel.pipeline().stream(extended))
         }
     }))
     addLast("connection", connection)
@@ -196,11 +199,6 @@ internal fun Channel.usedUp(): Boolean {
     val flow = connection.local().flowController()
     val stream = connection.stream((this as Http2StreamChannel).stream().id()) ?: return true
     return flow.windowSize(stream) <= 0 || flow.windowSize(connection.connectionStream()) <= 0
-}
-
-/** The frames of an HTTP/1.1 request: what a stream has before `http`. */
-internal fun ChannelPipeline.addStreamCodec() {
-    addLast("codec", Http2StreamFrameToHttpObjectCodec(true))
 }
 
 /** What a connection of HTTP/2 does besides its streams: it is idle, and it stops. */

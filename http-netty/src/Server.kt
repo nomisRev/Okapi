@@ -243,7 +243,7 @@ suspend fun nettyServer(
             } else {
                 val versions = Versions(minOf(headersTimeout, idleTimeout), stopping, http1 = { spent -> http1().start(spent) }, http2 = {
                     http2(idleTimeout, parser.maxHeaderSize, http2) {
-                        addStreamCodec()
+                        addLast("codec", ServerStreamCodec(it))
                         serve(ServerConnection(handler, exchanges, context, stopping, date, scheme, idleTimeout = idleTimeout, stream = true))
                     }
                 })
@@ -729,9 +729,14 @@ internal class ServerConnection(
                 val response = when {
                     // RFC 6455, 4.2. Only a negotiated upgrade can end HTTP with a 101.
                     answer.status == Status.SwitchingProtocols && upgrade != null -> {
-                        if (stream || exchange.head.protocolVersion() != HttpVersion.HTTP_1_1) Response(Status.BadRequest)
-                        else upgrade.refusal(request) ?: answer
+                        when {
+                            stream && exchange.head !is WebSocketConnect -> Response(Status.BadRequest)
+                            exchange.head.protocolVersion() != HttpVersion.HTTP_1_1 -> Response(Status.BadRequest)
+                            else -> upgrade.refusal(request, extendedConnect = stream) ?: answer
+                        }
                     }
+                    // RFC 9110, 9.3.6. Any 2xx would open a tunnel even if the handler just returned a page.
+                    exchange.head is WebSocketConnect && answer.status.kind == Status.Kind.Successful -> Response(Status.BadRequest)
                     // RFC 9110, 15.2. An interim response cannot be the final response.
                     answer.status.kind == Status.Kind.Informational -> error("The handler answered ${answer.status.code}, which is not a final response (RFC 9110, 15.2).")
                     else -> answer
@@ -909,6 +914,10 @@ internal class ServerConnection(
     }
 
     override fun closeWhenIdle() {
+        if (stream && over) {
+            ctx.channel().pipeline().get(NettySocket::class.java)?.closeWhenIdle()
+            return
+        }
         if (if (stream) current?.answered == true else current == null && later.isEmpty()) end()
     }
 

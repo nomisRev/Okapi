@@ -13,6 +13,7 @@ import http.connection
 import http.decodeToString
 import http.engine.TestCertificates
 import http.toByteString
+import http.webSocket
 import io.netty.buffer.Unpooled
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInboundHandlerAdapter
@@ -157,10 +158,71 @@ class Http2Test {
         val said = settings.toList().chunked(6).associate { (it[0].toInt() shl 8) + it[1] to Frame(0, 0, 0, it.drop(2).toByteArray()).number }
         // RFC 9113, 6.5.2: SETTINGS_MAX_CONCURRENT_STREAMS and SETTINGS_MAX_HEADER_LIST_SIZE.
         assertEquals(100 to 8192, said[3] to said[6])
+        // RFC 8441, 3. SETTINGS_ENABLE_CONNECT_PROTOCOL.
+        assertEquals(1, said[8])
         // SETTINGS_INITIAL_WINDOW_SIZE.
         assertEquals(512 * 1024, said[4])
         // Netty's: twice what a stream has over the 65,535 bytes of HTTP/2.
         assertEquals(2 * (512 * 1024 - 65_535), client.next(0, WINDOW).number)
+    }
+
+    @Test
+    fun `a WebSocket uses one stream and leaves its connection open`() = frames({ request ->
+        if (request.path == ["chat"] && request.method == http.Method.CONNECT) webSocket {
+            while (true) send(receive() ?: break)
+        } else ok(request)
+    }) { client ->
+        client.next(0, SETTINGS)
+        client.ask(1, "CONNECT", "/chat", ":protocol" to "websocket", "sec-websocket-version" to "13")
+        val response = client.next(1, HEADERS, RESET)
+        assertEquals(HEADERS, response.type, response.toString())
+        val fields = client.headers(response)
+        assertEquals("200", fields[":status"])
+        assertEquals([":status", "date"], fields.keys.toList())
+        assertTrue(!response.ends)
+        // Masked "hi" split across HTTP/2 frames. A GET proceeds between the pieces.
+        client.send(DATA, 0, 1, [-127, -126, 1])
+        client.ask(3, "GET", "/other")
+        assertEquals("200" to "other", client.answer(3))
+        client.send(DATA, 0, 1, [2, 3, 4, 105, 107])
+        val echo: List<Byte> = [-127, 2, 104, 105]
+        assertEquals(echo, client.next(1, DATA, RESET).payload.toList())
+        client.send(DATA, 0, 1, [-120, -128, 1, 2, 3, 4])
+        val close: List<Byte> = [-120, 0]
+        assertEquals(close, client.next(1, DATA, RESET).payload.toList())
+        assertTrue(client.next(1, DATA, RESET).ends)
+        client.send(DATA, END_STREAM, 1)
+        client.ask(5, "GET", "/after")
+        assertEquals("200" to "after", client.answer(5))
+    }
+
+    @Test
+    fun `a WebSocket close on the last DATA gets a close and an orderly end`() = frames({ request ->
+        if (request.path == ["chat"]) webSocket { receive() } else ok(request)
+    }) { client ->
+        client.next(0, SETTINGS)
+        client.ask(1, "CONNECT", "/chat", ":protocol" to "websocket", "sec-websocket-version" to "13")
+        assertEquals("200", client.headers(client.next(1, HEADERS))[":status"])
+        client.send(DATA, END_STREAM, 1, [-120, -128, 1, 2, 3, 4])
+        val close: List<Byte> = [-120, 0]
+        assertEquals(close, client.next(1, DATA, RESET).payload.toList())
+        assertTrue(client.next(1, DATA, RESET).ends)
+        client.ask(3, "CONNECT", "/page", ":protocol" to "websocket", "sec-websocket-version" to "13")
+        assertEquals("400" to "", client.answer(3))
+        client.send(DATA, END_STREAM, 3)
+    }
+
+    @Test
+    fun `an extended handshake checks the origin and version before switching`() = frames({ webSocket { error("refused") } }) { client ->
+        client.next(0, SETTINGS)
+        client.ask(1, "CONNECT", "/chat", ":protocol" to "websocket", "sec-websocket-version" to "13", "origin" to "https://other.example")
+        assertEquals("403" to "", client.answer(1))
+        client.send(DATA, END_STREAM, 1)
+        client.ask(3, "CONNECT", "/chat", ":protocol" to "websocket")
+        assertEquals("400" to "", client.answer(3))
+        client.send(DATA, END_STREAM, 3)
+        client.ask(5, "GET", "/chat", "x-http2-protocol" to "websocket", "sec-websocket-version" to "13")
+        assertEquals("400" to "", client.answer(5))
     }
 
     @Test

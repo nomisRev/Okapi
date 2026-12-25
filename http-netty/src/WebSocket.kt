@@ -33,6 +33,11 @@ internal suspend fun ChannelHandlerContext.upgrade(head: HttpRequest, headers: H
     pipeline().addBefore(name(), "utf8", Utf8FrameValidator())
     pipeline().addBefore(name(), "messages", WebSocketFrameAggregator(limit))
     pipeline().replace(this.handler(), "websocket", socket)
+    if (head is WebSocketConnect) {
+        channel.acceptWebSocket(headers, limit, socket)
+        channel.read()
+        return socket
+    }
     val full = DefaultFullHttpRequest(head.protocolVersion(), head.method(), head.uri())
     try {
         full.headers().set(head.headers())
@@ -51,6 +56,7 @@ internal class NettySocket(private val channel: io.netty.channel.Channel) :
     // wait for the consumer before reading again. Partial frames still need more bytes.
     private val incoming = Channel<WebSocketMessage>(Channel.UNLIMITED)
     private val closing = AtomicBoolean()
+    internal val isClosing: Boolean get() = closing.get()
     private var queued = 0
 
     override suspend fun receive(): WebSocketMessage? {
@@ -93,8 +99,8 @@ internal class NettySocket(private val channel: io.netty.channel.Channel) :
     override fun channelRead0(ctx: ChannelHandlerContext, frame: WebSocketFrame) {
         when {
             frame is CloseWebSocketFrame -> {
-                if (closing.compareAndSet(false, true)) ctx.writeAndFlush(frame.retain()).addListener { ctx.close() }
-                else ctx.close()
+                if (closing.compareAndSet(false, true)) ctx.writeAndFlush(frame.retain()).addListener { finish() }
+                else finish()
                 incoming.close()
             }
             closing.get() -> return
@@ -120,8 +126,13 @@ internal class NettySocket(private val channel: io.netty.channel.Channel) :
         if (cause is TooLongFrameException) end(1009) else ctx.close()
     }
 
+    private fun finish() {
+        if (channel is io.netty.handler.codec.http2.Http2StreamChannel) channel.endWebSocketStream()
+        else channel.close()
+    }
+
     private fun end(code: Int) {
-        if (closing.compareAndSet(false, true)) channel.writeAndFlush(CloseWebSocketFrame(code, "")).addListener { channel.close() }
+        if (closing.compareAndSet(false, true)) channel.writeAndFlush(CloseWebSocketFrame(code, "")).addListener { finish() }
         incoming.close()
     }
 }
