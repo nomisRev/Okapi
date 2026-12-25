@@ -27,11 +27,11 @@ internal fun OkHttpClient.Builder.trusting() {
     sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory, trust)
 }
 
-/** All that an engine does, with OkHttp against Netty's server, without TLS: HTTP/1.1. The contract wants a redirect as it was sent. */
+/** All that an engine does, with OkHttp against Netty's server, without TLS: HTTP/1.1. The contract wants a redirect as it was sent, and the client that is built here does not follow one. */
 class OkHttpEngineTest : SocketContract() {
     override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A = resourceScope {
         val server = nettyServer(handler, host = "127.0.0.1", context = context)
-        block(okHttpClient("http://127.0.0.1:${server.port}") { followRedirects(false) })
+        block(okHttpClient("http://127.0.0.1:${server.port}"))
     }
 
     override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A = resourceScope {
@@ -52,7 +52,7 @@ class OkHttpHttp2Test : SocketContract() {
 
     override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A = resourceScope {
         val server = nettyServer(handler, host = "127.0.0.1", context = context, tls = TestCertificates.localhost)
-        block(okHttpClient("https://127.0.0.1:${server.port}") { trusting(); followRedirects(false) })
+        block(okHttpClient("https://127.0.0.1:${server.port}") { trusting() })
     }
 
     override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A = resourceScope {
@@ -73,7 +73,7 @@ class OkHttpDuplexTest : SocketContract() {
 
     override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A = resourceScope {
         val server = nettyServer(handler, host = "127.0.0.1", context = context, tls = TestCertificates.localhost)
-        block(okHttpClient("https://127.0.0.1:${server.port}", duplex = true) { trusting(); followRedirects(false) })
+        block(okHttpClient("https://127.0.0.1:${server.port}", duplex = true) { trusting() })
     }
 
     override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A = resourceScope {

@@ -43,9 +43,12 @@ import okhttp3.coroutines.executeAsync
 import okio.BufferedSink
 
 /**
- * A client on OkHttp, built with [client] and closed where the scope ends: `okHttpClient("https://api.example.com") { followRedirects(false) }`.
+ * A client on OkHttp, built with [client] and closed where the scope ends: `okHttpClient("https://api.example.com") { callTimeout(10, TimeUnit.SECONDS) }`.
  *
- * OkHttp does the work, with its own defaults: see [okHttpClient] with a client of your own.
+ * OkHttp does the work, with its own defaults but one: a redirect is returned as it is, as every client of this library returns it
+ * (docs/engines.md, 8.2), and is not followed. OkHttp would send the body of a request again to where a 307 or a 308 says, which
+ * for a token request is the secret of the client and its refresh token (RFC 6749, 3.2). `{ followRedirects(true) }` has it follow them.
+ * See [okHttpClient] with a client of your own.
  *
  * @param origin where a request goes that does not say: `https://api.example.com`.
  * @param duplex the stream of a request goes on as its response is read (C3 in docs/engines.md). OkHttp does that over HTTP/2 only, and
@@ -62,7 +65,7 @@ suspend fun okHttpClient(
     request: Request.Builder.() -> Unit = {},
     client: OkHttpClient.Builder.() -> Unit = {},
 ): HttpClient {
-    val built = resources.install({ OkHttpClient.Builder().apply(client).build() }) { built, _ ->
+    val built = resources.install({ OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).apply(client).build() }) { built, _ ->
         built.dispatcher.executorService.shutdown()
         built.connectionPool.evictAll()
     }
@@ -76,7 +79,8 @@ suspend fun okHttpClient(
  *
  * - It speaks HTTP/2 over TLS when the server agrees, and HTTP/1.1 without TLS. It keeps the connections, and opens another when the
  *   server's streams run out.
- * - It follows redirects, unless it was built with `followRedirects(false)`.
+ * - It follows redirects, unless it was built with `followRedirects(false)`: build it so for a client that carries a secret or a
+ *   token, since OkHttp sends the body of a request again to where a 307 or a 308 says. The other [okHttpClient] does.
  * - It asks for gzip, and undoes it: such a response arrives without `Content-Encoding` and `Content-Length`.
  * - It refuses a header value of a request with a character outside of US-ASCII but the tab, with an [IllegalArgumentException]
  *   (H3 in docs/engines.md).
