@@ -1,15 +1,12 @@
 package observation
 
-import arrow.fx.coroutines.ResourceScope
 import arrow.fx.coroutines.resource.context.install
 import http.*
-import http.app.testApp
 import io.opentelemetry.sdk.OpenTelemetrySdk
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter
 import io.opentelemetry.sdk.trace.SdkTracerProvider
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor
 import kotlin.test.*
-import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -22,7 +19,8 @@ class ManagedTest {
     @Test
     suspend fun `each start owns its SDK through setup worker shutdown and resource cleanup`() {
         val log = mutableListOf<String>()
-        val startApp: suspend context(ResourceScope) (Boolean) -> Application = { fail ->
+        var fail = false
+        val app = managedApplication {
             val spans = InMemorySpanExporter.create()
             val sdk = install({
                 log += "open telemetry"
@@ -54,17 +52,19 @@ class ManagedTest {
             }
         }
 
-        suspend fun run(fail: Boolean) = testApp(app = {
-            val app = context(this) { startApp(fail) }
-            app.start(this, contextOf<Clock>(), contextOf<HttpClient>())
-        }) { log += "serve" }
-
-        run(false)
-        assertEquals(["open telemetry", "migrate", "serve", "stop worker", "close store", "close telemetry"], log)
+        app.test { log += "serve" }
+        val expected = ["open telemetry", "migrate", "serve", "stop worker", "close store", "close telemetry"]
+        assertEquals(expected, log)
         log.clear()
-        val failure = assertFailsWith<IllegalStateException> { run(true) }
+        val snapshot = app.record { log += "serve" }
+        assertEquals(1, snapshot.spans(migrate).size)
+        assertEquals(1, snapshot.spans(release).size)
+        assertEquals(expected, log)
+        log.clear()
+        fail = true
+        val failure = assertFailsWith<IllegalStateException> { app.test { error("served") } }
         assertEquals("migration failed", failure.message)
-        assertTrue(failure.suppressedExceptions.isEmpty())
+        assertContains(failure.suppressedExceptions.single().message!!, "SPAN migrate")
         assertEquals(["open telemetry", "migrate", "stop worker", "close store", "close telemetry"], log)
     }
 }

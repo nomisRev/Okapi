@@ -9,5 +9,7 @@ value class Routes private constructor(internal val values: List<Route>) {
         operator fun of(vararg routes: Route): Routes = Routes(routes.toList())
     }
 
+    fun around(middleware: (Operation) -> Middleware) = Routes(values.around(middleware))
+
     operator fun plus(other: Routes): Routes = Routes(values + other.values)
 }

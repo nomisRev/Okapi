@@ -17,7 +17,7 @@ The application sees plain values, so a test can call `app(settings, sdk)` direc
 A program without settings can use `application { [hello.server { "Hello" }] }.run(netty())`.
 
 [Setup](Server.kt) has type
-`suspend context(ResourceScope, ServerScope, Clock, HttpClient, Tracer, Meter) () -> Routes`.
+`suspend context(@HttpDsl ResourceScope, ServerScope, Clock, HttpClient, Tracer, Meter) () -> Routes`.
 Acquire the pool once and pass the store explicitly to any features that need it.
 Each feature returns [Routes](Routes.kt). Two can be combined with `+`.
 
@@ -31,11 +31,10 @@ its own SDK directly to `app(settings, sdk)`. The SDK test supplies a JDBC wrapp
 the SDK after teardown. Only use one source of JDBC instrumentation. Neither path needs
 a separate switch to observe declared errors.
 
-## Owning telemetry in main
+## One application value for the server and its tests
 
-[ManagedMain](ManagedMain.kt) uses the launcher's existing resource scope. The factory has
-type `suspend context(ResourceScope) (S) -> Application`. Without settings, the factory
-takes no argument. In either form, `application` still takes ordinary values.
+[ManagedMain](ManagedMain.kt) describes the acquisition of a registry once. Building
+this value opens nothing. Each execution gets its own registry and pool.
 
 ```kotlin
 context(_: ResourceScope)
@@ -43,13 +42,15 @@ suspend fun prometheus() = install({
     PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
 }) { registry, _ -> registry.close() }
 
-fun main(args: Array<String>) = runApplication(netty(), settings, args) { config ->
+fun monitored(config: Settings) = managedApplication {
     val registry = prometheus()
     val api = invitations(config)
     application(metrics = registry.metrics()) {
         api() + [scrape.server { registry.scrape() }]
     }
 }
+
+fun main(args: Array<String>) = runApplication(netty(), settings, args, ::monitored)
 ```
 
 The registry has a `close()` method but does not implement `AutoCloseable` in the
@@ -60,8 +61,77 @@ The default launcher borrows the global SDK and exposes no scrape route.
 The host validates settings and acquires its client before the factory runs. Telemetry
 can observe setup, request handling and application cleanup. On SIGTERM the server
 stops, the host cancels and joins its jobs, then Hikari closes before the registry.
-[ManagedTest](ManagedTest.kt) also starts an owned SDK twice. Both a normal run and
-a failed migration export the migration and store cleanup spans before the SDK closes.
+[ManagedTest](ManagedTest.kt) runs the same description with `.test`, `.record`,
+then a failed migration. Each time the SDK sees both migration and store cleanup
+before it closes. The recorder also sees cleanup. Acquisition of the SDK itself
+precedes observation. Use plain `application` for dependencies acquired during
+setup. Use `managedApplication` when a dependency must exist to build the instruments.
+
+### Keeping application resources out of handlers
+
+The [marker](host/http/src/HttpDsl.kt) is on two type uses. Setup marks its
+`ResourceScope` context. The [HTTP patch](scope.patch) marks the existing
+`Raise<E>` receiver of server handlers and authentication callbacks. Kotlin 2.5
+hides the outer implicit resource scope inside those blocks, including through
+the public `Setup` type alias across modules. Neither Arrow type needs modification.
+
+```kotlin
+application {
+    val pool = autoCloseable { openPool() }
+    [endpoint.server {
+        // install(...) on the application scope would be a compiler error here.
+        resourceScope {
+            val connection = autoCloseable { pool.connection }
+            read(connection)
+        }
+    }]
+}
+```
+
+[Wrong.kt](Wrong.kt) checks rejection of implicit `install`, `contextOf<ResourceScope>()`
+and a helper requiring that context. [RegressionTest](RegressionTest.kt) checks ten
+request releases before application shutdown. The marker controls implicit resolution.
+An explicitly captured scope, a previously constructed lambda or an unmarked callback
+can still retain resources. Prefer feature functions accepting just the dependencies
+used by their routes. Acquire streaming resources inside the stream producer when
+their lifetime must extend beyond the handler's return.
+
+A separate compiler probe also checked an extracted function that both acquires
+resources and builds routes. Redeclaring plain `context(_: ResourceScope)` there
+loses the marker. `context(_: @HttpDsl ResourceScope)` and the following local
+alias both retained the check. The experiment leaves this alias out of its public API.
+
+```kotlin
+typealias AppResources = @HttpDsl ResourceScope
+
+context(_: AppResources)
+suspend fun feature(): Routes {
+    val pool = autoCloseable { openPool() }
+    return [endpoint.server { read(pool) }]
+}
+```
+
+### Middleware around the application or a feature
+
+```kotlin
+val app = monitored(config).with(
+    cors(origins = [browser]),
+    crossOriginProtection(trusted = [browser]),
+)
+val trace = app.record { /* use the typed client or send a raw preflight */ }
+```
+
+The HTTP observer surrounds the whole chain. The first argument to `.with(a, b)` is
+outermost. Chaining `.with(a).with(b)` puts `b` outside `a`, matching `HttpHandler.with`.
+This includes health and scrape routes. Use `feature.around { operation -> … }` to
+wrap only matched routes of a feature before composing them with `+`.
+
+[MiddlewareTest](MiddlewareTest.kt) checks that preflight and router misses appear
+in `trace.unrouted()`. CORS can answer a preflight even for an unknown path.
+A matched route identifies itself [before its middleware](middleware.patch) so a
+local 403 still appears under `trace.server(endpoint)`. A nested decorator reports
+the operation just once. Six requests through the chain produce six server spans
+and six timer samples.
 
 ## Choosing tracing and metrics separately
 
@@ -217,7 +287,7 @@ whose caller recovers the miss and returns 200. If the miss matters independentl
 of the endpoint, opt into observing the typed error as it leaves that inner block.
 
 ```kotlin
-val explicit = Span("lookup", error = apiError)
+val explicit = Span("lookup", error = apiError.classifyForServer())
 val reason = AttributeKey.string("invitation.reason").from<ApiError> {
     when (it) {
         is NotFound -> "missing"
@@ -229,7 +299,9 @@ val custom = Span("lookup", error = reason)
 val deliver = Span("deliver", error = apiError.classifyForServer().failWhen { it == Status.NotFound })
 ```
 
-* An `Output<E>` uses the declared status and server policy even outside a handler.
+* `apiError.classifyForServer()` selects the declared status and server policy even
+  outside a handler. `apiError.reasons()` selects a reason instead. A plain endpoint
+  span can receive both automatically when the rejection reaches the endpoint.
 * An `Attributes<E>` such as `reason` selects just the requested fields. It leaves
   status unset. For stable labels, map each case to a literal with an exhaustive `when`.
 * An `ErrorClassifier<E, K>` also decides which categories count as failures and can
@@ -244,7 +316,7 @@ provides the receiver to which `read` raises the miss.
 
 ```kotlin
 val lookup = Endpoint(GET, "lookup", ok(text()), apiError)
-val read = Span("read", error = apiError)
+val read = Span("read", error = apiError.classifyForServer())
 
 lookup.server {
     recover<ApiError, String>({
@@ -448,6 +520,11 @@ and extracting its fields are guarded separately. A broken callback cannot repla
 original typed rejection with an ordinary exception. The guard excludes cancellation,
 JVM errors, application code and the SDK's span lifecycle. There is no automatic retry.
 
+[RegressionTest](RegressionTest.kt) injects failures during registration of an
+unlabelled Micrometer counter after an H2 insert and during registration of the HTTP
+timer. Both callers still receive the successful response. Counter registration and
+recording are also guarded in the OpenTelemetry adapter.
+
 ## Where the parent comes from
 
 [otel4s](https://typelevel.org/otel4s/instrumentation/tracing.html) exposes `span` and
@@ -581,7 +658,7 @@ invitations(db, users, settings.lifetime) + health(database, directory)
 ```
 
 [Checks](Health.kt) describe a feature's ability to serve. Constructing one does no work.
-Mounting `health` binds them to the application, using app-stack's serving and draining flags.
+Mounting `health` binds them to the application, using the [host's](host/edge/src/App.kt) serving and draining flags.
 A missing mount exposes no routes. The prototype rejects duplicate names, the reserved key
 `serving` and a second mount at setup time. It exposes names and booleans on the application's
 port. Consider status-only responses for a public listener.
@@ -594,8 +671,9 @@ monotonic time. The probe timeout cannot interrupt arbitrary blocking code, so c
 driver timeouts as well. A database outage leaves liveness up.
 
 [HealthTest](HealthTest.kt) covers initial state, sharing, transitions, timeout, failed checks,
-duplicate keys and shutdown. It advances the scheduler for repeated samples. It does not
-simulate a blocked driver or advance the monotonic freshness clock.
+duplicate keys and shutdown. A timeout inside a probe fails one sample. A cancelled
+request cancels its pending check. The tests advance the scheduler for retries and
+block a thread for the overdue result case. They do not advance the monotonic clock.
 
 ## What a test can supply
 
@@ -759,10 +837,13 @@ python3 experiments/app-observation/run.py --agent /path/to/opentelemetry-javaag
 All runs require Node with WASI support (tested with Node 22). The first tests the portable
 API against a copy of the unpatched library on JVM, Wasm/JS and macOS, plus the WASI counter
 and attribute examples. That baseline lacks the HTTP observation hooks and skips the recorder.
-The second uses the sibling app-compose runner and local app-stack prototype to build
-a temporary project. It tests failure diagnostics on JVM, Wasm/JS and macOS, then
+The second builds a temporary project from this directory and the repository's library
+modules. The [host](host.py) contains the required pieces of the earlier prototypes.
+The [JVM application library](host/edge/module.yaml) contains the test helpers and has
+no SDK dependency. Each backend is a separate module. The [consumer](host/invitations/module.yaml)
+compiles against their public APIs. The runner tests failure diagnostics on JVM, Wasm/JS and macOS, then
 runs the Jupiter tests, rejects invalid settings, starts Netty, probes
 readiness, requests a missing invitation, sends SIGTERM and checks the shutdown order. It also
 starts the managed launcher, reads its scrape endpoint, verifies that the registry closes
-once and checks [27 rejected expressions](Wrong.kt). The third adds two agent runs with local JSON
+once and checks [31 rejected expressions](Wrong.kt). The third adds two agent runs with local JSON
 export. Use `--keep <new-directory>` to inspect the project.

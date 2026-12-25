@@ -55,7 +55,7 @@ internal class TestTrace(private val record: Boolean) : Telemetry {
             override val context = step
 
             override fun rejected(status: Status, reason: String?) {
-                if (reason != null) step.change { it.copy(reason = reason.take(80)) }
+                if (reason != null) step.change { it.copy(reason = if (record) reason else reason.take(80)) }
             }
 
             override fun routed(operation: Operation) {
@@ -108,7 +108,7 @@ internal class TestTrace(private val record: Boolean) : Telemetry {
             for (step in steps) {
                 append("\n  #").append(step.id).append(' ').append(step.name)
                 append(step.outcome())
-                step.reason?.let { append(' ').append(it) }
+                step.reason?.let { append(' ').append(it.take(80)) }
                 if (step.parent != null) append(" [parent #").append(step.parent).append(']')
             }
         }

@@ -75,7 +75,7 @@ class DefaultErrorsTest {
         recording { sdk, spans ->
             val lookup = Endpoint(GET, "lookup", ok(text()), apiError)
             val plain = Span("plain")
-            val explicit = Span("explicit", error = apiError)
+            val explicit = Span("explicit", error = apiError.classifyForServer())
             val reason = AttributeKey.string("invitation.reason").from<ApiError> { "custom" }
             val custom = Span("custom", error = reason)
             val policy = apiError.classifyForServer().failWhen { it == Status.NotFound }

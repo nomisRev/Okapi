@@ -11,6 +11,10 @@ class Instruments internal constructor(
     val tracer: Tracer = Tracer.None,
     val meter: Meter = Meter.None,
 ) {
-    internal constructor(tracing: Tracing, metrics: Metrics) :
+    constructor(tracing: Tracing, metrics: Metrics) :
         this(tracing.http + metrics.http, tracing.tracer, metrics.meter)
+
+    companion object {
+        val None = Instruments()
+    }
 }

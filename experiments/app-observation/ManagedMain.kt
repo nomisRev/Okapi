@@ -21,10 +21,12 @@ internal suspend fun prometheus(): PrometheusMeterRegistry = install({
 // A separate demo launcher explicitly serving the registry on the application's listener.
 private val scrape = Endpoint(Method.GET, "metrics", ok(text()))
 
-fun main(args: Array<String>) = runApplication(netty(), settings, args) { config ->
+fun monitored(config: invitations.Settings) = managedApplication {
     val registry = prometheus()
     val api = invitations(config)
     application(metrics = registry.metrics()) {
         api() + [scrape.server { registry.scrape() }]
     }
 }
+
+fun main(args: Array<String>) = runApplication(netty(), settings, args, ::monitored)

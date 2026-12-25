@@ -24,11 +24,12 @@ class Readiness(
         val lastSuccess = MutableStateFlow<TimeMark?>(null)
         val worker = server.launch {
             while (isActive) {
+                val started = TimeSource.Monotonic.markNow()
                 val ok = try {
-                    withTimeoutOrNull(timeout) { check() } == true
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
+                    withTimeoutOrNull(timeout) { check() } == true && started.elapsedNow() < timeout
                 } catch (_: Exception) {
+                    // A nested timeout belongs to the check. Shutdown still cancels the sampler.
+                    currentCoroutineContext().ensureActive()
                     false
                 }
                 lastSuccess.value = if (ok) TimeSource.Monotonic.markNow() else null

@@ -23,9 +23,10 @@ class RecordedTrace internal constructor(private val steps: List<Step>) {
     }
 
     fun server(operation: Operation) = exchanges(operation, Side.Server)
+    fun unrouted() = exchanges(null, Side.Server)
     fun client(operation: Operation) = exchanges(operation, Side.Client)
 
-    private fun exchanges(operation: Operation, side: Side): List<Exchange> =
+    private fun exchanges(operation: Operation?, side: Side): List<Exchange> =
         steps.filter { it.side == side && it.operation === operation }
             .map { Exchange(it.id, it.parent, it.status, it.reason, it.completion) }
 

@@ -30,16 +30,31 @@ class ServerScope internal constructor(private val jobs: http.app.ApplicationSco
 context(scope: ServerScope)
 val server: ServerScope get() = scope
 
-typealias Setup = suspend context(ResourceScope, ServerScope, Clock, HttpClient, Tracer, Meter) () -> Routes
+typealias Setup = suspend context(@HttpDsl ResourceScope, ServerScope, Clock, HttpClient, Tracer, Meter) () -> Routes
 
-class Application internal constructor(internal val instruments: Instruments, private val setup: Setup) {
+internal data class Plan(val instruments: Instruments, val setup: Setup, val wrap: Middleware = { it })
+
+/** A cold description. Each run, test or recording acquires its own resources. */
+class Application internal constructor(
+    internal val open: suspend context(@HttpDsl ResourceScope) () -> Plan,
+) {
+    /** Each group follows HttpHandler.with. The first middleware is outermost. */
+    fun with(vararg middleware: Middleware): Application = Application {
+        val plan = open()
+        plan.copy(wrap = { handler -> plan.wrap(handler).with(*middleware) })
+    }
+
     internal suspend fun start(
         scope: http.app.ApplicationScope, clock: Clock, upstream: HttpClient,
-        instruments: Instruments = this.instruments,
+        observe: (Instruments) -> Instruments = { it },
     ): HttpHandler {
+        val plan = context(scope) { open() }
+        val instruments = observe(plan.instruments)
         val client = upstream.with(instruments.http)
-        val api = context(scope, ServerScope(scope), clock, client, instruments.tracer, instruments.meter) { setup() }
-        return routes(api.values).with(instruments.http)
+        val api = context(scope, ServerScope(scope), clock, client, instruments.tracer, instruments.meter) {
+            plan.setup()
+        }
+        return plan.wrap(routes(api.values)).with(instruments.http)
     }
 }
 
@@ -47,29 +62,22 @@ fun application(
     tracing: Tracing = Tracing(Tracer.None),
     metrics: Metrics = Metrics(Meter.None),
     setup: Setup,
-) = Application(Instruments(tracing, metrics), setup)
+) = application(Instruments(tracing, metrics), setup)
 
-fun application(instruments: Instruments, setup: Setup) = Application(instruments, setup)
+fun application(instruments: Instruments, setup: Setup) = Application { Plan(instruments, setup) }
+
+/** Acquire dependencies shared by the instruments and the application before setup begins. */
+fun managedApplication(create: suspend context(@HttpDsl ResourceScope) () -> Application) =
+    Application { create().open() }
 
 fun Application.run(engine: http.app.Engine, args: Array<String> = []) =
     http.app.serverApp(engine, args) { start(this, contextOf<Clock>(), contextOf<HttpClient>()) }
-
-// Validation precedes acquisition. Only resource management is available to the factory.
-fun runApplication(
-    engine: http.app.Engine,
-    args: Array<String> = [],
-    app: suspend context(ResourceScope) () -> Application,
-) = http.app.serverApp(engine, args) {
-    val application = context(this) { app() }
-    application.start(this, contextOf<Clock>(), contextOf<HttpClient>())
-}
 
 fun <S> runApplication(
     engine: http.app.Engine,
     settings: Config<S>,
     args: Array<String> = [],
-    app: suspend context(ResourceScope) (S) -> Application,
+    app: (S) -> Application,
 ) = http.app.serverApp(engine, settings, args) { values ->
-    val application = context(this) { app(values) }
-    application.start(this, contextOf<Clock>(), contextOf<HttpClient>())
+    app(values).start(this, contextOf<Clock>(), contextOf<HttpClient>())
 }

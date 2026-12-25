@@ -56,7 +56,7 @@ fun app(
     settings: Settings,
     otel: OpenTelemetry? = null,
     jdbc: JdbcTelemetry? = null,
-) = application(otel?.instruments("invitations") ?: Instruments(), invitations(settings, jdbc))
+) = application(otel?.instruments("invitations") ?: Instruments.None, invitations(settings, jdbc))
 
 internal fun invitations(settings: Settings, jdbc: JdbcTelemetry? = null): Setup = {
     val pool = autoCloseable { HikariDataSource().apply { jdbcUrl = settings.jdbcUrl } }

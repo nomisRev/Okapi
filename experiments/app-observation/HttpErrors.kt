@@ -24,16 +24,3 @@ fun <E> Output<E>.reasons(
     return ErrorClassifier.from(dimension, labels.keys.toList(), labels::getValue, ::statusOf)
         .failWhen { it.kind == Status.Kind.ServerError }
 }
-
-operator fun <E> Span.Companion.invoke(name: String, error: Output<E>) =
-    Span(name, error = error.classifyForServer())
-
-operator fun <I, E> Span.Companion.invoke(name: String, attributes: Attributes<I>, error: Output<E>) =
-    Span(name, attributes = attributes, error = error.classifyForServer())
-
-operator fun <E, O> Span.Companion.invoke(name: String, error: Output<E>, result: Attributes<O>) =
-    Span(name, error = error.classifyForServer(), result = result)
-
-operator fun <I, E, O> Span.Companion.invoke(
-    name: String, attributes: Attributes<I>, error: Output<E>, result: Attributes<O>,
-) = Span(name, attributes = attributes, error = error.classifyForServer(), result = result)

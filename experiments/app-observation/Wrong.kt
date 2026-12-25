@@ -1,7 +1,7 @@
 package observation
 
+import http.server
 import kotlinx.coroutines.*
-
 private val work = Span("work")
 suspend fun missingTracer() = work { }
 
@@ -98,3 +98,25 @@ private inline fun <E, reified K : Enum<K>> classification(name: String, noinlin
     ErrorClassifier.from<E, K>(name, select = select)
 
 private val missingTypeArgument = classification<invitations.ApiError>("reason") { Outcome.Rejected }
+
+private val plain = http.Endpoint(http.Method.GET, "plain", http.ok(http.text()))
+
+private val accidentalAcquisition = managedApplication {
+    application {
+        val auth: http.Authentication<String, String, invitations.ApiError> = http.Authentication(invitations.bearer) {
+            managed.prometheus()
+            it
+        }
+        [
+            plain.server {
+                arrow.fx.coroutines.resource.context.install({ Unit }) { _, _ -> }
+                contextOf<arrow.fx.coroutines.ResourceScope>()
+                "unsafe"
+            },
+            invitations.Api.invite.server(auth) { _, _ ->
+                managed.prometheus()
+                raise(invitations.ApiError.Unauthorized)
+            }
+        ]
+    }
+}

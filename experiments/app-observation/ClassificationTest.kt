@@ -104,7 +104,7 @@ class ClassificationTest {
         val rejected = Counter("rejected", dimension = errors)
         val registry = SimpleMeterRegistry()
         try {
-            context(Micrometer(registry)) {
+            context(registry.metrics().meter) {
                 repeat(100) { rejected.increment(NotFound("invitation $it")) }
                 rejected.increment(Unauthorized)
             }

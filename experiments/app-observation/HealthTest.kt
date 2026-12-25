@@ -5,8 +5,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.awaitCancellation
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 
@@ -60,5 +60,66 @@ class HealthTest {
             assertEquals("""{"serving":true,"stuck":false,"broken":false,"good":true}""", response.body.decodeToString())
         }
         assertFailsWith<IllegalArgumentException> { application { health(good, good) }.test {} }
+    }
+
+    private val readyRequest = Request(Method.GET, ["health", "ready"])
+
+    @Test
+    fun `an internal timeout is one failed sample and the worker retries`() = runTest {
+        var count = 0
+        val check = Readiness("cache", every = 1.seconds) {
+            if (++count == 1) withTimeout(10) { awaitCancellation() }
+            true
+        }
+        application { health(check) }.test {
+            val client = contextOf<HttpClient>()
+            testScheduler.advanceTimeBy(100)
+            assertEquals(Status.ServiceUnavailable, client(readyRequest).status)
+            testScheduler.advanceTimeBy(1100)
+            assertEquals(Status.Ok, client(readyRequest).status)
+            assertEquals(2, count)
+        }
+    }
+
+    @Test
+    fun `a check which blocks past the deadline cannot publish success`() = runTest {
+        val check = Readiness("cache", timeout = 20.milliseconds, every = 1.seconds) {
+            Thread.sleep(60)
+            true
+        }
+        application { health(check) }.test {
+            testScheduler.runCurrent()
+            assertEquals(Status.ServiceUnavailable, contextOf<HttpClient>()(readyRequest).status)
+        }
+    }
+
+    @Test
+    fun `a one shot timeout returns unavailable and disconnect cancels a pending check`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        var first = true
+        val check = Readiness("cache") {
+            if (first) {
+                first = false
+                withTimeout(10) { awaitCancellation() }
+            }
+            try {
+                started.complete(Unit)
+                awaitCancellation()
+            } finally {
+                stopped.complete(Unit)
+            }
+        }
+        application { health(check) }.test {
+            val client = contextOf<HttpClient>()
+            assertEquals(Status.ServiceUnavailable, client(readyRequest).status)
+            coroutineScope {
+                val request = launch { client(readyRequest) }
+                started.await()
+                request.cancelAndJoin()
+                testScheduler.runCurrent()
+                kotlin.test.assertTrue(stopped.isCompleted)
+            }
+        }
     }
 }

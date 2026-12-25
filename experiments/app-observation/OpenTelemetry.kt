@@ -37,7 +37,7 @@ private class Running(val span: OtelSpan) : AttributeWriter {
 
 private val diagnostics = Logger.getLogger("observation.attributes")
 
-// Only guard telemetry projections. A store failure or cancellation must still reach the caller.
+// Only guard telemetry calls. A store failure or cancellation must still reach the caller.
 internal inline fun project(block: () -> Unit) {
     try {
         block()
@@ -45,7 +45,7 @@ internal inline fun project(block: () -> Unit) {
         throw cancelled
     } catch (problem: Exception) {
         // An exception message can contain the very data the projection was supposed to omit.
-        diagnostics.warning("Attribute projection failed (${problem.javaClass.name})")
+        diagnostics.warning("Telemetry failed (${problem.javaClass.name})")
     }
 }
 
@@ -140,10 +140,10 @@ private class OtelMeter(otel: OpenTelemetry, name: String) : Meter {
     private val counters = ConcurrentHashMap<Counter<*>, LongCounter>()
 
     override fun <A> increment(counter: Counter<A>, value: A) {
-        val handle = counters.computeIfAbsent(counter) { meter.counterBuilder(it.name).build() }
-        val dimension = counter.dimension
-        if (dimension == null) handle.add(1)
-        else project {
+        project {
+            val handle = counters.computeIfAbsent(counter) { meter.counterBuilder(it.name).build() }
+            val dimension = counter.dimension
+            if (dimension == null) return@project handle.add(1)
             val category = counter.category(value)!!
             val key = OtelKey.stringKey(dimension)
             val labels = if (category.isFailure) {
@@ -158,4 +158,4 @@ fun OpenTelemetry.tracing(name: String) =
     Tracing(OtelTracer(this, name), httpTracing() + DefaultErrors)
 
 fun OpenTelemetry.instruments(name: String) =
-    Instruments(telemetry() + DefaultErrors, OtelTracer(this, name), OtelMeter(this, name))
+    Instruments(Tracing(OtelTracer(this, name), telemetry() + DefaultErrors), Metrics(OtelMeter(this, name)))

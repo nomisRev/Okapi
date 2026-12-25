@@ -22,9 +22,6 @@ class ApplicationTraceTest {
     suspend fun `a failed invitation check shows the rejection without an SDK`() {
         val settings = Settings("jdbc:h2:mem:trace", "https://id.example.com", 1.days)
         val application = app(settings)
-        assertSame(Telemetry.None, application.instruments.http)
-        assertSame(Tracer.None, application.instruments.tracer)
-        assertSame(Meter.None, application.instruments.meter)
         val failure = assertFailsWith<AssertionError> {
             application.test {
                 assertNotNull(either { Api.find(42) }.getOrNull(), "Expected an invitation")
@@ -44,7 +41,7 @@ class ApplicationTraceTest {
     @Test
     suspend fun `a recovered typed miss and its upstream call explain a successful fallback`() {
         val lookup = Endpoint(GET, "lookup", ok(text()), apiError)
-        val read = Span("read", error = apiError)
+        val read = Span("read", error = apiError.classifyForServer())
         val app = application {
             val upstream = contextOf<HttpClient>()
             [

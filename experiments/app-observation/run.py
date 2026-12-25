@@ -1,4 +1,4 @@
-"""Run the common route checks and, with app-stack present, the JVM tracing experiment."""
+"""Build the portable checks and the application experiment in an isolated project."""
 import argparse
 import os
 from pathlib import Path
@@ -58,7 +58,8 @@ def check(root, common, agent):
         module.write_text(module.read_text().split("\nplugins:")[0])
         (root / "project.yaml").write_text("modules:\n  - http\n")
     else:
-        helpers = runpy.run_path(str(here.parent / "app-compose/run.py"))["prepare"](root)
+        helpers = runpy.run_path(str(here / "host.py"))
+        helpers["project"](root)
         for suite in (root / "http").glob("test*"):
             suite.rename(root / ("original-http-" + suite.name))
     tests = root / "http/test"
@@ -66,7 +67,7 @@ def check(root, common, agent):
     instruments(root)
     module = root / "http/module.yaml"
     module.write_text(module.read_text().replace("test-dependencies:\n", "test-dependencies:\n  - ../observability\n"))
-    for name in ["Routes.kt", "RouteTesting.kt", "RouteTest.kt", "RaiseSpan.kt", "CounterExample.kt", "CounterTest.kt", "AttributeExample.kt"]:
+    for name in ["Routes.kt", "RouteTesting.kt", "RunHttpTest.kt", "RouteTest.kt", "RaiseSpan.kt", "CounterExample.kt", "CounterTest.kt", "AttributeExample.kt"]:
         shutil.copy2(here / name, tests)
     expected_cases = ["one route through its endpoint", "routes compose", "one counter description", "span descriptions preserve"]
     if common:
@@ -87,26 +88,24 @@ def check(root, common, agent):
     subprocess.run(["patch", "-p1", "-s", "-i", str(here / "capture.patch")], cwd=root, check=True)
     subprocess.run(["patch", "-p1", "-s", "-i", str(here / "tracing.patch")], cwd=root, check=True)
     app = root / "invitations"
-    (app / "test").rename(root / "compose-tests")
-    (app / "test").mkdir()
-    for name in ["Routes.kt", "Server.kt", "Installation.kt", "Micrometer.kt", "OpenTelemetry.kt", "RaiseSpan.kt", "HttpErrors.kt", "ReasonExample.kt", "Main.kt", "ManagedMain.kt", "Health.kt"]:
+    for patch in ["scope.patch", "middleware.patch"]:
+        subprocess.run(["patch", "-p1", "-s", "-i", str(here / patch)], cwd=root, check=True)
+    for name in ["Routes.kt", "Server.kt", "Installation.kt", "RaiseSpan.kt", "HttpErrors.kt", "Health.kt",
+                 "RouteTesting.kt", "ApplicationTesting.kt", "TestTrace.kt", "RecordedTrace.kt"]:
+        shutil.copy2(here / name, root / "edge/src")
+    shutil.copy2(here / "Micrometer.kt", root / "http-micrometer/src/Counters.kt")
+    shutil.copy2(here / "OpenTelemetry.kt", root / "http-otel/src")
+    for name in ["ReasonExample.kt", "Main.kt", "ManagedMain.kt"]:
         shutil.copy2(here / name, app / "src")
-    for name in ["RouteTesting.kt", "ApplicationTesting.kt", "TestTrace.kt", "RecordedTrace.kt", "ApplicationTraceTest.kt", "TraceTest.kt", "InvitationsTest.kt",
-                 "MetricsTest.kt", "MixedTest.kt", "ManagedTest.kt", "ReasonTest.kt", "UploadTest.kt", "HealthTest.kt", "SpanTest.kt", "CallbackTest.kt", "ClassificationTest.kt", "DefaultErrorsTest.kt"]:
-        shutil.copy2(here / name, app / "test")
+    (app / "test").mkdir()
+    for test in here.glob("*Test.kt"):
+        if test.name not in {"RunHttpTest.kt", "RouteTest.kt", "TestTraceTest.kt", "ReasonPolicyTest.kt", "CounterTest.kt"}:
+            shutil.copy2(test, app / "test")
     module = app / "module.yaml"
-    extension = "  - io.opentelemetry:opentelemetry-extension-kotlin:1.68.0\n"
-    contents = module.read_text().replace(extension, "").replace(
-        "dependencies:\n", "dependencies:\n" + extension + "  - ../observability\n", 1)
-    module.write_text(contents.replace("test-dependencies:\n", """test-dependencies:
-  - io.zipkin.brave:brave:6.1.0
-  - org.junit.jupiter:junit-jupiter:6.1.0
-  - org.jetbrains.kotlin:kotlin-reflect:2.5.0
-"""))
     output = kotlin(root, "test", "-m", "invitations")
-    if not re.search(r"\[\s*37 tests successful", output):
-        raise SystemExit(output + "\nExpected all 37 Jupiter tests")
-    print("Jupiter: 37 tests passed", flush=True)
+    if not re.search(r"\[\s*50 tests successful", output):
+        raise SystemExit(output + "\nExpected all 50 Jupiter tests")
+    print("Jupiter: 50 tests passed", flush=True)
 
     settings = {"DATABASE_URL": "jdbc:h2:mem:app", "ISSUER": "https://id.example.com"}
     invalid = subprocess.run(["./kotlin", "run", "-m", "invitations"], cwd=root,
@@ -158,11 +157,12 @@ def check(root, common, agent):
     shutil.copy2(here / "Wrong.kt", bad)
     try:
         output = kotlin(root, "test", "-m", "invitations", reject=True)
-        expected = {"6", "9", "14", "19", "23", "28", "29", "30", "31", "39", "43", "48", "50", "57", "60", "62", "65", "70", "73", "76", "82", "84", "86", "88", "91", "93", "100"}
+        expected = {"6", "9", "14", "19", "23", "28", "29", "30", "31", "39", "43", "48", "50", "57", "60", "62", "65", "70", "73", "76", "82", "84", "86", "88", "91", "93", "100", "107", "112", "113", "117"}
         if (set(re.findall(r"Wrong.kt:(\d+):", output)) != expected
-                or output.count("The server owns this scope.") != 4):
+                or output.count("The server owns this scope.") != 4
+                or output.count("cannot be called in this context with an implicit receiver") != 4):
             raise SystemExit(output + "\nMissing or unexpected diagnostic")
-        print("Compiler: rejected all 27 mistakes including four direct cancellations")
+        print("Compiler: rejected 31 mistakes including implicit application resources in handlers")
     finally:
         bad.rename(root / "Wrong.kt")
 
