@@ -1,0 +1,36 @@
+--- a/http/src/Readings.kt
++++ b/http/src/Readings.kt
+@@ -95 +95 @@
+-fun <I, E, O> Endpoint<I, E, O>.server(handler: suspend Raise<E>.(I) -> O): Route {
++fun <I, E, O> Endpoint<I, E, O>.server(handler: suspend @HttpDsl Raise<E>.(I) -> O): Route {
+--- a/http/src/Given.kt
++++ b/http/src/Given.kt
+@@ -68 +68 @@
+-fun <G, I, E, O> Given<G, I, E, O>.server(handler: suspend Raise<E>.(G, I) -> O): Route {
++fun <G, I, E, O> Given<G, I, E, O>.server(handler: suspend @HttpDsl Raise<E>.(G, I) -> O): Route {
+@@ -92 +92 @@
+-fun <G, E, O> Given<G, Unit, E, O>.server(handler: suspend Raise<E>.(G) -> O): Route = route { given, _ -> handler(given) }
++fun <G, E, O> Given<G, Unit, E, O>.server(handler: suspend @HttpDsl Raise<E>.(G) -> O): Route = route { given, _ -> handler(given) }
+--- a/http/src/Security.kt
++++ b/http/src/Security.kt
+@@ -452 +452 @@
+-    val verify: suspend Raise<E>.(C, Set<String>) -> P,
++    val verify: suspend @HttpDsl Raise<E>.(C, Set<String>) -> P,
+@@ -470 +470 @@
+-    verify: suspend Raise<E>.(credential: C) -> P,
++    verify: suspend @HttpDsl Raise<E>.(credential: C) -> P,
+@@ -477 +477 @@
+-    verify: suspend Raise<E>.(credential: C, scopes: Set<String>) -> P,
++    verify: suspend @HttpDsl Raise<E>.(credential: C, scopes: Set<String>) -> P,
+@@ -484 +484 @@
+-fun <C, P, E> Authentication(security: Security<C, Security.Optional>, verify: suspend Raise<E>.(credential: C) -> P): Authentication<C, P, E> =
++fun <C, P, E> Authentication(security: Security<C, Security.Optional>, verify: suspend @HttpDsl Raise<E>.(credential: C) -> P): Authentication<C, P, E> =
+@@ -489 +489 @@
+-    verify: suspend Raise<E>.(credential: C, scopes: Set<String>) -> P,
++    verify: suspend @HttpDsl Raise<E>.(credential: C, scopes: Set<String>) -> P,
+@@ -539 +539 @@
+-fun <C, P, I, E, O> Secured<C, I, E, O>.server(authentication: Authentication<C, P, E>, handler: suspend Raise<E>.(P, I) -> O): Route {
++fun <C, P, I, E, O> Secured<C, I, E, O>.server(authentication: Authentication<C, P, E>, handler: suspend @HttpDsl Raise<E>.(P, I) -> O): Route {
+@@ -547 +547 @@
+-fun <C, P, E, O> Secured<C, Unit, E, O>.server(authentication: Authentication<C, P, E>, handler: suspend Raise<E>.(P) -> O): Route =
++fun <C, P, E, O> Secured<C, Unit, E, O>.server(authentication: Authentication<C, P, E>, handler: suspend @HttpDsl Raise<E>.(P) -> O): Route =
