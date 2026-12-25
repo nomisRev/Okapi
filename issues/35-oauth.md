@@ -111,9 +111,10 @@ val tokens = id.exchange(login, callback)                    // `callback` is a 
 id.refresh(tokens.refreshToken); id.clientCredentials(scopes)
 
 // 3. The wire: `tokenEndpoint(path)` is an endpoint of this library, `issuerMetadata(http, issuer)` a function,
-//    `SealedCookie` and `SetCookie` values. An issuer of a test is `tokenEndpoint().server(…)`.
+//    `SetCookie` a value. An issuer of a test is `tokenEndpoint().server(…)`.
 val id = OAuthClient(http, client, tokenUrl = "https://id.example.com/token", authorizationUrl = "…", issuer = "…")
 // A session in the cookie itself, `Sessions<User>(CookieKeys(key))`, was taken out on 2026-12-25: no logout could end it.
+// `SealedCookie`, which sealed it, went with it: nothing else used it.
 ```
 
 What is safe without being asked for: PKCE `S256` and a new `state` on every login, `state` checked before anything of the redirect
@@ -183,7 +184,7 @@ Each the simplest that can change.
 - A status that the standard does not have, or a body that is not the JSON asked for, is `BadResponse(reason)`; a network that fails stays the client's `IOException`.
 - The names: `OAuthClient`, `discover`, `ClientAuthentication`, `Authorization`, `Callback`, `callback`, `Tokens`, `OAuthProblem`, `OAuthError`, `BadResponse`,
   `BadCallback`, `clientBasic`, `IssuerMetadata`, `issuerMetadata`, `AccessTokens`, `clientCredentialsTokens`, `userTokens`, `LoginOver`, `OAuthException`,
-  `OAuthLogin`, `Sessions`, `NoLogin`, `SealedCookie`, `CookieKeys`, `SetCookie`, `SameSite`.
+  `OAuthLogin`, `Sessions`, `NoLogin`, `SetCookie`, `SameSite`.
 
 An independent review and what became of each finding: [35-oauth-review.md](35-oauth-review.md).
 

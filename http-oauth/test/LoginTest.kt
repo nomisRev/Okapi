@@ -380,41 +380,4 @@ class LoginTest {
         forged.cookies["__Host-login"] = forged.cookies["__Host-login"]!!.let { it.dropLast(1) + if (it.last() == 'A') 'B' else 'A' }
         refused(forged, answer, "The login took too long, or was not started in this browser. Start again.")
     }
-
-    // ---- What seals a cookie
-
-    @Test
-    fun `a sealed cookie is read by who has its key and under its name and in its time`() = runTest {
-        val old = CookieKeys.generate()
-        val before = SealedCookie("a", CookieKeys(old), User.serializer(), 1.hours, clock = clock)
-        val joe = User("joe", setOf("x"))
-        val cookie = before.set(joe)
-        assertEquals("__Host-a", cookie.name)
-        assertEquals(false, "joe" in cookie.value)
-        val header = "other=1; ${cookie.name}=${cookie.value}"
-        assertEquals(joe, before.read(header))
-        // Two cookies of one value are not the same text.
-        assertEquals(false, before.set(joe).value == cookie.value)
-
-        // A new key seals, and the old one still opens.
-        val fresh = CookieKeys.generate()
-        val after = SealedCookie("a", CookieKeys(fresh, old), User.serializer(), 1.hours, clock = clock)
-        assertEquals(joe, after.read(header))
-        assertEquals(null, before.read("__Host-a=${after.set(joe).value}"))
-
-        // Another key, another name, another time, and what is no cookie of ours at all.
-        assertEquals(null, SealedCookie("a", CookieKeys(fresh), User.serializer(), 1.hours, clock = clock).read(header))
-        assertEquals(null, SealedCookie("b", CookieKeys(old), User.serializer(), 1.hours, clock = clock).read("__Host-b=${cookie.value}"))
-        assertEquals(null, before.read("__Host-a=!!"))
-        assertEquals(null, before.read("__Host-a="))
-        assertEquals(null, before.read(null))
-        clock.instant += 1.hours
-        assertEquals(null, before.read(header))
-
-        // What a browser would drop is refused when it is made.
-        assertFailsWith<IllegalStateException> { before.set(User("x".repeat(4000), emptySet())) }
-        // Without TLS the name has no prefix, and the cookie is not marked secure.
-        val plain = SealedCookie("a", CookieKeys(old), User.serializer(), 1.hours, secure = false, clock = clock).set(joe)
-        assertEquals(true, plain.render().startsWith("a=") && plain.render().endsWith("; Max-Age=3600; Path=/; HttpOnly; SameSite=Lax"), plain.render())
-    }
 }
