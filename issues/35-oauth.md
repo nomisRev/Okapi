@@ -29,7 +29,7 @@ Check that diagnostics and request logs contain no credentials.
 | RFC 7009, revocation | Giving a token back at logout | Built: `OAuthClient.revoke` |
 | RFC 8252, native apps | The loopback redirect of a command-line tool or a desktop app, with a port of its own | Later, with an example |
 | RFC 8628, device grant | A login on a device without a browser | Built: `deviceAuthorization` and `deviceTokens` |
-| RFC 7662, introspection | An API that asks the issuer about an opaque token | Later, on the side of the API |
+| RFC 7662, introspection | An API that asks the issuer about an opaque token | Built: `OAuthClient.introspect`. Nothing is kept between two calls |
 | RFC 9068, JWT access tokens | `typ: at+jwt`, `aud`, `scope` | In `kmp-jwt` (`type` of the verifier) |
 | RFC 8707, resource indicators | `resource` in the requests | Later; `parameters` of `authorization` takes it today |
 | RFC 9126 (PAR), RFC 9449 (DPoP), RFC 8705 (mTLS), RFC 9101 (JAR) | What FAPI 2.0 asks of a client | Later, and in this order |

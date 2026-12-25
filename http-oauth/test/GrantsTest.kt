@@ -19,6 +19,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlin.time.Clock
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlin.test.Test
@@ -129,6 +131,53 @@ class GrantsTest {
         // And one without the endpoint is not asked.
         assertFailsWith<IllegalStateException> { attempt { OAuthClient(issuer.http, basic).revoke("a-1") } }
         assertFailsWith<IllegalArgumentException> { OAuthClient(issuer.http, basic, revocationUrl = "http://id.example.com/revoke") }
+    }
+
+    @Test
+    fun `a token is in use when the issuer says so and for whom it says`() = runTest {
+        val now = Clock.System.now().epochSeconds
+        val issuer = Asked { form ->
+            when (form["token"]) {
+                "good" -> json("""{"active":true,"scope":"read write","client_id":"web","sub":"joe","username":"Joe","aud":["https://api.example.com","other"],"iss":"https://id.example.com","exp":${now + 60},"tenant":"a"}""")
+                "bare" -> json("""{"active":true}""")
+                "old" -> json("""{"active":true,"exp":${now - 600}}""")
+                "early" -> json("""{"active":true,"nbf":${now + 600}}""")
+                "foreign" -> json("""{"active":true,"iss":"https://evil.example.com"}""")
+                "text" -> json("""{"active":"true"}""")
+                "none" -> json("""{"scope":"read"}""")
+                "refused" -> json("""{"error":"invalid_client"}""", Status.Unauthorized)
+                else -> json("""{"active":false}""")
+            }
+        }
+        val metadata = IssuerMetadata("https://id.example.com", tokenEndpoint = "https://id.example.com/token", introspectionEndpoint = "https://id.example.com/introspect")
+        val api = attempt { OAuthClient(issuer.http, basic, metadata) }.getOrNull()!!
+        val good = attempt { api.introspect("good", hint = "access_token") }.getOrNull()!!
+        assertEquals(mapOf("token" to "good", "token_type_hint" to "access_token"), issuer.forms[0])
+        assertEquals("https://id.example.com/introspect", issuer.urls[0])
+        assertEquals("Basic YXBwOnNlY3JldA==", issuer.authorizations[0])
+        assertEquals(setOf("read", "write"), good.scopes)
+        assertEquals(listOf("web", "joe", "Joe", "https://id.example.com"), listOf(good.clientId, good.subject, good.username, good.issuer))
+        assertEquals(setOf("https://api.example.com", "other"), good.audiences)
+        assertEquals(now + 60, good.expiresAt?.epochSeconds)
+        assertEquals("a", (good.claims["tenant"] as JsonPrimitive).content)
+        assertEquals("Introspection(subject=joe, clientId=web, scopes=[read, write])", good.toString())
+
+        // A token for this resource server, for another one, and one that names nobody.
+        assertEquals(good, attempt { api.introspect("good", audience = "https://api.example.com") }.getOrNull())
+        assertEquals(Either.Right(null), attempt { api.introspect("good", audience = "https://billing.example.com") })
+        assertEquals(emptySet(), attempt { api.introspect("bare", audience = "https://api.example.com") }.getOrNull()!!.scopes)
+
+        // Not in use: the issuer says so, or says a time that is over or not yet there.
+        for (token in ["revoked", "old", "early"]) assertEquals(Either.Right(null), attempt { api.introspect(token) }, token)
+        // No answer of the standard, and a token of another issuer.
+        for (token in ["text", "none", "foreign"]) assertEquals(true, attempt { api.introspect(token) }.leftOrNull() is BadResponse, token)
+        assertEquals(Either.Left(OAuthError("invalid_client")), attempt { api.introspect("refused") })
+
+        // An issuer that is away says nothing of a token, and one without the endpoint is not asked.
+        val away = OAuthClient(HttpClient { Response(Status.ServiceUnavailable) }, basic, introspectionUrl = "https://id.example.com/introspect")
+        assertEquals(true, attempt { away.introspect("good") }.leftOrNull() is BadResponse)
+        assertFailsWith<IllegalStateException> { attempt { OAuthClient(issuer.http, basic).introspect("good") } }
+        assertFailsWith<IllegalArgumentException> { OAuthClient(issuer.http, basic, introspectionUrl = "http://id.example.com/introspect") }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

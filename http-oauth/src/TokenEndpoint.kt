@@ -21,6 +21,7 @@ import http.optional
 import http.record
 import http.secured
 import http.transform
+import kotlinx.serialization.json.JsonObject
 
 /**
  * The form that a token endpoint takes (RFC 6749, 4.1.3, 4.4.2 and 6; `code_verifier` is RFC 7636, 4.5).
@@ -155,3 +156,7 @@ internal fun revocations(path: String): Secured<BasicCredentials?, ClientForm, O
 
 internal fun deviceAuthorizations(path: String): Secured<BasicCredentials?, ClientForm, OAuthError, DeviceAnswer> =
     Endpoint(POST, path, ok(oauthJson<DeviceAnswer>()), anyRefusal) { form(clientFields) }.secured(clientBasic)
+
+/** An issuer says what it knows of a token as JSON (RFC 7662, 2.2), and what it adds of its own is kept. */
+internal fun introspections(path: String): Secured<BasicCredentials?, ClientForm, OAuthError, JsonObject> =
+    Endpoint(POST, path, ok(oauthJson<JsonObject>()), anyRefusal) { form(clientFields) }.secured(clientBasic)

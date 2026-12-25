@@ -27,6 +27,7 @@ data class IssuerMetadata(
     @SerialName("jwks_uri") val jwksUri: String? = null,
     @SerialName("userinfo_endpoint") val userinfoEndpoint: String? = null,
     @SerialName("revocation_endpoint") val revocationEndpoint: String? = null,
+    @SerialName("introspection_endpoint") val introspectionEndpoint: String? = null,
     @SerialName("end_session_endpoint") val endSessionEndpoint: String? = null,
     @SerialName("device_authorization_endpoint") val deviceAuthorizationEndpoint: String? = null,
     @SerialName("scopes_supported") val scopes: Set<String> = emptySet(),

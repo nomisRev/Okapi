@@ -264,11 +264,13 @@ class OAuthClient private constructor(
         issuerInRedirect: Boolean = false,
         revocationUrl: String? = null,
         deviceAuthorizationUrl: String? = null,
+        /** Where the issuer says whether a token is in use: [introspect]. */
+        introspectionUrl: String? = null,
         /** Where the keys of the issuer are, a whole URL, for a login with `openid`: its ID token is checked with them. */
         jwksUrl: String? = null,
         idTokens: IdTokenChecks = IdTokenChecks(),
         plainHttp: PlainHttpHosts = [],
-    ) : this(said(http, client, tokenUrl, authorizationUrl, issuer, issuerInRedirect, revocationUrl, deviceAuthorizationUrl, jwksUrl, idTokens, plainHttp), http, client, issuer, plainHttp, idTokens)
+    ) : this(said(http, client, tokenUrl, authorizationUrl, issuer, issuerInRedirect, revocationUrl, deviceAuthorizationUrl, introspectionUrl, jwksUrl, idTokens, plainHttp), http, client, issuer, plainHttp, idTokens)
 
     /**
      * The client of [issuer], with the endpoints that its metadata says: see [issuerMetadata]. Nothing is asked here: the metadata
@@ -404,6 +406,37 @@ class OAuthClient private constructor(
         val endpoints = endpoints()
         val revoke = checkNotNull(endpoints.revoke) { "This client was told no revocation endpoint, so it cannot revoke a token." }
         asked("revocation endpoint", "an answer to a revocation (RFC 7009, 2.2)") { revoke(authenticated(ClientForm(token = token, tokenTypeHint = hint), endpoints)) }
+    }
+
+    /**
+     * Asks the issuer about [token], for a resource server whose tokens say nothing by themselves (RFC 7662, 2.1): what the issuer
+     * says of a token that is in use, and `null` for one that is not, whatever the reason: expired, revoked, never given, or not
+     * for the one that asks (2.2). The resource server is a client of the issuer here, and says who it is as [OAuthClient] does.
+     *
+     * The issuer decides, and what it adds is held to as well: a token that it says has expired, or is not yet to be used, is not
+     * in use, and one that it says another issuer gave is a [BadResponse]. With [audience], the name of this resource server, a
+     * token that the issuer says is for others is not in use either; one that names nobody is the issuer's to judge (4).
+     * [hint] is `access_token` or `refresh_token`, for an issuer that looks faster with it.
+     *
+     * The issuer is asked at every call, and nothing is kept: a token that was revoked is refused from then on.
+     */
+    context(raise: Raise<OAuthProblem>)
+    suspend fun introspect(token: String, audience: String? = null, hint: String? = null): Introspection? {
+        val endpoints = endpoints()
+        val introspect = checkNotNull(endpoints.introspect) { "This client was told no introspection endpoint, so it cannot ask about a token." }
+        val expected = "the JSON of an introspection (RFC 7662, 2.2)"
+        val claims = asked("introspection endpoint", expected) { introspect(authenticated(ClientForm(token = token, tokenTypeHint = hint), endpoints)) }
+        // `active` is the one member that is required, and a boolean (RFC 7662, 2.2). What is not `true` lets nobody in.
+        val active = (claims["active"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
+            ?: raise.raise(BadResponse("The answer of the introspection endpoint is not $expected: it does not say `active`."))
+        if (!active) return null
+        val said = Introspection(claims)
+        if (said.issuer != null && issuer != null && said.issuer != issuer) raise.raise(BadResponse("The token is of ${said.issuer}, and $issuer was asked."))
+        val now = idTokens.clock.now()
+        if (said.expiresAt?.let { it + idTokens.leeway <= now } == true) return null
+        if (said.notBefore?.let { it - idTokens.leeway > now } == true) return null
+        if (audience != null && said.audiences.isNotEmpty() && audience !in said.audiences) return null
+        return said
     }
 
     /**
@@ -604,6 +637,7 @@ private class Endpoints(
     val audience: String? = null,
     val revoke: (suspend Raise<OAuthError>.(ClientForm) -> Unit)? = null,
     val device: (suspend Raise<OAuthError>.(ClientForm) -> DeviceAnswer)? = null,
+    val introspect: (suspend Raise<OAuthError>.(ClientForm) -> JsonObject)? = null,
     /** Reads what the issuer signed for this client, when its keys are known. */
     val verifiers: Verifiers? = null,
     /** Why there is no [verifier], when the metadata of the issuer is why. */
@@ -707,12 +741,13 @@ private fun said(
     issuerInRedirect: Boolean,
     revocationUrl: String?,
     deviceAuthorizationUrl: String?,
+    introspectionUrl: String?,
     jwksUrl: String?,
     idTokens: IdTokenChecks,
     plainHttp: PlainHttpHosts,
 ): Endpoints {
     require(jwksUrl == null || issuer != null) { "Keys are those of an issuer, and none is said: an ID token says whose it is." }
-    for ([name, url] in ["revocation" to revocationUrl, "device authorization" to deviceAuthorizationUrl]) {
+    for ([name, url] in ["revocation" to revocationUrl, "device authorization" to deviceAuthorizationUrl, "introspection" to introspectionUrl]) {
         if (url != null && "://" in url) unsafe(url, plainHttp)?.let { throw IllegalArgumentException("The $name endpoint $it") }
     }
     if (authorizationUrl != null) unsafe(authorizationUrl, plainHttp)?.let { throw IllegalArgumentException("The authorization endpoint $it") }
@@ -722,6 +757,7 @@ private fun said(
     return Endpoints(
         sender(http, client, tokenUrl, ::tokenAnswers), authorizationUrl, issuerInRedirect, null, audience(client, tokenUrl),
         revocationUrl?.let { sender(http, client, it, ::revocations) }, deviceAuthorizationUrl?.let { sender(http, client, it, ::deviceAuthorizations) },
+        introspectionUrl?.let { sender(http, client, it, ::introspections) },
         jwksUrl?.let { verifier(http, client, issuer!!, it, idTokens, plainHttp) },
     )
 }
@@ -764,6 +800,7 @@ private fun read(http: HttpClient, client: ClientAuthentication, metadata: Issue
     return Endpoints(
         sender(http, client, tokenUrl, ::tokenAnswers), metadata.authorizationEndpoint, metadata.issuerInRedirect, metadata, audience(client, tokenUrl),
         other("revocation_endpoint", metadata.revocationEndpoint, ::revocations), other("device_authorization_endpoint", metadata.deviceAuthorizationEndpoint, ::deviceAuthorizations),
+        other("introspection_endpoint", metadata.introspectionEndpoint, ::introspections),
         // Keys that cannot be used are no reason to refuse a client that asks for no ID token: a login with `openid` is told why.
         if (noKeys == null) verifier(http, client, metadata.issuer, metadata.jwksUri!!, idTokens, plainHttp) else null,
         noKeys,
