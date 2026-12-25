@@ -24,11 +24,14 @@ import observation.*
 
 private typealias Users = Authentication<String, Access, ApiError>
 data class Settings(val jdbcUrl: String, val issuer: String, val lifetime: Duration)
-private val createInvitation = Span(
-    "create invitation",
-    AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds),
-)
 
+private val invitation = Attributes<Invitation>(
+    AttributeKey.long("invitation.id").from { it.id.toLong() },
+    AttributeKey.long("invitation.expires").from { it.expires.epochSeconds },
+)
+private val lifetimeSeconds = AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds)
+private val createInvitation = Span("create invitation", lifetimeSeconds).recordResult(invitation)
+private val findInvitation = Span("find invitation").recordResult(invitation.optional())
 private val created = Counter("invitations.created")
 
 context(clock: Clock, _: Tracer, _: Meter)
@@ -42,7 +45,7 @@ private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
             }
         },
         Api.find.server { id ->
-            span("find invitation") { db.find(id) } ?: raise(NotFound("invitation $id"))
+            findInvitation { db.find(id) } ?: raise(NotFound("invitation $id"))
         },
     ]
 }

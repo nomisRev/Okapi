@@ -21,7 +21,14 @@ import kotlinx.coroutines.flow.*
 import org.junit.jupiter.api.Test
 
 private val read = Endpoint(GET, "invitations" / Path.int("id"), ok(text()))
-private val number = AttributeKey.long("test.request")
+private val readInvitation = Span("read invitation", AttributeKey.long("test.request").from(Int::toLong))
+private val select = Span("select")
+private val purge = Span("purge")
+private val handler = Span("handler")
+private val applicationJob = Span("application job")
+private val requestJob = Span("request job")
+private val failed = Span("failed")
+private val cancelled = Span("cancelled")
 
 private val reads = Counter("invitations.read")
 
@@ -29,13 +36,12 @@ context(_: Tracer, _: Meter)
 private fun invitations(both: CompletableDeferred<Unit>): Routes {
     return [
         read.server { id ->
-            span("read invitation") { work ->
-                work[number] = id.toLong()
+            readInvitation(id) {
                 if (id == 1) both.await() else both.complete(Unit)
                 val child = OtelSpan.current().spanContext.spanId
                 withContext(Dispatchers.IO) {
                     assertEquals(child, OtelSpan.current().spanContext.spanId)
-                    span("select") { reads.increment() }
+                    select { reads.increment() }
                     assertEquals(child, OtelSpan.current().spanContext.spanId)
                 }
                 "invitation $id"
@@ -59,7 +65,7 @@ class TraceTest {
             val both = CompletableDeferred<Unit>()
             var builds = 0
             val app = application(sdk.instruments("invitations")) {
-                server.launch { span("purge") { } }.join()
+                server.launch { purge { } }.join()
                 builds++
                 invitations(both)
             }
@@ -109,10 +115,10 @@ class TraceTest {
             val app = application(sdk.instruments("invitations")) {
                 [
                     read.server {
-                        span("handler") {
-                            server.launch { span("application job") { } }.join()
+                        handler {
+                            server.launch { applicationJob { } }.join()
                             coroutineScope {
-                                launch { span("request job") { } }
+                                launch { requestJob { } }
                             }
                             "done"
                         }
@@ -240,9 +246,9 @@ class TraceTest {
                 [
                     read.server {
                         val parent = OtelSpan.current().spanContext
-                        assertFailsWith<IllegalStateException> { span("failed") { error("failed") } }
+                        assertFailsWith<IllegalStateException> { failed { error("failed") } }
                         assertEquals(parent, OtelSpan.current().spanContext)
-                        assertFailsWith<CancellationException> { span("cancelled") { throw CancellationException() } }
+                        assertFailsWith<CancellationException> { cancelled { throw CancellationException() } }
                         assertEquals(parent, OtelSpan.current().spanContext)
                         "done"
                     },

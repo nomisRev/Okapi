@@ -5,6 +5,7 @@ private val attempts = Counter<Outcome>("invitations.attempts", "outcome")
 private val created = Counter("invitations.created")
 
 fun main() {
+    checkAttributes()
     val records = mutableListOf<String>()
     val recording = object : Meter {
         override fun <A> increment(counter: Counter<A>, value: A) {

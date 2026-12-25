@@ -22,6 +22,7 @@ private class Micrometer(private val registry: MeterRegistry) : Meter {
 }
 
 private enum class Result { Created, Rejected }
+private val importBatch = Span("import")
 private val attempts = Counter<Result>("invitations.attempts", "outcome")
 
 context(_: Meter)
@@ -46,7 +47,7 @@ class MetricsTest {
             try {
                 val mixed = Instruments(otel.http, otel.tracer, Micrometer(registry))
                 application(mixed) {
-                    span("import") { recordAttempts() }
+                    importBatch { recordAttempts() }
                     []
                 }.test {}
                 assertEquals("import", spans.finishedSpanItems.single().name)

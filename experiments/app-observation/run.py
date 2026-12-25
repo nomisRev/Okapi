@@ -32,6 +32,7 @@ def instruments(root):
     smoke = root / "smoke"
     (smoke / "src").mkdir(parents=True)
     shutil.copy2(here / "CounterExample.kt", smoke / "src/Main.kt")
+    shutil.copy2(here / "AttributeExample.kt", smoke / "src")
     (smoke / "module.yaml").write_text("""product: wasm-wasi/app
 dependencies:
   - ../observability
@@ -43,9 +44,9 @@ settings:
     kotlin(root, "build", "-m", "smoke")
     entry, = (root / "build/artifacts/CompiledWebArtifact").glob("smokewasmWasi*/kotlin-output/smoke.mjs")
     output = subprocess.check_output(["node", str(entry)], text=True, cwd=entry.parent)
-    if "Typed counters passed" not in output:
+    if "Typed counters passed" not in output or "Typed attributes passed" not in output:
         raise SystemExit(output)
-    print("wasmWasi: typed counters passed under Node", flush=True)
+    print("wasmWasi: typed counters and attributes passed under Node", flush=True)
 
 
 def check(root, common, agent):
@@ -64,7 +65,7 @@ def check(root, common, agent):
     instruments(root)
     module = root / "http/module.yaml"
     module.write_text(module.read_text().replace("test-dependencies:\n", "test-dependencies:\n  - ../observability\n"))
-    for name in ["Routes.kt", "RouteTesting.kt", "RouteTest.kt", "CounterExample.kt", "CounterTest.kt"]:
+    for name in ["Routes.kt", "RouteTesting.kt", "RouteTest.kt", "CounterExample.kt", "CounterTest.kt", "AttributeExample.kt"]:
         shutil.copy2(here / name, tests)
     for platform in ["jvm", "wasmJs", "macosArm64"]:
         output = kotlin(root, "test", "-m", "http", "-p", platform)
@@ -92,9 +93,9 @@ def check(root, common, agent):
   - org.jetbrains.kotlin:kotlin-reflect:2.5.0
 """))
     output = kotlin(root, "test", "-m", "invitations")
-    if not re.search(r"\[\s*17 tests successful", output):
-        raise SystemExit(output + "\nExpected all seventeen Jupiter tests")
-    print("Jupiter: seventeen tests passed", flush=True)
+    if not re.search(r"\[\s*19 tests successful", output):
+        raise SystemExit(output + "\nExpected all nineteen Jupiter tests")
+    print("Jupiter: nineteen tests passed", flush=True)
 
     settings = {"DATABASE_URL": "jdbc:h2:mem:app", "ISSUER": "https://id.example.com"}
     invalid = subprocess.run(["./kotlin", "run", "-m", "invitations"], cwd=root,
@@ -122,11 +123,11 @@ def check(root, common, agent):
     shutil.copy2(here / "Wrong.kt", bad)
     try:
         output = kotlin(root, "test", "-m", "invitations", reject=True)
-        expected = {"5", "8", "13", "18", "22", "27", "28", "29", "30", "38", "42", "47", "49", "52"}
+        expected = {"6", "9", "14", "19", "23", "28", "29", "30", "31", "39", "43", "48", "50", "57", "60", "62", "65"}
         if (set(re.findall(r"Wrong.kt:(\d+):", output)) != expected
                 or output.count("The server owns this scope.") != 4):
             raise SystemExit(output + "\nMissing or unexpected diagnostic")
-        print("Compiler: rejected all fourteen mistakes including four direct cancellations")
+        print("Compiler: rejected all seventeen mistakes including four direct cancellations")
     finally:
         bad.rename(root / "Wrong.kt")
 

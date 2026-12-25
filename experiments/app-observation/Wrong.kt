@@ -2,11 +2,12 @@ package observation
 
 import kotlinx.coroutines.*
 
-suspend fun missingTracer() = span("outside") { }
+private val work = Span("work")
+suspend fun missingTracer() = work { }
 
-fun wrongAttribute(work: Attributes) {
-    work[AttributeKey.long("attempt")] = "one"
-}
+private val wrongAttribute = Attributes<String>(
+    AttributeKey.long("attempt"),
+)
 
 class WrongTest {
     @kotlin.test.Test
@@ -14,7 +15,7 @@ class WrongTest {
 }
 
 context(_: Tracer)
-suspend fun implicitJob(): Unit = span("work") {
+suspend fun implicitJob(): Unit = work {
     launch { }
 }
 
@@ -48,5 +49,17 @@ suspend fun wrongInput() = create("seven days") {}
 
 suspend fun missingSpanTracer() = create(7L) {}
 
+private val row = Attributes<Long>(AttributeKey.long("row.id"))
+private val insert = create.recordResult(row)
+private val find = Span("find").recordResult(row)
+
 context(_: Tracer)
-suspend fun wrongInlineAttribute() = span("create invitation", AttributeKey.long("seconds")("one")) {}
+suspend fun wrongResult() = insert(30L) { "wrong" }
+
+context(_: Tracer)
+suspend fun unexpectedNull() = find { null }
+
+private val wrongNested = Attributes<String>(row.from { it })
+
+context(_: Tracer)
+suspend fun missingInput() = create { 42 }

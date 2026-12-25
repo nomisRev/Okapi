@@ -21,11 +21,16 @@ import org.junit.jupiter.api.Test
 private data class Batch(val lifetime: Duration, val size: Int)
 private val seconds = AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds)
 private val count = AttributeKey.long("batch.size")
-private val send = Span<Batch>(
-    "send reminders",
+private val batchFields = Attributes<Batch>(
     seconds.from(Batch::lifetime),
     count.from { it.size.toLong() },
 )
+private val send = Span("send reminders", batchFields)
+private val sourceA = Span("invitation A")
+private val sourceB = Span("invitation B")
+private val workerSpan = Span("worker")
+private val inspectSpan = Span("inspect")
+private val batchSpan = Span("batch")
 
 private class Sampling : Sampler {
     val atStart = mutableMapOf<String, Pair<OtelAttributes, List<LinkData>>>()
@@ -34,7 +39,8 @@ private class Sampling : Sampler {
         parentContext: Context, traceId: String, name: String, spanKind: SpanKind,
         attributes: OtelAttributes, parentLinks: List<LinkData>,
     ): SamplingResult {
-        atStart[name] = attributes to parentLinks.toList()
+        // The SDK can reuse the backing map when the running span adds result fields.
+        atStart[name] = OtelAttributes.builder().putAll(attributes).build() to parentLinks.toList()
         return SamplingResult.recordAndSample()
     }
 
@@ -52,12 +58,12 @@ class SpanTest {
         ).build()
         sdk.use {
             context(sdk.instruments("invitations").tracer) {
-                val a = span("invitation A") { currentSpanLink() }
-                val b = span("invitation B") { currentSpanLink() }
-                span("worker") {
+                val a = sourceA { currentSpanLink() }
+                val b = sourceB { currentSpanLink() }
+                workerSpan {
                     val parent = OtelSpan.current().spanContext
-                    span("inspect", links = [a]) {}
-                    rootSpan("batch", links = [a, b]) {
+                    inspectSpan(links = [a]) {}
+                    batchSpan(links = [a, b], parent = SpanParent.Root) {
                         withContext(Dispatchers.IO) {
                             yield()
                             send(Batch(1.hours, 2), links = [a, b]) { "sent" }
@@ -81,31 +87,79 @@ class SpanTest {
             assertEquals(batch.spanId, spans.getValue(send.name).parentSpanId)
             val [attributes, links] = sampling.atStart.getValue(send.name)
             assertEquals([a, b], links.map { it.spanContext.spanId })
-            assertEquals(3600L, attributes[OtelKey.longKey(seconds.name)])
+            assertEquals(3600L, attributes[OtelKey.longKey("invitation.lifetime.seconds")])
             assertEquals(2L, attributes[OtelKey.longKey(count.name)])
-            assertEquals([seconds.name, count.name], send.keys.map { it.name })
+            assertEquals(["invitation.lifetime.seconds", count.name], send.input.keys.map { it.name })
         }
     }
 
     @Test
-    suspend fun `inline and declared inputs reach the sampler while later writes only reach the exporter`() {
+    suspend fun `only inputs reach the sampler and only successful results are projected`() {
         val sampling = Sampling()
         val exported = InMemorySpanExporter.create()
         OpenTelemetrySdk.builder().setTracerProvider(
             SdkTracerProvider.builder().setSampler(sampling)
                 .addSpanProcessor(SimpleSpanProcessor.create(exported)).build(),
         ).build().use { sdk ->
-            val create = Span("declared", seconds)
+            val create = Span("create", seconds).recordResult(batchFields)
+            val find = Span("find").recordResult(batchFields.optional())
+            val fail = Span("fail").recordResult(batchFields)
+            val batch = Batch(2.hours, 42)
             context(sdk.instruments("invitations").tracer) {
-                create(1.hours) {}
-                span("inline", seconds(1.hours)) {}
-                span("late") { work -> work[seconds] = 1.hours }
+                assertSame(batch, create(1.hours) { batch })
+                assertNull(find { null })
+                assertFailsWith<IllegalStateException> { fail { error("failed") } }
             }
-            val key = OtelKey.longKey(seconds.name)
-            assertEquals(3600L, sampling.atStart.getValue("declared").first[key])
-            assertEquals(3600L, sampling.atStart.getValue("inline").first[key])
-            assertNull(sampling.atStart.getValue("late").first[key])
-            assertEquals(3600L, exported.finishedSpanItems.single { it.name == "late" }.attributes[key])
+            val key = OtelKey.longKey("invitation.lifetime.seconds")
+            val size = OtelKey.longKey("batch.size")
+            val initial = sampling.atStart.getValue("create").first
+            assertEquals(3600L, initial[key])
+            assertNull(initial[size])
+            val finished = exported.finishedSpanItems.associateBy { it.name }
+            assertEquals(7200L, finished.getValue("create").attributes[key])
+            assertEquals(42L, finished.getValue("create").attributes[size])
+            assertTrue(finished.getValue("find").attributes.isEmpty)
+            assertTrue(finished.getValue("fail").attributes.isEmpty)
+        }
+    }
+
+    @Test
+    suspend fun `broken attribute projections leave the operation and its result intact`() {
+        val exported = InMemorySpanExporter.create()
+        OpenTelemetrySdk.builder().setTracerProvider(
+            SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(exported)).build(),
+        ).build().use { sdk ->
+            val broken = AttributeKey.string("invalid").from<Batch> { error("private data") }
+            val insert = Span("insert", broken).recordResult(broken)
+            val batch = Batch(1.hours, 42)
+            var inserts = 0
+            context(sdk.instruments("invitations").tracer) {
+                val result = insert(batch) {
+                    inserts++
+                    batch
+                }
+                assertSame(batch, result)
+            }
+            assertEquals(1, inserts)
+            assertEquals("UNSET", exported.finishedSpanItems.single().status.statusCode.name)
+        }
+    }
+
+    @Test
+    suspend fun `overlapping groups expose duplicate names and the last assignment wins`() {
+        val exported = InMemorySpanExporter.create()
+        OpenTelemetrySdk.builder().setTracerProvider(
+            SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(exported)).build(),
+        ).build().use { sdk ->
+            val corrected = AttributeKey.long("batch.size").from<Batch> { it.size.toLong() + 1 }
+            val measure = Span("measure", Attributes(batchFields, corrected))
+            assertEquals(2, measure.input.keys.count { it.name == "batch.size" })
+            context(sdk.instruments("invitations").tracer) {
+                measure(Batch(1.hours, 2)) {}
+            }
+            val recorded = exported.finishedSpanItems.single().attributes
+            assertEquals(2, recorded.size())
+            assertEquals(3L, recorded[OtelKey.longKey("batch.size")])
         }
     }
 }

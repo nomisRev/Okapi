@@ -1,25 +1,53 @@
 package observation
 
-// The backend owns span completion. The same writer can target a builder or a running span.
-interface Attributes {
+/** Only the backend needs a writer. */
+interface AttributeWriter {
     fun text(name: String, value: String)
     fun long(name: String, value: Long)
 }
 
-class Attribute internal constructor(internal val write: Attributes.() -> Unit)
+class AttributeKey<T> private constructor(
+    val name: String,
+    val type: Type,
+    private val emit: AttributeWriter.(T) -> Unit,
+) : Attributes<T>() {
+    enum class Type { String, Long }
 
-class AttributeKey<T> private constructor(val name: String, internal val write: Attributes.(T) -> Unit) {
+    override val keys: List<AttributeKey<*>> = [this]
+    override fun writeTo(writer: AttributeWriter, value: T) = writer.emit(value)
+
     companion object {
-        fun string(name: String) = AttributeKey<String>(name) { text(name, it) }
-        fun long(name: String) = AttributeKey<Long>(name) { long(name, it) }
+        fun string(name: String) = AttributeKey<String>(name, Type.String) { text(name, it) }
+        fun long(name: String) = AttributeKey<Long>(name, Type.Long) { long(name, it) }
     }
-
-    operator fun invoke(value: T) = Attribute { write(value) }
-
-    fun <A> from(read: (A) -> T): AttributeKey<A> = AttributeKey(name) { write(read(it)) }
 }
 
-operator fun <T> Attributes.set(key: AttributeKey<T>, value: T) = key.write(this, value)
+/** Select the fields of A that can leave the application. No reflection or serialization. */
+sealed class Attributes<A> {
+    abstract val keys: List<AttributeKey<*>>
+    abstract fun writeTo(writer: AttributeWriter, value: A)
+
+    private class Group<A>(
+        override val keys: List<AttributeKey<*>>,
+        val emit: (AttributeWriter, A) -> Unit,
+    ) : Attributes<A>() {
+        override fun writeTo(writer: AttributeWriter, value: A) = emit(writer, value)
+    }
+
+    companion object {
+        operator fun <A> invoke(vararg fields: Attributes<A>): Attributes<A> =
+            Group(fields.flatMap { it.keys }) { writer, value ->
+                for (field in fields) field.writeTo(writer, value)
+            }
+    }
+
+    // Read a nested value once for the whole group.
+    fun <B> from(read: (B) -> A): Attributes<B> =
+        Group(keys) { writer, value -> writeTo(writer, read(value)) }
+
+    fun optional(): Attributes<A?> =
+        Group(keys) { writer, value -> if (value != null) writeTo(writer, value) }
+}
 
 // A causal reference can outlive the operation. It carries no span handle or coroutine.
 interface SpanLink {
@@ -31,70 +59,52 @@ enum class SpanParent { Current, Root }
 interface Tracer {
     suspend fun currentLink(): SpanLink
 
-    suspend fun <A> span(
-        name: String,
+    suspend fun <I, O, R : O> trace(
+        span: Span<I, O>,
+        input: I,
         parent: SpanParent,
         links: List<SpanLink>,
-        attributes: Attributes.() -> Unit,
-        block: suspend (Attributes) -> A,
-    ): A
+        block: suspend () -> R,
+    ): R
 
-    object None : Tracer, Attributes {
+    object None : Tracer {
         override suspend fun currentLink() = SpanLink.None
-        override suspend fun <A> span(
-            name: String,
+        override suspend fun <I, O, R : O> trace(
+            span: Span<I, O>,
+            input: I,
             parent: SpanParent,
             links: List<SpanLink>,
-            attributes: Attributes.() -> Unit,
-            block: suspend (Attributes) -> A,
-        ): A = block(this)
-
-        override fun text(name: String, value: String) {}
-        override fun long(name: String, value: Long) {}
+            block: suspend () -> R,
+        ): R = block()
     }
 }
 
 context(tracer: Tracer)
 suspend fun currentSpanLink(): SpanLink = tracer.currentLink()
 
-context(tracer: Tracer)
-suspend fun <A> span(
-    name: String,
-    vararg attributes: Attribute,
-    links: List<SpanLink> = [],
-    block: suspend (Attributes) -> A,
-): A = tracer.span(name, SpanParent.Current, links, { for (attribute in attributes) attribute.write(this) }, block)
-
-context(tracer: Tracer)
-suspend fun <A> rootSpan(
-    name: String,
-    vararg attributes: Attribute,
-    links: List<SpanLink> = [],
-    block: suspend (Attributes) -> A,
-): A = tracer.span(name, SpanParent.Root, links, { for (attribute in attributes) attribute.write(this) }, block)
-
-// A description knows what it will record before the operation starts.
-class Span<A> private constructor(val name: String, val keys: List<AttributeKey<A>>) {
+class Span<I, O> private constructor(
+    val name: String,
+    val input: Attributes<I>,
+    val result: Attributes<O>,
+) {
     companion object {
-        operator fun invoke(name: String) = Span<Unit>(name, [])
-        operator fun <A> invoke(name: String, first: AttributeKey<A>, vararg rest: AttributeKey<A>) =
-            Span(name, buildList {
-                add(first)
-                addAll(rest)
-            })
+        operator fun invoke(name: String) = invoke(name, Attributes<Unit>())
+        operator fun <I> invoke(name: String, input: Attributes<I>) = Span(name, input, Attributes<Any?>())
     }
 
+    fun <A> recordResult(fields: Attributes<A>): Span<I, A> = Span(name, input, fields)
+
     context(tracer: Tracer)
-    suspend operator fun <R> invoke(
-        value: A,
+    suspend operator fun <R : O> invoke(
+        value: I,
         links: List<SpanLink> = [],
         parent: SpanParent = SpanParent.Current,
         block: suspend () -> R,
-    ): R = tracer.span(name, parent, links, { for (key in keys) this[key] = value }) { block() }
+    ): R = tracer.trace(this, value, parent, links, block)
 }
 
 context(_: Tracer)
-suspend operator fun <R> Span<Unit>.invoke(
+suspend operator fun <O, R : O> Span<Unit, O>.invoke(
     links: List<SpanLink> = [],
     parent: SpanParent = SpanParent.Current,
     block: suspend () -> R,

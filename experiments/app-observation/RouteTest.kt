@@ -23,11 +23,12 @@ class RouteTest {
     @Test
     fun `routes compose and child work completes with a no-op tracer`(): kotlinx.coroutines.test.TestResult {
         val other = Endpoint(GET, "other", ok(text()))
+        val work = Span("work")
         var finished = false
         val first: Routes = context(Tracer.None, Meter.None) {
             [
                 hello.server { id ->
-                    span("work") {
+                    work {
                         coroutineScope {
                             launch {
                                 delay(1.hours)
@@ -51,10 +52,13 @@ class RouteTest {
     fun `span descriptions preserve the result without evaluating projections when disabled`() = runHttpTest(
         context(Tracer.None) {
             val load = Span("load")
-            val read = Span<Int>("read", AttributeKey.long("id").from { error("unused") })
+            val batch = Span("batch")
+            val input = AttributeKey.long("id").from<Int> { error("unused input") }
+            val output = AttributeKey.string("reply").from<String> { error("unused output") }
+            val read = Span("read", input).recordResult(output)
             hello.server { id ->
                 val source = load { currentSpanLink() }
-                rootSpan("batch", links = [source]) {
+                batch(links = [source], parent = SpanParent.Root) {
                     read(id) { "hello $id" }
                 }
             }

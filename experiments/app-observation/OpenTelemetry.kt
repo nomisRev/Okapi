@@ -13,18 +13,33 @@ import io.opentelemetry.context.Context
 import io.opentelemetry.extension.kotlin.asContextElement
 import io.opentelemetry.extension.kotlin.getOpenTelemetryContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.logging.Logger
 import kotlinx.coroutines.*
 
 private class Link(val context: SpanContext) : SpanLink
 
-private class Initial(val builder: SpanBuilder) : Attributes {
+private class Initial(val builder: SpanBuilder) : AttributeWriter {
     override fun text(name: String, value: String) { builder.setAttribute(name, value) }
     override fun long(name: String, value: Long) { builder.setAttribute(name, value) }
 }
 
-private class Running(val span: OtelSpan) : Attributes {
+private class Running(val span: OtelSpan) : AttributeWriter {
     override fun text(name: String, value: String) { span.setAttribute(name, value) }
     override fun long(name: String, value: Long) { span.setAttribute(name, value) }
+}
+
+private val diagnostics = Logger.getLogger("observation.attributes")
+
+// Only guard telemetry projections. A store failure or cancellation must still reach the caller.
+private fun <A> Attributes<A>.record(writer: AttributeWriter, value: A) {
+    try {
+        writeTo(writer, value)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (problem: Exception) {
+        // An exception message can contain the very data the projection was supposed to omit.
+        diagnostics.warning("Attribute projection failed (${problem.javaClass.name})")
+    }
 }
 
 private class OtelTracer(otel: OpenTelemetry, name: String) : Tracer {
@@ -35,23 +50,27 @@ private class OtelTracer(otel: OpenTelemetry, name: String) : Tracer {
         return if (span.spanContext.isValid) Link(span.spanContext) else SpanLink.None
     }
 
-    override suspend fun <A> span(
-        name: String,
+    override suspend fun <I, O, R : O> trace(
+        span: Span<I, O>,
+        input: I,
         parent: SpanParent,
         links: List<SpanLink>,
-        attributes: Attributes.() -> Unit,
-        block: suspend (Attributes) -> A,
-    ): A {
-        val builder = tracer.spanBuilder(name)
+        block: suspend () -> R,
+    ): R {
+        val builder = tracer.spanBuilder(span.name)
         val base = when (parent) {
             SpanParent.Current -> currentCoroutineContext().getOpenTelemetryContext().also { builder.setParent(it) }
             SpanParent.Root -> Context.root().also { builder.setNoParent() }
         }
         for (link in links) if (link is Link) builder.addLink(link.context)
-        attributes(Initial(builder))
+        if (span.input.keys.isNotEmpty()) span.input.record(Initial(builder), input)
         val child = builder.startSpan()
         try {
-            return withContext(base.with(child).asContextElement()) { block(Running(child)) }
+            return withContext(base.with(child).asContextElement()) {
+                val result = block()
+                if (child.isRecording && span.result.keys.isNotEmpty()) span.result.record(Running(child), result)
+                result
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {

@@ -27,13 +27,30 @@ and lets the agent instrument JDBC. The in-memory test passes its own recording 
 a JDBC wrapper and closes the SDK after teardown. Only use one source of JDBC instrumentation.
 Plain `application { ... }` supplies no-op instruments without any SDK.
 
-## Inline spans and reusable descriptions
+## One way to trace an operation
+
+Declare a span once and call it like a function. The same description can be used by
+concurrent requests. It holds no running operation, SDK handle or parent. Even the simplest
+span follows this convention.
 
 ```kotlin
-private val createInvitation = Span(
-    "create invitation",
-    AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds),
+val purge = Span("purge invitations")
+
+context(_: Tracer)
+suspend fun purgeExpired(db: Store, clock: Clock) =
+    purge { db.purge(before = clock.now()) }
+```
+
+[The application](Main.kt) uses the same fields for the results of two different calls.
+
+```kotlin
+private val invitation = Attributes<Invitation>(
+    AttributeKey.long("invitation.id").from { it.id.toLong() },
+    AttributeKey.long("invitation.expires").from { it.expires.epochSeconds },
 )
+private val lifetimeSeconds = AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds)
+private val createInvitation = Span("create invitation", lifetimeSeconds).recordResult(invitation)
+private val findInvitation = Span("find invitation").recordResult(invitation.optional())
 private val created = Counter("invitations.created")
 
 context(clock: Clock, _: Tracer, _: Meter)
@@ -47,50 +64,66 @@ private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
             }
         },
         Api.find.server { id ->
-            span("find invitation") { db.find(id) } ?: raise(NotFound("invitation $id"))
+            findInvitation { db.find(id) } ?: raise(NotFound("invitation $id"))
         },
     ]
 }
 ```
 
-At startup Kotlin resolves the [context parameter](https://kotlinlang.org/docs/context-parameters.html).
-The returned handler closes over the tracer and the meter. The meter binds the reusable
-counter description on first use after a successful insert. Each call to `createInvitation`
-starts a fresh span. The description never holds a running operation or a parent.
+Kotlin infers `Span<Duration, Invitation>` for creation and `Span<Unit, Invitation?>` for
+lookup. `Unit` lets the caller omit the input. Without `recordResult` the block can return
+any type. In either case the call preserves the block's result type. A group selects fields
+for telemetry. The handler never receives a writer. This example exports the ID and expiry,
+leaving the email and inviter out of application spans.
 
-For a one-off operation the inline form also takes typed attributes.
+At startup Kotlin resolves the [context parameters](https://kotlinlang.org/docs/context-parameters.html).
+The returned handler closes over the tracer and the meter. Each execution has three steps.
 
-```kotlin
-val seconds = AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds)
+1. Read the input fields before starting the span. The lifetime is available for
+   [sampling](https://opentelemetry.io/docs/specs/otel/trace/api/#span-creation).
+2. Run the block with the span current. JDBC now knows its parent.
+3. On success, read result fields before closing the span. A missed lookup returns `null`.
+   `optional()` omits all fields for that result. A thrown failure skips result extraction.
 
-context(_: Tracer)
-suspend fun create(lifetime: Duration) =
-    span("create invitation", seconds(lifetime)) { /* insert */ }
-```
+## Selecting and composing fields
 
-[SpanTest](SpanTest.kt) uses an OpenTelemetry SDK sampler to compare the inputs at creation
-with the exported attributes. Both forms above give the sampler the lifetime. In
-`span("create invitation") { work -> work[seconds] = lifetime }` the write reaches the
-exporter too late to influence [sampling](https://opentelemetry.io/docs/specs/otel/trace/api/#span-creation).
-That form is useful when the value only becomes known during the operation.
-
-A description becomes more useful when several attributes come from one input.
+A key is an `Attributes<A>` of one field. `from` teaches a key or group how to read a
+different input. In the [portable example](AttributeExample.kt) a reminder can carry an
+invitation. Only the two fields selected above are eligible to cross that boundary.
 
 ```kotlin
-data class Batch(val lifetime: Duration, val size: Int)
+data class Reminder(val invitation: Invitation?, val attempt: Int)
 
-val send = Span<Batch>(
-    "send reminders",
-    seconds.from(Batch::lifetime),
-    AttributeKey.long("batch.size").from { it.size.toLong() },
+val reminder = Attributes<Reminder>(
+    invitation.optional().from(Reminder::invitation),
+    AttributeKey.long("reminder.attempt").from { it.attempt.toLong() },
 )
+
+val sendReminder = Span("send reminder", reminder)
 ```
 
-`send(batch) { ... }` writes both fields before starting the span. Callers must supply a
-`Batch` and a tracer, and the block receives no attribute writer. `send.keys.map { it.name }`
-can drive a documentation test. Only explicitly collected descriptions form an inventory.
-The compiler cannot guarantee unique names or prevent an author from selecting sensitive
-data. Keep projections pure. The no-op tracer skips them entirely.
+A missing invitation still leaves the attempt number. Reading the nested invitation once
+feeds every field in the group. The no-op tracer skips both input and result projections.
+Keep the functions passed to `from` cheap and free of side effects.
+
+The keys are available without constructing a domain object or running the application.
+For example, a test can inspect `sendReminder.input.keys.map { it.name to it.type }`.
+This lets a team review the selected fields, or check a collection of declarations.
+There is no global registry. Kotlin checks input types, nesting, result types, nullability
+and the tracer requirement. It cannot decide which fields are sensitive or whether two
+string keys overlap.
+
+The [SDK tests](SpanTest.kt) cover two possible collisions. Two groups can write the same
+field, and an output can update a field set at the start. The adapter writes in declaration
+order and follows [OpenTelemetry overwrite semantics](https://opentelemetry.io/docs/specs/otel/trace/api/#set-attributes).
+A sampler can see the earlier value while the exporter gets the later one. To detect accidental
+overlap in a group, compare `fields.keys.size` with `fields.keys.distinctBy { it.name }.size`.
+Use different names for values that must both survive.
+
+The [JVM adapter](OpenTelemetry.kt) logs ordinary projection exceptions by class, omitting
+the message and the domain object. Fields already written remain. It skips the rest of the
+failed projection and preserves the application result. Cancellation and errors from the
+application block propagate. This is a prototype policy for telemetry failures.
 
 ## Where the parent comes from
 
@@ -99,22 +132,24 @@ data. Keep projections pure. The no-op tracer skips them entirely.
 has separate start options for roots and links. The prototype keeps these choices independent.
 
 ```kotlin
+val inspect = Span("inspect")
+val batch = Span("batch")
+
 context(_: Tracer)
 suspend fun process(a: SpanLink, b: SpanLink) {
-    span("inspect", links = [a]) { /* keep the caller as parent */ }
-    rootSpan("batch", links = [a, b]) { /* start a separate trace */ }
+    inspect(links = [a]) { /* keep the caller as parent */ }
+    batch(links = [a, b], parent = SpanParent.Root) { /* start a separate trace */ }
 }
 ```
 
 Capture an in-process link with `currentSpanLink()` while the source is current. The JVM
 adapter stores its immutable span context. A link can outlive a closed span. It does not
 carry baggage or retain the job. The adapter skips empty and foreign backend links.
-`rootSpan` starts with a clean OpenTelemetry context, including empty baggage, and restores
-the previous context on exit. That is a prototype choice. A reusable description accepts
-`parent = SpanParent.Root` and the same `links` argument.
+`SpanParent.Root` starts with a clean OpenTelemetry context, including empty baggage,
+and restores the previous context on exit. That is a prototype choice.
 
 At request time the HTTP observer extracts the remote parent, starts a server span and enters
-its context. Each call to `span` reads the current parent in the **calling coroutine**.
+its context. Each ordinary span reads the current parent in the **calling coroutine**.
 This follows [otel4s parent selection](https://typelevel.org/otel4s/explanations/choosing-parent-spans-and-tracing-scopes.html).
 The [JVM adapter](OpenTelemetry.kt) binds the full OpenTelemetry context with the
 [Kotlin extension](https://github.com/open-telemetry/opentelemetry-java/blob/main/extensions/kotlin/src/main/kotlin/io/opentelemetry/extension/kotlin/ContextExtensions.kt).
@@ -179,9 +214,13 @@ can detach work from shutdown. Cancel the job returned by `launch` to stop one t
 For concurrent work needed by the response, use an explicit child scope.
 
 ```kotlin
-span("handler") {
+val handler = Span("handler")
+val requestJob = Span("request job")
+
+context(_: Tracer)
+suspend fun handle() = handler {
     coroutineScope {
-        launch { span("request job") { /* ... */ } }
+        launch { requestJob { /* ... */ } }
     }
 }
 ```
@@ -290,8 +329,8 @@ In the mixed case Micrometer gets the application counter and OpenTelemetry gets
 One backend still owns HTTP tracing, propagation and automatic HTTP metrics.
 
 The runner builds [Instruments.kt](Instruments.kt) as a [separate KMP library](observability.yaml)
-with only the standard library. The same [example](CounterExample.kt) executes on JVM, macOS
-Arm64, Wasm/JS and Wasm/WASI. It uses a recording meter. Only the JVM has a real SDK adapter.
+with only the standard library. The [counter](CounterExample.kt) and [attribute](AttributeExample.kt)
+examples execute on JVM, macOS Arm64, Wasm/JS and Wasm/WASI with recording backends. Only the JVM has a real SDK adapter.
 The demonstration keeps counter descriptions stable and caches the OpenTelemetry handles
 per meter by description identity. Building a new description on every request would grow
 that cache indefinitely. A production adapter needs registration or bounded caching.
@@ -325,8 +364,8 @@ python3 experiments/app-observation/run.py --agent /path/to/opentelemetry-javaag
 
 All runs require Node with WASI support (tested with Node 22). The first tests the portable
 API against a copy of the unpatched library on JVM, Wasm/JS and macOS, plus the WASI counter
-example. The second uses the sibling app-compose runner and local app-stack prototype to build
+and attribute examples. The second uses the sibling app-compose runner and local app-stack prototype to build
 a temporary project. It runs the Jupiter tests, rejects invalid settings, starts Netty, probes
 readiness, requests a missing invitation, sends SIGTERM and checks the shutdown order. It also
-checks [fourteen compiler diagnostics](Wrong.kt). The third adds two agent runs with local JSON
+checks [seventeen rejected expressions](Wrong.kt). The third adds two agent runs with local JSON
 export. Use `--keep <new-directory>` to inspect the project.

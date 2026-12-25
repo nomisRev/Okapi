@@ -55,6 +55,15 @@ class InvitationsTest {
             val create = finished.single { it.name == "create invitation" }
             assertEquals(request.spanId, create.parentSpanId)
             assertEquals(3600L, create.attributes[OtelKey.longKey("invitation.lifetime.seconds")])
+            val find = finished.single { it.name == "find invitation" }
+            val id = OtelKey.longKey("invitation.id")
+            val expires = OtelKey.longKey("invitation.expires")
+            assertEquals(1L, create.attributes[id])
+            assertEquals((clock.now() + settings.lifetime).epochSeconds, create.attributes[expires])
+            assertEquals(create.attributes[id], find.attributes[id])
+            assertEquals(create.attributes[expires], find.attributes[expires])
+            assertEquals(3, create.attributes.size())
+            assertEquals(2, find.attributes.size())
             assertTrue(finished.any { it.kind == SpanKind.CLIENT && it.parentSpanId == request.spanId })
             assertTrue(finished.any { it.kind == SpanKind.CLIENT && it.parentSpanId == create.spanId })
         }
