@@ -1,7 +1,7 @@
 # research-frameworks
 
 Sources of other frameworks and libraries, to read when we compare a design: a claim about one of them cites a path here.
-Everything but this file is ignored by git. A link points at a checkout in `~/Developer`; the rest are shallow clones, some of a few folders only.
+Everything but this file and `oauth-matrix.md` (what each of them builds of OAuth and OpenID Connect) is ignored by git. A link points at a checkout in `~/Developer`; the rest are shallow clones, some of a few folders only.
 
 | Folder | Origin | Commit | Date |
 |---|---|---|---|
