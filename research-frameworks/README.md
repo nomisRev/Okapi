@@ -3,6 +3,8 @@
 Sources of other frameworks and libraries, to read when we compare a design: a claim about one of them cites a path here.
 Everything but this file and `oauth-matrix.md` (what each of them builds of OAuth and OpenID Connect) is ignored by git. A link points at a checkout in `~/Developer`; the rest are shallow clones, some of a few folders only.
 
+See [HTTP as a value](../experiments/http-values/Research.md) for endpoint declarations and grouping.
+
 | Folder | Origin | Commit | Date |
 |---|---|---|---|
 | `aspnetcore-security` (only: src/Security) | https://github.com/dotnet/aspnetcore.git | e37ba07 | 2026-12-23 |
@@ -10,6 +12,9 @@ Everything but this file and `oauth-matrix.md` (what each of them builds of OAut
 | `axum` (link) | https://github.com/tokio-rs/axum.git | b04b298 | 2026-12-17 |
 | `duende-foss` | https://github.com/DuendeSoftware/foss.git | f6cf6ce | 2026-12-16 |
 | `duende-samples` | https://github.com/DuendeSoftware/samples.git | 665f55a | 2026-12-22 |
+| `effect` | https://github.com/Effect-TS/effect.git | ca5495d | 2026-12-25 |
+| `elysia` | https://github.com/elysiajs/elysia.git | 80f63b9 | 2026-12-20 |
+| `endpoints4s` | https://github.com/endpoints4s/endpoints4s.git | b96923f | 2026-11-14 |
 | `fastapi` (link) | https://github.com/fastapi/fastapi.git | 48f3584 | 2026-12-19 |
 | `helidon` (only: security/providers/jwt security/providers/oidc security/providers/oidc-common) | https://github.com/helidon-io/helidon.git | 33a39e0 | 2026-12-22 |
 | `hono-middleware` (only: packages/oauth-providers packages/oidc-auth) | https://github.com/honojs/middleware.git | b8db150 | 2026-12-24 |
@@ -19,6 +24,7 @@ Everything but this file and `oauth-matrix.md` (what each of them builds of OAut
 | `keycloak` (only: docs/documentation/server_admin server-spi-private/src/main/java/org/keycloak/protocol/oidc services/src/main/java/org/keycloak/protocol/oidc) | https://github.com/keycloak/keycloak.git | ce60841 | 2026-12-23 |
 | `kotlinx.serialization` | https://github.com/Kotlin/kotlinx.serialization.git | 99172ab | 2026-11-12 |
 | `ktor` (link) | git@github.com:ktorio/ktor.git | 5adf9f793 | 2026-11-20 |
+| `ktor-typed-endpoint` | https://github.com/HayatoYagi/ktor-typed-endpoint.git | 8c0a7c8 | 2026-08-20 |
 | `micronaut-security` | https://github.com/micronaut-projects/micronaut-security.git | c15d7d9 | 2026-12-23 |
 | `microsoft-identity-web` | https://github.com/AzureAD/microsoft-identity-web.git | 089eb23 | 2026-12-23 |
 | `nimbus-jose-jwt` | https://bitbucket.org/connect2id/nimbus-jose-jwt.git | 497a21c | 2026-12-15 |
@@ -28,11 +34,17 @@ Everything but this file and `oauth-matrix.md` (what each of them builds of OAut
 | `openid-client` | https://github.com/panva/openid-client.git | 0aff2a7 | 2026-12-07 |
 | `openidconnect-rs` | https://github.com/ramosbugs/openidconnect-rs.git | 9edc936 | 2026-12-05 |
 | `openiddict-core` | https://github.com/openiddict/openiddict-core.git | 8293c42 | 2026-12-22 |
+| `orpc` | https://github.com/unnoq/orpc.git | 2b2e28c | 2026-10-27 |
 | `quarkus` (only: docs/src/main/asciidoc extensions/oidc extensions/oidc-client extensions/oidc-client-filter extensions/oidc-common extensions/oidc-token-propagation-common) | https://github.com/quarkusio/quarkus.git | e5a274a5 | 2026-12-24 |
+| `servant` | https://github.com/haskell-servant/servant.git | 854e7bf | 2026-12-23 |
 | `spring-framework` (link) | https://github.com/spring-projects/spring-framework.git | fd5db19 | 2026-12-18 |
 | `spring-security` | https://github.com/spring-projects/spring-security.git | c09e55a | 2026-12-22 |
 | `sttp-oauth2` | https://github.com/ocadotechnology/sttp-oauth2.git | c40126f | 2026-07-15 |
+| `swift-url-routing` | https://github.com/pointfreeco/swift-url-routing.git | e4be321 | 2026-12-14 |
+| `tapik` | https://github.com/makiftutuncu/tapik.git | faa2a13 | 2026-12-23 |
 | `tapir` (link) | git@github.com:softwaremill/tapir.git | fea785d5f | 2026-12-02 |
+| `ts-rest` | https://github.com/ts-rest/ts-rest.git | 3d572e3 | 2026-10-26 |
+| `zio-http` | https://github.com/zio/zio-http.git | 6b9359c | 2026-12-23 |
 | `zitadel-oidc` | https://github.com/zitadel/oidc.git | 29c41e0 | 2026-12-24 |
 
 To refresh one: `git -C <folder> pull --depth 1`. To add one: `git clone --depth 1 <url>` here, and a row above.
