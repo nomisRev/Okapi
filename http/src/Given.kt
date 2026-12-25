@@ -113,4 +113,4 @@ fun <G, E, A> Given<G, Unit, E, Flow<A>>.client(http: HttpClient, given: suspend
 
 /** The client that takes a block, for any such endpoint: see [Endpoint.streaming]. */
 fun <G, I, E, O> Given<G, I, E, O>.streaming(http: HttpClient, given: suspend () -> G): Streaming<I, E, O> =
-    Streaming(http, { encode(it, given()) }, { endpoint.decode(it) })
+    Streaming(http, { input, handler -> handler(encode(input, given())) }, { endpoint.decode(it) })

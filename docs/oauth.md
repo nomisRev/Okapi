@@ -64,8 +64,13 @@ The client:
 - **A token of type `Bearer` is taken** by a client with a key: the issuer decides. It goes without a proof to an API that
   takes bearer tokens. To an API of bound tokens alone it is not sent: the call throws `IllegalStateException`, which says
   that the issuer bound nothing. This is found when the call is made.
-- **Only the tokens that `AccessTokens` gave are proved by it**, the last eight of them: clients of two issuers on one
-  `HttpClient`, each with a key, each prove their own token, and a token of another credential goes as it was written.
+- **A token and its proof are chosen in one step.** `http.with(security, tokens)` sends the calls of `security` itself: it
+  takes the token, writes it, proves it when the issuer bound it, and asks once more on a 401. Nothing is read back from a
+  request, so clients of two issuers on one `HttpClient`, each with a key, never see each other's calls, and a request that
+  is made by hand is not touched. It is how Duende's handler and oauth4webapi do it
+  (`duende-foss/access-token-management/src/AccessTokenManagement/AccessTokenRequestHandler.cs`, `oauth4webapi/src/index.ts`,
+  `resourceRequest`). It is built on `HttpClient.sending(security) { call -> … }` of `http`, which any credential can use.
+  The middleware `renewedOnce()`, which found its token in the `Authorization` of a request, is gone.
 - **A call that is written by hand** is proved by `app.proving(http)`, when it says `Authorization: DPoP <token>`.
 - **A pushed login says `dpop_jkt`** (10) and has no proof of its own.
 

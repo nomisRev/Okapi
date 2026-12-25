@@ -122,7 +122,7 @@ fun <A> Endpoint<Unit, Nothing, Flow<A>>.client(http: HttpClient): Streaming<Uni
  */
 fun <I, E, O> Endpoint<I, E, O>.streaming(http: HttpClient): Streaming<I, E, O> = Streaming(
   http,
-  { encode(it) },
+  { input, handler -> handler(encode(input)) },
   { decode(it) }
 )
 

@@ -206,26 +206,6 @@ class DPoPTest {
     }
 
     @Test
-    fun `a token of a call that waited through renewals goes as what it is`() = runTest {
-        val key = SigningKey.generate(Algorithm.ES256)
-        var number = 0
-        // The issuer binds the first token, and then none.
-        val issuer = Asked { _, _ -> json("""{"access_token":"token-${++number}","token_type":"${if (number == 1) "DPoP" else "Bearer"}","expires_in":0}""") }
-        val app = OAuthClient(issuer.http, basic, tokenUrl = "https://id.example.com/token", dpop = key)
-        val both = Security.oauth2(clientCredentials("https://id.example.com/token")).protectedResource("https://api.example.com").dpop(orBearer = true)
-        val tokens = app.clientCredentialsTokens()
-        val api = Asked { _, _ -> Response(Status.Ok) }
-        val sender = api.http.with(tokens.renewedOnce(Origin("https://api.example.com")))
-        val first = attempt { tokens.token() }.getOrNull()!!
-        repeat(2) { attempt { tokens.token() } }
-        // The bound token of the first call is still sent with its proof, after the issuer gave plain ones.
-        sender(Request(GET, ["users"], headers = ["Authorization" to "Bearer $first"]))
-        assertEquals(listOf("DPoP token-1", challenge("token-1")), listOf(api.requests.last().headers["Authorization"], read(api.proofs.last()).claims.said("ath")))
-        sender(Request(GET, ["users"], headers = ["Authorization" to "Bearer token-3"]))
-        assertEquals(listOf("Bearer token-3", null), listOf(api.requests.last().headers["Authorization"], api.proofs.last()))
-    }
-
-    @Test
     fun `a token that is bound to a key goes to an API with a proof of the call`() = runTest {
         val key = SigningKey.generate(Algorithm.ES256)
         var type = "DPoP"

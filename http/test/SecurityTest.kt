@@ -671,6 +671,39 @@ class SecurityTest {
     }
 
     @Test
+    fun `a credential that sends its calls sees only the calls of its security and sends one again`() = runTest {
+        val bearer = Security.bearer()
+        val key = Security.apiKey(Header.string("X-Api-Key"))
+        val mine = Endpoint(GET, "mine", ok(json<String>())).secured(bearer)
+        val keyed = Endpoint(GET, "keyed", ok(json<String>())).secured(key)
+        val maybe = Endpoint(GET, "maybe", ok(json<String>())).secured(bearer.optional())
+        val sent = ArrayList<String>()
+        val seen = ArrayList<String>()
+        val server: HttpHandler = { request ->
+            val token = request.headers["Authorization"]
+            sent += "${request.path.joinToString("/")} ${token ?: request.headers["X-Api-Key"]}"
+            if (token == "Bearer old") Response(Status.Unauthorized) else Response(Status.Ok, ["Content-Type" to "application/json"], Content("\"ok\""))
+        }
+        val http = HttpClient(server).with(key) { "k" }.sending(bearer) { call ->
+            // What goes around a call sees the request with the credential that was written for it.
+            val first = call.send("old") { next -> { request -> seen += request.headers["Authorization"]!!; next(request) } }
+            if (first.status == Status.Unauthorized) call.send("new") else first
+        }
+        assertEquals(Either.Right("ok"), either<Nothing, String> { context(http) { mine() } })
+        assertEquals(listOf("mine Bearer old", "mine Bearer new"), sent)
+        assertEquals(listOf("Bearer old"), seen)
+        // A call of another security, and a request by hand, are not the block's to send.
+        sent.clear()
+        assertEquals(Either.Right("ok"), either<Nothing, String> { context(http) { keyed() } })
+        assertEquals(Status.Unauthorized, http(Request(GET, ["mine"], headers = ["Authorization" to "Bearer old"])).status)
+        assertEquals(listOf("keyed k", "mine Bearer old"), sent)
+        // A security that may be missing is sent as the one that it is of.
+        sent.clear()
+        assertEquals(Either.Right("ok"), either<Nothing, String> { context(http) { maybe() } })
+        assertEquals(listOf("maybe Bearer old", "maybe Bearer new"), sent)
+    }
+
+    @Test
     fun `a client that was given no credential for a security cannot call its endpoints`() = runTest {
         val bearer = Security.bearer()
         val me = whoAmI.secured(bearer)

@@ -628,7 +628,7 @@ class OAuthClient private constructor(
      * [http] for a call that is written by hand with a token of this client: a request that says `Authorization: DPoP <token>`
      * and has its origin is sent with the proof of the client's key about it, and once more with a nonce when it is asked for one
      * (RFC 9449, 7.1 and 9). Every other request goes as it is, and so does every request of a client without a key.
-     * An API that is called through [AccessTokens] needs none of this: see [renewedOnce].
+     * An API that is called through [AccessTokens] needs none of this: see `HttpClient.with(security, tokens)`.
      */
     fun proving(http: HttpClient): HttpClient = if (proofs == null) http else http.with({ next ->
         { request ->

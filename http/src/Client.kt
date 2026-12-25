@@ -150,8 +150,21 @@ suspend fun callWaitsFor(rest: Deferred<Unit>) {
 /** The handler of a client, with its calls recorded: what the private constructor takes, so that it is not the public one. */
 private class Recorded(val handler: HttpHandler)
 
-/** What a client was given for [security]: [ask] is called for every call that needs it. */
-private class Credential(val security: Security<*, *>, val ask: suspend () -> Any?)
+/** What a client was given for [security]: [send] makes every call that needs it. */
+private class Credential(val security: Security<*, *>, val send: suspend (Call<Any?>) -> Response)
+
+/**
+ * One call of an endpoint that is secured, before its credential is written: what [HttpClient.with] hands to the block that sends it.
+ * `call.send(token)` is the call with that credential. A block may send it again, with another credential, when the first
+ * answer says so: a request whose body is a stream is sent once, and the block is who knows.
+ */
+class Call<in C> internal constructor(private val encode: (C) -> Request, private val handler: HttpHandler) {
+  /**
+   * The answer to this call with [credential]. [around] sees the request as it is sent, with the credential in it, and
+   * no request of another call: it is where a credential adds what is said about one request, such as a proof of a key.
+   */
+  suspend fun send(credential: C, around: Middleware? = null): Response = (around?.invoke(handler) ?: handler)(encode(credential))
+}
 
 /**
  * An HTTP client: a handler with a server at its other end. An engine makes one, `nettyClient("https://api.example.com")`,
@@ -207,11 +220,14 @@ class HttpClient private constructor(private val wire: Recorded, private val cre
    *
    * A request that is not all sent when [read] is over can still be sent to its end before this returns: its engine says when.
    */
-  suspend fun <A> exchange(request: Request, read: suspend (Response) -> A): A {
+  suspend fun <A> exchange(request: Request, read: suspend (Response) -> A): A = exchange({ it(request) }, read)
+
+  /** As [exchange], for a call that [send] makes of the handler of this client: once, or again. */
+  internal suspend fun <A> exchange(send: suspend (HttpHandler) -> Response, read: suspend (Response) -> A): A {
     val exchange = Exchange()
     val result = try {
       withContext(exchange) {
-        val response = wire.handler(request)
+        val response = send(wire.handler)
         read(response.copy(body = exchange.handed(response.body)))
       }
     } catch (e: Throwable) {
@@ -240,12 +256,29 @@ class HttpClient private constructor(private val wire: Recorded, private val cre
    * that may be missing, `bearer.optional()`, is the one of `bearer` when the client was given that, and else none is sent.
    */
   fun <C> with(security: Security<C, Security.Kind>, credential: suspend () -> C): HttpClient =
-    HttpClient(wire, credentials.filterNot { it.security == security } + Credential(security, credential))
+    sending(security) { call -> call.send(credential()) }
 
-  /** What this client was given for [security], or `null` when it was given nothing for it. */
-  @Suppress("UNCHECKED_CAST") // `with` takes a credential of the type of its security.
-  internal fun <C> credential(security: Security<C, Security.Kind>): (suspend () -> C)? =
-    credentials.firstOrNull { it.security == security }?.ask as (suspend () -> C)?
+  /**
+   * This client with the credential of [security], and with how a call that has it is sent: [send] is given every call of an
+   * endpoint that is secured with [security], and no other request of the client. It is for a credential that is more than a value:
+   *
+   * ```
+   * client.sending(bearer) { call ->
+   *     val first = call.send(token())
+   *     if (first.status == Status.Unauthorized) call.send(renewed()) else first
+   * }
+   * ```
+   *
+   * The block knows which credential it wrote into which request, so it need not read one back from a request, and two
+   * securities of one client never see each other's calls. A response that it does not return is over: see [exchange].
+   */
+  fun <C> sending(security: Security<C, Security.Kind>, send: suspend (Call<C>) -> Response): HttpClient =
+    HttpClient(wire, credentials.filterNot { it.security == security } + Credential(security, send))
+
+  /** How this client sends a call of [security], or `null` when it was given nothing for it. */
+  @Suppress("UNCHECKED_CAST") // `sending` takes a block of the type of its security.
+  internal fun <C> sender(security: Security<C, Security.Kind>): (suspend (Call<C>) -> Response)? =
+    credentials.firstOrNull { it.security == security }?.send as (suspend (Call<C>) -> Response)?
 }
 
 /**
@@ -259,11 +292,11 @@ class HttpClient private constructor(private val wire: Recorded, private val cre
  */
 class Streaming<I, E, O> internal constructor(
   private val http: HttpClient,
-  private val encode: suspend (I) -> Request,
+  private val send: suspend (I, HttpHandler) -> Response,
   private val decode: suspend context(Raise<E>) (Response) -> O,
 ) {
   internal suspend fun <R> call(input: I, onError: (E) -> Nothing, block: suspend (O) -> R): R =
-    http.exchange(encode(input)) { response ->
+    http.exchange({ send(input, it) }) { response ->
       recover({ block(decode(response)) }, onError)
     }
 }

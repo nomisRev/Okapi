@@ -85,7 +85,7 @@ sealed class Security<C, out K : Security.Kind> {
      * What a call sends for this security when its client was given no credential for it: see [HttpClient.with].
      * `null` when there is nothing that it can send, and the call is refused.
      */
-    internal open fun whenNotGiven(http: HttpClient): (suspend () -> C)? = null
+    internal open fun whenNotGiven(http: HttpClient): (suspend (Call<C>) -> Response)? = null
 
     /**
      * What this security reads, as another type: `oauth.with(tenant).transform({ [token, tenant] -> XeroCall(token, tenant) }, { it.token to it.tenant })`.
@@ -511,7 +511,7 @@ private class Maybe<C : Any, K : Security.Kind>(val security: Security<C, *>) : 
     }
 
     // It may be missing: a client that was given the credential of [security] sends that one, and any other client sends none.
-    override fun whenNotGiven(http: HttpClient): suspend () -> C? = http.credential(security) ?: { null }
+    override fun whenNotGiven(http: HttpClient): suspend (Call<C?>) -> Response = http.sender(security) ?: { it.send(null) }
 
     override fun equals(other: Any?): Boolean = other is Maybe<*, *> && other.security == security
 
@@ -1002,7 +1002,7 @@ fun <C, E, A> Secured<C, Unit, E, Flow<A>>.client(http: HttpClient, credential: 
 
 /** The client that takes a block, for any secured endpoint: see [Endpoint.streaming]. */
 fun <C, I, E, O> Secured<C, I, E, O>.streaming(http: HttpClient, credential: suspend () -> C): Streaming<I, E, O> =
-    Streaming(http, { encode(it, credential()) }, { decode(it) })
+    Streaming(http, { input, handler -> handler(encode(input, credential())) }, { decode(it) })
 
 // The call, with the client in the context: see `Endpoint.invoke`. A call has no place for a credential, so it is the one
 // that the client was given once: `client.with(bearer) { token() }`. A client that was given none for the security of the
@@ -1010,38 +1010,40 @@ fun <C, I, E, O> Secured<C, I, E, O>.streaming(http: HttpClient, credential: sus
 // A credential that may be missing, `bearer.optional()`, is the one of `bearer` when the client was given that, and else none.
 // `client(http) { credential }` still takes its credential, and is refused by the compiler without one.
 
-/** What [http] was given for the security of this endpoint: see [HttpClient.with]. */
-private fun <C> Secured<C, *, *, *>.credential(http: HttpClient): suspend () -> C =
-    http.credential(security) ?: security.whenNotGiven(http)
+/** How [http] sends a call with the security of this endpoint: see [HttpClient.with] and [HttpClient.sending]. */
+private fun <C> Secured<C, *, *, *>.sender(http: HttpClient): suspend (Call<C>) -> Response =
+    http.sender(security) ?: security.whenNotGiven(http)
         ?: error("$endpoint is secured with $security, and this client was given no credential for it: `client.with(security) { … }`.")
+
+/** The call of [input] with the credential that [http] was given, sent as the client was told to send it. */
+private suspend fun <C, I, A> Secured<C, I, *, *>.exchange(http: HttpClient, input: I, read: suspend (Response) -> A): A {
+    val send = sender(http)
+    return http.exchange({ handler -> send(Call({ encode(input, it) }, handler)) }, read)
+}
 
 /** The whole response of this endpoint to [input], from the client in the context and with the credential that it was given. */
 context(http: HttpClient, raise: Raise<E>)
 suspend operator fun <C, I, E, O> Secured<C, I, E, O>.invoke(input: I): O {
     endpoint.requireWholeCall()
-    val credential = credential(http)
-    return http.exchange(encode(input, credential())) { decode(it) }
+    return exchange(http, input) { decode(it) }
 }
 
 @JvmName("callOfUnit")
 context(http: HttpClient, raise: Raise<E>)
 suspend operator fun <C, E, O> Secured<C, Unit, E, O>.invoke(): O {
     endpoint.requireWholeCall()
-    val credential = credential(http)
-    return http.exchange(encode(Unit, credential())) { decode(it) }
+    return exchange(http, Unit) { decode(it) }
 }
 
 /** The response for as long as [block] runs: the call for a response that is a stream, or that has one inside. */
 @JvmName("callInBlock")
 context(http: HttpClient, raise: Raise<E>)
 suspend operator fun <C, I, E, O, R> Secured<C, I, E, O>.invoke(input: I, block: suspend (O) -> R): R {
-    val credential = credential(http)
-    return http.exchange(encode(input, credential())) { block(decode(it)) }
+    return exchange(http, input) { block(decode(it)) }
 }
 
 @JvmName("callOfUnitInBlock")
 context(http: HttpClient, raise: Raise<E>)
 suspend operator fun <C, E, O, R> Secured<C, Unit, E, O>.invoke(block: suspend (O) -> R): R {
-    val credential = credential(http)
-    return http.exchange(encode(Unit, credential())) { block(decode(it)) }
+    return exchange(http, Unit) { block(decode(it)) }
 }

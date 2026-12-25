@@ -15,6 +15,7 @@ import http.Request
 import http.Response
 import http.Security
 import http.Status
+import http.StepUpRequired
 import http.clientCredentials
 import http.decodeToString
 import http.invoke
@@ -277,13 +278,18 @@ class AccessTokensTest {
     }
 
     @Test
-    fun `a refused token of another credential is not replaced by this one`() = runTest {
+    fun `a request that is not a call of the security is not these tokens' to send`() = runTest {
         val tokens = app.clientCredentialsTokens(clock = clock)
         val sent = mutableListOf<String?>()
-        val api = HttpClient { request -> sent += request.headers["Authorization"]; Response(Status.Unauthorized) }.with(tokens.renewedOnce())
+        val api = HttpClient { request -> sent += request.headers["Authorization"]; Response(Status.Unauthorized) }.with(oauth, tokens)
+        // A request by hand, with a token of another credential and with one of these: neither is sent again, nor renewed.
         assertEquals(Status.Unauthorized, api(Request(GET, listOf("secret"), headers = ["Authorization" to "Bearer of-another"])).status)
         assertEquals(listOf<String?>("Bearer of-another"), sent)
         assertEquals(0, issuer.asked)
+        val token = tokens.tokenOrThrow()
+        assertEquals(Status.Unauthorized, api(Request(GET, listOf("secret"), headers = ["Authorization" to "Bearer $token"])).status)
+        assertEquals(listOf<String?>("Bearer of-another", "Bearer $token"), sent)
+        assertEquals(1, issuer.asked)
     }
 
     @Test
@@ -292,10 +298,9 @@ class AccessTokensTest {
         val sent = mutableListOf<String?>()
         val asking = "Bearer error=\"insufficient_user_authentication\", max_age=\"300\""
         val api = HttpClient { request -> sent += request.headers["Authorization"]; Response(Status.Unauthorized, headers = ["WWW-Authenticate" to asking]) }
-            .with(tokens.renewedOnce())
-        val token = tokens.tokenOrThrow()
-        assertEquals(asking, api(Request(GET, listOf("secret"), headers = ["Authorization" to "Bearer $token"])).headers["WWW-Authenticate"])
-        assertEquals(listOf<String?>("Bearer $token"), sent)
+            .with(oauth, tokens)
+        assertEquals("300", assertFailsWith<StepUpRequired> { either<Unit, String> { context(api) { secret() } } }.stepUp.maxAge?.inWholeSeconds?.toString())
+        assertEquals(listOf<String?>("Bearer token-1"), sent)
         assertEquals(1, issuer.asked)
     }
 
