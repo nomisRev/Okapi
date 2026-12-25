@@ -17,6 +17,7 @@ metadata:
 - **A timer or a garbage-collector net for a resource nobody releases**: "The timer with timout seems kind-of bad." A type or a block ends the resource.
 - **An `Either` as a value in library code**: see [[no-either-in-library-paths]].
 - **A `CoroutineScope` built into an app, or one whose failed coroutine stops the app** (2026-12-21): a scope is a resource that the user installs where it belongs, and it is a supervisor. His words are in [[typed-http-decisions]], under Apps.
+- **A session in the cookie itself** (`Sessions<User>(keys)`, sealed, no store): removed on 2026-12-25, "Remove cookie-only mode". No logout, of the user or of the issuer, could end it before its time.
 
 **Why:** each was offered and turned down, some of them again after his earlier attempts.
 **How to apply:** do not propose these again. If a new design needs one of them, say so with the reason before building it.

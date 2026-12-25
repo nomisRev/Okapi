@@ -145,3 +145,5 @@ The code shows each of these, and this note keeps who decided and why. All are f
   ("Your recommendation sounds good"); the API and its client first, the browser session's re-login second ("Agreed").
   Written `.secured(oauth, "pay").stepUp(StepUp(…))`, not a parameter of `secured`: a second overload spoiled the compiler's message for scopes on a
   bearer scheme, and he took the function with its run-time check ("I agree").
+  Sessions are kept on the server only: "Remove cookie-only mode" (2026-12-25), after "That is unsafe, right?". No logout could end a
+  session in the cookie. The login behind a session is kept by the library beside it, and no counter of login attempts: "Let's leave it out".

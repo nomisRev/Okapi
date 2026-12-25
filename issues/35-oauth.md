@@ -113,7 +113,7 @@ id.refresh(tokens.refreshToken); id.clientCredentials(scopes)
 // 3. The wire: `tokenEndpoint(path)` is an endpoint of this library, `issuerMetadata(http, issuer)` a function,
 //    `SealedCookie` and `SetCookie` values. An issuer of a test is `tokenEndpoint().server(…)`.
 val id = OAuthClient(http, client, tokenUrl = "https://id.example.com/token", authorizationUrl = "…", issuer = "…")
-val stateless = Sessions<User>(CookieKeys(key))              // the session in the cookie itself, sealed: no store, and no early end
+// A session in the cookie itself, `Sessions<User>(CookieKeys(key))`, was taken out on 2026-12-25: no logout could end it.
 ```
 
 What is safe without being asked for: PKCE `S256` and a new `state` on every login, `state` checked before anything of the redirect

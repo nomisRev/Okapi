@@ -54,8 +54,7 @@ class Stored<S> internal constructor(
     val loggedIn: Login? = null,
 )
 
-/** A session as it is kept, in a store or in the cookie: with the login behind it, which no application has to carry. */
-@Serializable
+/** A session as it is kept: with the login behind it, which no application has to carry. */
 internal class Entry<S>(val session: S, val login: Login? = null)
 
 /**
@@ -154,16 +153,8 @@ internal interface Kept<T> {
 
     suspend fun clear(cookie: String?): SetCookie
 
-    /** Ends what an issuer says is over, or `false` when the server cannot: the value is in the cookie. */
-    suspend fun clearOf(issuer: String, subject: String?, sessionId: String?): Boolean
-}
-
-internal class KeptInCookie<T>(private val sealed: SealedCookie<T>) : Kept<T> {
-    override val name: String get() = sealed.name
-    override suspend fun read(cookie: String?): T? = sealed.open(cookie)
-    override suspend fun set(value: T, cookie: String?, owner: SessionOwner?): SetCookie = sealed.set(value)
-    override suspend fun clear(cookie: String?): SetCookie = sealed.clear()
-    override suspend fun clearOf(issuer: String, subject: String?, sessionId: String?): Boolean = false
+    /** Ends what an issuer says is over. */
+    suspend fun clearOf(issuer: String, subject: String?, sessionId: String?)
 }
 
 /**
@@ -211,10 +202,7 @@ internal class KeptInStore<S, T>(
         return value
     }
 
-    override suspend fun clearOf(issuer: String, subject: String?, sessionId: String?): Boolean {
-        store.removeOf(issuer, subject, sessionId)
-        return true
-    }
+    override suspend fun clearOf(issuer: String, subject: String?, sessionId: String?) = store.removeOf(issuer, subject, sessionId)
 
     override suspend fun set(value: T, cookie: String?, owner: SessionOwner?): SetCookie {
         key(cookie)?.let { store.remove(it) }
@@ -246,8 +234,8 @@ private val storeBase64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT
  * A session ends `lifetime` after it began, whatever happens, earlier when it is not used for `idle`, and at once by [logout]:
  * the server forgets it, and a copy of the cookie is of no use. A new session has a new id.
  *
- * `Sessions<User>(keys)` keeps them in the cookie itself instead, sealed (see [SealedCookie]): no store, and for that a session
- * that a server cannot end before its time, and that is as large as a cookie can be.
+ * A session is always kept on the server, and the cookie is the id that finds it: a session in the cookie itself could not be
+ * ended before its time, by [logout] or by its issuer.
  *
  * The cookie is `Secure` and named `__Host-`, which a browser takes over TLS only: `secure = false` is for `http://localhost`.
  */
@@ -278,23 +266,6 @@ class Sessions<S> private constructor(
         object : Maker {
             override fun login(name: String, lifetime: Duration): Kept<PendingLogin> =
                 KeptInStore(name, store, { login, ends, seen, _ -> Stored(null, login, ends, seen) }, { it.login }, lifetime, null, secure, clock)
-        },
-        trusted,
-    )
-
-    constructor(
-        keys: CookieKeys,
-        serializer: KSerializer<S>,
-        name: String = "session",
-        lifetime: Duration = 24.hours,
-        secure: Boolean = true,
-        clock: Clock = Clock.System,
-        trusted: Set<Origin> = [],
-    ) : this(
-        KeptInCookie(SealedCookie(name, keys, Entry.serializer(serializer), lifetime, secure, SameSite.Lax, clock)),
-        object : Maker {
-            override fun login(name: String, lifetime: Duration): Kept<PendingLogin> =
-                KeptInCookie(SealedCookie(name, keys, PendingLogin.serializer(), lifetime, secure, SameSite.Lax, clock))
         },
         trusted,
     )
@@ -340,12 +311,9 @@ class Sessions<S> private constructor(
 
     /**
      * The sessions that an issuer says are over: the one that was started with [sessionId] there, or all of [subject] when it names
-     * no session. `false` for sessions that are in the cookie: no server can end those before their time.
+     * no session.
      */
-    suspend fun endOf(issuer: String, subject: String?, sessionId: String?): Boolean = kept.clearOf(issuer, subject, sessionId)
-
-    /** Whether the server keeps the sessions, and so can end one: not when they are in the cookie. */
-    val keptOnServer: Boolean get() = kept !is KeptInCookie<*>
+    suspend fun endOf(issuer: String, subject: String?, sessionId: String?) = kept.clearOf(issuer, subject, sessionId)
 
     /** The session of [cookie] is over, and the cookie that takes it from the browser. */
     suspend fun end(cookie: String? = null): SetCookie = kept.clear(cookie)
@@ -360,12 +328,3 @@ class Sessions<S> private constructor(
             Redirect(to, if (kept.read(cookie) != null) listOf(end(cookie)) else emptyList())
         }
 }
-
-inline fun <reified S> Sessions(
-    keys: CookieKeys,
-    name: String = "session",
-    lifetime: Duration = 24.hours,
-    secure: Boolean = true,
-    clock: Clock = Clock.System,
-    trusted: Set<Origin> = [],
-): Sessions<S> = Sessions(keys, serializer<S>(), name, lifetime, secure, clock, trusted)

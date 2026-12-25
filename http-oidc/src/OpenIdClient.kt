@@ -428,14 +428,9 @@ class OpenIdClient<C> private constructor(
     /**
      * `POST /backchannel-logout` for [sessions] that a login of this client started ([OAuthLogin]): the sessions that the token names
      * are over, the one of its `sid`, or all of its `sub` when it names no session ([Sessions.endOf]). Nothing is written by hand.
-     *
-     * Only sessions that the server keeps can be ended: for sessions in the cookie this is an `IllegalArgumentException`, here and not
-     * at the first logout.
      */
-    fun backChannelLogout(sessions: Sessions<*>, path: String = "backchannel-logout"): Route {
-        require(sessions.keptOnServer) { "Sessions that are kept in the cookie cannot be ended by the server: a logout that the provider tells of needs a SessionStore." }
-        return backChannelLogout(path) { logout -> sessions.endOf(issuer, logout.subject, logout.sessionId) }
-    }
+    fun backChannelLogout(sessions: Sessions<*>, path: String = "backchannel-logout"): Route =
+        backChannelLogout(path) { logout -> sessions.endOf(issuer, logout.subject, logout.sessionId) }
 
     override fun toString(): String = "OpenIdClient($issuer)"
 }

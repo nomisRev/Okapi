@@ -496,9 +496,6 @@ class OpenIdClientTest {
         val elsewhere = sessions.start("user-2", owner = http.oauth.SessionOwner("https://other.example.com", "user-2")).value
         told { put("sub", "user-2"); put("sid", null as String?) }
         assertEquals(listOf(null, "user-2"), listOf(sessions.read(other), sessions.read(elsewhere)))
-        // Sessions in the cookie cannot be ended by a server, and the route says so when it is made.
-        val inCookie = Sessions<String>(http.oauth.CookieKeys(ByteArray(32) { 7 }))
-        assertEquals(true, runCatching { openId.backChannelLogout(inCookie) }.exceptionOrNull() is IllegalArgumentException)
     }
 
     @Test

@@ -43,7 +43,6 @@ class LoginTest {
     }
 
     private val clock = Now(Instant.parse("2026-12-23T12:00:00Z"))
-    private val keys = CookieKeys(CookieKeys.generate())
     private val issuer = Issuer()
     private val client = OAuthClient(HttpClient(issuer.handler), ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = "https://id.example.com/authorize", issuer = "https://id.example.com")
 
@@ -62,7 +61,6 @@ class LoginTest {
     }
 
     private val onServer = App(Sessions<User>(store, clock = clock))
-    private val inCookie = App(Sessions<User>(keys, clock = clock))
 
     /** A browser: it keeps the cookies that it is set, and sends them back. */
     private inner class Browser(val handler: HttpHandler) {
@@ -246,23 +244,6 @@ class LoginTest {
         assertEquals(Status.Ok, browser.ask("/me").status)
     }
 
-    @Test
-    fun `sessions are kept in the cookie itself when they are told to`() = runTest {
-        val browser = Browser(inCookie)
-        assertEquals("/inbox", browser.login("?return_to=/inbox").headers["Location"])
-        assertEquals(setOf("__Host-session"), browser.cookies.keys)
-        assertEquals(true, browser.cookies["__Host-session"]!!.length > 43)
-        assertEquals("""{"name":"joe","scopes":["profile"]}""", browser.ask("/me").body.decodeToString())
-        assertEquals(0, store.size())
-        // It ends by its time, and for this browser by logging out.
-        clock.instant += 24.hours
-        assertEquals(Status.Unauthorized, browser.ask("/me").status)
-        clock.instant -= 1.minutes
-        assertEquals(Status.Ok, browser.ask("/me").status)
-        browser.ask("/logout", POST)
-        assertEquals(Status.Unauthorized, browser.ask("/me").status)
-    }
-
     /** A client whose issuer says how the user logged in, as `OpenIdClient` reads it from an ID token. */
     private inner class Telling(var gives: Login?) : LoginClient<Tokens> {
         val asked = mutableListOf<StepUp?>()
@@ -286,8 +267,9 @@ class LoginTest {
         val recently = Clock.System.now() - 1.minutes
         val telling = Telling(Login("urn:pwd", recently))
         val stepUp = StepUp(acr = ["urn:mfa", "urn:key"], maxAge = 5.minutes)
-        // The session says nothing of the login: it is kept beside it, in the store and in the cookie alike.
-        for (sessions in listOf(Sessions<User>(InMemorySessions(clock), clock = clock), Sessions<User>(keys, clock = clock))) {
+        // The session says nothing of the login: it is kept beside it.
+        run {
+            val sessions = Sessions<User>(InMemorySessions(clock), clock = clock)
             telling.gives = Login("urn:pwd", recently)
             telling.asked.clear()
             val login = OAuthLogin(telling, "https://app.example.com/callback", sessions)
@@ -393,7 +375,7 @@ class LoginTest {
         clock.instant += 10.minutes
         refused(slow, callback, "The login took too long, or was not started in this browser. Start again.")
         // A cookie that the server did not make.
-        val forged = Browser(inCookie)
+        val forged = Browser()
         val answer = forged.atIssuer(forged.ask("/login").headers["Location"]!!)
         forged.cookies["__Host-login"] = forged.cookies["__Host-login"]!!.let { it.dropLast(1) + if (it.last() == 'A') 'B' else 'A' }
         refused(forged, answer, "The login took too long, or was not started in this browser. Start again.")
