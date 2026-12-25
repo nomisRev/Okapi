@@ -162,6 +162,8 @@ data class Authorization(
     val nonce: String? = null,
     /** The `max_age` that the login asked for, in seconds: the ID token then says when the user logged in at the issuer, and not longer ago (3.1.2.1). */
     val maxAge: Long? = null,
+    /** The APIs that the login asked tokens for, its `resource` parameters: the token request says them again (RFC 8707, 2.2). */
+    val resources: List<String> = emptyList(),
 ) {
     // The url has the state in it.
     override fun toString(): String = "Authorization(redirectUri=$redirectUri)"
@@ -343,11 +345,16 @@ class OAuthClient private constructor(
         ): OAuthClient = OAuthClient(read(http, client, metadata, plainHttp, idTokens, pushed), http, client, metadata.issuer, plainHttp, idTokens, pushed)
     }
 
-    /** A token for the client itself, and no user (RFC 6749, 4.4). A [ClientAuthentication.Public] client cannot ask for one: it has nothing to show. */
+    /**
+     * A token for the client itself, and no user (RFC 6749, 4.4). A [ClientAuthentication.Public] client cannot ask for one: it has nothing to show.
+     *
+     * [resources] are the APIs that the token is for, each the URL that the API is known by: the issuer then gives a token that
+     * only they take, with them as its audience (RFC 8707, 2.2). An issuer that does not know one answers `invalid_target`.
+     */
     context(_: Raise<OAuthProblem>)
-    suspend fun clientCredentials(scopes: Set<String> = emptySet()): Tokens {
+    suspend fun clientCredentials(scopes: Set<String> = emptySet(), resources: List<String> = emptyList()): Tokens {
         require(client !is ClientAuthentication.Public) { "A client without a secret cannot get a token for itself (RFC 6749, 4.4)." }
-        return token(ClientForm(TokenRequest.CLIENT_CREDENTIALS, scopes = scopes))
+        return token(ClientForm(TokenRequest.CLIENT_CREDENTIALS, scopes = scopes, resources = resources.onEach(::resourceIndicator)))
     }
 
     /**
@@ -356,6 +363,9 @@ class OAuthClient private constructor(
      *
      * `state` and the code verifier are new for each login, 256 bits of the platform's random each. The challenge is `S256` (RFC 7636, 4.2).
      * [parameters] are what an issuer or an extension takes besides: `prompt`, `audience`.
+     *
+     * A `resource` among them, or several, names the APIs that the tokens are for (RFC 8707, 2.1): `["resource" to "https://api.example.com"]`.
+     * The login keeps them, and [exchange] says them again at the token endpoint, as the issuer expects (2.2).
      *
      * A login that asks for `openid` has a `nonce`, new as well, which the ID token says back (OpenID Connect Core, 3.1.2.1), and
      * [exchange] checks that token. So a client that knows no keys of its issuer cannot ask for `openid`: an `IllegalStateException`
@@ -380,6 +390,7 @@ class OAuthClient private constructor(
         require(scopes.all { scope -> scope.isNotEmpty() && scope.all { it in '!'..'~' && it != '"' && it != '\\' } }) { "A scope is a word without a space (RFC 6749, 3.3): $scopes." }
         val maxAge = parameters["max_age"]?.let { requireNotNull(it.toLongOrNull()?.takeIf { age -> age >= 0 }) { "max_age is a number of seconds, and this is `$it`." } }
         require(maxAge == null || openId) { "max_age is of a login with `openid`: the ID token says when the user logged in." }
+        val resources = parameters.all("resource").onEach(::resourceIndicator)
         val state = random()
         val verifier = random()
         val nonce = if (openId) random() else null
@@ -412,7 +423,7 @@ class OAuthClient private constructor(
         }
         // `target` writes `/?a=b`, escaped. A query that the endpoint has already is kept (RFC 6749, 3.1).
         val written = Request(Method.GET, emptyList(), query).target().substring(2)
-        return Authorization(authorizationUrl + (if ('?' in authorizationUrl) '&' else '?') + written, state, verifier, redirectUri, client.id, issuer, nonce, maxAge)
+        return Authorization(authorizationUrl + (if ('?' in authorizationUrl) '&' else '?') + written, state, verifier, redirectUri, client.id, issuer, nonce, maxAge, resources)
     }
 
     /**
@@ -433,7 +444,13 @@ class OAuthClient private constructor(
         if (callback.error != null) raise.raise(OAuthError(callback.error, callback.errorDescription, callback.errorUri))
         val code = callback.code ?: raise.raise(BadCallback("It has no code and no error."))
         return token(
-            ClientForm(TokenRequest.AUTHORIZATION_CODE, code = code, redirectUri = authorization.redirectUri, codeVerifier = authorization.codeVerifier),
+            ClientForm(
+                TokenRequest.AUTHORIZATION_CODE,
+                code = code,
+                redirectUri = authorization.redirectUri,
+                codeVerifier = authorization.codeVerifier,
+                resources = authorization.resources,
+            ),
             authorization.nonce,
             authorization.maxAge,
         )
@@ -446,10 +463,18 @@ class OAuthClient private constructor(
      * An issuer may add a new ID token (OpenID Connect Core, 12.2). One that does not hold, or that cannot be checked now, does not
      * fail the refresh: the issuer has spent [refreshToken] by then, and the tokens that it answered would be lost. They are given
      * without the ID token, and [refused] is told why, once. It is not called when the issuer sent no ID token, which is usual.
+     *
+     * [resources] asks for an access token for those APIs alone, out of the ones that the login asked for (RFC 8707, 2.2): a login
+     * for two APIs gets a token for each this way. Empty asks for what the issuer gives by itself.
      */
     context(_: Raise<OAuthProblem>)
-    suspend fun refresh(refreshToken: String, scopes: Set<String> = emptySet(), refused: (OAuthProblem) -> Unit = {}): Tokens =
-        token(ClientForm(TokenRequest.REFRESH_TOKEN, refreshToken = refreshToken, scopes = scopes), refused = refused)
+    suspend fun refresh(
+        refreshToken: String,
+        scopes: Set<String> = emptySet(),
+        resources: List<String> = emptyList(),
+        refused: (OAuthProblem) -> Unit = {},
+    ): Tokens =
+        token(ClientForm(TokenRequest.REFRESH_TOKEN, refreshToken = refreshToken, scopes = scopes, resources = resources.onEach(::resourceIndicator)), refused = refused)
 
     /**
      * Tells the issuer that [token], an access token or a refresh token of this client, is of no use any more (RFC 7009, 2.1): at a
@@ -884,6 +909,14 @@ private fun read(http: HttpClient, client: ClientAuthentication, metadata: Issue
         if (noKeys == null) verifier(http, client, metadata.issuer, metadata.jwksUri!!, idTokens, plainHttp) else null,
         noKeys,
     )
+}
+
+// An absolute URI without a fragment (RFC 8707, 2): `https://api.example.com/v1`, `urn:example:api`.
+private fun resourceIndicator(resource: String) {
+    val scheme = resource.substringBefore(':', "")
+    require(scheme.isNotEmpty() && scheme[0].isLetter() && scheme.all { it.isLetterOrDigit() || it in "+-." } && resource.length > scheme.length + 1 && '#' !in resource) {
+        "A resource is an absolute URI without a fragment (RFC 8707, 2), and this is `$resource`."
+    }
 }
 
 private val RESERVED = listOf("response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope")

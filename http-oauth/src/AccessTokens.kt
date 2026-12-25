@@ -107,10 +107,14 @@ internal val MARGIN: Duration = 60.seconds
 
 /**
  * The token of the client itself (RFC 6749, 4.4), asked at the first call and again when it runs out.
- * It is renewed [margin] before its time is over.
+ * It is renewed [margin] before its time is over. [resources] are the APIs that it is for (RFC 8707, 2.2): see [OAuthClient.clientCredentials].
  */
-fun OAuthClient.clientCredentialsTokens(scopes: Set<String> = emptySet(), margin: Duration = MARGIN, clock: Clock = Clock.System): AccessTokens =
-    AccessTokens(null, clock.now(), margin, clock, { clientCredentials(scopes) }, { })
+fun OAuthClient.clientCredentialsTokens(
+    scopes: Set<String> = emptySet(),
+    resources: List<String> = emptyList(),
+    margin: Duration = MARGIN,
+    clock: Clock = Clock.System,
+): AccessTokens = AccessTokens(null, clock.now(), margin, clock, { clientCredentials(scopes, resources) }, { })
 
 /**
  * The tokens of a user, as a login gave them: `app.userTokens(app.exchange(login, callback))`. The access token is renewed with the
@@ -119,15 +123,18 @@ fun OAuthClient.clientCredentialsTokens(scopes: Set<String> = emptySet(), margin
  *
  * [obtained] is when the issuer answered [tokens]: `expires_in` counts from then. It is asked for, and not taken to be now, because
  * tokens that come out of a session are older than they look. Keep it with them.
+ *
+ * [resources] are the APIs that a renewed token is for, out of those that the login asked for (RFC 8707, 2.2).
  */
 fun OAuthClient.userTokens(
     tokens: Tokens,
     obtained: Instant,
     margin: Duration = MARGIN,
     clock: Clock = Clock.System,
+    resources: List<String> = emptyList(),
     renewed: suspend (Tokens) -> Unit = { },
 ): AccessTokens = AccessTokens(tokens, obtained, margin, clock, { before ->
-    refresh(before?.refreshToken ?: contextOf<Raise<OAuthProblem>>().raise(LoginOver))
+    refresh(before?.refreshToken ?: contextOf<Raise<OAuthProblem>>().raise(LoginOver), resources = resources)
 }, renewed)
 
 /**

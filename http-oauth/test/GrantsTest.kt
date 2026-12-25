@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -40,10 +41,14 @@ class GrantsTest {
         val forms = mutableListOf<Map<String, String>>()
         val authorizations = mutableListOf<String?>()
         val urls = mutableListOf<String>()
+        // Every `resource` of a form, which may have several.
+        val resources = mutableListOf<List<String>>()
         val http = HttpClient { request: Request ->
             // A form is a query in a body.
-            val form = requestOrNull(GET, "/?" + request.body.decodeToString())!!.query.let { query -> (0 until query.size).associate { query.name(it) to query.value(it) } }
+            val query = requestOrNull(GET, "/?" + request.body.decodeToString())!!.query
+            val form = (0 until query.size).associate { query.name(it) to query.value(it) }
             forms += form
+            resources += query.all("resource")
             authorizations += request.headers["Authorization"]
             urls += "${request.origin}/${request.path.joinToString("/")}"
             answer(form)
@@ -236,6 +241,47 @@ class GrantsTest {
         assertEquals(true, attempt { OAuthClient(issuer.http, basic, metadata.copy(pushedAuthorizationEndpoint = null), pushed = PushedRequests.Always); Unit }.leftOrNull() is BadResponse)
         assertEquals(true, attempt { OAuthClient(issuer.http, basic, metadata.copy(pushedAuthorizationEndpoint = "http://id.example.com/par")); Unit }.leftOrNull() is BadResponse)
         assertFailsWith<IllegalArgumentException> { OAuthClient(issuer.http, basic, pushedAuthorizationUrl = "https://id.example.com/par") }
+    }
+
+    @Test
+    fun `a token is asked for the APIs that it is for at the login and at every grant`() = runTest {
+        val issuer = Asked { json(token) }
+        val app = OAuthClient(issuer.http, basic, tokenUrl = "https://id.example.com/token", authorizationUrl = "https://id.example.com/authorize")
+        val apis = listOf("https://api.example.com/v1", "urn:example:files")
+
+        // The login says them to the issuer (RFC 8707, 2.1), keeps them, and the token request says them again (2.2).
+        val login = attempt { app.authorization("https://app.example.com/callback", ["read"], ["resource" to apis[0], "resource" to apis[1]]) }.getOrNull()!!
+        assertEquals(apis, requestOrNull(GET, "/?" + login.url.substringAfter('?'))!!.query.all("resource"))
+        assertEquals(apis, login.resources)
+        attempt { app.exchange(login, Callback("c", login.state)) }.getOrNull()!!
+        assertEquals(apis, issuer.resources.last())
+
+        // A refresh asks for a token of one of them, and a client for a token of its own.
+        attempt { app.refresh("r", resources = [apis[1]]) }.getOrNull()!!
+        assertEquals(listOf(apis[1]), issuer.resources.last())
+        attempt { app.clientCredentials(resources = apis) }.getOrNull()!!
+        assertEquals(apis, issuer.resources.last())
+        attempt { app.clientCredentialsTokens(resources = [apis[0]]).token() }.getOrNull()!!
+        assertEquals(listOf(apis[0]), issuer.resources.last())
+        attempt { app.userTokens(Tokens("a", "Bearer", 1, "r"), Clock.System.now() - 1.hours, resources = [apis[0]]).token() }.getOrNull()!!
+        assertEquals(listOf("refresh_token", apis[0]), listOf(issuer.forms.last()["grant_type"], issuer.resources.last().single()))
+        // Nothing is said when nothing was asked.
+        attempt { app.clientCredentials() }.getOrNull()!!
+        assertEquals(emptyList(), issuer.resources.last())
+
+        // A name that is no absolute URI, or that has a fragment, is a mistake of the program, and the issuer is not asked (2).
+        val asked = issuer.forms.size
+        for (wrong in ["api", "/v1", "https://api.example.com/v1#top", "https:"]) {
+            assertFailsWith<IllegalArgumentException>(wrong) { attempt { app.clientCredentials(resources = [wrong]) } }
+            assertFailsWith<IllegalArgumentException>(wrong) { attempt { app.refresh("r", resources = [wrong]) } }
+            assertFailsWith<IllegalArgumentException>(wrong) { attempt { app.authorization("https://app.example.com/callback", parameters = ["resource" to wrong]) } }
+        }
+        assertEquals(asked, issuer.forms.size)
+
+        // An issuer that does not know the API says so (2).
+        val strict = Asked { json("""{"error":"invalid_target"}""", Status.BadRequest) }
+        val refused = OAuthClient(strict.http, basic, tokenUrl = "https://id.example.com/token")
+        assertEquals(Either.Left(OAuthError("invalid_target")), attempt { refused.clientCredentials(resources = apis) })
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

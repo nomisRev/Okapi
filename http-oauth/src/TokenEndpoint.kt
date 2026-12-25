@@ -113,6 +113,8 @@ internal data class ClientForm(
     val deviceCode: String? = null,
     val token: String? = null,
     val tokenTypeHint: String? = null,
+    /** The APIs that the token is for, a `resource` each (RFC 8707, 2). */
+    val resources: List<String> = emptyList(),
 ) {
     override fun toString(): String = "ClientForm(grantType=$grantType)"
 }
@@ -120,7 +122,7 @@ internal data class ClientForm(
 @OptIn(GeneratedApi::class)
 private val clientFields: Part<ClientForm, InForm> = record(
     "ClientForm",
-    listOf("grantType", "code", "redirectUri", "codeVerifier", "refreshToken", "scopes", "clientId", "clientSecret", "clientAssertionType", "clientAssertion", "deviceCode", "token", "tokenTypeHint"),
+    listOf("grantType", "code", "redirectUri", "codeVerifier", "refreshToken", "scopes", "clientId", "clientSecret", "clientAssertionType", "clientAssertion", "deviceCode", "token", "tokenTypeHint", "resources"),
     listOf(
         Field.string("grant_type").optional(),
         Field.string("code").optional(),
@@ -135,13 +137,14 @@ private val clientFields: Part<ClientForm, InForm> = record(
         Field.string("device_code").optional(),
         Field.string("token").optional(),
         Field.string("token_type_hint").optional(),
+        Field.string("resource").list(),
     ),
-    take = { arrayOf(it.grantType, it.code, it.redirectUri, it.codeVerifier, it.refreshToken, it.scopes, it.clientId, it.clientSecret, it.clientAssertionType, it.clientAssertion, it.deviceCode, it.token, it.tokenTypeHint) },
+    take = { arrayOf(it.grantType, it.code, it.redirectUri, it.codeVerifier, it.refreshToken, it.scopes, it.clientId, it.clientSecret, it.clientAssertionType, it.clientAssertion, it.deviceCode, it.token, it.tokenTypeHint, it.resources) },
     build = {
         @Suppress("UNCHECKED_CAST")
         ClientForm(
             it[0] as String?, it[1] as String?, it[2] as String?, it[3] as String?, it[4] as String?, it[5] as Set<String>, it[6] as String?,
-            it[7] as String?, it[8] as String?, it[9] as String?, it[10] as String?, it[11] as String?, it[12] as String?,
+            it[7] as String?, it[8] as String?, it[9] as String?, it[10] as String?, it[11] as String?, it[12] as String?, it[13] as List<String>,
         )
     },
 )

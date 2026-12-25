@@ -31,7 +31,7 @@ Check that diagnostics and request logs contain no credentials.
 | RFC 8628, device grant | A login on a device without a browser | Built: `deviceAuthorization` and `deviceTokens` |
 | RFC 7662, introspection | An API that asks the issuer about an opaque token | Built: `OAuthClient.introspect`. Nothing is kept between two calls |
 | RFC 9068, JWT access tokens | `typ: at+jwt`, `aud`, `scope` | In `kmp-jwt` (`type` of the verifier) |
-| RFC 8707, resource indicators | `resource` in the requests | Later; `parameters` of `authorization` takes it today |
+| RFC 8707, resource indicators | `resource` in the requests | Built: a `resource` in `parameters` of `authorization` is said again by `exchange`; `refresh`, `clientCredentials` and the two token caches take `resources`. Not in the device flow |
 | RFC 9126, pushed authorization requests | The login is sent to the issuer by the client, and the browser carries a reference | Built: `authorization` pushes when the metadata has the endpoint, as ASP.NET Core does; `PushedRequests` says otherwise |
 | RFC 9449 (DPoP), RFC 8705 (mTLS), RFC 9101 (JAR) | What FAPI 2.0 asks of a client besides | DPoP next, after a design; mTLS later; JAR not planned |
 | RFC 9728, metadata of the API | Which issuer gives the tokens of an API, said by the API | Built: `Security.oauth2(flow).protectedResource(name)` for the 401, `protectedResource` for the document and for reading it |
