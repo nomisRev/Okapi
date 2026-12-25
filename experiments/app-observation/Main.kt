@@ -24,7 +24,10 @@ import observation.*
 
 private typealias Users = Authentication<String, Access, ApiError>
 data class Settings(val jdbcUrl: String, val issuer: String, val lifetime: Duration)
-private val lifetimeSeconds = AttributeKey.long("invitation.lifetime.seconds")
+private val createInvitation = Span(
+    "create invitation",
+    AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds),
+)
 
 private val created = Counter("invitations.created")
 
@@ -33,8 +36,7 @@ private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
     return [
         Api.invite.server(users) { user, invite ->
             ensure('@' in invite.email) { Invalid(["not an address"]) }
-            span("create invitation") { work ->
-                work[lifetimeSeconds] = lifetime.inWholeSeconds
+            createInvitation(lifetime) {
                 db.create(invite.email, by = user.sub, expires = clock.now() + lifetime)
                     .also { created.increment() }
             }

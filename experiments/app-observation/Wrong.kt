@@ -4,7 +4,7 @@ import kotlinx.coroutines.*
 
 suspend fun missingTracer() = span("outside") { }
 
-fun wrongAttribute(work: Span) {
+fun wrongAttribute(work: Attributes) {
     work[AttributeKey.long("attempt")] = "one"
 }
 
@@ -40,3 +40,13 @@ context(_: Meter) fun wrongLabel(email: String) {
 
 val created = Counter("invitations.created")
 fun missingMeter() = created.increment()
+
+private val create = Span("create invitation", AttributeKey.long("lifetime"))
+
+context(_: Tracer)
+suspend fun wrongInput() = create("seven days") {}
+
+suspend fun missingSpanTracer() = create(7L) {}
+
+context(_: Tracer)
+suspend fun wrongInlineAttribute() = span("create invitation", AttributeKey.long("seconds")("one")) {}

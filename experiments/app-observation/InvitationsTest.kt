@@ -10,6 +10,7 @@ import invitations.Settings
 import invitations.app
 import invitations.bearer
 import io.github.nomisrev.jwt.*
+import io.opentelemetry.api.common.AttributeKey as OtelKey
 import io.opentelemetry.api.trace.SpanKind
 import io.opentelemetry.instrumentation.jdbc.datasource.JdbcTelemetry
 import io.opentelemetry.sdk.OpenTelemetrySdk
@@ -53,6 +54,7 @@ class InvitationsTest {
             val request = finished.single { it.kind == SpanKind.SERVER && it.name == "POST /invitations" }
             val create = finished.single { it.name == "create invitation" }
             assertEquals(request.spanId, create.parentSpanId)
+            assertEquals(3600L, create.attributes[OtelKey.longKey("invitation.lifetime.seconds")])
             assertTrue(finished.any { it.kind == SpanKind.CLIENT && it.parentSpanId == request.spanId })
             assertTrue(finished.any { it.kind == SpanKind.CLIENT && it.parentSpanId == create.spanId })
         }

@@ -27,9 +27,13 @@ and lets the agent instrument JDBC. The in-memory test passes its own recording 
 a JDBC wrapper and closes the SDK after teardown. Only use one source of JDBC instrumentation.
 Plain `application { ... }` supplies no-op instruments without any SDK.
 
-## Where the parent comes from
+## Inline spans and reusable descriptions
 
 ```kotlin
+private val createInvitation = Span(
+    "create invitation",
+    AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds),
+)
 private val created = Counter("invitations.created")
 
 context(clock: Clock, _: Tracer, _: Meter)
@@ -37,8 +41,7 @@ private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
     return [
         Api.invite.server(users) { user, invite ->
             ensure('@' in invite.email) { Invalid(["not an address"]) }
-            span("create invitation") { work ->
-                work[lifetimeSeconds] = lifetime.inWholeSeconds
+            createInvitation(lifetime) {
                 db.create(invite.email, by = user.sub, expires = clock.now() + lifetime)
                     .also { created.increment() }
             }
@@ -51,9 +54,64 @@ private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
 ```
 
 At startup Kotlin resolves the [context parameter](https://kotlinlang.org/docs/context-parameters.html).
-The returned handler closes over the tracer and the meter. Writing
-`context(tracer: Tracer)` and calling `tracer.span(...)` would make the capture visible.
-The meter binds the reusable counter description on first use after a successful insert.
+The returned handler closes over the tracer and the meter. The meter binds the reusable
+counter description on first use after a successful insert. Each call to `createInvitation`
+starts a fresh span. The description never holds a running operation or a parent.
+
+For a one-off operation the inline form also takes typed attributes.
+
+```kotlin
+val seconds = AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds)
+
+context(_: Tracer)
+suspend fun create(lifetime: Duration) =
+    span("create invitation", seconds(lifetime)) { /* insert */ }
+```
+
+[SpanTest](SpanTest.kt) uses an OpenTelemetry SDK sampler to compare the inputs at creation
+with the exported attributes. Both forms above give the sampler the lifetime. In
+`span("create invitation") { work -> work[seconds] = lifetime }` the write reaches the
+exporter too late to influence [sampling](https://opentelemetry.io/docs/specs/otel/trace/api/#span-creation).
+That form is useful when the value only becomes known during the operation.
+
+A description becomes more useful when several attributes come from one input.
+
+```kotlin
+data class Batch(val lifetime: Duration, val size: Int)
+
+val send = Span<Batch>(
+    "send reminders",
+    seconds.from(Batch::lifetime),
+    AttributeKey.long("batch.size").from { it.size.toLong() },
+)
+```
+
+`send(batch) { ... }` writes both fields before starting the span. Callers must supply a
+`Batch` and a tracer, and the block receives no attribute writer. `send.keys.map { it.name }`
+can drive a documentation test. Only explicitly collected descriptions form an inventory.
+The compiler cannot guarantee unique names or prevent an author from selecting sensitive
+data. Keep projections pure. The no-op tracer skips them entirely.
+
+## Where the parent comes from
+
+[otel4s](https://typelevel.org/otel4s/instrumentation/tracing.html) exposes `span` and
+`rootSpan`, with links on its builder. [Go](https://pkg.go.dev/go.opentelemetry.io/otel/trace#WithNewRoot)
+has separate start options for roots and links. The prototype keeps these choices independent.
+
+```kotlin
+context(_: Tracer)
+suspend fun process(a: SpanLink, b: SpanLink) {
+    span("inspect", links = [a]) { /* keep the caller as parent */ }
+    rootSpan("batch", links = [a, b]) { /* start a separate trace */ }
+}
+```
+
+Capture an in-process link with `currentSpanLink()` while the source is current. The JVM
+adapter stores its immutable span context. A link can outlive a closed span. It does not
+carry baggage or retain the job. The adapter skips empty and foreign backend links.
+`rootSpan` starts with a clean OpenTelemetry context, including empty baggage, and restores
+the previous context on exit. That is a prototype choice. A reusable description accepts
+`parent = SpanParent.Root` and the same `links` argument.
 
 At request time the HTTP observer extracts the remote parent, starts a server span and enters
 its context. Each call to `span` reads the current parent in the **calling coroutine**.
@@ -270,5 +328,5 @@ API against a copy of the unpatched library on JVM, Wasm/JS and macOS, plus the 
 example. The second uses the sibling app-compose runner and local app-stack prototype to build
 a temporary project. It runs the Jupiter tests, rejects invalid settings, starts Netty, probes
 readiness, requests a missing invitation, sends SIGTERM and checks the shutdown order. It also
-checks [eleven compiler diagnostics](Wrong.kt). The third adds two agent runs with local JSON
+checks [fourteen compiler diagnostics](Wrong.kt). The third adds two agent runs with local JSON
 export. Use `--keep <new-directory>` to inspect the project.

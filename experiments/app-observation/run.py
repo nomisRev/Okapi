@@ -68,9 +68,9 @@ def check(root, common, agent):
         shutil.copy2(here / name, tests)
     for platform in ["jvm", "wasmJs", "macosArm64"]:
         output = kotlin(root, "test", "-m", "http", "-p", platform)
-        if not all(case in output for case in ["one route through its endpoint", "routes compose", "one counter description"]):
+        if not all(case in output for case in ["one route through its endpoint", "routes compose", "one counter description", "span descriptions preserve"]):
             raise SystemExit(output + "\nMissing route tests")
-        print(f"{platform}: routes and typed counters passed", flush=True)
+        print(f"{platform}: routes, spans and counters passed", flush=True)
     if common:
         return
 
@@ -81,7 +81,7 @@ def check(root, common, agent):
     for name in ["Routes.kt", "Server.kt", "OpenTelemetry.kt", "Main.kt", "Health.kt"]:
         shutil.copy2(here / name, app / "src")
     for name in ["RouteTesting.kt", "ApplicationTesting.kt", "TraceTest.kt", "InvitationsTest.kt",
-                 "MetricsTest.kt", "UploadTest.kt", "HealthTest.kt"]:
+                 "MetricsTest.kt", "UploadTest.kt", "HealthTest.kt", "SpanTest.kt"]:
         shutil.copy2(here / name, app / "test")
     module = app / "module.yaml"
     extension = "  - io.opentelemetry:opentelemetry-extension-kotlin:1.68.0\n"
@@ -92,9 +92,9 @@ def check(root, common, agent):
   - org.jetbrains.kotlin:kotlin-reflect:2.5.0
 """))
     output = kotlin(root, "test", "-m", "invitations")
-    if not re.search(r"\[\s*15 tests successful", output):
-        raise SystemExit(output + "\nExpected all fifteen Jupiter tests")
-    print("Jupiter: fifteen tests passed", flush=True)
+    if not re.search(r"\[\s*17 tests successful", output):
+        raise SystemExit(output + "\nExpected all seventeen Jupiter tests")
+    print("Jupiter: seventeen tests passed", flush=True)
 
     settings = {"DATABASE_URL": "jdbc:h2:mem:app", "ISSUER": "https://id.example.com"}
     invalid = subprocess.run(["./kotlin", "run", "-m", "invitations"], cwd=root,
@@ -122,11 +122,11 @@ def check(root, common, agent):
     shutil.copy2(here / "Wrong.kt", bad)
     try:
         output = kotlin(root, "test", "-m", "invitations", reject=True)
-        expected = {"5", "8", "13", "18", "22", "27", "28", "29", "30", "38", "42"}
+        expected = {"5", "8", "13", "18", "22", "27", "28", "29", "30", "38", "42", "47", "49", "52"}
         if (set(re.findall(r"Wrong.kt:(\d+):", output)) != expected
                 or output.count("The server owns this scope.") != 4):
             raise SystemExit(output + "\nMissing or unexpected diagnostic")
-        print("Compiler: rejected all eleven mistakes including four direct cancellations")
+        print("Compiler: rejected all fourteen mistakes including four direct cancellations")
     finally:
         bad.rename(root / "Wrong.kt")
 

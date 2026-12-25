@@ -46,4 +46,20 @@ class RouteTest {
             assertEquals("other", other())
         }
     }
+
+    @Test
+    fun `span descriptions preserve the result without evaluating projections when disabled`() = runHttpTest(
+        context(Tracer.None) {
+            val load = Span("load")
+            val read = Span<Int>("read", AttributeKey.long("id").from { error("unused") })
+            hello.server { id ->
+                val source = load { currentSpanLink() }
+                rootSpan("batch", links = [source]) {
+                    read(id) { "hello $id" }
+                }
+            }
+        },
+    ) {
+        assertEquals("hello 42", hello(42))
+    }
 }
