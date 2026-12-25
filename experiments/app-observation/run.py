@@ -10,6 +10,8 @@ import tempfile
 
 here = Path(__file__).resolve().parent
 repo = here.parents[1]
+modules = here / "modules"
+examples = modules / "http-app-test/test"
 
 
 def kotlin(root, *args, reject=False):
@@ -24,16 +26,12 @@ def instruments(root):
     # The common module depends only on the Kotlin standard library.
     with (root / "project.yaml").open("a") as project:
         project.write("  - observability\n  - smoke\n")
-    lib = root / "observability"
-    (lib / "src").mkdir(parents=True)
-    shutil.copy2(here / "observability.yaml", lib / "module.yaml")
-    shutil.copy2(here / "Instruments.kt", lib / "src")
-    shutil.copy2(here / "ErrorClassifier.kt", lib / "src")
+    shutil.copytree(modules / "observability", root / "observability")
     # Kotlin Toolchain 0.15 has no WASI test task. Run its generated Node entry point.
     smoke = root / "smoke"
     (smoke / "src").mkdir(parents=True)
-    shutil.copy2(here / "CounterExample.kt", smoke / "src/Main.kt")
-    shutil.copy2(here / "AttributeExample.kt", smoke / "src")
+    shutil.copy2(examples / "CounterExample.kt", smoke / "src/Main.kt")
+    shutil.copy2(examples / "AttributeExample.kt", smoke / "src")
     (smoke / "module.yaml").write_text("""product: wasm-wasi/app
 dependencies:
   - ../observability
@@ -62,45 +60,37 @@ def check(root, common, agent):
         helpers["project"](root)
         for suite in (root / "http").glob("test*"):
             suite.rename(root / ("original-http-" + suite.name))
-    tests = root / "http/test"
-    tests.mkdir()
     instruments(root)
-    module = root / "http/module.yaml"
-    module.write_text(module.read_text().replace("test-dependencies:\n", "test-dependencies:\n  - ../observability\n"))
-    for name in ["Routes.kt", "RouteTesting.kt", "RunHttpTest.kt", "RouteTest.kt", "RaiseSpan.kt", "CounterExample.kt", "CounterTest.kt", "AttributeExample.kt"]:
-        shutil.copy2(here / name, tests)
-    expected_cases = ["one route through its endpoint", "routes compose", "one counter description", "span descriptions preserve"]
+    target = "http" if common else "http-app-test"
+    cases = ["one route through its endpoint", "routes compose", "one counter description", "span descriptions preserve"]
     if common:
-        shutil.copy2(here / "UninstrumentedClient.kt", tests)
+        module = root / "http/module.yaml"
+        module.write_text(module.read_text().replace("test-dependencies:\n", "test-dependencies:\n  - ../observability\n"))
+        tests = root / "http/test"
+        tests.mkdir()
+        for src, files in [
+            (examples, ["RouteTest.kt", "CounterExample.kt", "CounterTest.kt", "AttributeExample.kt"]),
+            (modules / "http-app/src", ["Routes.kt", "RaiseSpan.kt"]),
+            (modules / "http-app-test/src", ["RouteTesting.kt", "RunHttpTest.kt"]),
+            (here, ["UninstrumentedClient.kt"]),
+        ]:
+            for name in files:
+                shutil.copy2(src / name, tests)
     else:
-        subprocess.run(["patch", "-p1", "-s", "-i", str(here / "status.patch")], cwd=root, check=True)
-        for name in ["HttpErrors.kt", "ReasonPolicyTest.kt", "Installation.kt", "TestTrace.kt", "RecordedTrace.kt", "TestTraceTest.kt"]:
-            shutil.copy2(here / name, tests)
-        expected_cases += ["a case label survives transforms", "a typed snapshot distinguishes", "a snapshot keeps exact counts", "a failed route check", "client test histories", "a cancelled call is distinct"]
+        for patch in ["status.patch", "scope.patch", "middleware.patch", "capture.patch"]:
+            subprocess.run(["patch", "-p1", "-s", "-i", str(here / patch)], cwd=root, check=True)
+        cases += ["a case label survives transforms", "a typed snapshot distinguishes", "a snapshot keeps exact counts",
+                  "a failed route check", "client test histories", "a cancelled call is distinct",
+                  "one application can be served", "failed startup closes the listener"]
     for platform in ["jvm", "wasmJs", "macosArm64"]:
-        output = kotlin(root, "test", "-m", "http", "-p", platform)
-        if not all(case in output for case in expected_cases):
-            raise SystemExit(output + "\nMissing route tests")
-        print(f"{platform}: routes, spans and counters passed", flush=True)
+        output = kotlin(root, "test", "-m", target, "-p", platform)
+        if not all(case in output for case in cases):
+            raise SystemExit(output + "\nMissing portable tests")
+        print(f"{platform}: {target} tests passed", flush=True)
     if common:
         return
 
-    subprocess.run(["patch", "-p1", "-s", "-i", str(here / "capture.patch")], cwd=root, check=True)
-    subprocess.run(["patch", "-p1", "-s", "-i", str(here / "tracing.patch")], cwd=root, check=True)
     app = root / "invitations"
-    for patch in ["scope.patch", "middleware.patch"]:
-        subprocess.run(["patch", "-p1", "-s", "-i", str(here / patch)], cwd=root, check=True)
-    for name in ["Routes.kt", "Server.kt", "Installation.kt", "RaiseSpan.kt", "HttpErrors.kt", "Health.kt",
-                 "RouteTesting.kt", "ApplicationTesting.kt", "TestTrace.kt", "RecordedTrace.kt"]:
-        shutil.copy2(here / name, root / "edge/src")
-    shutil.copy2(here / "Micrometer.kt", root / "http-micrometer/src/Counters.kt")
-    shutil.copy2(here / "OpenTelemetry.kt", root / "http-otel/src")
-    for name in ["ReasonExample.kt", "Main.kt", "ManagedMain.kt"]:
-        shutil.copy2(here / name, app / "src")
-    (app / "test").mkdir()
-    for test in here.glob("*Test.kt"):
-        if test.name not in {"RunHttpTest.kt", "RouteTest.kt", "TestTraceTest.kt", "ReasonPolicyTest.kt", "CounterTest.kt"}:
-            shutil.copy2(test, app / "test")
     module = app / "module.yaml"
     output = kotlin(root, "test", "-m", "invitations")
     if not re.search(r"\[\s*50 tests successful", output):
@@ -152,6 +142,19 @@ def check(root, common, agent):
         check_agent = runpy.run_path(str(here / "agent.py"))["check_agent"]
         for enabled in ["true", "false"]:
             check_agent(root, helpers, agent, settings, enabled)
+
+    # Exercise the actual JVM compilation classpath, including transitive exports.
+    boundary = root / "http-app/src@jvm/Boundary.kt"
+    boundary.parent.mkdir(exist_ok=True)
+    shutil.copy2(here / "Boundary.kt", boundary)
+    try:
+        output = kotlin(root, "build", "-m", "http-app", "-p", "jvm", reject=True)
+        imports = {str(i) for i, line in enumerate(boundary.read_text().splitlines(), 1) if line.startswith("import ")}
+        if set(re.findall(r"Boundary.kt:(\d+):", output)) != imports or output.count("Unresolved reference") != len(imports):
+            raise SystemExit(output + "\nExpected every forbidden core dependency to be unresolved")
+        print(f"Core: rejected {len(imports)} imports from optional libraries", flush=True)
+    finally:
+        boundary.rename(root / "Boundary.kt")
 
     bad = app / "test/Wrong.kt"
     shutil.copy2(here / "Wrong.kt", bad)

@@ -46,14 +46,3 @@
 +class ContextCapture(val snapshot: () -> CoroutineContext) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
 +    companion object Key : CoroutineContext.Key<ContextCapture>
 +}
---- a/edge/src/App.kt
-+++ b/edge/src/App.kt
-@@ -10,0 +11,2 @@
-+import http.netty.ContextCapture
-+import kotlin.coroutines.EmptyCoroutineContext
-@@ -212 +214 @@
--fun netty(grace: Duration = 5.seconds): Engine = object : Engine {
-+fun netty(grace: Duration = 5.seconds, capture: ContextCapture? = null): Engine = object : Engine {
-@@ -214 +216 @@
--    override suspend fun server(handler: HttpHandler, port: Port, clock: Clock): Server = nettyServer(handler, port, grace = grace, clock = clock)
-+    override suspend fun server(handler: HttpHandler, port: Port, clock: Clock): Server = nettyServer(handler, port, context = capture ?: EmptyCoroutineContext, grace = grace, clock = clock)

@@ -1,7 +1,41 @@
-# An application that returns routes
+# One application on the server and in tests
 
-Read [the invitations server](Main.kt) and [its test](InvitationsTest.kt) together.
+Read [the invitations server](modules/invitations/src/Main.kt) and [its test](modules/invitations/test/InvitationsTest.kt) together.
 The server uses the same application function in a process and in memory.
+
+```kotlin
+val api = serve { [hello.server { "Hello" }] }
+```
+
+`serve` describes an `Application`. Only `.run(netty())` starts a listener.
+`.test { … }` and `.record { … }` run the same description in memory.
+Use [`application { … }`](#one-application-value-for-the-server-and-its-tests)
+around `serve` when you need resources to construct its arguments.
+
+## Module boundaries
+
+| Module | Platforms exercised | Responsibility |
+|---|---|---|
+| [observability](modules/observability/module.yaml) | JVM, Wasm/JS, macOS, WASI | Span and metric descriptions, attributes and classification. Kotlin standard library only. |
+| [http-app](modules/http-app/module.yaml) | JVM, Wasm/JS, macOS | Applications, routes, readiness, lifecycle, Arrow adapters and HTTP error policies. Depends on HTTP, observability and Arrow FX. |
+| [http-app-test](modules/http-app-test/module.yaml) | JVM, Wasm/JS, macOS | In-memory host, typed recorder, diagnostics and coroutine test helpers. Add as a test dependency. |
+| [http-app-jvm](modules/http-app-jvm/module.yaml) | JVM | Netty, settings, process signals and shutdown budget. |
+| [http-otel](modules/http-otel/module.yaml) and [http-micrometer](modules/http-micrometer/module.yaml) | JVM | Independent adapters. Each imports the portable application library and its own backend. |
+| [invitations](modules/invitations/module.yaml) | JVM | Consumer. Chooses JWT verification, JDBC, SDKs and exporters. |
+
+[Application.host](modules/http-app/src/Lifecycle.kt) is the opt-in entry point shared by
+the [JVM launcher](modules/http-app-jvm/src/App.kt) and the [test host](modules/http-app-test/src/ApplicationTesting.kt).
+The launcher binds the handler to a server. The test host binds it to a client. The
+core owns the listener lifetime, readiness transitions, supervisor and resource release
+in both cases. [PortableApplicationTest](modules/http-app-test/test/PortableApplicationTest.kt)
+exercises repeated starts and a failed bind on all three HTTP targets.
+
+The [negative import check](Boundary.kt) compiles against the JVM core's actual classpath.
+It catches accidental dependencies on the recorder, coroutine test library, Netty,
+process launcher, OpenTelemetry, Micrometer, JWT or configuration. The experiment
+still applies patches to temporary copies of the repository modules.
+
+## Starting a JVM process
 
 ```kotlin
 fun main(args: Array<String>) {
@@ -14,16 +48,16 @@ fun main(args: Array<String>) {
 `settings` describes how to read a `Settings`. The launcher combines it with the port and
 reports all input errors before calling `app`. The prototype reuses the existing config reader.
 The application sees plain values, so a test can call `app(settings, sdk)` directly.
-A program without settings can use `application { [hello.server { "Hello" }] }.run(netty())`.
+A program without settings can use `api.run(netty())`.
 
-[Setup](Server.kt) has type
+[Setup](modules/http-app/src/Server.kt) has type
 `suspend context(@HttpDsl ResourceScope, ServerScope, Clock, HttpClient, Tracer, Meter) () -> Routes`.
 Acquire the pool once and pass the store explicitly to any features that need it.
-Each feature returns [Routes](Routes.kt). Two can be combined with `+`.
+Each feature returns [Routes](modules/http-app/src/Routes.kt). Two can be combined with `+`.
 
-`application(otel.instruments("invitations"))` instruments the host client before setup runs
+`serve(otel.instruments("invitations"))` instruments the host client before setup runs
 and wraps the returned routes once. A separately created client is outside this arrangement.
-Plain `application { ... }` and `app(settings)` supply no-op instruments. The JVM launcher
+Plain `serve { ... }` and `app(settings)` supply no-op instruments. The JVM launcher
 checks for a [global provider](https://opentelemetry.io/docs/languages/java/api/#globalopentelemetry)
 once at startup. When present it installs the adapter and coroutine context capture.
 The Java agent can supply that provider and instrument JDBC. An application can also pass
@@ -33,7 +67,7 @@ a separate switch to observe declared errors.
 
 ## One application value for the server and its tests
 
-[ManagedMain](ManagedMain.kt) describes the acquisition of a registry once. Building
+[ManagedMain](modules/invitations/src/ManagedMain.kt) describes the acquisition of a registry once. Building
 this value opens nothing. Each execution gets its own registry and pool.
 
 ```kotlin
@@ -42,10 +76,10 @@ suspend fun prometheus() = install({
     PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
 }) { registry, _ -> registry.close() }
 
-fun monitored(config: Settings) = managedApplication {
+fun monitored(config: Settings) = application {
     val registry = prometheus()
     val api = invitations(config)
-    application(metrics = registry.metrics()) {
+    serve(metrics = registry.metrics()) {
         api() + [scrape.server { registry.scrape() }]
     }
 }
@@ -58,25 +92,28 @@ tested version. Arrow's `install` registers its finalizer. The same instance sup
 the meter and the optional scrape route. This demo serves it on the application listener.
 The default launcher borrows the global SDK and exposes no scrape route.
 
-The host validates settings and acquires its client before the factory runs. Telemetry
+The host validates settings before building the description and acquires its client
+before the registry opens. Telemetry
 can observe setup, request handling and application cleanup. On SIGTERM the server
 stops, the host cancels and joins its jobs, then Hikari closes before the registry.
-[ManagedTest](ManagedTest.kt) runs the same description with `.test`, `.record`,
+[ManagedTest](modules/invitations/test/ManagedTest.kt) runs the same description with `.test`, `.record`,
 then a failed migration. Each time the SDK sees both migration and store cleanup
 before it closes. The recorder also sees cleanup. Acquisition of the SDK itself
-precedes observation. Use plain `application` for dependencies acquired during
-setup. Use `managedApplication` when a dependency must exist to build the instruments.
+precedes observation. The outer block receives only a resource scope. The inner
+block also sees the instrumented client, clock, server scope, tracer and meter.
+A Kotlin 2.5 compiler probe found that overloading `application` for both blocks
+made both calls ambiguous, even with `@OverloadResolutionByLambdaReturnType`.
 
 ### Keeping application resources out of handlers
 
-The [marker](host/http/src/HttpDsl.kt) is on two type uses. Setup marks its
+The [marker](modules/http/src/HttpDsl.kt) is on two type uses. Setup marks its
 `ResourceScope` context. The [HTTP patch](scope.patch) marks the existing
 `Raise<E>` receiver of server handlers and authentication callbacks. Kotlin 2.5
 hides the outer implicit resource scope inside those blocks, including through
 the public `Setup` type alias across modules. Neither Arrow type needs modification.
 
 ```kotlin
-application {
+serve {
     val pool = autoCloseable { openPool() }
     [endpoint.server {
         // install(...) on the application scope would be a compiler error here.
@@ -89,7 +126,7 @@ application {
 ```
 
 [Wrong.kt](Wrong.kt) checks rejection of implicit `install`, `contextOf<ResourceScope>()`
-and a helper requiring that context. [RegressionTest](RegressionTest.kt) checks ten
+and a helper requiring that context. [RegressionTest](modules/invitations/test/RegressionTest.kt) checks ten
 request releases before application shutdown. The marker controls implicit resolution.
 An explicitly captured scope, a previously constructed lambda or an unmarked callback
 can still retain resources. Prefer feature functions accepting just the dependencies
@@ -126,7 +163,7 @@ outermost. Chaining `.with(a).with(b)` puts `b` outside `a`, matching `HttpHandl
 This includes health and scrape routes. Use `feature.around { operation -> … }` to
 wrap only matched routes of a feature before composing them with `+`.
 
-[MiddlewareTest](MiddlewareTest.kt) checks that preflight and router misses appear
+[MiddlewareTest](modules/invitations/test/MiddlewareTest.kt) checks that preflight and router misses appear
 in `trace.unrouted()`. CORS can answer a preflight even for an unknown path.
 A matched route identifies itself [before its middleware](middleware.patch) so a
 local 403 still appears under `trace.server(endpoint)`. A nested decorator reports
@@ -135,7 +172,7 @@ and six timer samples.
 
 ## Choosing tracing and metrics separately
 
-[MixedTest](MixedTest.kt) constructs both objects at the outermost call site. The
+[MixedTest](modules/invitations/test/MixedTest.kt) constructs both objects at the outermost call site. The
 SDK implements `io.opentelemetry.api.OpenTelemetry`. The registry is Micrometer's
 `io.micrometer.prometheusmetrics.PrometheusMeterRegistry`. This example sends
 spans to an in-memory exporter and reads the metrics with `registry.scrape()`.
@@ -148,7 +185,7 @@ val sdk = OpenTelemetrySdk.builder()
     .build()
 val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
 
-val app = application(
+val app = serve(
     tracing = sdk.tracing("invitations"),
     metrics = registry.metrics(),
 ) {
@@ -157,20 +194,20 @@ val app = application(
 ```
 
 The test closes both objects after the application has stopped. A JVM launcher
-can borrow the Java agent's global provider as in [Main.kt](Main.kt). The agent
+can borrow the Java agent's global provider as in [Main.kt](modules/invitations/src/Main.kt). The agent
 owns that provider. A registry can also be borrowed from an existing host.
 Creating a registry does not expose a scrape endpoint. The launcher above
 uses only OpenTelemetry unless explicitly changed to install a registry.
 
-Each [installation](Installation.kt) pairs the capability used by features with its
+Each [installation](modules/http-app/src/Installation.kt) pairs the capability used by features with its
 HTTP observer. The application installs the observers around the routes and host client.
 Feature code still uses `context(_: Tracer, _: Meter)`. Omit either installation to
 disable that signal. For both signals from the same OpenTelemetry SDK, the existing
-`application(sdk.instruments("invitations"))` shares a single HTTP instrumenter.
+`serve(sdk.instruments("invitations"))` shares a single HTTP instrumenter.
 
-The [tracing-only path](tracing.patch) skips registration of the OpenTelemetry HTTP
+The [tracing-only path](modules/http-otel/src/Otel.kt) skips registration of the OpenTelemetry HTTP
 metrics. Changing the application meter alone previously left those metrics enabled.
-[Micrometer](Micrometer.kt) supplies the application counters and the two HTTP timers.
+[Micrometer](modules/http-micrometer/src/Counters.kt) supplies the application counters and the two HTTP timers.
 In the mixed test a real Prometheus registry reports each exchange once, and the SDK
 metric reader stays empty. This covers the framework's own instruments. A Java agent
 configured to emit metrics independently still needs its own configuration.
@@ -203,7 +240,7 @@ suspend fun purgeExpired(db: Store, clock: Clock) =
     purge { db.purge(before = clock.now()) }
 ```
 
-[The application](Main.kt) uses the same fields for the results of two different calls.
+[The application](modules/invitations/src/Main.kt) uses the same fields for the results of two different calls.
 
 ```kotlin
 private val invitation = Attributes<Invitation>(
@@ -250,7 +287,7 @@ Api.find.server { id ->
 }
 ```
 
-With the experiment's [OpenTelemetry adapter](OpenTelemetry.kt), the server already
+With the experiment's [OpenTelemetry adapter](modules/http-otel/src/OpenTelemetry.kt), the server already
 knows how to classify a rejection. The endpoint supplies its `Raise<ApiError>`.
 When that receiver sees a rejection, it looks up the declared case and tells the
 active application span before control leaves the block. The endpoint still receives
@@ -282,7 +319,7 @@ label that span either. No counter is created automatically.
 
 ### When to specify `error`
 
-[DefaultErrorsTest](DefaultErrorsTest.kt) compares a plain lookup with a lookup
+[DefaultErrorsTest](modules/invitations/test/DefaultErrorsTest.kt) compares a plain lookup with a lookup
 whose caller recovers the miss and returns 200. If the miss matters independently
 of the endpoint, opt into observing the typed error as it leaves that inner block.
 
@@ -307,7 +344,7 @@ val deliver = Span("deliver", error = apiError.classifyForServer().failWhen { it
 * An `ErrorClassifier<E, K>` also decides which categories count as failures and can
   supply a bounded metric dimension.
 
-The [Arrow adapter](RaiseSpan.kt) uses a fresh `Raise<E>` only for these explicit
+The [Arrow adapter](modules/http-app/src/RaiseSpan.kt) uses a fresh `Raise<E>` only for these explicit
 forms. It reports an escaping error and raises the same value to the surrounding
 receiver. Errors recovered inside the block stay there.
 
@@ -338,7 +375,7 @@ choose those paths. `Attributes<E>` and classifiers implement a shared
 
 The application owns the sealed `ApiError`. The library knows `Output<E>` and the
 cases declared on that value. Two APIs could map the same error to different statuses.
-The [HTTP adapter](HttpErrors.kt) can therefore derive a server policy from either
+The [HTTP adapter](modules/http-app/src/HttpErrors.kt) can therefore derive a server policy from either
 `apiError` or `Api.find.errors`. The status classifier needs no reflection, class names or error messages.
 
 ```kotlin
@@ -356,7 +393,7 @@ It runs the existing generated case selector without encoding headers or a body.
 The adapter uses the declared status as a string called `api.error.status`. The actual
 HTTP response may differ, for example if an outer operation recovers the error.
 
-The [application test](InvitationsTest.kt) receives the original typed 404. The
+The [application test](modules/invitations/test/InvitationsTest.kt) receives the original typed 404. The
 lookup span records both the declared status and case label. The proposed server default
 marks 5xx cases as failures. A 4xx leaves status unset. This follows the
 [server convention](https://opentelemetry.io/docs/specs/semconv/http/http-spans/)
@@ -365,7 +402,7 @@ Here `required` also treats 404 as a failure while `lookup` stays unchanged.
 
 ### Reusing a declared reason
 
-Use `apiError.reasons()` to reuse all generated labels. [MixedTest](MixedTest.kt)
+Use `apiError.reasons()` to reuse all generated labels. [MixedTest](modules/invitations/test/MixedTest.kt)
 pins one name locally and shares the classifier between a span and a counter.
 
 ```kotlin
@@ -393,8 +430,8 @@ A separate KSP probe read a source-retained `@ReasonCode` independently of
 name. Local overrides let lookup call the same case `missing` and delivery call
 it `undeliverable`. They affect only the operations using that classifier.
 
-The [before and after types](ReasonExample.kt) already declare the same
-class-level `@SerialName("invitation.missing")`. [ReasonTest](ReasonTest.kt)
+The [before and after types](modules/invitations/src/ReasonExample.kt) already declare the same
+class-level `@SerialName("invitation.missing")`. [ReasonTest](modules/invitations/test/ReasonTest.kt)
 checks that the name survives a rename, a property annotation is ignored, and
 an explicit case reason wins. No new annotation is required. Names are copied
 as declared, so use public, stable values and check for collisions in dashboards.
@@ -438,7 +475,7 @@ lets the compiler infer the enum type while the caller specifies the error type.
 helps choose between overloads. Kotlin 2.5 still rejects a single explicit argument
 for a function with two type parameters, as checked in [Wrong.kt](Wrong.kt).
 
-[ErrorClassifier](ErrorClassifier.kt) constructs a table of categories at declaration time.
+[ErrorClassifier](modules/observability/src/ErrorClassifier.kt) constructs a table of categories at declaration time.
 The label function and failure predicate see only a category. Each observation selects one
 entry. The enum overload rejects an unconstrained string result at compile time. The
 explicit list overload checks membership at runtime. A value outside that list causes a
@@ -446,7 +483,7 @@ projection failure. The table bounds the possible labels per declaration, though
 author still chooses the size of the table and whether the labels are safe to export.
 Extra fields supplied by `withAttributes` are evaluated only for spans.
 
-[ClassificationTest](ClassificationTest.kt) checks both OpenTelemetry signals. A
+[ClassificationTest](modules/invitations/test/ClassificationTest.kt) checks both OpenTelemetry signals. A
 failure adds the same `error.type` to each and sets the span status to `ERROR`.
 An expected rejection keeps the reason on both and omits `error.type`, following
 [Recording errors](https://opentelemetry.io/docs/specs/semconv/general/recording-errors/).
@@ -463,7 +500,7 @@ set `ERROR` and propagate. Cancellation propagates without setting a failure sta
 ## Selecting and composing fields
 
 A key is an `Attributes<A>` of one field. `from` teaches a key or group how to read a
-different input. In the [portable example](AttributeExample.kt) a reminder can carry an
+different input. In the [portable example](modules/http-app-test/test/AttributeExample.kt) a reminder can carry an
 invitation. Only the two fields selected above are eligible to cross that boundary.
 
 ```kotlin
@@ -488,7 +525,7 @@ There is no global registry. Kotlin checks input types, nesting, result types, n
 and the tracer requirement. It cannot decide which fields are sensitive or whether two
 string keys overlap.
 
-The [SDK tests](SpanTest.kt) cover two possible collisions. Two groups can write the same
+The [SDK tests](modules/invitations/test/SpanTest.kt) cover two possible collisions. Two groups can write the same
 field, and an output can update a field set at the start. The adapter writes in declaration
 order and follows [OpenTelemetry overwrite semantics](https://opentelemetry.io/docs/specs/otel/trace/api/#set-attributes).
 A sampler can see the earlier value while the exporter gets the later one. A test can
@@ -498,7 +535,7 @@ only by success and error fields is safe because those paths never run together.
 
 ## What if telemetry throws after a write?
 
-[CallbackTest](CallbackTest.kt) throws the same kind of exception after a counter
+[CallbackTest](modules/invitations/test/CallbackTest.kt) throws the same kind of exception after a counter
 increment in each library. These are direct library calls with a failing callback.
 The Java agent and asynchronous exporters have separate execution paths.
 
@@ -508,19 +545,19 @@ The Java agent and asynchronous exporters have separate execution paths.
 | [OpenTelemetry Java Instrumenter](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/main/docs/contributing/using-instrumenter-api.md) 2.34.0 | `AttributesExtractor.onEnd` | Original callback exception |
 | Brave 6.1.0 | `SpanHandler.end` | Original result |
 
-The [SDK test](SpanTest.kt) goes further. An H2 insert commits, then reading its result
+The [SDK test](modules/invitations/test/SpanTest.kt) goes further. An H2 insert commits, then reading its result
 for telemetry throws. The caller still receives the invitation and a query finds exactly
 one row. Propagating the callback failure could lead the caller to retry a completed write.
 
 Following [OpenTelemetry's error handling guidance](https://opentelemetry.io/docs/specs/otel/error-handling/),
-the [JVM adapter](OpenTelemetry.kt) contains ordinary exceptions from attribute projections
+the [JVM adapter](modules/http-otel/src/OpenTelemetry.kt) contains ordinary exceptions from attribute projections
 and classification. It logs the exception class without the message or the domain object.
 Earlier fields remain and the rest of that projection is skipped. Classifying a typed error
 and extracting its fields are guarded separately. A broken callback cannot replace the
 original typed rejection with an ordinary exception. The guard excludes cancellation,
 JVM errors, application code and the SDK's span lifecycle. There is no automatic retry.
 
-[RegressionTest](RegressionTest.kt) injects failures during registration of an
+[RegressionTest](modules/invitations/test/RegressionTest.kt) injects failures during registration of an
 unlabelled Micrometer counter after an H2 insert and during registration of the HTTP
 timer. Both callers still receive the successful response. Counter registration and
 recording are also guarded in the OpenTelemetry adapter.
@@ -551,7 +588,7 @@ and restores the previous context on exit. That is a prototype choice.
 At request time the HTTP observer extracts the remote parent, starts a server span and enters
 its context. Each ordinary span reads the current parent in the **calling coroutine**.
 This follows [otel4s parent selection](https://typelevel.org/otel4s/explanations/choosing-parent-spans-and-tracing-scopes.html).
-The [JVM adapter](OpenTelemetry.kt) binds the full OpenTelemetry context with the
+The [JVM adapter](modules/http-otel/src/OpenTelemetry.kt) binds the full OpenTelemetry context with the
 [Kotlin extension](https://github.com/open-telemetry/opentelemetry-java/blob/main/extensions/kotlin/src/main/kotlin/io/opentelemetry/extension/kotlin/ContextExtensions.kt).
 JDBC sees the current span even after a switch to an IO thread.
 
@@ -565,7 +602,7 @@ POST /invitations
     └── insert                        JDBC
 ```
 
-[TraceTest](TraceTest.kt) sends two different trace headers through **one** route. The first
+[TraceTest](modules/invitations/test/TraceTest.kt) sends two different trace headers through **one** route. The first
 handler suspends until the second enters. Each request keeps its remote trace ID and its own
 chain of server → handler → select. Both contribute to the same counter. A request missing all
 routes still produces a server span. Failure and cancellation restore the previous context.
@@ -657,8 +694,9 @@ val directory = Readiness("directory") { cache.isFresh() }
 invitations(db, users, settings.lifetime) + health(database, directory)
 ```
 
-[Checks](Health.kt) describe a feature's ability to serve. Constructing one does no work.
-Mounting `health` binds them to the application, using the [host's](host/edge/src/App.kt) serving and draining flags.
+[Checks](modules/http-app/src/Health.kt) describe a feature's ability to serve. Constructing one does no work.
+Mounting `health` binds them to the application. The [host](modules/http-app/src/Lifecycle.kt)
+sets the serving flag after binding and clears it before draining.
 A missing mount exposes no routes. The prototype rejects duplicate names, the reserved key
 `serving` and a second mount at setup time. It exposes names and booleans on the application's
 port. Consider status-only responses for a public listener.
@@ -670,7 +708,7 @@ success older than the interval plus timeout all mean unready. The freshness dea
 monotonic time. The probe timeout cannot interrupt arbitrary blocking code, so configure
 driver timeouts as well. A database outage leaves liveness up.
 
-[HealthTest](HealthTest.kt) covers initial state, sharing, transitions, timeout, failed checks,
+[HealthTest](modules/invitations/test/HealthTest.kt) covers initial state, sharing, transitions, timeout, failed checks,
 duplicate keys and shutdown. A timeout inside a probe fails one sample. A cancelled
 request cancels its pending check. The tests advance the scheduler for retries and
 block a thread for the overdue result case. They do not advance the monotonic clock.
@@ -684,16 +722,16 @@ the host capabilities it knows. The clock is a `Clock`, and the handler backs th
 `HttpClient`. The client in the assertion block calls the application. No database or service
 lookup happens in the test runner.
 
-There are three levels of [HTTP tests](RouteTesting.kt). A single `Route` still goes through
+There are three levels of [HTTP tests](modules/http-app-test/src/RouteTesting.kt). A single `Route` still goes through
 the router and codecs. `Routes` adds composition and dispatch. An `Application` also runs startup,
 background jobs, HTTP observation and shutdown. Tests of prebuilt routes see the dependencies
 captured when those routes were built.
 
 ### A trace on failure
 
-[The test recorder](TestTrace.kt) is local to each `.test` call. No SDK, collector or
+[The test recorder](modules/http-app-test/src/TestTrace.kt) is local to each `.test` call. No SDK, collector or
 global installation is required. An explicitly supplied backend continues to work.
-For example, [this test](ApplicationTraceTest.kt) calls an upstream route inside
+For example, [this test](modules/invitations/test/ApplicationTraceTest.kt) calls an upstream route inside
 `read`, recovers a missing invitation and then deliberately fails a check.
 
 ```text
@@ -716,7 +754,7 @@ omits path arguments, query values, headers, bodies, attributes and exception me
 The original assertion and any configured exporters have their own content.
 
 For a deployed server, use the same check with `client.test { ... }` on an existing
-`HttpClient`. This sees only the client side. The [portable tests](TestTraceTest.kt)
+`HttpClient`. This sees only the client side. The [portable tests](modules/http-app-test/test/TestTraceTest.kt)
 exercise that boundary in memory. A JVM test also calls a Netty server over loopback.
 Seeing spans inside a different process would require a separate correlation mechanism.
 
@@ -740,13 +778,13 @@ assertEquals(work.id, call.parent)
 assertEquals(Status.NotFound, call.status)
 ```
 
-The [snapshot](RecordedTrace.kt) matches the actual endpoint and span descriptions.
+The [snapshot](modules/http-app-test/src/RecordedTrace.kt) matches the actual endpoint and span descriptions.
 Two declarations named `read` remain distinct. An explicit `FallibleSpan` reports its
 error type as a class token. The check compares exact classes, and the compiler
 checks the argument against the error domain. A plain span has no typed error
 receiver. A locally recovered error that never leaves the block remains invisible.
 
-The same business miss has three useful representations in [MixedTest](MixedTest.kt).
+The same business miss has three useful representations in [MixedTest](modules/invitations/test/MixedTest.kt).
 Tests refer to `NotFound::class`, the application span and counter use the explicit
 label `missing`, and the HTTP client receives 404. The label survives a rename of the
 Kotlin type. Only the server's final response is 200.
@@ -760,7 +798,7 @@ checks the actual exported spans and scraped metrics separately.
 ### Failures during shutdown
 
 A supervised `launch { error("worker") }` followed by `join()` logged an exception and left
-Jupiter green. [Application.test](ApplicationTesting.kt) collects uncaught failures in the
+Jupiter green. [Application.test](modules/http-app-test/src/ApplicationTesting.kt) collects uncaught failures in the
 test host and throws after cleanup. If the test already failed, the worker failures are
 suppressed on the primary failure. A custom exception handler can take over, and an `async`
 failure still needs `await()`.
@@ -769,7 +807,7 @@ failure still needs `await()`.
   supports suspending methods. The JVM tests use Jupiter 6.1, Kotlin reflection and real time.
   A suspending test body such as a [Kotest test](https://kotest.io/docs/framework/concurrency6.html)
   can call the same suspending `route.test { ... }` directly. Kotest was not run here.
-* [Common tests](RouteTest.kt) return the `TestResult` of `runHttpTest`, a thin wrapper over
+* [Common tests](modules/http-app-test/test/RouteTest.kt) return the `TestResult` of `runHttpTest`, a thin wrapper over
   [runTest](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-test/kotlinx.coroutines.test/run-test.html).
   An hour of delay on the test dispatcher passes virtually. This does not advance a wall clock or
   JDBC. A test that already controls time can call `route.test` inside its own `runTest`.
@@ -793,15 +831,15 @@ fun record(outcome: Outcome) {
 uses low-cardinality values for metric tags. This experiment accepts an enum dimension or a classifier.
 The ordinary enum counter above rejects a string. Its enum name is the exported value, so renaming it
 changes the series. Names of counters and dimensions are still strings. A trace can carry
-a wider range of values using [typed keys](Instruments.kt). Only strings and longs have keys.
+a wider range of values using [typed keys](modules/observability/src/Instruments.kt). Only strings and longs have keys.
 
-[MetricsTest](MetricsTest.kt) sends the same three increments through both implementations.
+[MetricsTest](modules/invitations/test/MetricsTest.kt) sends the same three increments through both implementations.
 In the mixed case Micrometer gets the application counter and OpenTelemetry gets the span.
-[MixedTest](MixedTest.kt) also checks HTTP tracing, propagation and automatic HTTP metrics.
+[MixedTest](modules/invitations/test/MixedTest.kt) also checks HTTP tracing, propagation and automatic HTTP metrics.
 
-The runner builds [Instruments.kt](Instruments.kt) and [ErrorClassifier.kt](ErrorClassifier.kt)
-as a [separate KMP library](observability.yaml)
-with only the standard library. The [counter](CounterExample.kt) and [attribute](AttributeExample.kt)
+The runner builds [Instruments.kt](modules/observability/src/Instruments.kt) and [ErrorClassifier.kt](modules/observability/src/ErrorClassifier.kt)
+as a [separate KMP library](modules/observability/module.yaml)
+with only the standard library. The [counter](modules/http-app-test/test/CounterExample.kt) and [attribute](modules/http-app-test/test/AttributeExample.kt)
 examples execute on JVM, macOS Arm64, Wasm/JS and Wasm/WASI with recording backends. Only the JVM has a real SDK adapter.
 The demonstration keeps counter descriptions stable and caches the OpenTelemetry handles
 per meter by description identity. Building a new description on every request would grow
@@ -814,7 +852,7 @@ asks for a target-specific discussion, shared tests, CI and an example.
 
 ## When does an exchange finish?
 
-[UploadTest](UploadTest.kt) reproduces a limitation of the app-stack middleware with a fake
+[UploadTest](modules/invitations/test/UploadTest.kt) reproduces a limitation of the app-stack middleware with a fake
 transport. It reports 200 without a failure before the caller reads the response. The upload
 then fails and `HttpClient.exchange` throws. Moving completion to the end of the user block
 would include arbitrary user work and still miss failures from `exchange.rest()`.
@@ -838,10 +876,8 @@ All runs require Node with WASI support (tested with Node 22). The first tests t
 API against a copy of the unpatched library on JVM, Wasm/JS and macOS, plus the WASI counter
 and attribute examples. That baseline lacks the HTTP observation hooks and skips the recorder.
 The second builds a temporary project from this directory and the repository's library
-modules. The [host](host.py) contains the required pieces of the earlier prototypes.
-The [JVM application library](host/edge/module.yaml) contains the test helpers and has
-no SDK dependency. Each backend is a separate module. The [consumer](host/invitations/module.yaml)
-compiles against their public APIs. The runner tests failure diagnostics on JVM, Wasm/JS and macOS, then
+modules. The [runner](host.py) copies the module directories intact. The [consumer](modules/invitations/module.yaml)
+compiles against their public APIs. The runner tests the lifecycle and failure diagnostics on JVM, Wasm/JS and macOS, then
 runs the Jupiter tests, rejects invalid settings, starts Netty, probes
 readiness, requests a missing invitation, sends SIGTERM and checks the shutdown order. It also
 starts the managed launcher, reads its scrape endpoint, verifies that the registry closes

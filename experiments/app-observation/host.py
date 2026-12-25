@@ -11,11 +11,11 @@ import urllib.error
 import urllib.request
 
 base = Path(__file__).resolve().parent
-here = base / "host"
+here = base / "modules"
 repo = base.parents[1]
 # The modules of the library that the prototype is built on, and the modules that the prototype adds.
 library = ["http", "http-netty", "http-jwt", "http-ksp", "kmp-jwt", "kmp-config/core", "kmp-config/http-config"]
-prototype = ["edge", "http-otel", "http-micrometer", "invitations"]
+prototype = ["http-app", "http-app-test", "http-app-jvm", "http-otel", "http-micrometer", "invitations"]
 
 
 def without(text, keys):

@@ -1,0 +1,13 @@
+product: jvm/lib
+
+dependencies:
+  - ../http-app: exported
+  - ../http-netty: exported
+  - ../kmp-config/core: exported
+  - ../kmp-config/http-config
+  - io.arrow-kt:suspendapp:2.3.0
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]

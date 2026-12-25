@@ -19,12 +19,12 @@ suspend fun implicitJob(): Unit = work {
     launch { }
 }
 
-val implicitBackground = application {
+val implicitBackground = serve {
     launch { }
     []
 }
 
-val accidentalShutdown = application {
+val accidentalShutdown = serve {
     server.cancel()
     server.cancel(CancellationException("stop"))
     server.cancel("stop")
@@ -88,7 +88,7 @@ private val wrongPolicy = errors.failWhen { it == Outcome.Rejected }
 fun unrelatedError(trace: RecordedTrace) = trace.spans(checked).single().raised(Int::class)
 
 fun swappedSignals(registry: io.micrometer.core.instrument.MeterRegistry) =
-    application(tracing = registry.metrics()) { [] }
+    serve(tracing = registry.metrics()) { [] }
 
 fun unrelatedLabel() = invitations.apiError.reasons("reason", String::class to "other")
 
@@ -101,8 +101,8 @@ private val missingTypeArgument = classification<invitations.ApiError>("reason")
 
 private val plain = http.Endpoint(http.Method.GET, "plain", http.ok(http.text()))
 
-private val accidentalAcquisition = managedApplication {
-    application {
+private val accidentalAcquisition = application {
+    serve {
         val auth: http.Authentication<String, String, invitations.ApiError> = http.Authentication(invitations.bearer) {
             managed.prometheus()
             it
