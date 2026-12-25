@@ -19,7 +19,7 @@ fun signedIn(
     val identity = OpenIdClient<StandardClaims>(contextOf<HttpClient>(), issuer, client)
     val login = OAuthLogin(identity, callback, sessions)
     val users = sessions.authentication("Please sign in")
-    val site = storefront(prices, office)
+    val site = Storefront(Prices.at(prices), Office.at(office))
     [
         login.start(),
         login.callback { it.subject },

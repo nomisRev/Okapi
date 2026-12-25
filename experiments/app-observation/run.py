@@ -88,7 +88,8 @@ def check(root, common, agent):
         if not common:
             output = kotlin(root, "test", "-m", "box-office", "-p", platform)
             tickets = ["competing orders", "a racing retry", "the deadline frees",
-                       "a cancelled or refused quote", "a supplied inventory", "two upstreams share", "origin mismatches"]
+                       "a cancelled or refused quote", "a supplied inventory", "two upstreams share", "origin mismatches",
+                       "a generated client", "a secured stream binds", "method syntax keeps"]
             if not all(case in output for case in tickets):
                 raise SystemExit(output + "\nMissing ticket tests")
             print(f"{platform}: box-office tests passed", flush=True)

@@ -3,6 +3,7 @@ product:
   platforms: [jvm, macosArm64, wasmJs]
 
 dependencies:
+  - ../box-office-api: exported
   - ../http-app: exported
 
 test-dependencies:

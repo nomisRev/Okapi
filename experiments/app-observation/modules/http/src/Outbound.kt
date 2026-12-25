@@ -1,7 +1,4 @@
-package observation
-
-import http.HttpClient
-import http.Origin
+package http
 
 /** Reuse this client's transport and middleware for calls to one origin. Configure credentials on the derived client. */
 fun HttpClient.at(origin: Origin): HttpClient = with({ next ->

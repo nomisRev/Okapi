@@ -16,7 +16,7 @@ repo = base.parents[1]
 # The modules of the library that the prototype is built on, and the modules that the prototype adds.
 library = ["http", "http-netty", "http-fetch", "http-jwt", "http-ksp", "kmp-jwt", "kmp-config/core", "kmp-config/http-config"]
 prototype = ["observability", "http-engine", "http-app", "http-app-test", "http-otel", "http-micrometer", "invitations",
-             "box-office", "box-office-node", "box-office-jvm"]
+             "box-office-api", "box-office", "box-office-node", "box-office-jvm"]
 
 
 def without(text, keys):
@@ -30,7 +30,7 @@ def without(text, keys):
     return "".join(kept)
 
 
-def project(root):
+def project(root, prepare=None):
     shutil.copy2(repo / "kotlin", root)
     for name in library:
         shutil.copytree(repo / name, root / name, ignore=shutil.ignore_patterns("build", ".kotlin"))
@@ -42,17 +42,22 @@ def project(root):
             file.write_text(without(file.read_text(), ["plugins", "test-dependencies"]))
             for tests in (root / name).glob("test*"):
                 shutil.rmtree(tests)
-    patched = subprocess.run(["patch", "-p1", "-s", "-i", str(here / "library.patch")], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    if patched.returncode != 0:
-        raise SystemExit(patched.stdout + "\nlibrary.patch does not apply: it was made on commit c6af7a6, and `http` or `http-netty` changed since.")
+    if prepare:
+        prepare(root)
+    # The OAuth client can send a call more than once. Its exchange, streaming and
+    # authentication hooks differ from those of the original request-only client.
+    sending = "class Call<" in (root / "http/src/Client.kt").read_text()
+    client = "oauth.patch" if sending else "client.patch"
+    for patch in [here / "library.patch", base / "scope.patch", base / client]:
+        subprocess.run(["patch", "-p1", "-s", "-i", str(patch)], cwd=root, check=True)
     for engine in ["http-netty", "http-fetch"]:
         file = root / engine / "module.yaml"
         file.write_text(file.read_text().replace("../http: exported", "../http-engine: exported")
                         .replace("  - io.arrow-kt:arrow-fx-coroutines:2.3.0: exported\n", ""))
-    for module in ["http", "http-netty", "http-fetch", *prototype]:
+    for module in ["http", "http-netty", "http-fetch", "http-ksp", *prototype]:
         shutil.copytree(here / module, root / module, dirs_exist_ok=True)
     (root / "project.yaml").write_text("modules:\n" + "".join(f"  - {name}\n" for name in library + prototype))
-    for patch in ["status.patch", "scope.patch", "middleware.patch", "capture.patch"]:
+    for patch in ["status.patch", "middleware.patch", "capture.patch"]:
         subprocess.run(["patch", "-p1", "-s", "-i", str(base / patch)], cwd=root, check=True)
 
 

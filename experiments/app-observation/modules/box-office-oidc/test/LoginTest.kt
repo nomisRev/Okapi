@@ -1,5 +1,6 @@
 package tickets
 
+import arrow.core.raise.either
 import http.*
 import http.oauth.ClientAuthentication
 import io.github.nomisrev.jwt.*
@@ -15,6 +16,23 @@ private val shop = Origin("https://tickets.example")
 private fun Response.cookie() = headers.all("Set-Cookie").single { "Max-Age=0;" !in it }.substringBefore(';')
 
 class LoginTest {
+    @Test
+    fun `a generated staff client preserves the credential sending policy`() = runTest {
+        var attempts = 0
+        val users = Authentication(staffToken, unauthenticated = { "Missing token" }) { token ->
+            attempts++
+            if (token != "fresh") raise("Expired")
+            token
+        }
+        val server = routes(Staff.lookup.server(users) { _, key -> Ticket(key, 1, 2500L, true) })
+        val staff = Staff.client(HttpClient(server).sending(staffToken) { call ->
+            val first = call.send("expired")
+            if (first.status == Status.Unauthorized) call.send("fresh") else first
+        })
+        assertEquals(7, either { staff.lookup(7) }.getOrNull()?.key)
+        assertEquals(2, attempts)
+    }
+
     @Test
     fun `a signed login admits the buyer and logout closes checkout`() = runTest {
         val key = SigningKey.generate(Algorithm.ES256, "tickets")
