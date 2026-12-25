@@ -9,6 +9,7 @@ import http.MediaType
 import http.Schema
 import http.Security
 import http.Status
+import http.StepUp
 import http.text
 import kotlinx.serialization.json.*
 
@@ -60,13 +61,20 @@ private fun form(fields: List<Doc>) = buildJsonObject {
 }
 
 // OpenAPI 3.2, 4.17 and 4.21. Content-Type is described by content itself.
-private fun JsonSchemas.response(description: String, docs: List<Doc>, challenge: Boolean = false) = buildJsonObject {
+private fun JsonSchemas.response(description: String, docs: List<Doc>, challenge: Boolean = false, stepUp: StepUp? = null) = buildJsonObject {
     put("description", description)
     val headers = docs.filter { it.location == In.Header && !it.name.equals("Content-Type", ignoreCase = true) }
     if (challenge || headers.isNotEmpty()) putJsonObject("headers") {
         if (challenge && headers.none { it.name.equals("WWW-Authenticate", ignoreCase = true) }) {
             putJsonObject("WWW-Authenticate") {
                 put("required", true)
+                // What the endpoint asks of a login is nowhere else in OpenAPI: it is said where a client reads it (RFC 9470, 3).
+                if (stepUp != null) put(
+                    "description",
+                    "A token whose login falls short is answered with `error=\"insufficient_user_authentication\"`" +
+                        (if (stepUp.acr.isNotEmpty()) ", `acr_values=\"${stepUp.acr.joinToString(" ")}\"`" else "") +
+                        (stepUp.maxAge?.let { ", `max_age=\"${it.inWholeSeconds}\"`" } ?: "") + " (RFC 9470).",
+                )
                 putJsonObject("schema") { put("type", "string") }
             }
         }
@@ -79,17 +87,17 @@ private fun JsonSchemas.response(description: String, docs: List<Doc>, challenge
     docs.firstOrNull { it.location == In.Body }?.let { put("content", content(it)) }
 }
 
-internal fun JsonSchemas.responses(endpoint: Endpoint<*, *, *>, security: Security<*, *>?, inputs: List<Doc>) = buildJsonObject {
+internal fun JsonSchemas.responses(endpoint: Endpoint<*, *, *>, security: Security<*, *>?, inputs: List<Doc>, stepUp: StepUp? = null) = buildJsonObject {
     // OpenAPI 3.2, 4.16 and 4.17. A Responses Object must contain at least one response code.
     val cases = endpoint.output.cases + endpoint.errors.cases
     require(cases.isNotEmpty()) { "OpenAPI needs at least one response for $endpoint." }
     val body = inputs.firstOrNull { it.location == In.Body }
     for (case in cases) {
         val challenge = case.status == Status.Unauthorized && security?.hasChallenge == true
-        put(case.status.code.toString(), response(case.description ?: case.status.reason.orEmpty(), case.docs, challenge))
+        put(case.status.code.toString(), response(case.description ?: case.status.reason.orEmpty(), case.docs, challenge, stepUp))
     }
     if (security?.required == true && cases.none { it.status == Status.Unauthorized }) {
-        put("401", response("Unauthorized", emptyList(), security.hasChallenge))
+        put("401", response("Unauthorized", emptyList(), security.hasChallenge, stepUp))
     }
     // Mirror Endpoint.answer and Part.receiver. A capture that cannot parse misses the route.
     fun automatic(status: Status) {

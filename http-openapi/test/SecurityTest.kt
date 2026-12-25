@@ -5,6 +5,7 @@ import http.Method.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import kotlin.test.*
+import kotlin.time.Duration.Companion.minutes
 
 class SecurityTest {
     private val info = ApiInfo("Test", "1")
@@ -82,5 +83,28 @@ class SecurityTest {
         assertEquals(Json.parseToJsonElement("""[{"oauth2":["write"]}]"""), put["security"])
         assertContains(put.at("responses","401","headers").keys, "WWW-Authenticate")
         assertContains(put.at("responses","401").keys, "content")
+    }
+
+    @Test
+    fun `a token that is bound to a key and a login that an endpoint asks for are described in words`() {
+        val oauth = Security.oauth2(clientCredentials("https://id/token")).protectedResource("https://api.example.com")
+        val dpop = DPoP(oauth, orBearer = true, algorithms = ["ES256"]) { true }
+        val pay = Endpoint(POST, "pay", noContent()).secured(dpop, "pay").stepUp(StepUp(["urn:example:mfa"], 5.minutes))
+        val read = Endpoint(GET, "notes", noContent()).secured(oauth, "read")
+        val doc = openApi(info, [pay, read])
+        // OpenAPI knows OAuth 2, and the description says how the token is sent (RFC 9449, 7.1).
+        val scheme = doc.at("components", "securitySchemes", "dpop")
+        assertEquals(JsonPrimitive("oauth2"), scheme["type"])
+        assertEquals(setOf("pay"), scheme.at("flows", "clientCredentials", "scopes").keys)
+        assertContains(scheme["description"]!!.jsonPrimitive.content, "Authorization: DPoP")
+        assertContains(scheme["description"]!!.jsonPrimitive.content, "Authorization: Bearer")
+        assertEquals(setOf("read"), doc.at("components", "securitySchemes", "oauth2", "flows", "clientCredentials", "scopes").keys)
+        assertEquals(Json.parseToJsonElement("""[{"dpop":["pay"]}]"""), doc.at("paths", "/pay", "post")["security"])
+        // What the endpoint asks of a login is said with the header that tells a client of it (RFC 9470, 3).
+        assertEquals(
+            JsonPrimitive("A token whose login falls short is answered with `error=\"insufficient_user_authentication\"`, `acr_values=\"urn:example:mfa\"`, `max_age=\"300\"` (RFC 9470)."),
+            doc.at("paths", "/pay", "post", "responses", "401", "headers", "WWW-Authenticate")["description"],
+        )
+        assertFalse("description" in doc.at("paths", "/notes", "get", "responses", "401", "headers", "WWW-Authenticate"))
     }
 }

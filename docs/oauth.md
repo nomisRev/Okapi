@@ -36,13 +36,14 @@ The API:
 - **The method is compared as it is written, the URL as URLs are** (RFC 3986, 6.2): `HTTPS://API.example.com:443/users` is
   `https://api.example.com/users`. Query and fragment are left out (4.3).
 - **A proof is good for 60 seconds**, `window`, give or take 30 for a clock that is off, `leeway`.
-- **A proof is taken once** (11.1). `SeenProofs.inMemory()` is the default. It keeps a hash for each proof that held, until the
+- **A proof is taken once** (11.1). `SeenOnce.inMemory()` is the default. It keeps a hash for each proof that held, until the
   proof is too old, and it has no limit: only a proof with a token and a key of this API gets in. It is of one server.
   Servers that share an API give a shared store, `dpop(seen = …)`; without one a proof is of use once at each of them.
   `seen = null` keeps nothing. The RFC asks for none of this: it says that a server can remember them.
 - **Algorithms**: every algorithm of a key pair that `kmp-jwt` reads. `ES256` is what the examples generate.
 - **No nonce is given to a client** (8, 9). Not built yet.
-- **OpenAPI** shows the security as its OAuth 2 scheme. Nothing there says DPoP.
+- **OpenAPI** has no words for it: the security is a scheme of the type `oauth2`, named `dpop`, whose description says how the
+  token is sent.
 
 The client:
 
@@ -55,6 +56,27 @@ The client:
 - **A token of type `Bearer` is taken** by a client with a key, and sent without a proof: the issuer decides.
 - **A call that is written by hand** is proved by `app.proving(http)`, when it says `Authorization: DPoP <token>`.
 - **A pushed login says `dpop_jkt`** (10) and has no proof of its own.
+
+## Tokens and their life (RFC 6749)
+
+- **`expires_in` of zero or less is a life that is not known**, as when the issuer leaves it out: the token is used until an API
+  refuses it, and then renewed. Some issuers write `0` for a token that does not expire, and one that is taken as expired
+  would be asked for again at every call. Spring takes it as expired a second after it was given
+  (`OAuth2AccessTokenResponse.java:219` in `research-frameworks/spring-security`).
+
+## Logins of a browser
+
+- **A login that is started is kept on the server** for ten minutes, `lifetime`, and a browser that starts another replaces
+  its own. A client that keeps no cookie leaves one for each `GET /login` until they are over: what limits that is a
+  limit on requests, which is not here.
+- **A `StepUp` with a `maxAge` shorter than the way back from the issuer** is met by no login: the callback answers
+  `InsufficientLogin`, or the page asks for a login again, and the user has to log in each time. `maxAge` counts from when the
+  user logged in at the issuer, without leeway. Nothing refuses a short one: no standard says what is too short.
+- **A browser that keeps no session cookie** is sent to the issuer at every page. No counter stops that.
+- **A logout that the issuer tells of is taken once** (OpenID Connect Back-Channel Logout 1.0, 2.6, where it is optional):
+  `backChannelLogout(seen = …)` remembers the `jti` of a token until it expires, in memory by default, as `SeenOnce` does for
+  the proofs of DPoP. A token that comes again is answered with a 400, also when the issuer only sends it again.
+- **A step-up in OpenAPI** is a description of the `WWW-Authenticate` header of the 401: OpenAPI has no field for it.
 
 ## Asking the issuer about a token (RFC 7662)
 

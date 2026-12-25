@@ -7,22 +7,22 @@ import kotlinx.serialization.json.*
 // original scheme. The flow advertises the union of scopes, each operation asks for its own.
 internal class SecuritySchemes {
     private val names = mutableMapOf<Security<*, *>, String>()
-    private val scopes = mutableMapOf<OAuth2, MutableSet<String>>()
+    private val scopes = mutableMapOf<Security<*, *>, MutableSet<String>>()
 
     fun requirements(operation: Secured<*, *, *, *>): JsonArray {
-        // OpenAPI has no words for a token that is bound to a key: it is the OAuth 2 that it is made of.
-        val scheme = operation.security.scheme.let { (it as? DPoP)?.oauth ?: it }
+        val scheme = operation.security.scheme
         val name = names.getOrPut(scheme) {
             val base = when (scheme) {
                 Bearer -> "bearer"
                 is Basic -> "basic"
                 is ApiKey<*> -> "apiKey_" + componentName(scheme.key.name)
                 is OAuth2 -> "oauth2"
+                is DPoP -> "dpop"
                 else -> error("Unknown security scheme $scheme")
             }
             uniqueName(base, names.values)
         }
-        if (scheme is OAuth2) scopes.getOrPut(scheme) { mutableSetOf() }.addAll(operation.scopes)
+        if (scheme is OAuth2 || scheme is DPoP) scopes.getOrPut(scheme) { mutableSetOf() }.addAll(operation.scopes)
         return buildJsonArray {
             addJsonObject { putJsonArray(name) { for (scope in operation.scopes) add(scope) } }
             if (!operation.security.required) addJsonObject {}
@@ -41,11 +41,17 @@ internal class SecuritySchemes {
                     put("in", scheme.key.docs.single().location.name.lowercase())
                     put("name", scheme.key.name)
                 }
-                is OAuth2 -> {
+                is OAuth2, is DPoP -> {
                     put("type", "oauth2")
+                    // OpenAPI has no words for a token that is bound to a key (RFC 9449): it is OAuth 2, and a description says the rest.
+                    if (scheme is DPoP) put(
+                        "description",
+                        "The access token is bound to a key of the client (RFC 9449). It is sent as `Authorization: DPoP <token>`, with a proof of the key for this request in the `DPoP` header." +
+                            if (scheme.orBearer) " A token that is bound to no key is sent as `Authorization: Bearer <token>`." else "",
+                    )
                     putJsonObject("flows") {
                         val seen = mutableSetOf<String>()
-                        for (flow in scheme.flows.distinct()) {
+                        for (flow in ((scheme as? DPoP)?.oauth ?: scheme as OAuth2).flows.distinct()) {
                             require(seen.add(flow.name)) { "OpenAPI can describe only one ${flow.name} flow for $name." }
                             putJsonObject(flow.name) {
                                 flow.authorizationUrl?.let { put("authorizationUrl", it) }
