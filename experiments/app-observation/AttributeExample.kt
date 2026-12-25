@@ -25,6 +25,16 @@ fun checkAttributes() {
     }
     val expected: List<String> = ["invitation.id", "invitation.expires", "reminder.attempt"]
     check(fields.keys.map { it.name } == expected)
+    val reason = SpanError(AttributeKey.string("reminder.attempt"))
+    val group = Attributes(fields, attempt)
+    val expectedDuplicate: Set<String> = ["reminder.attempt"]
+    check(group.duplicateKeys() == expectedDuplicate)
+    check(Span("send", attributes = fields, error = reason).duplicateKeys() == expectedDuplicate)
+    check(Span("send", error = reason, result = fields).duplicateKeys().isEmpty())
+    check(Span("send", attributes = fields, error = reason, result = attempt).duplicateKeys() == expectedDuplicate)
+    val failure = SpanError<String> { "delivery_failed" }
+    val duplicateType: Set<String> = ["error.type"]
+    check(Span("send", attributes = SpanError.errorType, error = failure).duplicateKeys() == duplicateType)
     check(reads == 0)
     fields.writeTo(writer, Reminder(Invitation(42, 1000L, "private@example.org"), 2))
     check(reads == 1)

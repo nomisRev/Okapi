@@ -5,6 +5,7 @@ import http.*
 import http.Method.GET
 import invitations.Access
 import invitations.Api
+import invitations.ApiError
 import invitations.Invite
 import invitations.Settings
 import invitations.app
@@ -12,6 +13,7 @@ import invitations.bearer
 import io.github.nomisrev.jwt.*
 import io.opentelemetry.api.common.AttributeKey as OtelKey
 import io.opentelemetry.api.trace.SpanKind
+import io.opentelemetry.api.trace.StatusCode
 import io.opentelemetry.instrumentation.jdbc.datasource.JdbcTelemetry
 import io.opentelemetry.sdk.OpenTelemetrySdk
 import io.opentelemetry.sdk.trace.SdkTracerProvider
@@ -47,6 +49,7 @@ class InvitationsTest {
                     assertEquals("ada", made.invitedBy)
                     assertEquals(clock.now() + settings.lifetime, made.expires)
                     assertEquals(made, either { Api.find(made.id) }.getOrNull())
+                    assertEquals(ApiError.NotFound("invitation 42"), either { Api.find(42) }.leftOrNull())
                 }
             }
 
@@ -55,7 +58,15 @@ class InvitationsTest {
             val create = finished.single { it.name == "create invitation" }
             assertEquals(request.spanId, create.parentSpanId)
             assertEquals(3600L, create.attributes[OtelKey.longKey("invitation.lifetime.seconds")])
-            val find = finished.single { it.name == "find invitation" }
+            val rejection = OtelKey.stringKey("invitation.rejection")
+            val missing = finished.single { it.attributes[rejection] == "not_found" }
+            assertEquals("find invitation", missing.name)
+            assertEquals(1, missing.attributes.size())
+            assertEquals(StatusCode.UNSET, missing.status.statusCode)
+            val server = finished.single { it.spanId == missing.parentSpanId }
+            assertEquals(SpanKind.SERVER, server.kind)
+            assertEquals(StatusCode.UNSET, server.status.statusCode)
+            val find = finished.single { it.name == "find invitation" && it.attributes[rejection] == null }
             val id = OtelKey.longKey("invitation.id")
             val expires = OtelKey.longKey("invitation.expires")
             assertEquals(1L, create.attributes[id])

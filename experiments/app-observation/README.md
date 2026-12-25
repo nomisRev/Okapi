@@ -49,41 +49,83 @@ private val invitation = Attributes<Invitation>(
     AttributeKey.long("invitation.expires").from { it.expires.epochSeconds },
 )
 private val lifetimeSeconds = AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds)
-private val createInvitation = Span("create invitation", lifetimeSeconds).recordResult(invitation)
-private val findInvitation = Span("find invitation").recordResult(invitation.optional())
+private val reason = AttributeKey.string("invitation.rejection").from<ApiError> {
+    when (it) {
+        is Invalid -> "invalid"
+        is NotFound -> "not_found"
+        Unauthorized -> "unauthorized"
+    }
+}
+private val rejection = SpanError(reason)
+private val createInvitation = Span(
+    "create invitation", attributes = lifetimeSeconds, error = rejection, result = invitation,
+)
+private val findInvitation = Span("find invitation", error = rejection, result = invitation)
 private val created = Counter("invitations.created")
 
 context(clock: Clock, _: Tracer, _: Meter)
 private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
     return [
         Api.invite.server(users) { user, invite ->
-            ensure('@' in invite.email) { Invalid(["not an address"]) }
             createInvitation(lifetime) {
+                ensure('@' in invite.email) { Invalid(["not an address"]) }
                 db.create(invite.email, by = user.sub, expires = clock.now() + lifetime)
                     .also { created.increment() }
             }
         },
         Api.find.server { id ->
-            findInvitation { db.find(id) } ?: raise(NotFound("invitation $id"))
+            findInvitation { db.find(id) ?: raise(NotFound("invitation $id")) }
         },
     ]
 }
 ```
 
-Kotlin infers `Span<Duration, Invitation>` for creation and `Span<Unit, Invitation?>` for
-lookup. `Unit` lets the caller omit the input. Without `recordResult` the block can return
-any type. In either case the call preserves the block's result type. A group selects fields
-for telemetry. The handler never receives a writer. This example exports the ID and expiry,
-leaving the email and inviter out of application spans.
+Kotlin infers `FallibleSpan<Duration, ApiError, Invitation>` for creation and
+`FallibleSpan<Unit, ApiError, Invitation>` for lookup. The handler supplies the input
+only when required. For a lookup that really returns a nullable result, use
+`Span("lookup", result = invitation.optional())`. Without a declared result, a block
+can return any type. The invocation preserves the block's precise return type.
 
-At startup Kotlin resolves the [context parameters](https://kotlinlang.org/docs/context-parameters.html).
-The returned handler closes over the tracer and the meter. Each execution has three steps.
+The [declarations](Instruments.kt) support all eight combinations of input, error and
+result. A positional second argument of type `Attributes<A>` always selects input.
+Write `result =` for a result alone. Kotlin rejects overloads differing only in parameter
+names. Using `SpanError<E>` for the error policy distinguishes `attributes, error` from
+`error, result`. The cost of the named syntax is seven factories plus the constructor.
 
-1. Read the input fields before starting the span. The lifetime is available for
-   [sampling](https://opentelemetry.io/docs/specs/otel/trace/api/#span-creation).
-2. Run the block with the span current. JDBC now knows its parent.
-3. On success, read result fields before closing the span. A missed lookup returns `null`.
-   `optional()` omits all fields for that result. A thrown failure skips result extraction.
+## What counts as an error?
+
+The route closes over the tracer and meter at startup. The endpoint supplies its
+`Raise<ApiError>` receiver at request time. The [Arrow adapter](RaiseSpan.kt) uses
+that receiver as the outer context and runs the block with a fresh `Raise<E>`.
+The span description and tracer still compile with the Kotlin standard library alone.
+
+1. Input attributes are available to the [sampler](https://opentelemetry.io/docs/specs/otel/trace/api/#span-creation).
+2. The block runs with the span current. JDBC now knows its parent.
+3. Success selects the result fields. A typed error leaving the inner `Raise` selects the
+   error fields instead. The adapter then raises the same value to the endpoint. Errors
+   recovered inside the block stay there. Explicitly raising through a captured outer
+   receiver bypasses the inner one, as does a rejection in authentication before the block.
+
+[The application test](InvitationsTest.kt) gets the original typed 404. The lookup
+span contains only `invitation.rejection = not_found`. The HTTP server span follows
+[HTTP status conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
+The application span independently treats absence as expected. To require the invitation
+for a different operation, reuse the same attributes with another policy.
+
+```kotlin
+val required = SpanError(reason) { error ->
+    if (error is NotFound) "missing_invitation" else null
+}
+val deliver = Span("deliver invitation", error = required)
+```
+
+A non-null failure type sets `error.type` and status `ERROR`. Use stable labels that
+exclude IDs and messages. A null result or omitted classifier leaves status unset.
+This matches the contextual distinction in [Recording errors](https://opentelemetry.io/docs/specs/semconv/general/recording-errors/).
+Rust's [tracing](https://docs.rs/tracing-attributes/latest/tracing_attributes/attr.instrument.html)
+also lets an operation select the success and error paths of a typed result. Here the
+application explicitly selects the fields each path can expose. Unexpected exceptions
+set `ERROR` and propagate. Cancellation propagates without setting a failure status.
 
 ## Selecting and composing fields
 
@@ -107,7 +149,7 @@ feeds every field in the group. The no-op tracer skips both input and result pro
 Keep the functions passed to `from` cheap and free of side effects.
 
 The keys are available without constructing a domain object or running the application.
-For example, a test can inspect `sendReminder.input.keys.map { it.name to it.type }`.
+For example, a test can inspect `sendReminder.attributes.keys.map { it.name to it.type }`.
 This lets a team review the selected fields, or check a collection of declarations.
 There is no global registry. Kotlin checks input types, nesting, result types, nullability
 and the tracer requirement. It cannot decide which fields are sensitive or whether two
@@ -116,14 +158,34 @@ string keys overlap.
 The [SDK tests](SpanTest.kt) cover two possible collisions. Two groups can write the same
 field, and an output can update a field set at the start. The adapter writes in declaration
 order and follows [OpenTelemetry overwrite semantics](https://opentelemetry.io/docs/specs/otel/trace/api/#set-attributes).
-A sampler can see the earlier value while the exporter gets the later one. To detect accidental
-overlap in a group, compare `fields.keys.size` with `fields.keys.distinctBy { it.name }.size`.
-Use different names for values that must both survive.
+A sampler can see the earlier value while the exporter gets the later one. A test can
+opt into `check(createInvitation.duplicateKeys().isEmpty())` or inspect a group with
+`fields.duplicateKeys()`. Both compare names without evaluating projections. A key shared
+only by success and error fields is safe because those paths never run together.
 
-The [JVM adapter](OpenTelemetry.kt) logs ordinary projection exceptions by class, omitting
-the message and the domain object. Fields already written remain. It skips the rest of the
-failed projection and preserves the application result. Cancellation and errors from the
-application block propagate. This is a prototype policy for telemetry failures.
+## What if telemetry throws after a write?
+
+[CallbackTest](CallbackTest.kt) throws the same kind of exception after a counter
+increment in each library. These are direct library calls with a failing callback.
+The Java agent and asynchronous exporters have separate execution paths.
+
+| Library | Failing callback | What the caller observed after one increment |
+| --- | --- | --- |
+| [Micrometer](https://docs.micrometer.io/micrometer/reference/observation/introduction.html) 1.18.1 | `ObservationHandler.onStop` | Original callback exception |
+| [OpenTelemetry Java Instrumenter](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/main/docs/contributing/using-instrumenter-api.md) 2.34.0 | `AttributesExtractor.onEnd` | Original callback exception |
+| Brave 6.1.0 | `SpanHandler.end` | Original result |
+
+The [SDK test](SpanTest.kt) goes further. An H2 insert commits, then reading its result
+for telemetry throws. The caller still receives the invitation and a query finds exactly
+one row. Propagating the callback failure could lead the caller to retry a completed write.
+
+Following [OpenTelemetry's error handling guidance](https://opentelemetry.io/docs/specs/otel/error-handling/),
+the [JVM adapter](OpenTelemetry.kt) contains ordinary exceptions from attribute projections
+and classification. It logs the exception class without the message or the domain object.
+Earlier fields remain and the rest of that projection is skipped. Classifying a typed error
+and extracting its fields are guarded separately. A broken callback cannot replace the
+original typed rejection with an ordinary exception. The guard excludes cancellation,
+JVM errors, application code and the SDK's span lifecycle. There is no automatic retry.
 
 ## Where the parent comes from
 
@@ -367,5 +429,5 @@ API against a copy of the unpatched library on JVM, Wasm/JS and macOS, plus the 
 and attribute examples. The second uses the sibling app-compose runner and local app-stack prototype to build
 a temporary project. It runs the Jupiter tests, rejects invalid settings, starts Netty, probes
 readiness, requests a missing invitation, sends SIGTERM and checks the shutdown order. It also
-checks [seventeen rejected expressions](Wrong.kt). The third adds two agent runs with local JSON
+checks [twenty rejected expressions](Wrong.kt). The third adds two agent runs with local JSON
 export. Use `--keep <new-directory>` to inspect the project.

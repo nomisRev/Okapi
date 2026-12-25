@@ -1,5 +1,6 @@
 package observation
 
+import arrow.core.raise.recover
 import http.*
 import http.Method.GET
 import kotlin.test.Test
@@ -55,11 +56,14 @@ class RouteTest {
             val batch = Span("batch")
             val input = AttributeKey.long("id").from<Int> { error("unused input") }
             val output = AttributeKey.string("reply").from<String> { error("unused output") }
-            val read = Span("read", input).recordResult(output)
+            val read = Span("read", attributes = input, result = output)
+            val check = Span("check", error = SpanError(output) { error("unused classification") })
             hello.server { id ->
                 val source = load { currentSpanLink() }
                 batch(links = [source], parent = SpanParent.Root) {
-                    read(id) { "hello $id" }
+                    recover<String, String>({ check { raise("hello") } }) { greeting ->
+                        read(id) { "$greeting $id" }
+                    }
                 }
             }
         },

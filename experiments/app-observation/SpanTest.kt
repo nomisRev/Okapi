@@ -1,5 +1,12 @@
 package observation
 
+import arrow.core.raise.either
+import arrow.core.raise.recover
+import com.zaxxer.hikari.HikariDataSource
+import invitations.Invitation
+import invitations.Store
+import invitations.query
+import io.opentelemetry.api.trace.StatusCode
 import io.opentelemetry.api.common.AttributeKey as OtelKey
 import io.opentelemetry.api.common.Attributes as OtelAttributes
 import io.opentelemetry.api.trace.Span as OtelSpan
@@ -14,6 +21,7 @@ import io.opentelemetry.sdk.trace.samplers.Sampler
 import io.opentelemetry.sdk.trace.samplers.SamplingResult
 import kotlin.test.*
 import kotlin.time.Duration
+import kotlin.time.Instant
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.*
 import org.junit.jupiter.api.Test
@@ -89,7 +97,7 @@ class SpanTest {
             assertEquals([a, b], links.map { it.spanContext.spanId })
             assertEquals(3600L, attributes[OtelKey.longKey("invitation.lifetime.seconds")])
             assertEquals(2L, attributes[OtelKey.longKey(count.name)])
-            assertEquals(["invitation.lifetime.seconds", count.name], send.input.keys.map { it.name })
+            assertEquals(["invitation.lifetime.seconds", count.name], send.attributes.keys.map { it.name })
         }
     }
 
@@ -101,9 +109,11 @@ class SpanTest {
             SdkTracerProvider.builder().setSampler(sampling)
                 .addSpanProcessor(SimpleSpanProcessor.create(exported)).build(),
         ).build().use { sdk ->
-            val create = Span("create", seconds).recordResult(batchFields)
-            val find = Span("find").recordResult(batchFields.optional())
-            val fail = Span("fail").recordResult(batchFields)
+            val create = Span("create", attributes = seconds, result = batchFields)
+            val find = Span("find", result = batchFields.optional())
+            val fail = Span("fail", result = batchFields)
+            val duplicates: Set<String> = ["invitation.lifetime.seconds"]
+            assertEquals(duplicates, create.duplicateKeys())
             val batch = Batch(2.hours, 42)
             context(sdk.instruments("invitations").tracer) {
                 assertSame(batch, create(1.hours) { batch })
@@ -129,19 +139,62 @@ class SpanTest {
         OpenTelemetrySdk.builder().setTracerProvider(
             SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(exported)).build(),
         ).build().use { sdk ->
-            val broken = AttributeKey.string("invalid").from<Batch> { error("private data") }
-            val insert = Span("insert", broken).recordResult(broken)
-            val batch = Batch(1.hours, 42)
-            var inserts = 0
-            context(sdk.instruments("invitations").tracer) {
-                val result = insert(batch) {
-                    inserts++
-                    batch
-                }
-                assertSame(batch, result)
+            var projections = 0
+            val broken = AttributeKey.string("invalid").from<Invitation> {
+                projections++
+                error(it.email)
             }
-            assertEquals(1, inserts)
-            assertEquals("UNSET", exported.finishedSpanItems.single().status.statusCode.name)
+            val insert = Span("insert", result = broken)
+            HikariDataSource().use { pool ->
+                pool.jdbcUrl = "jdbc:h2:mem:projection"
+                val db = Store(pool).apply { migrate() }
+                context(sdk.instruments("invitations").tracer) {
+                    val result = insert { db.create("private@example.org", "ada", Instant.fromEpochSeconds(123)) }
+                    assertEquals(result, db.find(result.id))
+                }
+                val rows = pool.query { connection ->
+                    connection.createStatement().use { statement ->
+                        statement.executeQuery("select count(*) from invitation").use {
+                            it.next()
+                            it.getInt(1)
+                        }
+                    }
+                }
+                assertEquals(1, rows)
+            }
+            assertEquals(1, projections)
+            assertEquals(StatusCode.UNSET, exported.finishedSpanItems.single().status.statusCode)
+        }
+    }
+
+    @Test
+    suspend fun `only typed errors leaving the block reach the span and retain their identity`() {
+        val exported = InMemorySpanExporter.create()
+        OpenTelemetrySdk.builder().setTracerProvider(
+            SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(exported)).build(),
+        ).build().use { sdk ->
+            val batch = Batch(1.hours, 42)
+            val broken = AttributeKey.string("invalid").from<Batch> { error("private data") }
+            val send = Span("deliver", error = SpanError(batchFields) { "delivery_failed" }, result = count)
+            val reject = Span("reject", attributes = broken, error = SpanError(broken) { error("broken") })
+            context(sdk.instruments("invitations").tracer) {
+                val caught = either<Batch, Long> { send { raise(batch) } }
+                assertSame(batch, caught.leftOrNull())
+                assertSame(batch, either<Batch, Unit> { reject(batch) { raise(batch) } }.leftOrNull())
+                val ok = either<Batch, Long> { send { recover<Batch, Long>({ raise(batch) }) { 7L } } }
+                assertEquals(7L, ok.getOrNull())
+                assertFailsWith<CancellationException> { either<Batch, Long> { send { throw CancellationException() } } }
+                assertFailsWith<IllegalStateException> { either<Batch, Long> { send { error("store") } } }
+            }
+            val spans = exported.finishedSpanItems
+            assertEquals([StatusCode.ERROR, StatusCode.UNSET, StatusCode.UNSET, StatusCode.UNSET, StatusCode.ERROR],
+                spans.map { it.status.statusCode })
+            assertEquals(42L, spans[0].attributes[OtelKey.longKey(count.name)])
+            assertEquals("delivery_failed", spans[0].attributes[OtelKey.stringKey("error.type")])
+            assertTrue(spans[1].attributes.isEmpty)
+            assertEquals(7L, spans[2].attributes[OtelKey.longKey(count.name)])
+            assertEquals(1, spans[2].attributes.size())
+            assertTrue(spans.drop(3).all { it.attributes.isEmpty })
         }
     }
 
@@ -153,7 +206,8 @@ class SpanTest {
         ).build().use { sdk ->
             val corrected = AttributeKey.long("batch.size").from<Batch> { it.size.toLong() + 1 }
             val measure = Span("measure", Attributes(batchFields, corrected))
-            assertEquals(2, measure.input.keys.count { it.name == "batch.size" })
+            val duplicates: Set<String> = ["batch.size"]
+            assertEquals(duplicates, measure.duplicateKeys())
             context(sdk.instruments("invitations").tracer) {
                 measure(Batch(1.hours, 2)) {}
             }

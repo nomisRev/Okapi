@@ -30,22 +30,32 @@ private val invitation = Attributes<Invitation>(
     AttributeKey.long("invitation.expires").from { it.expires.epochSeconds },
 )
 private val lifetimeSeconds = AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds)
-private val createInvitation = Span("create invitation", lifetimeSeconds).recordResult(invitation)
-private val findInvitation = Span("find invitation").recordResult(invitation.optional())
+private val reason = AttributeKey.string("invitation.rejection").from<ApiError> {
+    when (it) {
+        is Invalid -> "invalid"
+        is NotFound -> "not_found"
+        Unauthorized -> "unauthorized"
+    }
+}
+private val rejection = SpanError(reason)
+private val createInvitation = Span(
+    "create invitation", attributes = lifetimeSeconds, error = rejection, result = invitation,
+)
+private val findInvitation = Span("find invitation", error = rejection, result = invitation)
 private val created = Counter("invitations.created")
 
 context(clock: Clock, _: Tracer, _: Meter)
 private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
     return [
         Api.invite.server(users) { user, invite ->
-            ensure('@' in invite.email) { Invalid(["not an address"]) }
             createInvitation(lifetime) {
+                ensure('@' in invite.email) { Invalid(["not an address"]) }
                 db.create(invite.email, by = user.sub, expires = clock.now() + lifetime)
                     .also { created.increment() }
             }
         },
         Api.find.server { id ->
-            findInvitation { db.find(id) } ?: raise(NotFound("invitation $id"))
+            findInvitation { db.find(id) ?: raise(NotFound("invitation $id")) }
         },
     ]
 }

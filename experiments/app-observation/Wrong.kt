@@ -50,8 +50,8 @@ suspend fun wrongInput() = create("seven days") {}
 suspend fun missingSpanTracer() = create(7L) {}
 
 private val row = Attributes<Long>(AttributeKey.long("row.id"))
-private val insert = create.recordResult(row)
-private val find = Span("find").recordResult(row)
+private val insert = Span("insert", attributes = AttributeKey.long("lifetime"), result = row)
+private val find = Span("find", result = row)
 
 context(_: Tracer)
 suspend fun wrongResult() = insert(30L) { "wrong" }
@@ -63,3 +63,14 @@ private val wrongNested = Attributes<String>(row.from { it })
 
 context(_: Tracer)
 suspend fun missingInput() = create { 42 }
+
+private val checked = Span("check", error = SpanError(AttributeKey.string("reason")), result = row)
+
+context(_: Tracer)
+suspend fun missingRaise() = checked { 1L }
+
+context(_: Tracer, _: arrow.core.raise.Raise<Int>)
+suspend fun wrongRaise() = checked { 1L }
+
+context(_: Tracer, _: arrow.core.raise.Raise<String>)
+suspend fun wrongFailure(): Long = checked { raise(42) }

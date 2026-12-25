@@ -31,9 +31,9 @@ private class Running(val span: OtelSpan) : AttributeWriter {
 private val diagnostics = Logger.getLogger("observation.attributes")
 
 // Only guard telemetry projections. A store failure or cancellation must still reach the caller.
-private fun <A> Attributes<A>.record(writer: AttributeWriter, value: A) {
+private inline fun project(block: () -> Unit) {
     try {
-        writeTo(writer, value)
+        block()
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (problem: Exception) {
@@ -50,12 +50,13 @@ private class OtelTracer(otel: OpenTelemetry, name: String) : Tracer {
         return if (span.spanContext.isValid) Link(span.spanContext) else SpanLink.None
     }
 
-    override suspend fun <I, O, R : O> trace(
+    override suspend fun <I, E, O, R : O> trace(
         span: Span<I, O>,
         input: I,
         parent: SpanParent,
         links: List<SpanLink>,
-        block: suspend () -> R,
+        error: SpanError<E>,
+        block: suspend ((E) -> Unit) -> R,
     ): R {
         val builder = tracer.spanBuilder(span.name)
         val base = when (parent) {
@@ -63,12 +64,25 @@ private class OtelTracer(otel: OpenTelemetry, name: String) : Tracer {
             SpanParent.Root -> Context.root().also { builder.setNoParent() }
         }
         for (link in links) if (link is Link) builder.addLink(link.context)
-        if (span.input.keys.isNotEmpty()) span.input.record(Initial(builder), input)
+        if (span.attributes.keys.isNotEmpty()) project { span.attributes.writeTo(Initial(builder), input) }
         val child = builder.startSpan()
         try {
             return withContext(base.with(child).asContextElement()) {
-                val result = block()
-                if (child.isRecording && span.result.keys.isNotEmpty()) span.result.record(Running(child), result)
+                val result = block { failure ->
+                    if (child.isRecording) {
+                        val writer = Running(child)
+                        project { error.attributes.writeTo(writer, failure) }
+                        project {
+                            error.failureType?.invoke(failure)?.let { type ->
+                                child.setStatus(StatusCode.ERROR)
+                                SpanError.errorType.writeTo(writer, type)
+                            }
+                        }
+                    }
+                }
+                if (child.isRecording && span.result.keys.isNotEmpty()) project {
+                    span.result.writeTo(Running(child), result)
+                }
                 result
             }
         } catch (cancelled: CancellationException) {
