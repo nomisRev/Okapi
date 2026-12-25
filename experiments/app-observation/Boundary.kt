@@ -1,6 +1,6 @@
 package boundary
 
-// These imports must fail in the application core, even on the JVM.
+// These imports must fail in the shared engine contract, even on the JVM.
 import observation.record
 import kotlinx.coroutines.test.runTest
 import http.netty.nettyServer

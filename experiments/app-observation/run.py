@@ -25,8 +25,7 @@ def kotlin(root, *args, reject=False):
 def instruments(root):
     # The common module depends only on the Kotlin standard library.
     with (root / "project.yaml").open("a") as project:
-        project.write("  - observability\n  - smoke\n")
-    shutil.copytree(modules / "observability", root / "observability")
+        project.write("  - smoke\n")
     # Kotlin Toolchain 0.15 has no WASI test task. Run its generated Node entry point.
     smoke = root / "smoke"
     (smoke / "src").mkdir(parents=True)
@@ -54,7 +53,8 @@ def check(root, common, agent):
         shutil.copytree(repo / "http", root / "http", ignore=shutil.ignore_patterns("build", ".kotlin", "test*"))
         module = root / "http/module.yaml"
         module.write_text(module.read_text().split("\nplugins:")[0])
-        (root / "project.yaml").write_text("modules:\n  - http\n")
+        shutil.copytree(modules / "observability", root / "observability")
+        (root / "project.yaml").write_text("modules:\n  - http\n  - observability\n")
     else:
         helpers = runpy.run_path(str(here / "host.py"))
         helpers["project"](root)
@@ -77,8 +77,6 @@ def check(root, common, agent):
             for name in files:
                 shutil.copy2(src / name, tests)
     else:
-        for patch in ["status.patch", "scope.patch", "middleware.patch", "capture.patch"]:
-            subprocess.run(["patch", "-p1", "-s", "-i", str(here / patch)], cwd=root, check=True)
         cases += ["a case label survives transforms", "a typed snapshot distinguishes", "a snapshot keeps exact counts",
                   "a failed route check", "client test histories", "a cancelled call is distinct",
                   "one application can be served", "failed startup closes the listener"]
@@ -160,7 +158,7 @@ def check(root, common, agent):
             check_agent(root, helpers, agent, settings, enabled)
 
     # Exercise the actual JVM compilation classpath, including transitive exports.
-    for name, folder, fixture in [("http-app", "src@jvm", "Boundary.kt"), ("http-app-jvm", "src", "LauncherBoundary.kt")]:
+    for name, folder, fixture in [("http-engine", "src@jvm", "Boundary.kt"), ("http-app", "src@jvm", "LauncherBoundary.kt")]:
         boundary = root / name / folder / fixture
         boundary.parent.mkdir(exist_ok=True)
         shutil.copy2(here / fixture, boundary)

@@ -15,7 +15,7 @@ here = base / "modules"
 repo = base.parents[1]
 # The modules of the library that the prototype is built on, and the modules that the prototype adds.
 library = ["http", "http-netty", "http-fetch", "http-jwt", "http-ksp", "kmp-jwt", "kmp-config/core", "kmp-config/http-config"]
-prototype = ["http-app", "http-app-test", "http-app-jvm", "http-app-netty", "http-app-fetch", "http-otel", "http-micrometer", "invitations",
+prototype = ["observability", "http-engine", "http-app", "http-app-test", "http-otel", "http-micrometer", "invitations",
              "box-office", "box-office-node", "box-office-jvm"]
 
 
@@ -45,9 +45,15 @@ def project(root):
     patched = subprocess.run(["patch", "-p1", "-s", "-i", str(here / "library.patch")], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if patched.returncode != 0:
         raise SystemExit(patched.stdout + "\nlibrary.patch does not apply: it was made on commit c6af7a6, and `http` or `http-netty` changed since.")
-    for module in ["http", *prototype]:
+    for engine in ["http-netty", "http-fetch"]:
+        file = root / engine / "module.yaml"
+        file.write_text(file.read_text().replace("../http: exported", "../http-engine: exported")
+                        .replace("  - io.arrow-kt:arrow-fx-coroutines:2.3.0: exported\n", ""))
+    for module in ["http", "http-netty", "http-fetch", *prototype]:
         shutil.copytree(here / module, root / module, dirs_exist_ok=True)
     (root / "project.yaml").write_text("modules:\n" + "".join(f"  - {name}\n" for name in library + prototype))
+    for patch in ["status.patch", "scope.patch", "middleware.patch", "capture.patch"]:
+        subprocess.run(["patch", "-p1", "-s", "-i", str(base / patch)], cwd=root, check=True)
 
 
 def free():

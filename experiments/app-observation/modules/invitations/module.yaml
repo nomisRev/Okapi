@@ -2,8 +2,8 @@ product: jvm/app
 
 dependencies:
   - io.opentelemetry:opentelemetry-extension-kotlin:1.68.0
-  - ../http-app-jvm
-  - ../http-app-netty
+  - ../http-app
+  - ../http-netty
   - ../http-jwt
   - ../http-otel
   - ../http-micrometer

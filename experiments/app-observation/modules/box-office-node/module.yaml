@@ -2,7 +2,7 @@ product: wasm-js/app
 
 dependencies:
   - ../box-office
-  - ../http-app-fetch
+  - ../http-fetch
 
 settings:
   kotlin:

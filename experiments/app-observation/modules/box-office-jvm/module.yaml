@@ -2,7 +2,7 @@ product: jvm/app
 
 dependencies:
   - ../box-office
-  - ../http-app-netty
+  - ../http-netty
 
 settings:
   kotlin:

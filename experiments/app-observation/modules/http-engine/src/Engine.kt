@@ -6,8 +6,8 @@ import kotlin.time.Clock
 
 /** The outbound client lives through cleanup. The binding lives only while serving. */
 class Engine<out Binding>(
-    internal val client: suspend context(ResourceScope) () -> HttpClient,
-    internal val bind: suspend context(ResourceScope) (HttpHandler, Clock) -> Binding,
+    val client: suspend context(ResourceScope) () -> HttpClient,
+    val bind: suspend context(ResourceScope) (HttpHandler, Clock) -> Binding,
 ) {
     fun withClient(acquire: suspend context(ResourceScope) () -> HttpClient) = Engine(acquire, bind)
 }

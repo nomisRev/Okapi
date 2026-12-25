@@ -3,9 +3,13 @@ product:
   platforms: [jvm, macosArm64, wasmJs]
 
 dependencies:
-  - ../http: exported
+  - ../http-engine: exported
   - ../observability: exported
-  - io.arrow-kt:arrow-fx-coroutines:2.3.0: exported
+
+dependencies@jvm:
+  - ../kmp-config/core: exported
+  - ../kmp-config/http-config
+  - io.arrow-kt:suspendapp:2.3.0
 
 settings:
   kotlin:
