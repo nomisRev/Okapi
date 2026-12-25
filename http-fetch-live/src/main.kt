@@ -602,6 +602,7 @@ fun main() {
     val bytes = Bytes()
     val tests: List<Pair<String, () -> TestResult>> = listOf(
         *(if (deno) emptyArray() else ["WebSockets on HTTP/1.1 and HTTP/2" to ::nodeWebSockets]),
+        *(if (deno) emptyArray() else ["public files through KotlinX IO" to ::nodeFiles]),
         *contract(engine, "").toTypedArray(),
         *(if (deno) emptyArray() else contract(Http2(), "over HTTP/2: ").toTypedArray()),
         "a client that was given no origin refuses a request that does not say where it goes" to ::refusesWithoutAnOrigin,

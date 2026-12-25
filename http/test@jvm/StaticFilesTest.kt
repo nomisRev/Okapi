@@ -39,6 +39,15 @@ class StaticFilesTest {
     }
 
     @Test
+    fun `a KotlinX IO path uses the same secure directory lookup`() = files { root, _ ->
+        val handler = staticFiles(["assets"], kotlinx.io.files.Path(root.toString())).invoke { Response(Status.Accepted) }
+        val get = Request(Method.GET, ["assets", "js", "app.js"])
+        assertEquals("x".repeat(150000), handler(get).body.decodeToString())
+        Files.createSymbolicLink(root.resolve("outside"), root.parent)
+        assertEquals(Status.NotFound, handler(Request(Method.GET, ["assets", "outside", "secret"])).status)
+    }
+
+    @Test
     fun `a path cannot leave the directory or follow a replaced link`() = files { root, app ->
         Files.createSymbolicLink(root.resolve("outside"), root.parent)
         Files.createSymbolicLink(root.resolve("link"), root.parent.resolve("secret"))

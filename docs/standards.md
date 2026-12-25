@@ -138,7 +138,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | The `br` coding carries a Brotli stream | RFC 9110, 8.4 and RFC 7932, 9 | `http-compression-brotli/src/Brotli.kt` |
 | The `zstd` coding carries a Zstandard stream with a window of at most 8 MiB | RFC 8878, 7.2 and RFC 9659, 3 | `http-compression-zstd/src/Zstd.kt` |
 | Gzip changes representation bytes and invalidates a strong ETag | RFC 9110, 8.4.1.3 and 8.8.3.3 | `http/src@jvm/Gzip.kt`, `http/src/Compression.kt` |
-| A public directory serves GET and HEAD and checks individual decoded path components | RFC 9110, 9.3.2, 15.5.6 and 17.3 | `http/src@jvm/StaticFiles.kt` |
+| Static files serve GET and HEAD and check individual decoded path components | RFC 9110, 9.3.2, 15.5.6 and 17.3 | `http/src/StaticAssets.kt` and `http/src@jvm/StaticFiles.kt` |
 | An event stream ends a line in CRLF, LF or CR | WHATWG HTML, 9.2.5 | `splitLines` in `http/src/Stream.kt` |
 | An empty `data` line makes the event `""`; an event without `data` is dropped | WHATWG HTML, 9.2.6 | `readEvents` in `http/src/ServerSentEvent.kt` |
 | Ignore a leading BOM, reset the event name on dispatch and keep the last ID and retry delay across blocks | WHATWG HTML, 9.2.5–6 | `readEvents` in `http/src/ServerSentEvent.kt` |

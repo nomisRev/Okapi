@@ -31,19 +31,16 @@ fun staticFiles(
     Files.newDirectoryStream(root).use {
         require(it is SecureDirectoryStream<*>) { "Serving files requires SecureDirectoryStream on $root" }
     }
-    return { next ->
-        { request ->
-            val path = request.path
-            if (path.size < prefix.size || path.subList(0, prefix.size) != prefix) next(request)
-            else fileResponse(request.method, root, path.drop(prefix.size), mediaType)
-        }
-    }
+    return serveFiles(prefix, mediaType) { path -> fileContent(root, path) }
 }
 
-private suspend fun fileResponse(method: Method, root: FilePath, path: List<String>, mediaType: (String) -> MediaType): Response {
-    // RFC 9110, 17.3. Request.path has already been unescaped once. Each name must stay one relative segment.
-    if (path.isEmpty() || path.any { it.isEmpty() || it == "." || it == ".." || '/' in it || '\\' in it || '\u0000' in it })
-        return Response(Status.NotFound)
+internal actual fun staticDirectory(
+    prefix: List<String>,
+    directory: kotlinx.io.files.Path,
+    mediaType: (String) -> MediaType,
+): Middleware = staticFiles(prefix, FilePath.of(directory.toString()), mediaType)
+
+private suspend fun fileContent(root: FilePath, path: List<String>): Content? {
     val size = withContext(Dispatchers.IO) {
         try {
             root.atFile(path) { parent, file ->
@@ -53,9 +50,7 @@ private suspend fun fileResponse(method: Method, root: FilePath, path: List<Stri
         } catch (_: IOException) {
             null
         }
-    } ?: return Response(Status.NotFound)
-    // RFC 9110, 9.3.2 and 15.5.6. The engine writes the length for HEAD without collecting the flow.
-    if (method != Method.GET && method != Method.HEAD) return Response(Status.MethodNotAllowed, ["Allow" to "GET, HEAD"])
+    } ?: return null
     val body = flow {
         root.atFile(path) { parent, file ->
             val options: Set<OpenOption> = [READ, NOFOLLOW_LINKS]
@@ -68,7 +63,7 @@ private suspend fun fileResponse(method: Method, root: FilePath, path: List<Stri
             }
         }
     }.flowOn(Dispatchers.IO).buffer(0)
-    return Response(Status.Ok, ["Content-Type" to mediaType(path.last()).text, "X-Content-Type-Options" to "nosniff"], Content(body, size))
+    return Content(body, size)
 }
 
 // Open each component relative to its parent, both for the lookup and when the flow is actually collected.
@@ -84,19 +79,4 @@ private inline fun <A> FilePath.atFile(path: List<String>, block: (SecureDirecto
     } finally {
         parent.close()
     }
-}
-
-private fun fileType(name: String): MediaType = when (name.substringAfterLast('.', "").lowercase()) {
-    "html", "htm" -> MediaType.Text.Html
-    "css" -> MediaType.Text.Css
-    "js", "mjs" -> MediaType.Text.JavaScript
-    "json" -> MediaType.Application.Json
-    "wasm" -> MediaType.Application.Wasm
-    "txt" -> MediaType.Text.Plain
-    "svg" -> MediaType.Image.Svg
-    "png" -> MediaType.Image.Png
-    "jpg", "jpeg" -> MediaType.Image.Jpeg
-    "webp" -> MediaType.Image.Webp
-    "gif" -> MediaType.Image.Gif
-    else -> MediaType.Application.OctetStream
 }
