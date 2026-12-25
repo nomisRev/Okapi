@@ -22,7 +22,8 @@ object Office : Group() {
 The two inputs to `confirm` are an integer in the path and an order in the body.
 The property has type `Endpoint<Pair<Int, Order>, Refusal, Ticket>`. Both handlers and
 clients use the same pair. The existing `Parts.Pair` combines their codecs.
-Plain segments and captures use the same path block. For a reusable path pass
+Literal paths accept either `get("health")` or `get { "health" }`. Both describe
+the path and leave the operation ID alone. For a reusable path pass
 the constructed value directly, as in `Endpoint.get(path)`. The overloaded builders
 use Kotlin's lambda return type resolution to distinguish a string from a captured path.
 The experiment exposes GET and POST, plus `Endpoint.request(method, path)` for other verbs.
@@ -77,7 +78,7 @@ Kotlin resolves each `.client(http)`. The processor needs no knowledge of the in
 body, success or error types. The server continues to use `Office.holds.confirm.server { … }`.
 Direct endpoint bindings and the entire contract compile with KSP disabled.
 
-The prototype targets public top-level classes and objects extending `Group` directly,
+The prototype targets public top-level classes and objects extending `Group` or `AuthenticatedGroup<A>` directly,
 with nested groups in the same package and a separate consumer module. It assumes
 each public delegated property is an endpoint or a child group. A public `by lazy`
 helper would also be selected. Secured operations reuse the
@@ -85,12 +86,16 @@ helper would also be selected. Secured operations reuse the
 `Given` operations still need a separate binding rule. No change to the production
 processor or FIR checker is included.
 
+An `AuthenticatedGroup<A>` also gets a [session](Composition.md#handling-access-once)
+that handles a shared access failure across a workflow. See [rich errors and
+Raise](rich/README.md) for a JVM adapter compiled separately with Kotlin 2.5.20.
+
 ## What delegation means
 
 ```kotlin
 val unnamed = Endpoint.get()
 val index by Endpoint.get()
-val health by Endpoint.get { "health" }.id("ping").returns(ok(text()))
+val health by Endpoint.get("health").id("ping").returns(ok(text()))
 ```
 
 For these examples a bare `get()` means GET on the root with an empty 200 response.

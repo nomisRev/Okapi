@@ -12,7 +12,7 @@ val bearer = Security.bearer()
 val unauthorized = case(Status.Unauthorized).transform({ Unauthorized }, { })
 val authenticated = Endpoint.secured(bearer).errors(unauthorized)
 
-object Staff : Group() {
+object Staff : AuthenticatedGroup<Unauthorized>() {
     val confirm by authenticated
         .post { "staff/holds" / int("key") / "confirm" }
         .parameters { key -> Parts.Pair(key, json<Order>()) }
@@ -75,6 +75,37 @@ path. An invalid credential sent to this server produces a typed access error.
 The group client gets its binding from KSP and uses the configured credential
 on each call.
 
+## Handling access once
+
+The low-level client preserves both sources of failure for callers that need
+them. The [generated session](ClientProcessor.kt) gives a workflow another option.
+The [booking example](SessionTest.kt) defines an application-owned sealed
+`BookingFailure` with `SignInRequired` and `Refusal` as its two alternatives.
+
+```kotlin
+context(_: Raise<BookingFailure>)
+suspend fun book(client: StaffClient, seats: Int): Ticket =
+    client.session(onAccess = { raise(SignInRequired) }) { staff ->
+        val held = staff.lookup(7)
+        staff.confirm(held.key to Order(seats))
+    }
+```
+
+The callback can also return a fallback of the workflow's result type. It runs
+once and ends the workflow, even if the second call loses access. There is no
+implicit retry. Inside the block, `lookup` is a suspending function from `Int`
+to `Ticket`. Only `confirm` needs `Raise<Refusal>`. The original server split
+and HTTP representations stay the same.
+
+The [session bindings](Session.kt) use the credential-aware client. They capture a
+scoped `Raise`, so do not retain the session or its functions after the block.
+Kotlin does not enforce that lifetime. The prototype covers a flat group of
+whole-response operations with one input each and a single named, non-generic
+access error. KSP reads that type from `AuthenticatedGroup<A>`. Scoped access
+handling is optional. Ordinary groups continue to use `Group`.
+
+The [rich-error comparison](rich/README.md) tries a flat union at this same boundary.
+
 ## Why this shape?
 
 I read the implementations directly in the [reference checkouts](../../../research-frameworks/README.md).
@@ -102,7 +133,7 @@ output and one local output.
 ## Checks and boundaries
 
 - [Compiler checks](Wrong.kt) cover losing either branch, raising the wrong
-  failure in the handler and accidentally passing a string directly to `get`.
+  failure in the handler and ignoring the remaining error inside a session.
 - At runtime, constructing the endpoint rejects overlapping error statuses or
   two policies for malformed requests. Either would be ambiguous to interpret.
 - [OpenAPI](../../../http-openapi/src/Content.kt) also describes automatic

@@ -4,9 +4,11 @@ Sources of other frameworks and libraries, to read when we compare a design: a c
 Everything but this file and `oauth-matrix.md` (what each of them builds of OAuth and OpenID Connect) is ignored by git. A link points at a checkout in `~/Developer`; the rest are shallow clones, some of a few folders only.
 
 See [HTTP as a value](../experiments/http-values/Research.md) for endpoint declarations and grouping.
+See [Rich errors and Raise](../experiments/http-values/fluent/rich/README.md) for the Kotlin compiler comparison.
 
 | Folder | Origin | Commit | Date |
 |---|---|---|---|
+| `arrow` (tag 2.3.0) | https://github.com/arrow-kt/arrow.git | 4c85819 | 2026-10-26 |
 | `aspnetcore-security` (only: src/Security) | https://github.com/dotnet/aspnetcore.git | e37ba07 | 2026-12-23 |
 | `authlib` | https://github.com/authlib/authlib.git | fad2222 | 2026-12-21 |
 | `axum` (link) | https://github.com/tokio-rs/axum.git | b04b298 | 2026-12-17 |
@@ -21,6 +23,7 @@ See [HTTP as a value](../experiments/http-values/Research.md) for endpoint decla
 | `hono` (link) | https://github.com/honojs/hono.git | d21b2d8 | 2026-12-20 |
 | `http4k` (link) | https://github.com/http4k/http4k.git | b301403 | 2026-12-18 |
 | `http4s` (link) | https://github.com/http4s/http4s.git | 473f5b7 | 2026-12-20 |
+| `keep` | https://github.com/Kotlin/KEEP.git | a421a82 | 2026-12-16 |
 | `keycloak` (only: docs/documentation/server_admin server-spi-private/src/main/java/org/keycloak/protocol/oidc services/src/main/java/org/keycloak/protocol/oidc) | https://github.com/keycloak/keycloak.git | ce60841 | 2026-12-23 |
 | `kotlinx.serialization` | https://github.com/Kotlin/kotlinx.serialization.git | 99172ab | 2026-11-12 |
 | `ktor` (link) | git@github.com:ktorio/ktor.git | 5adf9f793 | 2026-11-20 |
