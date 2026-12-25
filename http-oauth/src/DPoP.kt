@@ -142,9 +142,9 @@ private class InMemory : SeenProofs {
  * The proof of a request holds when all of this does (4.3):
  * - the request has one `DPoP` header, a JWT of the type `dpop+jwt` that is signed with one of [algorithms] by the public key
  *   in its header, and the thumbprint of that key is the one of the token (RFC 7638);
- * - it says the method and the URL of the request, without the query: `htm` and `htu`. The URL is the one of the name of the
- *   API when the security has one, `protectedResource`, and else where the engine says that the request was sent: behind a
- *   proxy that changes the host or the scheme, name the API;
+ * - it says the method and the URL of the request, without the query: `htm` and `htu`. The scheme, the host and the port are
+ *   those of the name of the API, which is why this is of an API that has one, `protectedResource`: the `Host` of a request is
+ *   what its sender wrote, and what a proxy in front of the server made of it;
  * - it says the hash of the token, `ath`;
  * - it was made no longer than [window] ago, `iat`, give or take [leeway] for a clock that is off;
  * - and it was not shown before, `jti`: [seen] remembers it. With `null`, a proof is of use for as long as it is not too old.
@@ -153,7 +153,7 @@ private class InMemory : SeenProofs {
  *
  * @param orBearer a token that is bound to no key is taken as a bearer token as well: see [DPoP].
  */
-fun OAuth2.dpop(
+fun OAuth2.Named.dpop(
     orBearer: Boolean = false,
     seen: SeenProofs? = SeenProofs.inMemory(),
     algorithms: Set<Algorithm> = ASYMMETRIC,

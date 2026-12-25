@@ -245,25 +245,31 @@ class ApiKey<C> internal constructor(val key: Parameter<C, InRequest>, private v
 }
 
 /** OAuth 2, as [Security.oauth2] makes it. An endpoint can ask a token for scopes: `.secured(oauth, "users:write")`. */
-class OAuth2 internal constructor(val flows: List<OAuthFlow>, val resource: String? = null) : Security<String, Security.RequiredScoped>() {
+open class OAuth2 internal constructor(val flows: List<OAuthFlow>, resource: String? = null) : Security<String, Security.RequiredScoped>() {
+    /** The name of the API, when [protectedResource] said one. */
+    open val resource: String? = resource
+
     override val scheme: Security<*, *> get() = this
     override val docs: List<Doc> get() = Bearer.docs
 
     // A 401 says where the metadata of the resource is, so that a client finds the issuer to ask for a token (RFC 9728, 5.1).
-    override val challenge: String get() = if (resource == null) Bearer.challenge else "Bearer resource_metadata=\"${resourceMetadataUrl(resource)}\""
+    override val challenge: String get() = resource.let { if (it == null) Bearer.challenge else "Bearer resource_metadata=\"${resourceMetadataUrl(it)}\"" }
 
     /**
      * This security for the API that is named [resource], `https://api.example.com` or `https://example.com/billing`: a 401 of
      * its endpoints says where the metadata of the API is, `resource_metadata` in `WWW-Authenticate` (RFC 9728, 5.1), and a
      * client that knows nothing of the API reads there which issuer gives its tokens. `http-oauth` serves that document:
      * `protectedResource`.
+     *
+     * What needs to know where the API is asks for the [Named] that this returns: the check of a proof (RFC 9449, 4.3) compares
+     * the URL that the client signed with this name, and not with the `Host` that a request says of itself.
      */
-    fun protectedResource(resource: String): OAuth2 {
+    fun protectedResource(resource: String): Named {
         // A resource is named by a URL without a fragment (RFC 9728, 1.2), and it is written in a quoted string here.
         require("://" in resource && requestOrNull(Method.GET, resource) != null && resource.none { it == '#' || it == '"' || it == '\\' || it <= ' ' }) {
             "A protected resource is named by a URL without a fragment (RFC 9728, 1.2), and this is `$resource`."
         }
-        return OAuth2(flows, resource)
+        return Named(flows, resource)
     }
 
     override fun read(message: Incoming): Any = Bearer.read(message)
@@ -275,15 +281,21 @@ class OAuth2 internal constructor(val flows: List<OAuthFlow>, val resource: Stri
     override fun hashCode(): Int = 31 * flows.hashCode() + resource.hashCode()
 
     override fun toString(): String = "oauth2"
+
+    /** OAuth 2 for an API whose name is known: see [protectedResource]. */
+    class Named internal constructor(flows: List<OAuthFlow>, override val resource: String) : OAuth2(flows, resource)
 }
 
 /**
  * OAuth 2 whose tokens are bound to a key of the client (RFC 9449): a request says its token as `Authorization: DPoP`, and
  * shows a proof of the key in the `DPoP` header, a JWT about this one request. A token that leaks is then of no use to who
- * has it. `http-oauth` makes one, with the check of a proof: `oauth.dpop()`.
+ * has it. `http-oauth` makes one, with the check of a proof: `oauth.protectedResource("https://api.example.com").dpop()`.
+ *
+ * The API has a name, [OAuth2.Named]: a proof is about a URL (4.3), and the name is where the clients of the API send. The
+ * `Host` of a request is what its sender wrote, and a proof that was made for another API would pass an API that believed it.
  *
  * Its authentication says the key that a token is bound to, [Bound], and the route of every endpoint checks the proof against
- * it before the handler runs: `Authentication(dpop, granted = { it.scopes }) { token -> Bound(claims, claims.confirmation) }`.
+ * it before the handler runs: `Authentication(dpop, scopes = { it.scopes }) { token -> Bound(claims, claims.confirmation) }`.
  * A proof that does not hold is answered with a 401 and `WWW-Authenticate: DPoP error="invalid_dpop_proof"` (7.1).
  *
  * With [orBearer], a token that is bound to no key is taken as `Authorization: Bearer` as well, for clients that have no key
@@ -294,7 +306,7 @@ class OAuth2 internal constructor(val flows: List<OAuthFlow>, val resource: Stri
  * @param algorithms the algorithms of a proof that [proves] takes, as a 401 names them in `algs` (7.1).
  * @param proves whether what a request shows proves the key of its token.
  */
-class DPoP(val oauth: OAuth2, val orBearer: Boolean, val algorithms: List<String>, internal val proves: suspend (Shown) -> Boolean) : Security<String, Security.RequiredBound>() {
+class DPoP(val oauth: OAuth2.Named, val orBearer: Boolean, val algorithms: List<String>, internal val proves: suspend (Shown) -> Boolean) : Security<String, Security.RequiredBound>() {
     init {
         require(algorithms.isNotEmpty() && algorithms.all { name -> name.isNotEmpty() && name.all { it.isLetterOrDigit() || it in "-_+." } }) {
             "The algorithms of a proof are names of JWS algorithms, like ES256, and these are $algorithms."
@@ -306,7 +318,7 @@ class DPoP(val oauth: OAuth2, val orBearer: Boolean, val algorithms: List<String
 
     // `algs` says what a proof is signed with, and the metadata of the resource is said as for a bearer token (RFC 9449, 7.1; RFC 9728, 5.1).
     internal val bound: String =
-        "DPoP algs=\"${algorithms.joinToString(" ")}\"" + (oauth.resource?.let { ", resource_metadata=\"${resourceMetadataUrl(it)}\"" } ?: "")
+        "DPoP algs=\"${algorithms.joinToString(" ")}\", resource_metadata=\"${resourceMetadataUrl(oauth.resource)}\""
 
     // A server that takes both says both (RFC 9449, 7.2).
     override val challenge: String get() = if (orBearer) "${oauth.challenge}, $bound" else bound
@@ -811,7 +823,7 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     val asDPoP = dpop?.let { Challenges(it.bound, stepUp, scopes) }
     val asBearer = dpop?.let { Challenges(it.oauth.challenge, stepUp, scopes) }
     // The name of the API is where its clients send, whatever is in front of this server.
-    val known = dpop?.oauth?.resource?.let { requestOrNull(Method.GET, it)?.origin }
+    val known = dpop?.let { requestOrNull(Method.GET, it.oauth.resource)?.origin }
     return Route(this) { request ->
         val message = endpoint.match(request) ?: return@Route null
         security.scheme.refusal(request)?.let { return@Route it }
@@ -847,7 +859,7 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
                         // A token of a key is of no use without the key: as a bearer token it is refused (RFC 9449, 7.2).
                         // And a token of no key is not one that this scheme carries (7.1).
                         asBound == (thumbprint == null) -> return@Route Response(Status.Unauthorized, headers = ["WWW-Authenticate" to said.refusedToken!!])
-                        thumbprint != null && !dpop.proves(Shown(request.headers.all("DPoP"), request.method, known ?: request.origin, request.path, credential as String, thumbprint)) ->
+                        thumbprint != null && !dpop.proves(Shown(request.headers.all("DPoP"), request.method, known, request.path, credential as String, thumbprint)) ->
                             return@Route Response(Status.Unauthorized, headers = ["WWW-Authenticate" to said.saying("error=\"invalid_dpop_proof\"")])
                     }
                     answer.principal

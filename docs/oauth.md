@@ -1,0 +1,94 @@
+# OAuth 2: what is decided, and what is left out
+
+`http-oauth` is a client of an issuer and the checks of an API; `http-oidc` is OpenID Connect on top of it. `docs/standards.md`
+has a row for each behaviour that an RFC decides. This page says the choices that an RFC leaves open, one section for each RFC,
+so that nobody has to read the code to learn them.
+
+## Tokens that are bound to a key (RFC 9449, DPoP)
+
+```kotlin
+// The client: a key, and every token it asks for is bound to it.
+val key = SigningKey.generate(Algorithm.ES256)
+val app = OAuthClient(http, issuer = "https://id.example.com", client = secret, dpop = key)
+val api = http.with(oauth, app.clientCredentialsTokens(["read"]))
+
+// The API: a name, and an authentication that says the key of a token.
+val oauth = Security.oauth2(flow).protectedResource("https://api.example.com")
+val dpop = oauth.dpop()
+val users = Endpoint(GET, "users", ok(text())).secured(dpop, "read")
+val route = users.server(Authentication(dpop, scopes = { it.scopes }) { token ->
+    val claims = verifier.verify(token)
+    Bound(claims, claims.confirmation)
+}) { who -> who.name }
+```
+
+The API:
+
+- **The API has a name.** `dpop()` is of what `protectedResource(name)` returns, so an API without a name does not compile.
+  A proof is about a URL (4.3), and its scheme, host and port are compared with the name. The `Host` of a request is what its
+  sender wrote: an API that believed it would take a proof that was made for another API.
+- **The authentication says the key.** A `dpop()` security is served by `Authentication(dpop, scopes = …) { … Bound(…) }` alone.
+  The authentication of plain OAuth 2 does not compile for it. Its scopes are named `scopes` and not `granted`, so that the
+  compiler still says which security is wrong when `granted` is said for a scheme without scopes.
+- **`Bearer` is no credential**, unless `dpop(orBearer = true)`: then a token of no key is taken as a bearer token, and a token
+  of a key never is (7.2). An error is said in the challenge of the scheme that the token came with, and a request without a
+  credential is told both.
+- **The method is compared as it is written, the URL as URLs are** (RFC 3986, 6.2): `HTTPS://API.example.com:443/users` is
+  `https://api.example.com/users`. Query and fragment are left out (4.3).
+- **A proof is good for 60 seconds**, `window`, give or take 30 for a clock that is off, `leeway`.
+- **A proof is taken once** (11.1). `SeenProofs.inMemory()` is the default. It keeps a hash for each proof that held, until the
+  proof is too old, and it has no limit: only a proof with a token and a key of this API gets in. It is of one server.
+  Servers that share an API give a shared store, `dpop(seen = …)`; without one a proof is of use once at each of them.
+  `seen = null` keeps nothing. The RFC asks for none of this: it says that a server can remember them.
+- **Algorithms**: every algorithm of a key pair that `kmp-jwt` reads. `ES256` is what the examples generate.
+- **No nonce is given to a client** (8, 9). Not built yet.
+- **OpenAPI** shows the security as its OAuth 2 scheme. Nothing there says DPoP.
+
+The client:
+
+- **One key for each `OAuthClient`.** It is not renewed.
+- **A nonce is always honoured** (8, 9): kept for each origin, and a request that is refused for it is sent once more. Not a
+  request whose body is a stream.
+- **Where the API is, has to be known**, because the proof says it: the origin of the request, or `with(oauth, tokens, origin)`,
+  or the name of the security. With none of them the call throws `IllegalStateException`: this is found when the call is
+  made, not by the compiler. A `dpop()` security always has a name.
+- **A token of type `Bearer` is taken** by a client with a key, and sent without a proof: the issuer decides.
+- **A call that is written by hand** is proved by `app.proving(http)`, when it says `Authorization: DPoP <token>`.
+- **A pushed login says `dpop_jkt`** (10) and has no proof of its own.
+
+## Asking the issuer about a token (RFC 7662)
+
+- `introspect(token)` is `null` for a token that is not in use, whatever the reason (2.2).
+- Nothing is kept: the issuer is asked at every call, so a revoked token is refused at once. Keep answers yourself when the
+  issuer is too far.
+- `audience` is optional. With it, a token that the issuer says is for others is not in use.
+- A token that the issuer says another issuer gave is a `BadResponse`.
+
+## The metadata of an API (RFC 9728)
+
+- The name of an API is said on the security: `Security.oauth2(flow).protectedResource(name)`. A 401 then says where the
+  metadata is, and `protectedResource(ProtectedResource(…))` is the route that serves it.
+- A client reads it with `protectedResource(http, name)`. Nothing reads `resource_metadata` out of a 401 by itself.
+
+## Pushed logins (RFC 9126)
+
+- `PushedRequests.WhenOffered` is the default: pushed when the metadata of the issuer has the endpoint. `Never` and `Always`
+  are the others.
+- Only a 201 is read (2.2). `expires_in` is not used: the user is sent at once.
+
+## Which API a token is for (RFC 8707)
+
+- `resources` is said for each call: `authorization`, `refresh`, `clientCredentials`, `clientCredentialsTokens`, `userTokens`.
+  A resource is an absolute URL without a fragment (2), or the call throws `IllegalArgumentException`.
+- The device flow takes none.
+
+## Not built
+
+| What | Standard | When |
+|---|---|---|
+| Nonces that an API gives for a proof | RFC 9449, 8 and 9 | Later |
+| Tokens that are bound to a client certificate | RFC 8705 | Later |
+| Token exchange | RFC 8693 | Later |
+| Signed login requests and responses | RFC 9101, JARM | Not planned |
+| Dynamic client registration | RFC 7591 | Not planned |
+| Rate limits | | With resilience, not here |
