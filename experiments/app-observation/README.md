@@ -33,9 +33,19 @@ a separate switch to observe declared errors.
 
 ## Choosing tracing and metrics separately
 
-[MixedTest](MixedTest.kt) installs a tracing provider and a metrics registry once.
+[MixedTest](MixedTest.kt) constructs both objects at the outermost call site. The
+SDK implements `io.opentelemetry.api.OpenTelemetry`. The registry is Micrometer's
+`io.micrometer.prometheusmetrics.PrometheusMeterRegistry`. This example sends
+spans to an in-memory exporter and reads the metrics with `registry.scrape()`.
 
 ```kotlin
+val spans = InMemorySpanExporter.create()
+val sdk = OpenTelemetrySdk.builder()
+    .setTracerProvider(SdkTracerProvider.builder()
+        .addSpanProcessor(SimpleSpanProcessor.create(spans)).build())
+    .build()
+val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
+
 val app = application(
     tracing = sdk.tracing("invitations"),
     metrics = registry.metrics(),
@@ -43,6 +53,12 @@ val app = application(
     [lookupRoute()]
 }
 ```
+
+The test closes both objects after the application has stopped. A JVM launcher
+can borrow the Java agent's global provider as in [Main.kt](Main.kt). The agent
+owns that provider. A registry can also be borrowed from an existing host.
+Creating a registry does not expose a scrape endpoint. The launcher above
+uses only OpenTelemetry unless explicitly changed to install a registry.
 
 Each [installation](Installation.kt) pairs the capability used by features with its
 HTTP observer. The application installs the observers around the routes and host client.
@@ -149,9 +165,10 @@ GET /invitations/{id}                 UNSET
 The [temporary patch](status.patch) makes the existing generated case selector
 available without encoding a response. The status mapping alone cannot tell
 `Invalid` from any other type that an API might map to 422. The generator also
-retains a label for each sealed case. `Invalid` becomes `invalid`, even though
-the HTTP status is called Unprocessable Content. Renaming a case can change its
-label. A single status with no generated name supplies only the code. These are
+retains a label for each sealed case. A case can pin its own label. Otherwise the
+generator uses a class-level serial name or derives a name such as `invalid_input`
+from `InvalidInput`. Only the derived name follows Kotlin refactorings. A single
+unnamed status outside a generated sum supplies only the code. These are
 application fields. The observer never receives the error payload.
 
 The JVM adapter binds the innermost plain span in the OpenTelemetry context.
@@ -242,7 +259,51 @@ marks 5xx cases as failures. A 4xx leaves status unset. This follows the
 for the initial policy. An internal operation can add failures independently.
 Here `required` also treats 404 as a failure while `lookup` stays unchanged.
 
-For domain labels, declare a finite set and an exhaustive mapping. The optional
+### Reusing a declared reason
+
+When the operation needs the existing API cases, [MixedTest](MixedTest.kt) uses
+the case table directly. The [invitations example](invitations.patch) pins the
+labels alongside the status codes.
+
+```kotlin
+val apiError = Cases.ApiError(
+    notFound = case(Status.NotFound, json(), reason = "not_found"),
+    invalid = case(Status.UnprocessableContent, json(), reason = "invalid"),
+    unauthorized = case(Status.Unauthorized, reason = "denied"),
+).malformed { problems -> ApiError.Invalid(problems.map { it.message }) }
+
+val reasons = apiError.reasons("invitation.reason")
+val read = Span("read", error = reasons)
+val misses = Counter("invitation.misses", dimension = reasons)
+```
+
+`reasons()` defaults to the key `api.error.reason`. Its categories remain typed
+as `Status`, so `failWhen { it == Status.NotFound }` works. Only the exported
+label changes. The set of possible values is fixed when the classifier is built.
+For an unnamed standalone case the label falls back to the decimal status.
+No error value is serialized to obtain a label. A named argument keeps the
+expected type of `json()` available to the compiler. In a separate Kotlin 2.5
+probe, `case(Status.NotFound, json()).reason("missing")` lost that inference.
+
+The [before and after types](ReasonExample.kt) already declare the same
+class-level `@SerialName("invitation.missing")`. [ReasonTest](ReasonTest.kt)
+checks that the name survives a rename, a property annotation is ignored, and
+an explicit case reason wins. No new annotation is required. Names are copied
+as declared, so use public, stable values and check for collisions in dashboards.
+
+Kotlin serialization's [serial name](https://kotlinlang.org/api/kotlinx.serialization/kotlinx-serialization-core/kotlinx.serialization/-serial-name/)
+and a JSON discriminator are different. The generator reads the declaration.
+It makes no assumption that a particular codec writes that field. In the
+[default JSON mode](https://kotlinlang.org/api/kotlinx.serialization/kotlinx-serialization-json/kotlinx.serialization.json/-class-discriminator-mode/-p-o-l-y-m-o-r-p-h-i-c/),
+serializing the sealed base type includes the tag, whereas serializing the concrete
+404 body only writes `{"what":"private"}`. The status already selects the
+concrete decoder. The 401 has no body. A custom serializer or a transformed
+body may use a different name. See the [encoder source](../../research-frameworks/kotlinx.serialization/formats/json/commonMain/src/kotlinx/serialization/json/internal/Polymorphic.kt)
+and [annotation declaration](../../research-frameworks/kotlinx.serialization/core/commonMain/src/kotlinx/serialization/Annotations.kt).
+
+### Mapping to independent domain categories
+
+For a different grouping, declare a finite set and an exhaustive mapping. The optional
 `Reason::code` keeps the exported name stable when a Kotlin enum entry changes name.
 
 ```kotlin
@@ -250,8 +311,8 @@ enum class Reason(val code: String) {
     Missing("missing_invitation"), InvalidAddress("bad_address"), Denied("denied")
 }
 
-val reasons = ErrorClassifier.from<ApiError, Reason>("invitation.reason", Reason::code) {
-    when (it) {
+val reasons = ErrorClassifier.from("invitation.reason", Reason::code) { error: ApiError ->
+    when (error) {
         is NotFound -> Reason.Missing
         is Invalid -> Reason.InvalidAddress
         Unauthorized -> Reason.Denied
@@ -567,8 +628,8 @@ receiver. A locally recovered error that never leaves the block remains invisibl
 
 The same business miss has three useful representations in [MixedTest](MixedTest.kt).
 Tests refer to `NotFound::class`, the application span and counter use the explicit
-label `missing`, and the HTTP client receives 404. The label survives a rename of the
-Kotlin type or enum entry. Only the server's final response is 200.
+label `not_found`, and the HTTP client receives 404. The label survives a rename of the
+Kotlin type. Only the server's final response is 200.
 
 `record` retains all steps and their descriptions for the duration of the snapshot.
 Use it for finite scenarios. Automatic diagnostics still show only the last 32 steps.

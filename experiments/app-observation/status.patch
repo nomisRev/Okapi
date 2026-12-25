@@ -1,29 +1,51 @@
 --- a/http/src/Output.kt
 +++ b/http/src/Output.kt
-@@ -15,0 +16,2 @@
-+internal class DeclaredCase(val status: Status, val reason: String? = null)
-+
+@@ -9 +9,3 @@
+-class CaseDoc(val status: Status, val docs: List<Doc>, val description: String? = null)
++class CaseDoc(
++    val status: Status, val docs: List<Doc>, val description: String? = null, val reason: String? = null,
++)
 @@ -18,0 +21,4 @@
 +
 +    /** The declared status for this value without encoding its headers or body. */
 +    fun statusOf(value: O): Status = caseOf(value).status
-+    internal abstract fun caseOf(value: O): DeclaredCase
-@@ -55,0 +62,2 @@
-+    private val declared = DeclaredCase(status)
-+    internal override fun caseOf(value: A): DeclaredCase = declared
++    internal abstract fun caseOf(value: O): CaseDoc
+@@ -46 +52 @@
+-class Case<A> internal constructor(val status: Status, internal val part: Part<A, Anywhere>, internal val description: String? = null) : Output<A>() {
++class Case<A> internal constructor(val status: Status, internal val part: Part<A, Anywhere>, internal val description: String? = null, internal val reason: String? = null) : Output<A>() {
+@@ -56 +62,3 @@
+-    override val cases: List<CaseDoc> get() = [CaseDoc(status, part.docs, description)]
++    private val declared = CaseDoc(status, part.docs, description, reason)
++    internal override fun caseOf(value: A): CaseDoc = declared
++    override val cases: List<CaseDoc> get() = [declared]
+@@ -58 +66 @@
+-    fun description(text: String): Case<A> = Case(status, part, text)
++    fun description(text: String): Case<A> = Case(status, part, text, reason)
+@@ -90 +98 @@
+-fun <A> case(status: Status, part: Part<A, Anywhere>): Case<A> = Case(status, part)
++fun <A> case(status: Status, part: Part<A, Anywhere>, reason: String? = null): Case<A> = Case(status, part, reason = reason)
+@@ -93 +101 @@
+-fun case(status: Status): Case<Unit> = Case(status, constant(Unit))
++fun case(status: Status, reason: String? = null): Case<Unit> = Case(status, constant(Unit), reason = reason)
+@@ -130 +138 @@
+-fun <A, B> Case<A>.transform(to: (A) -> B, from: (B) -> A): Case<B> = Case(status, part.transform(to, from), description)
++fun <A, B> Case<A>.transform(to: (A) -> B, from: (B) -> A): Case<B> = Case(status, part.transform(to, from), description, reason)
 @@ -135,0 +144 @@
-+    override fun caseOf(value: O): DeclaredCase = all.caseOf(value)
++    override fun caseOf(value: O): CaseDoc = all.caseOf(value)
 @@ -149 +158 @@
 -private class OneOf<O>(val all: List<Case<out O>>, val index: (O) -> Int) : Output<O>() {
 +private class OneOf<O>(val all: List<Case<out O>>, reasons: List<String>, val index: (O) -> Int) : Output<O>() {
-@@ -154,0 +164,2 @@
-+    private val declared = all.mapIndexed { i, case -> DeclaredCase(case.status, reasons.getOrNull(i)) }
-+    override fun caseOf(value: O): DeclaredCase = declared[index(value)]
-@@ -165 +176 @@
+@@ -155 +164,4 @@
+-    override val cases: List<CaseDoc> get() = all.flatMap { it.cases }
++    override val cases = all.mapIndexed { i, case ->
++        CaseDoc(case.status, case.part.docs, case.description, case.reason ?: reasons.getOrNull(i))
++    }
++    override fun caseOf(value: O): CaseDoc = cases[index(value)]
+@@ -165 +177 @@
 -fun <O> oneOf(cases: List<Case<out O>>, index: (O) -> Int): Output<O> = OneOf(cases, index)
 +fun <O> oneOf(cases: List<Case<out O>>, reasons: List<String> = [], index: (O) -> Int): Output<O> = OneOf(cases, reasons, index)
-@@ -172,0 +184 @@
-+    override fun caseOf(value: Nothing): DeclaredCase = value
+@@ -172,0 +185 @@
++    override fun caseOf(value: Nothing): CaseDoc = value
 --- a/http/src/Readings.kt
 +++ b/http/src/Readings.kt
 @@ -4,0 +5 @@
@@ -47,13 +69,22 @@
 +    encode(accept) { block(if (observer == null) this else ObservedRaise(this, errors, observer)) }
 --- a/http-ksp/src/PartsProcessor.kt
 +++ b/http-ksp/src/PartsProcessor.kt
-@@ -135,0 +136,5 @@
+@@ -135,0 +136,14 @@
 +        val reasons = subclasses.joinToString { subclass ->
++            // Only a class-level declaration is relevant. The body may be absent or transformed.
++            val serial = subclass.annotations.firstOrNull {
++                it.annotationType.resolve().declaration.qualifiedName?.asString() == "kotlinx.serialization.SerialName"
++            }?.arguments?.singleOrNull()?.value as? String
 +            val simple = subclass.simpleName.asString()
-+            val reason = simple.replace(Regex("([a-z0-9])([A-Z])"), "$1_$2").lowercase()
-+            "\"" + reason.replace(Regex("[^a-z0-9_]"), "_") + "\""
++            val inferred = simple.replace(Regex("([a-z0-9])([A-Z])"), "$1_$2").lowercase()
++            val label = serial?.takeIf { it.isNotBlank() } ?: inferred.replace(Regex("[^a-z0-9_]"), "_")
++            // Escape literals supplied by other libraries, including Kotlin string templates.
++            label.toCharArray().joinToString("", "\"", "\"") { c ->
++                if (c.isLetterOrDigit() || c in "_.-") c.toString()
++                else "\\u" + c.code.toString(16).padStart(4, '0')
++            }
 +        }
-@@ -140 +145 @@
+@@ -140 +154 @@
 -                "    oneOf(listOf($cases)) {\n        when (it) {\n$branches\n        }\n    }\n"
 +                "    oneOf(listOf($cases), listOf($reasons)) {\n        when (it) {\n$branches\n        }\n    }\n"
 --- a/http/src/Telemetry.kt

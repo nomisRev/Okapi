@@ -17,6 +17,7 @@ Everything but this file and `oauth-matrix.md` (what each of them builds of OAut
 | `http4k` (link) | https://github.com/http4k/http4k.git | b301403 | 2026-12-18 |
 | `http4s` (link) | https://github.com/http4s/http4s.git | 473f5b7 | 2026-12-20 |
 | `keycloak` (only: docs/documentation/server_admin server-spi-private/src/main/java/org/keycloak/protocol/oidc services/src/main/java/org/keycloak/protocol/oidc) | https://github.com/keycloak/keycloak.git | ce60841 | 2026-12-23 |
+| `kotlinx.serialization` | https://github.com/Kotlin/kotlinx.serialization.git | 99172ab | 2026-11-12 |
 | `ktor` (link) | git@github.com:ktorio/ktor.git | 5adf9f793 | 2026-11-20 |
 | `micronaut-security` | https://github.com/micronaut-projects/micronaut-security.git | c15d7d9 | 2026-12-23 |
 | `microsoft-identity-web` | https://github.com/AzureAD/microsoft-identity-web.git | 089eb23 | 2026-12-23 |

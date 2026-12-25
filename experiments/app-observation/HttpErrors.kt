@@ -8,6 +8,13 @@ fun <E> Output<E>.classifyForServer(): ErrorClassifier<E, Status> =
     ErrorClassifier.from("api.error.status", cases.map { it.status }, { it.code.toString() }, ::statusOf)
         .failWhen { it.kind == Status.Kind.ServerError }
 
+/** Use the case labels for a business operation. Only a declared case can supply a value. */
+fun <E> Output<E>.reasons(dimension: String = "api.error.reason"): ErrorClassifier<E, Status> {
+    val labels = cases.associate { it.status to (it.reason ?: it.status.code.toString()) }
+    return ErrorClassifier.from(dimension, labels.keys.toList(), labels::getValue, ::statusOf)
+        .failWhen { it.kind == Status.Kind.ServerError }
+}
+
 operator fun <E> Span.Companion.invoke(name: String, error: Output<E>) =
     Span(name, error = error.classifyForServer())
 

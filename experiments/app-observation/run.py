@@ -73,9 +73,9 @@ def check(root, common, agent):
         shutil.copy2(here / "UninstrumentedClient.kt", tests)
     else:
         subprocess.run(["patch", "-p1", "-s", "-i", str(here / "status.patch")], cwd=root, check=True)
-        for name in ["Installation.kt", "TestTrace.kt", "RecordedTrace.kt", "TestTraceTest.kt"]:
+        for name in ["HttpErrors.kt", "ReasonPolicyTest.kt", "Installation.kt", "TestTrace.kt", "RecordedTrace.kt", "TestTraceTest.kt"]:
             shutil.copy2(here / name, tests)
-        expected_cases += ["a typed snapshot distinguishes", "a snapshot keeps exact counts", "a failed route check", "client test histories", "a cancelled call is distinct"]
+        expected_cases += ["a case label survives transforms", "a typed snapshot distinguishes", "a snapshot keeps exact counts", "a failed route check", "client test histories", "a cancelled call is distinct"]
     for platform in ["jvm", "wasmJs", "macosArm64"]:
         output = kotlin(root, "test", "-m", "http", "-p", platform)
         if not all(case in output for case in expected_cases):
@@ -86,13 +86,14 @@ def check(root, common, agent):
 
     subprocess.run(["patch", "-p1", "-s", "-i", str(here / "capture.patch")], cwd=root, check=True)
     subprocess.run(["patch", "-p1", "-s", "-i", str(here / "tracing.patch")], cwd=root, check=True)
+    subprocess.run(["patch", "-p1", "-s", "-i", str(here / "invitations.patch")], cwd=root, check=True)
     app = root / "invitations"
     (app / "test").rename(root / "compose-tests")
     (app / "test").mkdir()
-    for name in ["Routes.kt", "Server.kt", "Installation.kt", "Micrometer.kt", "OpenTelemetry.kt", "RaiseSpan.kt", "HttpErrors.kt", "Main.kt", "Health.kt"]:
+    for name in ["Routes.kt", "Server.kt", "Installation.kt", "Micrometer.kt", "OpenTelemetry.kt", "RaiseSpan.kt", "HttpErrors.kt", "ReasonExample.kt", "Main.kt", "Health.kt"]:
         shutil.copy2(here / name, app / "src")
     for name in ["RouteTesting.kt", "ApplicationTesting.kt", "TestTrace.kt", "RecordedTrace.kt", "ApplicationTraceTest.kt", "TraceTest.kt", "InvitationsTest.kt",
-                 "MetricsTest.kt", "MixedTest.kt", "UploadTest.kt", "HealthTest.kt", "SpanTest.kt", "CallbackTest.kt", "ClassificationTest.kt", "DefaultErrorsTest.kt"]:
+                 "MetricsTest.kt", "MixedTest.kt", "ReasonTest.kt", "UploadTest.kt", "HealthTest.kt", "SpanTest.kt", "CallbackTest.kt", "ClassificationTest.kt", "DefaultErrorsTest.kt"]:
         shutil.copy2(here / name, app / "test")
     module = app / "module.yaml"
     extension = "  - io.opentelemetry:opentelemetry-extension-kotlin:1.68.0\n"
@@ -104,9 +105,9 @@ def check(root, common, agent):
   - org.jetbrains.kotlin:kotlin-reflect:2.5.0
 """))
     output = kotlin(root, "test", "-m", "invitations")
-    if not re.search(r"\[\s*33 tests successful", output):
-        raise SystemExit(output + "\nExpected all 33 Jupiter tests")
-    print("Jupiter: 33 tests passed", flush=True)
+    if not re.search(r"\[\s*35 tests successful", output):
+        raise SystemExit(output + "\nExpected all 35 Jupiter tests")
+    print("Jupiter: 35 tests passed", flush=True)
 
     settings = {"DATABASE_URL": "jdbc:h2:mem:app", "ISSUER": "https://id.example.com"}
     invalid = subprocess.run(["./kotlin", "run", "-m", "invitations"], cwd=root,
