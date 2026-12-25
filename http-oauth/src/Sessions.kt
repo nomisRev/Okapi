@@ -17,6 +17,8 @@ import http.Route
 import http.Login
 import http.Security
 import http.StepUp
+import http.Verified
+import http.verifiedWithLogin
 import http.optional
 import http.server
 import kotlin.io.encoding.Base64
@@ -48,7 +50,13 @@ class Stored<S> internal constructor(
     val seen: Long,
     /** Whose session it is at the issuer that logged the user in, when the login said: a store finds the sessions of a logout there by it. */
     val owner: SessionOwner? = null,
+    /** How and when the user of the session logged in, when the login said: an endpoint with a `StepUp` is compared with it. */
+    val loggedIn: Login? = null,
 )
+
+/** A session as it is kept, in a store or in the cookie: with the login behind it, which no application has to carry. */
+@Serializable
+internal class Entry<S>(val session: S, val login: Login? = null)
 
 /**
  * Who a session is of at the issuer of its login: the [subject] there, and the [sessionId] of the session there when the issuer
@@ -60,7 +68,7 @@ data class SessionOwner(val issuer: String, val subject: String, val sessionId: 
 
 /** A login between its start and the callback of the issuer. */
 @Serializable
-internal class PendingLogin(val authorization: Authorization, val returnTo: String, val acr: List<String> = emptyList())
+internal class PendingLogin(val authorization: Authorization, val returnTo: String, val acr: List<String> = emptyList(), val maxAge: Long? = null)
 
 /**
  * Where a server keeps its sessions: a table, Redis, or [InMemorySessions].
@@ -244,7 +252,7 @@ private val storeBase64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT
  * The cookie is `Secure` and named `__Host-`, which a browser takes over TLS only: `secure = false` is for `http://localhost`.
  */
 class Sessions<S> private constructor(
-    private val kept: Kept<S>,
+    private val kept: Kept<Entry<S>>,
     private val make: Maker,
     trusted: Set<Origin>,
 ) {
@@ -263,7 +271,10 @@ class Sessions<S> private constructor(
         /** The origins whose pages may make a browser send a request with the session that is not safe: a front end on another origin. */
         trusted: Set<Origin> = [],
     ) : this(
-        KeptInStore(name, store, { session, ends, seen, owner -> Stored(session, null, ends, seen, owner) }, { it.session }, lifetime, idle, secure, clock),
+        KeptInStore(
+            name, store, { entry: Entry<S>, ends, seen, owner -> Stored(entry.session, null, ends, seen, owner, entry.login) },
+            { stored -> stored.session?.let { Entry(it, stored.loggedIn) } }, lifetime, idle, secure, clock,
+        ),
         object : Maker {
             override fun login(name: String, lifetime: Duration): Kept<PendingLogin> =
                 KeptInStore(name, store, { login, ends, seen, _ -> Stored(null, login, ends, seen) }, { it.login }, lifetime, null, secure, clock)
@@ -280,7 +291,7 @@ class Sessions<S> private constructor(
         clock: Clock = Clock.System,
         trusted: Set<Origin> = [],
     ) : this(
-        KeptInCookie(SealedCookie(name, keys, serializer, lifetime, secure, SameSite.Lax, clock)),
+        KeptInCookie(SealedCookie(name, keys, Entry.serializer(serializer), lifetime, secure, SameSite.Lax, clock)),
         object : Maker {
             override fun login(name: String, lifetime: Duration): Kept<PendingLogin> =
                 KeptInCookie(SealedCookie(name, keys, PendingLogin.serializer(), lifetime, secure, SameSite.Lax, clock))
@@ -306,21 +317,26 @@ class Sessions<S> private constructor(
     /**
      * The session of a request is its principal. A request without one is answered with [unauthenticated].
      *
-     * [login] says how and when the user of a session logged in, for the endpoints that ask for a [StepUp]:
-     * `sessions.authentication(Unauthorized, login = { it.login })`, of a session that kept the `login` of its `OpenIdTokens`.
-     * A session that falls short is answered with the plain 401, and [OAuthLogin.orLogin] sends a browser to log in again.
+     * An endpoint that asks for a [StepUp] is compared with how and when the user of the session logged in, which is kept with the
+     * session: [OAuthLogin] says it at [start]. A session that falls short, or that was started without a login, is answered with the
+     * plain 401, and [OAuthLogin.orLogin] sends a browser to log in again.
      */
-    fun <E> authentication(unauthenticated: E, login: ((S) -> Login)? = null): Authentication<String, S, E> =
-        Authentication(security, { unauthenticated }, login) { cookie -> kept.read(cookie) ?: raise(unauthenticated) }
+    fun <E> authentication(unauthenticated: E): Authentication<String, S, E> =
+        verifiedWithLogin(security, { unauthenticated }) { cookie ->
+            val entry = kept.read(cookie) ?: raise(unauthenticated)
+            Verified(entry.session, entry.login ?: Login())
+        }
 
     /** The session that [cookie], the value of the cookie, is of, or `null`. */
-    suspend fun read(cookie: String?): S? = kept.read(cookie)
+    suspend fun read(cookie: String?): S? = kept.read(cookie)?.session
 
     /**
      * The cookie that starts a session. The session of [cookie], which the browser had, is over, and its id is not used again.
-     * [owner] is who the user is at the issuer of the login, for [endOf]; [OAuthLogin] says it.
+     * [owner] is who the user is at the issuer of the login, for [endOf], and [login] how and when the user logged in there, for
+     * the endpoints with a [StepUp]; [OAuthLogin] says both.
      */
-    suspend fun start(session: S, cookie: String? = null, owner: SessionOwner? = null): SetCookie = kept.set(session, cookie, owner)
+    suspend fun start(session: S, cookie: String? = null, owner: SessionOwner? = null, login: Login? = null): SetCookie =
+        kept.set(Entry(session, login), cookie, owner)
 
     /**
      * The sessions that an issuer says are over: the one that was started with [sessionId] there, or all of [subject] when it names

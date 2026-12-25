@@ -568,7 +568,24 @@ private class Verifying<C, P, E>(
     /** The error that answers a principal whose login falls short. Null: the plain 401 answers it. */
     val insufficientLogin: (Raise<E>.(StepUp) -> E)?,
     val verify: suspend Raise<E>.(C) -> P,
+    /** In the place of [verify] and [login], for what is kept as one: the principal with the login behind it. */
+    val verified: (suspend Raise<E>.(C) -> Verified<P>)? = null,
 ) : Authentication<C, P, E>
+
+/** A principal with the login behind it, as [verifiedWithLogin] reads the two at once. */
+class Verified<out P>(val principal: P, val login: Login)
+
+/**
+ * An [Authentication] whose principal and login are kept together and read at once, such as a session and how its user logged in:
+ * `verifiedWithLogin(cookie) { id -> store[id]?.let { Verified(it.user, it.login) } ?: raise(Unauthorized) }`.
+ * The principal then need not carry the login for the endpoints with a [StepUp].
+ */
+fun <C, P, E> verifiedWithLogin(
+    security: Security<C, Security.Required>,
+    unauthenticated: (Raise<E>.() -> E)? = null,
+    insufficientLogin: (Raise<E>.(asked: StepUp) -> E)? = null,
+    verify: suspend Raise<E>.(credential: C) -> Verified<P>,
+): Authentication<C, P, E> = Verifying(security, unauthenticated, null, null, null, insufficientLogin, { verify(it).principal }, verify)
 
 // `unauthenticated` is a lambda with the receiver of `verify`, and not a value, for the compiler:
 // it then infers `E` from the two together. With a value, `E` is the type of that value,
@@ -657,8 +674,9 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     val insufficient = verifying.insufficient
     val stepUp = stepUp
     val login = verifying.login
+    val verified = verifying.verified
     val insufficientLogin = verifying.insufficientLogin
-    check(stepUp == null || login != null) {
+    check(stepUp == null || login != null || verified != null) {
         "$endpoint asks for a login ($stepUp), and this authentication does not say the login of a principal: `Authentication(…, login = { … })`."
     }
     val challenge = security.challenge
@@ -697,8 +715,9 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
                 raise(unauthenticated())
             }
             given = credential != null
+            var together: Login? = null
             @Suppress("UNCHECKED_CAST")
-            val principal = verify(credential as C)
+            val principal = if (verified == null) verify(credential as C) else verified(credential as C).let { together = it.login; it.principal }
             if (granted != null) {
                 val missing = granted(principal)?.let { scopes - it }
                 if (!missing.isNullOrEmpty()) {
@@ -708,7 +727,7 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
                 }
             }
             if (stepUp != null) {
-                val behind = login!!(principal)
+                val behind = if (verified == null) login!!(principal) else together
                 if (behind != null && !stepUp.metBy(behind, Clock.System.now())) {
                     if (insufficientLogin == null) return@Route steppedUp
                     stale = true

@@ -263,9 +263,6 @@ class LoginTest {
         assertEquals(Status.Unauthorized, browser.ask("/me").status)
     }
 
-    @Serializable
-    data class Member(val login: Login)
-
     /** A client whose issuer says how the user logged in, as `OpenIdClient` reads it from an ID token. */
     private inner class Telling(var gives: Login?) : LoginClient<Tokens> {
         val asked = mutableListOf<StepUp?>()
@@ -288,53 +285,65 @@ class LoginTest {
     fun `a page sends a browser to log in and a page with a step-up to log in as it asks`() = runTest {
         val recently = Clock.System.now() - 1.minutes
         val telling = Telling(Login("urn:pwd", recently))
-        val sessions = Sessions<Member>(InMemorySessions(clock), clock = clock)
-        val login = OAuthLogin(telling, "https://app.example.com/callback", sessions)
-        val users = sessions.authentication(Unit, login = { it.login })
         val stepUp = StepUp(acr = ["urn:mfa", "urn:key"], maxAge = 5.minutes)
-        val inbox = Endpoint(GET, "inbox", ok(json<String>()), case(Status.Unauthorized)).secured(sessions.security)
-        val settings = Endpoint(GET, "settings", ok(json<String>()), case(Status.Unauthorized)) { Query.string("tab") }.secured(sessions.security).stepUp(stepUp)
-        val browser = Browser(
-            routes(
-                listOf(login.start(), login.callback { Member(telling.gives!!) }) +
-                    listOf(inbox.server(users) { "inbox" }, settings.server(users) { _, tab -> tab }).around(login.orLogin()),
-            ),
-        )
+        // The session says nothing of the login: it is kept beside it, in the store and in the cookie alike.
+        for (sessions in listOf(Sessions<User>(InMemorySessions(clock), clock = clock), Sessions<User>(keys, clock = clock))) {
+            telling.gives = Login("urn:pwd", recently)
+            telling.asked.clear()
+            val login = OAuthLogin(telling, "https://app.example.com/callback", sessions)
+            val users = sessions.authentication(Unit)
+            val inbox = Endpoint(GET, "inbox", ok(json<String>()), case(Status.Unauthorized)).secured(sessions.security)
+            val settings = Endpoint(GET, "settings", ok(json<String>()), case(Status.Unauthorized)) { Query.string("tab") }.secured(sessions.security).stepUp(stepUp)
+            val browser = Browser(
+                routes(
+                    listOf(login.start(), login.callback { User("joe", emptySet()) }) +
+                        listOf(inbox.server(users) { "inbox" }, settings.server(users) { _, tab -> tab }).around(login.orLogin()),
+                ),
+            )
 
-        // A browser without a session is sent to log in, and comes back to the page.
-        val toLogin = browser.ask("/inbox", html = true)
-        assertEquals(Status.SeeOther, toLogin.status)
-        assertEquals("/login?return_to=%2Finbox", toLogin.headers["Location"])
-        assertEquals("/inbox", browser.ask(browser.atIssuer(browser.ask(toLogin.headers["Location"]!!).headers["Location"]!!)).headers["Location"])
-        assertEquals("\"inbox\"", browser.ask("/inbox", html = true).body.decodeToString())
-        assertEquals(listOf<StepUp?>(null), telling.asked)
+            // A browser without a session is sent to the issuer, and comes back to the page.
+            val toLogin = browser.ask("/inbox", html = true)
+            assertEquals(Status.SeeOther, toLogin.status)
+            assertEquals(true, toLogin.headers["Location"]!!.startsWith("https://id.example.com/authorize?"), toLogin.headers["Location"])
+            assertEquals("/inbox", browser.ask(browser.atIssuer(toLogin.headers["Location"]!!)).headers["Location"])
+            assertEquals("\"inbox\"", browser.ask("/inbox", html = true).body.decodeToString())
+            assertEquals(listOf<StepUp?>(null), telling.asked)
 
-        // The session is not enough for a page that asks for more: the browser is sent to log in again, as the page asks.
-        val again = browser.ask("/settings?tab=keys&x=1", html = true)
-        assertEquals(Status.SeeOther, again.status)
-        val start = requestOrNull(GET, again.headers["Location"]!!)!!
-        assertEquals(listOf(listOf("login"), "/settings?tab=keys&x=1", "urn:mfa urn:key", "300"), listOf(start.path, start.query["return_to"], start.query["acr_values"], start.query["max_age"]))
-        // A script is told, and is not sent to a page of the issuer; and what is not a GET is not asked again by a redirect.
-        assertEquals(Status.Unauthorized, browser.ask("/settings?tab=keys").status)
+            // The session is not enough for a page that asks for more: the issuer is asked for the login that the page needs.
+            val again = browser.ask("/settings?tab=keys&x=1", html = true)
+            assertEquals(Status.SeeOther, again.status)
+            assertEquals(listOf(null, stepUp), telling.asked)
+            // A script is told, and is not sent to a page of the issuer.
+            assertEquals(Status.Unauthorized, browser.ask("/settings?tab=keys").status)
 
-        // An issuer that gives the login it had is not asked in a circle: the login fails, and the session stays what it was.
-        val weak = browser.ask(browser.atIssuer(browser.ask(again.headers["Location"]!!).headers["Location"]!!))
-        assertEquals(Status.BadRequest, weak.status)
-        assertEquals("The login is not the one that this page asks for.", weak.body.decodeToString())
-        assertEquals(listOf(null, stepUp), telling.asked)
-        assertEquals("\"inbox\"", browser.ask("/inbox").body.decodeToString())
+            // An issuer that gives the login it had is not asked in a circle: the login fails, and the session stays what it was.
+            val weak = browser.ask(browser.atIssuer(again.headers["Location"]!!))
+            assertEquals(Status.BadRequest, weak.status)
+            assertEquals("The login is not the one that this page asks for.", weak.body.decodeToString())
+            assertEquals("\"inbox\"", browser.ask("/inbox").body.decodeToString())
+            // So does one that is of the class but too long ago, and one of which the issuer says nothing.
+            for (given in listOf(Login("urn:key", recently - 1.hours), Login("urn:key"), null)) {
+                telling.gives = given
+                val stale = browser.ask(browser.atIssuer(browser.ask("/settings?tab=keys", html = true).headers["Location"]!!))
+                assertEquals(Status.BadRequest, stale.status, "$given")
+            }
 
-        // The login that the page asks for lands on the page.
-        telling.gives = Login("urn:key", recently)
-        val strong = browser.ask(browser.atIssuer(browser.ask(again.headers["Location"]!!).headers["Location"]!!))
-        assertEquals("/settings?tab=keys&x=1", strong.headers["Location"])
-        assertEquals("\"keys\"", browser.ask("/settings?tab=keys&x=1", html = true).body.decodeToString())
+            // The login that the page asks for lands on the page, which takes it.
+            telling.gives = Login("urn:key", recently)
+            val strong = browser.ask(browser.atIssuer(browser.ask("/settings?tab=keys&x=1", html = true).headers["Location"]!!))
+            assertEquals("/settings?tab=keys&x=1", strong.headers["Location"])
+            assertEquals("\"keys\"", browser.ask("/settings?tab=keys&x=1", html = true).body.decodeToString())
+        }
 
-        // Text that is no step-up asks for none, and a client that cannot check a login does not start one that asks.
-        browser.ask("/login?acr_values=a%22b&max_age=soon")
-        assertEquals(null, telling.asked.last())
-        val plain = Browser(routes(OAuthLogin(client, "https://app.example.com/callback", sessions).start()))
-        assertEquals(Status.BadGateway, plain.ask("/login?max_age=300").status)
+        // A client that cannot check a login does not start one that asks, and a session that was started by hand has no login behind it.
+        val sessions = Sessions<User>(InMemorySessions(clock), clock = clock)
+        val page = Endpoint(GET, "settings", ok(json<String>()), case(Status.Unauthorized)).secured(sessions.security).stepUp(stepUp)
+        val plain = Browser(routes(page.server(sessions.authentication(Unit)) { "in" }.around(OAuthLogin(client, "https://app.example.com/callback", sessions).orLogin())))
+        assertEquals(Status.BadGateway, plain.ask("/settings", html = true).status)
+        plain.cookies["__Host-session"] = sessions.start(User("joe", emptySet())).value
+        assertEquals(Status.Unauthorized, plain.ask("/settings").status)
+        plain.cookies["__Host-session"] = sessions.start(User("joe", emptySet()), login = Login("urn:mfa", recently)).value
+        assertEquals("\"in\"", plain.ask("/settings").body.decodeToString())
     }
 
     @Test

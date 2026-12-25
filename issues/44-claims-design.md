@@ -12,9 +12,11 @@
   as scopes are: `.secured(oauth, "pay").stepUp(StepUp(acr = ["urn:mfa"], maxAge = 5.minutes))`, and
   `Authentication(oauth, granted = { … }, login = { Login(it.acr, it.authTime) })`. A token without `auth_time`
   does not pass a `maxAge` (Quarkus falls back to `iat`, which a refresh renews). A client gets a `StepUpRequired`.
-  A browser session: the session keeps the `login` of its `OpenIdTokens`, `sessions.authentication(Unauthorized, login = { it.login })`
-  says it, and `.around(login.orLogin())` sends a page's 401 to `/login?return_to=…&acr_values=…&max_age=…`. The callback refuses a
-  login whose `acr` is not one that was asked for (`InsufficientLogin`), so the browser does not go in a circle.
+  A browser session: the library keeps the `Login` beside the session (store row or sealed cookie), so no application carries it;
+  `.around(login.orLogin())` sends a page's 401 straight to the issuer with the page's `acr_values` and `max_age`. The callback
+  holds the login to the page's step-up with the page's own check (`InsufficientLogin`), so the browser does not go in a circle.
+  No counter of attempts (Simon, 2026-12-25: "Let's leave it out"): a browser that drops the session cookie still loops, as in
+  Spring and ASP.NET.
 
 Two things are about claims, and one description could serve both:
 
