@@ -130,6 +130,8 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 
 | Behaviour | Standard | Where |
 |---|---|---|
+| Weights, explicit exclusions, wildcards, identity and `Vary` for response compression | RFC 9110, 12.4.2, 12.5.3 and 12.5.5 | `http/src/Compression.kt` |
+| Gzip changes representation bytes and invalidates a strong ETag | RFC 9110, 8.4.1.3 and 8.8.3.3 | `http/src@jvm/Gzip.kt`, `http/src/Compression.kt` |
 | An event stream ends a line in CRLF, LF or CR | WHATWG HTML, 9.2.5 | `splitLines` in `http/src/Stream.kt` |
 | An empty `data` line makes the event `""`; an event without `data` is dropped | WHATWG HTML, 9.2.6 | `readEvents` in `http/src/ServerSentEvent.kt` |
 | Ignore a leading BOM, reset the event name on dispatch and keep the last ID and retry delay across blocks | WHATWG HTML, 9.2.5–6 | `readEvents` in `http/src/ServerSentEvent.kt` |

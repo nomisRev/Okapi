@@ -63,7 +63,7 @@ internal fun preferred(accept: List<String>, offered: List<MediaType>): Int {
 }
 
 /** A `qvalue` (RFC 9110, 12.4.2): from `0` to `1`, with three decimals at most. `null` for anything else, `NaN` and `1.5` included. */
-private fun weight(text: String): Double? {
+internal fun weight(text: String): Double? {
     if (text.isEmpty() || text[0] !in "01") return null
     if (text.length > 1 && (text[1] != '.' || text.length > 5)) return null
     for (index in 2 until text.length) if (text[index] !in (if (text[0] == '1') '0'..'0' else '0'..'9')) return null
