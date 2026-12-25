@@ -1,5 +1,8 @@
 # HTTP as a value
 
+The [next experiment](fluent/README.md) combines fluent endpoints, delegated
+operation IDs and generated clients for nested groups.
+
 **Start with a Kotlin object for a fixed API and a class for a reusable group.**
 Keep each member an ordinary `Endpoint<I, E, O>`. Whether to collect the members
 and how to spell a single endpoint are independent choices.
@@ -147,5 +150,5 @@ The same server receives requests from all five declarations. The tests check UR
 decoded tickets and typed refusals, distinct roots, typed parent captures, identity
 in the catalogue and inference for fluent declarations. They exercise the ordinary
 HTTP client. The earlier [generated client experiment](../app-observation/README.md#from-endpoints-to-clients)
-only handles top-level objects whose public values are operations. A generator for nested
-groups or class instances remains a separate design question.
+only handles top-level objects whose public values are operations. The
+[new generator](fluent/ClientProcessor.kt) also binds group instances.
