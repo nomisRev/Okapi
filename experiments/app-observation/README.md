@@ -7,10 +7,49 @@ The server uses the same application function in a process and in memory.
 val api = serve { [hello.server { "Hello" }] }
 ```
 
-`serve` describes an `Application`. Only `.run(netty())` starts a listener.
-`.test { … }` and `.record { … }` run the same description in memory.
-Use [`application { … }`](#one-application-value-for-the-server-and-its-tests)
-around `serve` when you need resources to construct its arguments.
+`serve` and `application` both describe an `Application`. Run it as a JVM process
+with `.run(netty())`, host it inside a suspending block with `.use(engine) { … }`,
+or exercise it in memory with `.test { … }` and `.record { … }`.
+
+## Two services at the box office
+
+The [ticketing example](modules/box-office/src/BoxOffice.kt) tries the name `service`
+for a value that describes the HTTP service. The import lets us compare the two names
+without adding a second API.
+
+```kotlin
+import observation.serve as service
+
+val priceList = application {
+    [Prices.quote.server { 2500 }]
+}
+
+fun boxOffice(stock: Inventory, instruments: Instruments = Instruments.None) = service(instruments) {
+    sales(stock) + reports(stock) + health()
+}
+
+fun performance(seats: Int, instruments: Instruments = Instruments.None) = application {
+    val stock = Inventory(seats, 5.minutes)
+    boxOffice(stock, instruments)
+}
+```
+
+Use `service` alone for HTTP setup. Its block sees the server, clock, instrumented client,
+tracer, meter and resource scope. Starting `boxOffice(stock)` twice shares the supplied stock.
+Use `application` to acquire dependencies once per execution. Its block sees just the resource
+scope. Starting `performance(2)` twice gives two independent inventories. A
+[registry](#one-application-value-for-the-server-and-its-tests) acquired there can supply the meter.
+
+The price list uses `application` alone. The expected type of the literal is
+[`Application`](modules/http-app/src/Server.kt), whose `of` accepts routes. An existing
+`Routes` value still needs `service { routes }`. This keeps one signature for `application`.
+
+The [inventory](modules/box-office/src/Inventory.kt) releases its lock while fetching a quote.
+Two simultaneous orders can both get a price. The commit checks the key and available seats
+again under the same lock. A retry gets the winning price even if its own quote differs.
+The [tests](modules/box-office/test/BoxOfficeTest.kt) force both races, cancel an upstream
+call, follow a pricing refusal through a trace, and advance a clock to the exact expiry time.
+Inventory is local to one process and keeps expired keys for the life of the performance.
 
 ## Module boundaries
 
@@ -19,20 +58,48 @@ around `serve` when you need resources to construct its arguments.
 | [observability](modules/observability/module.yaml) | JVM, Wasm/JS, macOS, WASI | Span and metric descriptions, attributes and classification. Kotlin standard library only. |
 | [http-app](modules/http-app/module.yaml) | JVM, Wasm/JS, macOS | Applications, routes, readiness, lifecycle, Arrow adapters and HTTP error policies. Depends on HTTP, observability and Arrow FX. |
 | [http-app-test](modules/http-app-test/module.yaml) | JVM, Wasm/JS, macOS | In-memory host, typed recorder, diagnostics and coroutine test helpers. Add as a test dependency. |
-| [http-app-jvm](modules/http-app-jvm/module.yaml) | JVM | Netty, settings, process signals and shutdown budget. |
+| [http-app-jvm](modules/http-app-jvm/module.yaml) | JVM | Settings, process signals and shutdown budget. Accepts any `ServerEngine`. |
+| [http-app-netty](modules/http-app-netty/module.yaml) | JVM | Netty listener, context capture and default outbound client. |
+| [http-app-fetch](modules/http-app-fetch/module.yaml) | Wasm/JS | Fetch callback, Node listener and default Fetch client. |
 | [http-otel](modules/http-otel/module.yaml) and [http-micrometer](modules/http-micrometer/module.yaml) | JVM | Independent adapters. Each imports the portable application library and its own backend. |
-| [invitations](modules/invitations/module.yaml) | JVM | Consumer. Chooses JWT verification, JDBC, SDKs and exporters. |
+| [invitations](modules/invitations/module.yaml) | JVM | Chooses the JVM launcher, Netty, JWT verification, JDBC, SDKs and exporters. |
+| [box-office](modules/box-office/module.yaml) | JVM, Wasm/JS, macOS | Portable consumer. Only the [JVM](modules/box-office-jvm/module.yaml) and [Node](modules/box-office-node/module.yaml) programs select engines. |
+
+## What an engine supplies
+
+An [`Engine<Binding>`](modules/http-app/src/Engine.kt) acquires an outbound client and
+binds a handler to the value passed to `use`. Only a `ServerEngine` has a port selection step.
+`netty().at(port)` and `node().onAnyPort()` give an `Engine<Server>`, `fetch()` gives an
+`Engine<FetchHandler>`, and the test host uses an `Engine<HttpClient>`.
+
+```kotlin
+val listener = netty(host = "127.0.0.1")
+priceList.use(listener.onAnyPort()) { prices ->
+    val engine = listener.withClient { nettyClient("http://127.0.0.1:${prices.port.number}") }
+    performance(2).use(engine.onAnyPort()) { office ->
+        // Both servers are live here. office.port is the assigned port.
+    }
+}
+```
+
+The [JVM program](modules/box-office-jvm/src/Main.kt) needs only the Netty adapter.
+The [Wasm/JS program](modules/box-office-node/src/Main.kt) runs the same
+[purchase and streamed manifest](modules/box-office/src/Scenario.kt) over a Node listener
+and a Fetch callback. It also checks that closing the callback cancels and joins a live
+stream before releasing its resource. The callback is exercised with Node's Fetch API.
+Deployment to a worker runtime remains untested. Keep the binding inside the `use` block.
 
 [Application.host](modules/http-app/src/Lifecycle.kt) is the opt-in entry point shared by
 the [JVM launcher](modules/http-app-jvm/src/App.kt) and the [test host](modules/http-app-test/src/ApplicationTesting.kt).
-The launcher binds the handler to a server. The test host binds it to a client. The
-core owns the listener lifetime, readiness transitions, supervisor and resource release
-in both cases. [PortableApplicationTest](modules/http-app-test/test/PortableApplicationTest.kt)
-exercises repeated starts and a failed bind on all three HTTP targets.
+The core marks the application unready, allows any configured drain interval, closes
+the binding, cancels and joins application jobs, releases application resources, then
+closes the outbound client. [PortableApplicationTest](modules/http-app-test/test/PortableApplicationTest.kt)
+exercises repeated starts and checks the cleanup order after a failed bind.
 
 The [negative import check](Boundary.kt) compiles against the JVM core's actual classpath.
 It catches accidental dependencies on the recorder, coroutine test library, Netty,
-process launcher, OpenTelemetry, Micrometer, JWT or configuration. The experiment
+process launcher, OpenTelemetry, Micrometer, JWT or configuration. The [launcher check](LauncherBoundary.kt)
+also rejects imports from the Netty adapter, the HTTP engine and Netty itself. The experiment
 still applies patches to temporary copies of the repository modules.
 
 ## Starting a JVM process
@@ -877,7 +944,8 @@ API against a copy of the unpatched library on JVM, Wasm/JS and macOS, plus the 
 and attribute examples. That baseline lacks the HTTP observation hooks and skips the recorder.
 The second builds a temporary project from this directory and the repository's library
 modules. The [runner](host.py) copies the module directories intact. The [consumer](modules/invitations/module.yaml)
-compiles against their public APIs. The runner tests the lifecycle and failure diagnostics on JVM, Wasm/JS and macOS, then
+compiles against their public APIs. The runner tests the lifecycle, ticket races and failure diagnostics
+on JVM, Wasm/JS and macOS. It runs the ticket scenario on Netty, Node and Fetch,
 runs the Jupiter tests, rejects invalid settings, starts Netty, probes
 readiness, requests a missing invitation, sends SIGTERM and checks the shutdown order. It also
 starts the managed launcher, reads its scrape endpoint, verifies that the registry closes

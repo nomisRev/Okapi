@@ -1,0 +1,15 @@
+product:
+  type: kmp/lib
+  platforms: [jvm, macosArm64, wasmJs]
+
+dependencies:
+  - ../http-app: exported
+
+test-dependencies:
+  - ../http-app-test
+
+settings:
+  kotlin:
+    version: 2.5.0
+    serialization: enabled
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]

@@ -3,27 +3,34 @@ package observation
 import arrow.fx.coroutines.ResourceScope
 import arrow.fx.coroutines.resourceScope
 import http.*
+import http.app.Engine
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlinx.coroutines.*
 
-@RequiresOptIn("For application host implementations. Use run, test or record to execute an application.")
+@RequiresOptIn("For application host implementations. Use run, use, test or record to execute an application.")
 annotation class ApplicationHostApi
 
-/**
- * A host binds a handler for the duration of [run]. The inner resource scope owns the
- * listener. The outer one owns application dependencies, including the instruments.
- */
+/** Use the binding for the duration of [block], then close it before workers and resources. */
+@OptIn(ApplicationHostApi::class)
+suspend fun <Binding, A> Application.use(
+    engine: Engine<Binding>,
+    clock: Clock = Clock.System,
+    drain: Duration = Duration.ZERO,
+    block: suspend (Binding) -> A,
+): A = host(engine, clock, drain, run = block)
+
+/** Configure instrumentation and lifecycle logging for a host such as a test runner or process launcher. */
 @ApplicationHostApi
-suspend fun <Listener, A> Application.host(
-    upstream: HttpClient,
+suspend fun <Binding, A> Application.host(
+    engine: Engine<Binding>,
     clock: Clock = Clock.System,
     drain: Duration = Duration.ZERO,
     observe: (Instruments) -> Instruments = { it },
     log: (String) -> Unit = {},
-    bind: suspend context(ResourceScope) (HttpHandler) -> Listener,
-    run: suspend (Listener) -> A,
+    run: suspend (Binding) -> A,
 ): A = resourceScope {
+    val upstream = context(this) { engine.client() }
     // The host controls when workers are cancelled, including when its caller is cancelled.
     val jobs = SupervisorJob()
     val server = ServerScope(CoroutineScope(currentCoroutineContext() + jobs + CoroutineName("application")))
@@ -31,10 +38,10 @@ suspend fun <Listener, A> Application.host(
         val handler = start(this, server, clock, upstream, observe)
         try {
             resourceScope {
-                val listener = context(this) { bind(handler) }
+                val binding = context(this) { engine.bind(handler, clock) }
                 server.serving.value = true
                 try {
-                    run(listener)
+                    run(binding)
                 } finally {
                     server.serving.value = false
                     if (drain > Duration.ZERO) withContext(NonCancellable) { delay(drain) }

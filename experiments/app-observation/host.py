@@ -14,8 +14,9 @@ base = Path(__file__).resolve().parent
 here = base / "modules"
 repo = base.parents[1]
 # The modules of the library that the prototype is built on, and the modules that the prototype adds.
-library = ["http", "http-netty", "http-jwt", "http-ksp", "kmp-jwt", "kmp-config/core", "kmp-config/http-config"]
-prototype = ["http-app", "http-app-test", "http-app-jvm", "http-otel", "http-micrometer", "invitations"]
+library = ["http", "http-netty", "http-fetch", "http-jwt", "http-ksp", "kmp-jwt", "kmp-config/core", "kmp-config/http-config"]
+prototype = ["http-app", "http-app-test", "http-app-jvm", "http-app-netty", "http-app-fetch", "http-otel", "http-micrometer", "invitations",
+             "box-office", "box-office-node", "box-office-jvm"]
 
 
 def without(text, keys):

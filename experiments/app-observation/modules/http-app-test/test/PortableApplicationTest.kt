@@ -2,6 +2,7 @@ package observation
 
 import arrow.fx.coroutines.resource.context.install
 import http.*
+import http.app.Engine
 import kotlin.test.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
@@ -50,16 +51,14 @@ class PortableApplicationTest {
             }
             []
         }
-        @OptIn(ApplicationHostApi::class)
-        suspend fun start(): Unit = app.host<Unit, Unit>(
-            upstream = HttpClient { error("no upstream") },
-            bind = { _ ->
-                install({ Unit }) { _, _ -> events += "unbind" }
-                error("failed bind")
-            },
-        ) { error("must not serve") }
-        val failure = assertFailsWith<IllegalStateException> { start() }
+        val failing = Engine<Unit>(client = { error("replaced client") }) { _, _ ->
+            install({ Unit }) { _, _ -> events += "unbind" }
+            error("failed bind")
+        }.withClient {
+            install({ HttpClient { error("no upstream") } }) { _, _ -> events += "close client" }
+        }
+        val failure = assertFailsWith<IllegalStateException> { app.use(failing) { error("must not serve") } }
         assertEquals("failed bind", failure.message)
-        assertEquals(["unbind", "stop", "release"], events)
+        assertEquals(["unbind", "stop", "release", "close client"], events)
     }
 }

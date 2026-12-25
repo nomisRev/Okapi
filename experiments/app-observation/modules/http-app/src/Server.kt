@@ -32,6 +32,11 @@ internal data class Plan(val instruments: Instruments, val setup: Setup, val wra
 class Application internal constructor(
     internal val open: suspend context(@HttpDsl ResourceScope) () -> Plan,
 ) {
+    companion object {
+        /** A fixed set of routes is already a complete application. */
+        operator fun of(vararg routes: Route): Application = serve { Routes.of(*routes) }
+    }
+
     /** Each group follows HttpHandler.with. The first middleware is outermost. */
     fun with(vararg middleware: Middleware): Application = Application {
         val plan = open()

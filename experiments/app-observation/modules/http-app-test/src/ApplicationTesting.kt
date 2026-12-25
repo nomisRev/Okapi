@@ -1,6 +1,7 @@
 package observation
 
 import http.*
+import http.app.Engine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlin.time.Clock
@@ -29,13 +30,12 @@ private suspend fun Application.observe(clock: Clock, upstream: HttpHandler, che
     val problem = try {
         withContext(handler) {
             host(
-                upstream = HttpClient(upstream),
+                engine = Engine(client = { HttpClient(upstream) }) { handler, _ -> HttpClient(handler) },
                 clock = clock,
                 observe = { original ->
                     val tracing = Tracing(trace.observing(original.tracer), trace + original.http)
                     Instruments(tracing, Metrics(original.meter))
                 },
-                bind = { HttpClient(it) },
             ) { client -> context(client) { check() } }
         }
         // The supervisor and all its children have completed before host returns.

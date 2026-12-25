@@ -87,8 +87,24 @@ def check(root, common, agent):
         if not all(case in output for case in cases):
             raise SystemExit(output + "\nMissing portable tests")
         print(f"{platform}: {target} tests passed", flush=True)
+        if not common:
+            output = kotlin(root, "test", "-m", "box-office", "-p", platform)
+            tickets = ["competing orders", "a racing retry", "the deadline frees",
+                       "a cancelled or refused quote", "a supplied inventory"]
+            if not all(case in output for case in tickets):
+                raise SystemExit(output + "\nMissing ticket tests")
+            print(f"{platform}: box-office tests passed", flush=True)
     if common:
         return
+
+    if "Netty ticket scenario passed" not in kotlin(root, "run", "-m", "box-office-jvm"):
+        raise SystemExit("Missing Netty ticket scenario")
+    kotlin(root, "build", "-m", "box-office-node")
+    entry, = (root / "build/artifacts/CompiledWebArtifact").glob("box-office-nodewasmJs*/kotlin-output/box-office-node.mjs")
+    output = subprocess.check_output(["node", str(entry)], text=True, cwd=entry.parent, timeout=60)
+    if "Node and Fetch ticket scenarios passed" not in output:
+        raise SystemExit(output + "\nMissing Node and Fetch ticket scenarios")
+    print("Netty, Node and Fetch ticket scenarios passed", flush=True)
 
     app = root / "invitations"
     module = app / "module.yaml"
@@ -144,17 +160,18 @@ def check(root, common, agent):
             check_agent(root, helpers, agent, settings, enabled)
 
     # Exercise the actual JVM compilation classpath, including transitive exports.
-    boundary = root / "http-app/src@jvm/Boundary.kt"
-    boundary.parent.mkdir(exist_ok=True)
-    shutil.copy2(here / "Boundary.kt", boundary)
-    try:
-        output = kotlin(root, "build", "-m", "http-app", "-p", "jvm", reject=True)
-        imports = {str(i) for i, line in enumerate(boundary.read_text().splitlines(), 1) if line.startswith("import ")}
-        if set(re.findall(r"Boundary.kt:(\d+):", output)) != imports or output.count("Unresolved reference") != len(imports):
-            raise SystemExit(output + "\nExpected every forbidden core dependency to be unresolved")
-        print(f"Core: rejected {len(imports)} imports from optional libraries", flush=True)
-    finally:
-        boundary.rename(root / "Boundary.kt")
+    for name, folder, fixture in [("http-app", "src@jvm", "Boundary.kt"), ("http-app-jvm", "src", "LauncherBoundary.kt")]:
+        boundary = root / name / folder / fixture
+        boundary.parent.mkdir(exist_ok=True)
+        shutil.copy2(here / fixture, boundary)
+        try:
+            output = kotlin(root, "build", "-m", name, "-p", "jvm", reject=True)
+            imports = {str(i) for i, line in enumerate(boundary.read_text().splitlines(), 1) if line.startswith("import ")}
+            if set(re.findall(re.escape(fixture) + r":(\d+):", output)) != imports or output.count("Unresolved reference") != len(imports):
+                raise SystemExit(output + f"\nExpected every forbidden {name} dependency to be unresolved")
+            print(f"{name}: rejected {len(imports)} imports from optional libraries", flush=True)
+        finally:
+            boundary.rename(root / fixture)
 
     bad = app / "test/Wrong.kt"
     shutil.copy2(here / "Wrong.kt", bad)
