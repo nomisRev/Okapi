@@ -2,6 +2,7 @@ package http.oidc
 
 import arrow.core.raise.Raise
 import arrow.core.raise.recover
+import http.PlainHttpHosts
 import http.Authentication
 import http.Endpoint
 import http.Field
@@ -36,7 +37,6 @@ import http.oauth.LoginClient
 import http.oauth.OAuthClient
 import http.oauth.OAuthError
 import http.oauth.OAuthProblem
-import http.oauth.PlainHttpHosts
 import http.oauth.PushedRequests
 import io.github.nomisrev.jwt.SigningKey
 import http.oauth.SeenOnce

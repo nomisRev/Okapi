@@ -2,6 +2,7 @@ package http.oauth
 
 import arrow.core.Either
 import arrow.core.raise.either
+import http.PlainHttpHosts
 import http.Method
 import http.Authentication
 import http.Content

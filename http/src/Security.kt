@@ -1,5 +1,6 @@
 package http
 
+import kotlin.jvm.JvmInline
 import arrow.core.raise.Raise
 import kotlin.io.encoding.Base64
 import kotlin.jvm.JvmName
@@ -263,13 +264,16 @@ open class OAuth2 internal constructor(val flows: List<OAuthFlow>, resource: Str
      *
      * What needs to know where the API is asks for the [Named] that this returns: the check of a proof (RFC 9449, 4.3) compares
      * the URL that the client signed with this name, and not with the `Host` that a request says of itself.
+     *
+     * The name is a URL of https (RFC 9728, 1.2). One of http is taken on this machine, and on a host of [plainHttp]: an API
+     * that others reach by a name without TLS, as in a compose file. Tokens that go there can be read on the way.
      */
-    fun protectedResource(resource: String): Named {
+    fun protectedResource(resource: String, plainHttp: PlainHttpHosts = []): Named {
         // A resource is named by a URL of https without a fragment (RFC 9728, 1.2), and it is written in a quoted string here.
-        // `http` is for a server on this machine, where a test and a developer run one.
+        // `http` is for a server on this machine, where a test and a developer run one, and for a host of [plainHttp].
         val url = if ("://" in resource && resource.none { it == '#' || it == '"' || it == '\\' || it <= ' ' }) requestOrNull(Method.GET, resource) else null
-        require(url != null && (url.origin?.scheme == Scheme.Https || url.origin?.host in LOOPBACK)) {
-            "A protected resource is named by a URL of https without a fragment (RFC 9728, 1.2), and this is `$resource`."
+        require(url != null && (url.origin?.scheme == Scheme.Https || url.origin?.host?.let { it in plainHttp } == true)) {
+            "A protected resource is named by a URL of https without a fragment (RFC 9728, 1.2), or of http on this machine or a host of plainHttp, and this is `$resource`."
         }
         return Named(flows, resource)
     }
@@ -372,6 +376,29 @@ fun resourceMetadataUrl(resource: String): String {
 }
 
 private val LOOPBACK: Set<String> = ["localhost", "127.0.0.1", "[::1]", "::1"]
+
+/**
+ * The hosts that an issuer, its endpoints and an API may be on without TLS: `plainHttp = ["keycloak", "api"]`, for what a developer
+ * or a test reaches by a name, as in a compose file. This machine, `localhost`, `127.0.0.1` and `[::1]`, is always one.
+ *
+ * Every other URL is of `https` (RFC 8414, 2; RFC 6749, 3.1 and 3.2), because the secret of the client, the codes and the tokens go there.
+ * It is a list of hosts, and no switch, so that it cannot cover the issuer of production: that one is not in it.
+ * A host is a name or an address as the URL has it, without a port.
+ */
+@JvmInline
+value class PlainHttpHosts private constructor(private val hosts: Set<String>) {
+    operator fun contains(host: String): Boolean = host.lowercase().let { it in LOOPBACK || it in hosts }
+
+    override fun toString(): String = "PlainHttpHosts(${hosts.joinToString()})"
+
+    companion {
+        /** For a literal: `plainHttp = ["keycloak", "id.test"]`. */
+        operator fun of(vararg hosts: String): PlainHttpHosts {
+            require(hosts.all { host -> host.isNotEmpty() && host.none { it in ":/?#@ " } }) { "A host is a name or an address without a scheme, a port or a path: ${hosts.toList()}." }
+            return PlainHttpHosts(hosts.mapTo(LinkedHashSet()) { it.lowercase() })
+        }
+    }
+}
 
 private inline fun String.indexOfFirst(from: Int, predicate: (Char) -> Boolean): Int {
     for (index in from until length) if (predicate(this[index])) return index

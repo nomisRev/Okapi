@@ -187,6 +187,9 @@ class MetadataTest {
         val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
         assertFailsWith<IllegalArgumentException> { oauth.protectedResource("http://api.example.com") }
         assertEquals("http://localhost:8080/v1", oauth.protectedResource("http://localhost:8080/v1").resource)
+        // And of a host that was said to be reached without TLS, as an issuer is.
+        assertEquals("http://api:8080", oauth.protectedResource("http://api:8080", plainHttp = ["api"]).resource)
+        assertFailsWith<IllegalArgumentException> { oauth.protectedResource("http://billing:8080", plainHttp = ["api"]) }
 
         // The client of that API, which knows its name, or was told where to look by a 401.
         val web = Web(mapOf(

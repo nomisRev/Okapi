@@ -123,7 +123,10 @@ The client:
   it is given, over https, without following a redirect, and reads 256 kB at most. It does not know which addresses are
   inside your network: a client that reads such URLs of APIs that it does not know is given an `http` that cannot reach them
   (RFC 9728, 7.7).
-- A name is a URL of https, or of http on this machine (1.2).
+- A name is a URL of https, or of http on this machine or on a host of `plainHttp` (1.2): `protectedResource("http://api:8080", plainHttp = ["api"])`.
+  It is the list that a client has for its issuer, `PlainHttpHosts`, so one value says both. Authlib and oauth4webapi take
+  https alone unless they are told otherwise (`AUTHLIB_INSECURE_TRANSPORT`, `allowInsecureRequests`); Spring, Quarkus and
+  Micronaut do not check.
 
 ## Pushed logins (RFC 9126)
 

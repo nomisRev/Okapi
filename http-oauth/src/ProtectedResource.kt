@@ -1,6 +1,7 @@
 package http.oauth
 
 import arrow.core.raise.Raise
+import http.PlainHttpHosts
 import http.Endpoint
 import http.HttpClient
 import http.Method.GET

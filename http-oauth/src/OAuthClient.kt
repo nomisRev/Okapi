@@ -9,6 +9,7 @@ import dev.whyoleg.cryptography.algorithms.SHA256
 import dev.whyoleg.cryptography.algorithms.SHA384
 import dev.whyoleg.cryptography.algorithms.SHA512
 import dev.whyoleg.cryptography.random.CryptographyRandom
+import http.PlainHttpHosts
 import http.BasicCredentials
 import http.GeneratedApi
 import http.HttpClient
