@@ -88,7 +88,7 @@ def check(root, common, agent):
         if not common:
             output = kotlin(root, "test", "-m", "box-office", "-p", platform)
             tickets = ["competing orders", "a racing retry", "the deadline frees",
-                       "a cancelled or refused quote", "a supplied inventory"]
+                       "a cancelled or refused quote", "a supplied inventory", "two upstreams share", "origin mismatches"]
             if not all(case in output for case in tickets):
                 raise SystemExit(output + "\nMissing ticket tests")
             print(f"{platform}: box-office tests passed", flush=True)
@@ -187,11 +187,21 @@ def check(root, common, agent):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--common", action="store_true", help="just the portable tests on the unpatched library")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--common", action="store_true", help="just the portable tests on the unpatched library")
+    mode.add_argument("--preview", action="store_true", help="serve the ticket page locally until interrupted")
     parser.add_argument("--agent", type=Path, help="path to the OpenTelemetry Java agent 2.34.0 jar")
     parser.add_argument("--keep", type=Path)
     args = parser.parse_args()
-    if args.keep:
+    if args.preview:
+        with tempfile.TemporaryDirectory() as tmp:
+            runpy.run_path(str(here / "host.py"))["project"](Path(tmp))
+            try:
+                subprocess.run(["./kotlin", "run", "-m", "box-office-jvm"], cwd=tmp,
+                               env={**os.environ, "TICKETS_PREVIEW": "1"}, check=True)
+            except KeyboardInterrupt:
+                pass
+    elif args.keep:
         args.keep.mkdir(parents=True)
         check(args.keep.resolve(), args.common, args.agent)
     else:

@@ -51,23 +51,86 @@ The [tests](modules/box-office/test/BoxOfficeTest.kt) force both races, cancel a
 call, follow a pricing refusal through a trace, and advance a clock to the exact expiry time.
 Inventory is local to one process and keeps expired keys for the life of the performance.
 
+## A storefront with two upstreams
+
+Run `python3 experiments/app-observation/run.py --preview` and open the printed loopback
+URL. Three Netty listeners serve the price list, box office and [ticket page](modules/box-office/src/Pages.kt).
+Pick a quantity and submit the form. The local preview shares one demo account and allows
+one booking for that account. Repeating the same purchase returns its original booking.
+Stop with Ctrl+C. A restart resets the in-memory state.
+
+![Night Tide ticket page](storefront.png)
+
+The [storefront](modules/box-office/src/Storefront.kt) binds endpoints during setup.
+
+```kotlin
+class Pricing(client: HttpClient) {
+    val quote = Prices.quote.client(client)
+}
+
+class Reservations(client: HttpClient) {
+    val available = Office.available.client(client)
+    val reserve = Office.reserve.client(client)
+    val confirm = Office.confirm.client(client)
+}
+
+context(http: HttpClient)
+fun storefront(prices: Origin, office: Origin) = Storefront(
+    Pricing(http.at(prices)),
+    Reservations(http.at(office)),
+)
+```
+
+`Storefront` needs a `Pricing` and a `Reservations`. The two dependencies cannot be
+swapped there. Choosing the right origin for each is still a configuration decision.
+The existing `Endpoint.client` preserves each operation's parameters, result and
+`Raise` type. The listing reads availability and price concurrently. The form calls
+reserve and confirm in sequence.
+
+[`HttpClient.at`](modules/http-app/src/Outbound.kt) uses the existing middleware mechanism.
+It reuses the host's transport, pool and telemetry. There is a per-call origin check and
+a request copy for a relative request. A conflicting origin fails at run time, before
+dispatch. Start with an uncredentialed client and add credentials and middleware to
+each derived client. A separate pool still needs a separately acquired client. The
+derived clients inherit the base client's settings, including any credentials already set.
+
+[StorefrontTest](modules/box-office/test/StorefrontTest.kt) supplies an ordinary handler
+per origin with [`upstreams`](modules/http-app-test/src/Upstreams.kt). The two GET handlers
+wait for each other to start. The test checks the parent exchange of all four outbound
+calls. Duplicate and missing test destinations fail explicitly.
+
+### Login with OpenID Connect
+
+Run `python3 experiments/app-observation/oidc.py` to exercise the [signed-in storefront](modules/box-office-oidc/src/SignedIn.kt).
+Until the OAuth modules land, the [runner](oidc.py) reads local Git revision `462f2a4`
+and adapts the changed sources in a temporary project. The ordinary preview stays
+independent of this branch. The [JVM test](modules/box-office-oidc/test/LoginTest.kt)
+uses an in-memory issuer with a generated signing key. It follows the browser redirect,
+passes through the callback, tries the callback again, buys tickets and signs out.
+It checks checkout without a valid session both before login and after logout.
+
+The session stores the buyer's subject for this single issuer. An external provider and
+a deployed HTTPS callback are untested. The example uses one process for sessions and
+order keys. The storefront and inventory must restart together. Only the browser-facing
+routes require a session. The upstreams are internal demo services on loopback.
+
 ## Module boundaries
 
 | Module | Platforms exercised | Responsibility |
 |---|---|---|
 | [observability](modules/observability/module.yaml) | JVM, Wasm/JS, macOS, WASI | Span and metric descriptions, attributes and classification. Kotlin standard library only. |
-| [http-app](modules/http-app/module.yaml) | JVM, Wasm/JS, macOS | Applications, routes, readiness, lifecycle, Arrow adapters and HTTP error policies. Depends on HTTP, observability and Arrow FX. |
+| [http-engine](modules/http-engine/module.yaml) | JVM, Wasm/JS, macOS | Shared engine contract. Exports HTTP and Arrow FX. |
+| [http-app](modules/http-app/module.yaml) | JVM, Wasm/JS, macOS | Applications, routes, readiness, lifecycle, observability and error policies. The JVM variant adds configuration and process shutdown. |
 | [http-app-test](modules/http-app-test/module.yaml) | JVM, Wasm/JS, macOS | In-memory host, typed recorder, diagnostics and coroutine test helpers. Add as a test dependency. |
-| [http-app-jvm](modules/http-app-jvm/module.yaml) | JVM | Settings, process signals and shutdown budget. Accepts any `ServerEngine`. |
-| [http-app-netty](modules/http-app-netty/module.yaml) | JVM | Netty listener, context capture and default outbound client. |
-| [http-app-fetch](modules/http-app-fetch/module.yaml) | Wasm/JS | Fetch callback, Node listener and default Fetch client. |
+| [http-netty](modules/http-netty/src/AppEngine.kt) | JVM | Netty listener, context capture and default outbound client. |
+| [http-fetch](modules/http-fetch/src/AppEngine.kt) | Wasm/JS | Fetch callback, Node listener and default Fetch client. |
 | [http-otel](modules/http-otel/module.yaml) and [http-micrometer](modules/http-micrometer/module.yaml) | JVM | Independent adapters. Each imports the portable application library and its own backend. |
 | [invitations](modules/invitations/module.yaml) | JVM | Chooses the JVM launcher, Netty, JWT verification, JDBC, SDKs and exporters. |
 | [box-office](modules/box-office/module.yaml) | JVM, Wasm/JS, macOS | Portable consumer. Only the [JVM](modules/box-office-jvm/module.yaml) and [Node](modules/box-office-node/module.yaml) programs select engines. |
 
 ## What an engine supplies
 
-An [`Engine<Binding>`](modules/http-app/src/Engine.kt) acquires an outbound client and
+An [`Engine<Binding>`](modules/http-engine/src/Engine.kt) acquires an outbound client and
 binds a handler to the value passed to `use`. Only a `ServerEngine` has a port selection step.
 `netty().at(port)` and `node().onAnyPort()` give an `Engine<Server>`, `fetch()` gives an
 `Engine<FetchHandler>`, and the test host uses an `Engine<HttpClient>`.
@@ -82,7 +145,7 @@ priceList.use(listener.onAnyPort()) { prices ->
 }
 ```
 
-The [JVM program](modules/box-office-jvm/src/Main.kt) needs only the Netty adapter.
+The [JVM program](modules/box-office-jvm/src/Main.kt) adds `http-netty` to the portable box office.
 The [Wasm/JS program](modules/box-office-node/src/Main.kt) runs the same
 [purchase and streamed manifest](modules/box-office/src/Scenario.kt) over a Node listener
 and a Fetch callback. It also checks that closing the callback cancels and joins a live
@@ -90,17 +153,19 @@ stream before releasing its resource. The callback is exercised with Node's Fetc
 Deployment to a worker runtime remains untested. Keep the binding inside the `use` block.
 
 [Application.host](modules/http-app/src/Lifecycle.kt) is the opt-in entry point shared by
-the [JVM launcher](modules/http-app-jvm/src/App.kt) and the [test host](modules/http-app-test/src/ApplicationTesting.kt).
+the [JVM launcher](modules/http-app/src@jvm/App.kt) and the [test host](modules/http-app-test/src/ApplicationTesting.kt).
 The core marks the application unready, allows any configured drain interval, closes
 the binding, cancels and joins application jobs, releases application resources, then
 closes the outbound client. [PortableApplicationTest](modules/http-app-test/test/PortableApplicationTest.kt)
 exercises repeated starts and checks the cleanup order after a failed bind.
 
-The [negative import check](Boundary.kt) compiles against the JVM core's actual classpath.
-It catches accidental dependencies on the recorder, coroutine test library, Netty,
-process launcher, OpenTelemetry, Micrometer, JWT or configuration. The [launcher check](LauncherBoundary.kt)
-also rejects imports from the Netty adapter, the HTTP engine and Netty itself. The experiment
-still applies patches to temporary copies of the repository modules.
+The shared contract keeps Arrow FX out of the base HTTP module and keeps application
+dependencies out of the engines. Selecting a port, acquiring the client and binding the
+handler happen at startup. An incoming request goes directly to the bound handler.
+The JVM variant of `http-app` now carries configuration and SuspendApp even for embedded users.
+The [engine check](Boundary.kt) and [launcher check](LauncherBoundary.kt) attempt forbidden
+imports on each module's JVM classpath. Neither module can see Netty. The experiment
+applies these changes to temporary copies of the repository modules.
 
 ## Starting a JVM process
 
