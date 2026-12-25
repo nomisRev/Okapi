@@ -50,7 +50,9 @@ The client:
 - **One key for each `OAuthClient`.** It is not renewed.
 - **A nonce is always honoured** (8, 9): kept for each origin, the one of an issuer apart from the one of an API there, and a
   request that is refused for it is sent once more. Not a request whose body is a stream. The nonces of the last 64 servers
-  are kept, and the JSON of a refusal that comes as a stream is read up to 64 kB: both numbers are ours.
+  are kept. The 400 of an issuer that comes as a stream is read to see whether it asks for a nonce, up to 64 kB: one that
+  says it is longer is given as it is, and one that does not say and turns out longer is a `BadResponse`, never a body that
+  was cut. The 400 of an API is not read: an API asks in a header. Both numbers are ours.
 - **Every request to the issuer has a proof.** The token endpoint of a client with a key is said as a whole URL, or the client
   is not made (`IllegalArgumentException`): a path alone has no URL to sign, and the token that came back would be bound to nothing.
 - **A `dpop()` security writes `Authorization: DPoP`**, so a call that nothing proves, `http.with(dpop) { token }`, is refused by
@@ -60,7 +62,10 @@ The client:
   or the name of the security. With none of them the call throws `IllegalStateException`: this is found when the call is
   made, not by the compiler. A `dpop()` security always has a name.
 - **A token of type `Bearer` is taken** by a client with a key: the issuer decides. It goes without a proof to an API that
-  takes bearer tokens, and to an API of bound tokens alone it goes as `DPoP` with a proof, which that API refuses.
+  takes bearer tokens. To an API of bound tokens alone it is not sent: the call throws `IllegalStateException`, which says
+  that the issuer bound nothing. This is found when the call is made.
+- **Only the tokens that `AccessTokens` gave are proved by it**, the last eight of them: clients of two issuers on one
+  `HttpClient`, each with a key, each prove their own token, and a token of another credential goes as it was written.
 - **A call that is written by hand** is proved by `app.proving(http)`, when it says `Authorization: DPoP <token>`.
 - **A pushed login says `dpop_jkt`** (10) and has no proof of its own.
 
@@ -80,11 +85,14 @@ The client:
 ## ID tokens (OpenID Connect Core, 3.1.3.7)
 
 - **An ID token for this client and others is refused**, unless the others are in `IdTokenChecks(trustedAudiences = …)` (step 3),
-  and then it says in `azp` that it was issued to this client (steps 4 and 5). openidconnect-rs refuses the others by default
+  and so is a logout token (Back-Channel Logout 1.0, 2.6, 4). openidconnect-rs refuses the others by default
   as well (`set_other_audience_verifier_fn`, `research-frameworks/openidconnect-rs/src/verification/mod.rs:159`). Spring and
   oauth4webapi take them when `azp` is this client (`OidcIdTokenValidator.java:80–92` in `research-frameworks/spring-security`,
   `research-frameworks/oauth4webapi/src/index.ts:4254`), and Nimbus checks only that this client is among them
   (`IDTokenClaimsVerifier.java:174` in `research-frameworks/nimbus-oauth-sdk`).
+- **An `azp` that a token has is this client, and none is asked for** (steps 4 and 5). The first text of the standard said
+  that a token for several audiences should have one, and Spring, oauth4webapi and openidconnect-rs still ask for it; errata
+  set 2 leaves it to extensions.
 
 ## Logins of a browser
 
@@ -101,6 +109,11 @@ The client:
 - **A logout that the issuer tells of is taken once** (OpenID Connect Back-Channel Logout 1.0, 2.6, where it is optional):
   `backChannelLogout(seen = …)` remembers the `jti` of a token until it expires, in memory by default, as `SeenOnce` does for
   the proofs of DPoP. A token that comes again is answered with a 400, also when the issuer only sends it again.
+  It is remembered for as long as it is read: until it expires, and the leeway of `IdTokenChecks` after that.
+- **A logout that failed is taken again**: when `ended` throws, as a store that is away does, the token is forgotten
+  (`SeenOnce.forget`), the answer is the failure, and the issuer's next try ends the sessions (2.8). Two deliveries at the
+  same moment end them once.
+- **A logout token has no `nonce` member**, `null` neither (2.4).
 - **A step-up in OpenAPI** is a description of the `WWW-Authenticate` header of the 401: OpenAPI has no field for it.
 
 ## Asking the issuer about a token (RFC 7662)
@@ -111,7 +124,9 @@ The client:
 - `audience` is optional. With it, a token that the issuer says is for others is not in use, and neither is one whose `aud`
   is an empty list or no name. A token of which the issuer says no `aud` at all is taken: the member is optional (2.2).
 - An issuer whose metadata lists `introspection_endpoint_auth_methods_supported` or `revocation_endpoint_auth_methods_supported`
-  without the way of this client is not asked: a `BadResponse` (RFC 8414, 2).
+  without the way of this client is not asked: a `BadResponse` (RFC 8414, 2). Each endpoint is held to its own list, so a
+  resource server that the issuer knows at the introspection endpoint alone is made, and asks there; a client that no
+  endpoint takes is refused when it is made.
 - A token that the issuer says another issuer gave is a `BadResponse`.
 
 ## The metadata of an API (RFC 9728)
@@ -123,6 +138,8 @@ The client:
   it is given, over https, without following a redirect, and reads 256 kB at most. It does not know which addresses are
   inside your network: a client that reads such URLs of APIs that it does not know is given an `http` that cannot reach them
   (RFC 9728, 7.7).
+- The route of the metadata is at the path of the name. A name whose path has an empty segment, a slash at its end or an
+  escaped `/` has no route in this library, and `protectedResource(ProtectedResource(…))` throws: serve it with a handler of your own.
 - A name is a URL of https, or of http on this machine or on a host of `plainHttp` (1.2): `protectedResource("http://api:8080", plainHttp = ["api"])`.
   It is the list that a client has for its issuer, `PlainHttpHosts`, so one value says both. Authlib and oauth4webapi take
   https alone unless they are told otherwise (`AUTHLIB_INSECURE_TRANSPORT`, `allowInsecureRequests`); Spring, Quarkus and
@@ -139,7 +156,7 @@ The client:
 ## Which API a token is for (RFC 8707)
 
 - `resources` is said for each call: `authorization`, `refresh`, `clientCredentials`, `clientCredentialsTokens`, `userTokens`.
-  A resource is an absolute URI without a fragment (2), by its letters (RFC 3986, 4.3), or the call throws `IllegalArgumentException`.
+  A resource is an absolute URI without a fragment (2), each part with the characters that it may have (RFC 3986, 3), or the call throws `IllegalArgumentException`.
 - The device flow takes none.
 
 ## Against an issuer that we did not write

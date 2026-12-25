@@ -29,6 +29,7 @@ import io.github.nomisrev.jwt.Jwt
 import io.github.nomisrev.jwt.JwtProblem
 import io.github.nomisrev.jwt.SelfSigned
 import io.github.nomisrev.jwt.SigningKey
+import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.encodeToByteString
@@ -136,6 +137,16 @@ class DPoPTest {
         assertEquals("api-1", read(issuer.proofs.last()).claims.said("nonce"))
         attempt { app.clientCredentials() }
         assertEquals("as-1", read(issuer.proofs.last()).claims.said("nonce"))
+
+        // A 400 that is no refusal of an issuer is not cut: one that says it is long is given as it is, in one chunk or in several,
+        // and one that does not say and turns out to be is no answer.
+        val long = "x".repeat(70 * 1024).encodeToByteString()
+        for (chunks in [listOf(long), List(70) { "x".repeat(1024).encodeToByteString() }]) {
+            val wordy = OAuthClient(HttpClient { _: Request -> Response(Status.BadRequest, ["DPoP-Nonce" to "n"], Content(chunks.asFlow(), length = long.size.toLong())) }, basic, tokenUrl = "https://id.example.com/token", dpop = key)
+            assertEquals(true, attempt { wordy.clientCredentials() }.leftOrNull() is BadResponse)
+            val unsaid = OAuthClient(HttpClient { _: Request -> Response(Status.BadRequest, ["DPoP-Nonce" to "n"], Content(chunks.asFlow())) }, basic, tokenUrl = "https://id.example.com/token", dpop = key)
+            assertEquals(Either.Left(BadResponse("The answer of the token endpoint is not the JSON of a token (RFC 6749, 5.1).")), attempt { unsaid.clientCredentials() })
+        }
     }
 
     @Test
@@ -150,22 +161,68 @@ class DPoPTest {
         // A token that nothing proves is said as `DPoP`: the API refuses the call for its proof, and no bearer token was on its way (RFC 9449, 7.1).
         call(api.http.with(dpop) { "by-hand" })
         assertEquals(listOf("DPoP by-hand", null), listOf(api.requests.last().headers["Authorization"], api.proofs.last()))
-        // An issuer that binds nothing to a client with a key: the token is still said as `DPoP`, with a proof, and the API decides.
         val issuer = Asked { _, _ -> json("""{"access_token":"plain","token_type":"Bearer"}""") }
         val app = OAuthClient(issuer.http, basic, tokenUrl = "https://id.example.com/token", dpop = key)
-        call(api.http.with(dpop, app.clientCredentialsTokens()))
-        assertEquals("DPoP plain", api.requests.last().headers["Authorization"])
-        assertEquals(challenge("plain"), read(api.proofs.last()).claims.said("ath"))
-        // And of a client without a key, without one: there is nothing to prove with.
+        // An issuer that binds nothing gave a token that this API takes in no way (7.1): it is not sent, and the call says why.
+        val sent = api.requests.size
+        assertFailsWith<IllegalStateException> { call(api.http.with(dpop, app.clientCredentialsTokens())) }
         val keyless = OAuthClient(issuer.http, basic, tokenUrl = "https://id.example.com/token")
-        call(api.http.with(dpop, keyless.clientCredentialsTokens()))
-        assertEquals(listOf("DPoP plain", null), listOf(api.requests.last().headers["Authorization"], api.proofs.last()))
+        assertFailsWith<IllegalStateException> { call(api.http.with(dpop, keyless.clientCredentialsTokens())) }
+        assertEquals(sent, api.requests.size)
 
         // An API that takes both is written to as `Bearer`, and a token that is bound goes as `DPoP` with its proof.
         val both = oauth.dpop(orBearer = true)
         val either = Endpoint(GET, "users", ok(text())).secured(both)
         either<Unit, String> { context(api.http.with(both, app.clientCredentialsTokens())) { either() } }
         assertEquals(listOf("Bearer plain", null), listOf(api.requests.last().headers["Authorization"], api.proofs.last()))
+    }
+
+    @Test
+    fun `two clients with a key of their own on one client of an API each prove their own token`() = runTest {
+        val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
+        val a = oauth.protectedResource("https://api.example.com/a").dpop()
+        val b = oauth.protectedResource("https://api.example.com/b").dpop(orBearer = true)
+        val keys = listOf(SigningKey.generate(Algorithm.ES256), SigningKey.generate(Algorithm.ES256))
+        fun app(name: String, key: SigningKey) =
+            OAuthClient(Asked { _, _ -> json("""{"access_token":"of-$name","token_type":"DPoP"}""") }.http, basic, tokenUrl = "https://id.example.com/token", dpop = key)
+        val api = Asked { _, _ -> Response(Status.Ok, ["Content-Type" to "text/plain"], Content("hello")) }
+        val ofA = Endpoint(GET, "a", ok(text())).secured(a)
+        val ofB = Endpoint(GET, "b", ok(text())).secured(b)
+        val plain = Security.bearer()
+        val other = Endpoint(GET, "c", ok(text())).secured(plain)
+        // In both orders: the one that was given last is the outer one.
+        for (order in [listOf(0, 1), listOf(1, 0)]) {
+            val tokens = listOf(a to app("a", keys[0]).clientCredentialsTokens(), b to app("b", keys[1]).clientCredentialsTokens())
+            var client = api.http.with(plain) { "unrelated" }
+            for (index in order) client = client.with(tokens[index].first, tokens[index].second)
+            either<Unit, String> { context(client) { ofA() } }.getOrNull()!!
+            assertEquals(listOf("DPoP of-a", keys[0].thumbprint()), listOf(api.requests.last().headers["Authorization"], read(api.proofs.last()).thumbprint), "$order")
+            either<Unit, String> { context(client) { ofB() } }.getOrNull()!!
+            assertEquals(listOf("DPoP of-b", keys[1].thumbprint()), listOf(api.requests.last().headers["Authorization"], read(api.proofs.last()).thumbprint), "$order")
+            // A bearer token of another credential goes as it was written, by a client that was only ever given bound tokens.
+            either<Unit, String> { context(client) { other() } }.getOrNull()!!
+            assertEquals(listOf("Bearer unrelated", null), listOf(api.requests.last().headers["Authorization"], api.proofs.last()), "$order")
+        }
+    }
+
+    @Test
+    fun `a token of a call that waited through renewals goes as what it is`() = runTest {
+        val key = SigningKey.generate(Algorithm.ES256)
+        var number = 0
+        // The issuer binds the first token, and then none.
+        val issuer = Asked { _, _ -> json("""{"access_token":"token-${++number}","token_type":"${if (number == 1) "DPoP" else "Bearer"}","expires_in":0}""") }
+        val app = OAuthClient(issuer.http, basic, tokenUrl = "https://id.example.com/token", dpop = key)
+        val both = Security.oauth2(clientCredentials("https://id.example.com/token")).protectedResource("https://api.example.com").dpop(orBearer = true)
+        val tokens = app.clientCredentialsTokens()
+        val api = Asked { _, _ -> Response(Status.Ok) }
+        val sender = api.http.with(tokens.renewedOnce(Origin("https://api.example.com")))
+        val first = attempt { tokens.token() }.getOrNull()!!
+        repeat(2) { attempt { tokens.token() } }
+        // The bound token of the first call is still sent with its proof, after the issuer gave plain ones.
+        sender(Request(GET, ["users"], headers = ["Authorization" to "Bearer $first"]))
+        assertEquals(listOf("DPoP token-1", challenge("token-1")), listOf(api.requests.last().headers["Authorization"], read(api.proofs.last()).claims.said("ath")))
+        sender(Request(GET, ["users"], headers = ["Authorization" to "Bearer token-3"]))
+        assertEquals(listOf("Bearer token-3", null), listOf(api.requests.last().headers["Authorization"], api.proofs.last()))
     }
 
     @Test

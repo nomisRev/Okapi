@@ -194,6 +194,10 @@ class GrantsTest {
         assertEquals(Either.Left(BadResponse("The introspection endpoint of https://id.example.com takes [private_key_jwt] of a client, and not client_secret_basic.")), attempt { signed.introspect("good") })
         assertEquals(true, attempt { signed.revoke("good") }.leftOrNull() is BadResponse)
         assertEquals(asked, issuer.forms.size)
+        // A resource server that is known at the introspection endpoint alone asks there, and is given no token.
+        val asker = attempt { OAuthClient(issuer.http, basic, metadata.copy(clientAuthentications = setOf("private_key_jwt"), introspectionAuthentications = setOf("client_secret_basic"))) }.getOrNull()!!
+        assertEquals(setOf("read", "write"), attempt { asker.introspect("good") }.getOrNull()!!.scopes)
+        assertEquals(true, attempt { asker.clientCredentials() }.leftOrNull() is BadResponse)
         val listed = attempt { OAuthClient(issuer.http, basic, metadata.copy(introspectionAuthentications = setOf("client_secret_basic"))) }.getOrNull()!!
         assertEquals(setOf("read", "write"), attempt { listed.introspect("good") }.getOrNull()!!.scopes)
     }
@@ -286,7 +290,9 @@ class GrantsTest {
 
         // A name that is no absolute URI, or that has a fragment, is a mistake of the program, and the issuer is not asked (2).
         val asked = issuer.forms.size
-        for (wrong in ["api", "/v1", "https://api.example.com/v1#top", "https:"]) {
+        for (name in ["https://api.example.com:8443/v1?tenant=a", "https://[2001:db8::1]/v1", "urn:example:api", "https://user@api.example.com/a%20b"]) assertEquals(true, absoluteUri(name), name)
+        val malformed = ["https://example.com:abc/path", "https://[broken/path", "https://example.com/a[b]", "https://api.example.com/a b", "https://api.example.com/%zz", "1https://x"]
+        for (wrong in ["api", "/v1", "https://api.example.com/v1#top", "https:"] + malformed) {
             assertFailsWith<IllegalArgumentException>(wrong) { attempt { app.clientCredentials(resources = [wrong]) } }
             assertFailsWith<IllegalArgumentException>(wrong) { attempt { app.refresh("r", resources = [wrong]) } }
             assertFailsWith<IllegalArgumentException>(wrong) { attempt { app.authorization("https://app.example.com/callback", parameters = ["resource" to wrong]) } }

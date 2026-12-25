@@ -183,6 +183,8 @@ class MetadataTest {
         // A name with an escape in its path is served where a request for it arrives: with the escape undone.
         val spaced = routes(protectedResource(ProtectedResource("https://example.com/my%20api/v1")))
         assertEquals(Status.Ok, spaced(requestOrNull(Method.GET, "/.well-known/oauth-protected-resource/my%20api/v1")!!).status)
+        // A name whose path the router cannot tell from another has no route, and says so where it is made.
+        for (name in ["https://example.com/team//billing", "https://example.com/team%2Fbilling", "https://example.com/billing/"]) assertFailsWith<IllegalArgumentException>(name) { protectedResource(ProtectedResource(name)) }
         // A name is a URL of https (RFC 9728, 1.2), or of this machine.
         val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
         assertFailsWith<IllegalArgumentException> { oauth.protectedResource("http://api.example.com") }

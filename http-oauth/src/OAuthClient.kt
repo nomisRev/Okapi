@@ -124,7 +124,9 @@ sealed interface ClientAuthentication {
  * Connect Core, 10.2): a token that is encrypted is decrypted with it and then checked as any other, and an ID token that is
  * not encrypted is then refused (3.1.3.7, 1). Its public part, `decryption.jwk`, is what the issuer is given.
  *
- * [trustedAudiences] are who an ID token may be for besides this client: one that names any other audience is refused (3.1.3.7, 3).
+ * [trustedAudiences] are who a token of the issuer may be for besides this client: an ID token or a logout token that names any
+ * other audience is refused (3.1.3.7, 3). An `azp` that a token has is this client (5), and none is asked of a token for several:
+ * the standard asks for it no longer (errata set 2, 3.1.3.7, 4).
  */
 class IdTokenChecks(
     val algorithms: Set<Algorithm> = emptySet(),
@@ -663,6 +665,7 @@ class OAuthClient private constructor(
     private suspend fun token(form: ClientForm, nonce: String? = null, maxAge: Long? = null, refused: (OAuthProblem) -> Unit = {}): Tokens {
         val endpoints = endpoints()
         val send = endpoints.send
+        taken("token endpoint", endpoints.metadata?.clientAuthentications)
         val answer = asked("token endpoint", "the JSON of a token (RFC 6749, 5.1)") { send(authenticated(form, endpoints)) }
         // GitHub says a refusal with a 200: an answer that has an `error` is one, whatever its status (RFC 6749, 5.2).
         if (answer.error != null) raise.raise(OAuthError(answer.error, answer.errorDescription, answer.errorUri))
@@ -740,12 +743,20 @@ class OAuthClient private constructor(
     context(raise: Raise<OAuthProblem>)
     private suspend fun verified(token: String, expires: Boolean): JsonObject {
         val verifier = endpoints().verifiers?.let { if (expires) it.expiring else it.lasting } ?: raise.raise(BadResponse("This client knows no keys of its issuer."))
-        return recover({ verifier.verify(token) }) { problem ->
+        val payload = recover({ verifier.verify(token) }) { problem ->
             when (problem) {
                 is JwtProblem.KeysUnavailable -> raise.raise(BadResponse("The keys of the issuer cannot be read: ${problem.reason}"))
                 else -> raise.raise(BadIdToken(said(problem)))
             }
         }
+        // The verifier found this client among the audiences. Any other is one that the client was told to trust (OpenID
+        // Connect Core, 3.1.3.7, 3), in an ID token and in a logout token alike (Back-Channel Logout 1.0, 2.6, 4).
+        val others = when (val audience = payload["aud"]) {
+            is JsonArray -> audience.mapNotNull { (it as? JsonPrimitive)?.content }.filter { it != client.id }
+            else -> emptyList()
+        }
+        if (others.any { it !in idTokens.trustedAudiences }) raise.raise(BadIdToken("It is for an audience that this client does not trust."))
+        return payload
     }
 
     /**
@@ -769,14 +780,6 @@ class OAuthClient private constructor(
         // `sub` and `iat` are required of an ID token (OpenID Connect Core, 2). `exp`, `iss` and `aud` were required by the verifier.
         if ((payload["sub"] as? JsonPrimitive)?.takeIf { it.isString }?.content.isNullOrEmpty()) raise.raise(BadIdToken("It has no sub."))
         if (payload["iat"].let { it == null || it is JsonNull }) raise.raise(BadIdToken("It does not say when it was issued."))
-        // The verifier found this client among the audiences. Any other is one that the client was told to trust (3.1.3.7, 3), and
-        // a token for several says which of them it was issued to (4).
-        val others = when (val audience = payload["aud"]) {
-            is JsonArray -> audience.mapNotNull { (it as? JsonPrimitive)?.content }.filter { it != client.id }
-            else -> emptyList()
-        }
-        if (others.any { it !in idTokens.trustedAudiences }) raise.raise(BadIdToken("It is for an audience that this client does not trust."))
-        if (others.isNotEmpty() && payload["azp"] == null) raise.raise(BadIdToken("It is for several audiences, and does not say which it was issued to."))
         // The party that the token was issued to, when it says one, is this client (3.1.3.7, 5).
         payload["azp"]?.let { azp -> if ((azp as? JsonPrimitive)?.content != client.id) raise.raise(BadIdToken("It was issued to another client.")) }
         // The nonce binds the token to the login of this browser: a token of another login is not taken (3.1.3.7, 11).
@@ -967,8 +970,11 @@ private fun read(
     metadata.authorizationEndpoint?.let { url -> unsafe(url, plainHttp)?.let { raise.raise(BadResponse("The authorization_endpoint of ${metadata.issuer} $it")) } }
     // A client without a secret is never refused by this list: Google and Microsoft take one and do not list `none`.
     val method = method(client)
-    if (method != null && method !in metadata.clientAuthentications) {
-        raise.raise(BadResponse("${metadata.issuer} takes ${metadata.clientAuthentications} of a client, and not $method."))
+    // Each endpoint says its own ways (RFC 8414, 2), and a resource server that only asks about tokens is known at the
+    // introspection endpoint alone. So a client is refused here when no endpoint takes its way, and at an endpoint when that one does not.
+    val anywhere = metadata.clientAuthentications + metadata.introspectionAuthentications.orEmpty() + metadata.revocationAuthentications.orEmpty()
+    if (method != null && method !in anywhere) {
+        raise.raise(BadResponse("${metadata.issuer} takes $anywhere of a client, and not $method."))
     }
     // Without `S256` a login would have no challenge that holds (RFC 7636, 4.2). An issuer that does not say is taken to have it.
     if (metadata.codeChallenges.isNotEmpty() && "S256" !in metadata.codeChallenges) {
@@ -1028,17 +1034,50 @@ private fun resourceIndicator(resource: String) {
     require(absoluteUri(resource) && '#' !in resource) { "A resource is an absolute URI without a fragment (RFC 8707, 2), and this is `$resource`." }
 }
 
-// `scheme ":" hier-part [ "?" query ]` (RFC 3986, 4.3), by its letters: a scheme of ASCII, then the characters of a URI, and
-// every `%` before two hex digits. What the parts of one scheme or another may be is for who reads it.
+// `scheme ":" hier-part [ "?" query ] [ "#" fragment ]` (RFC 3986, 3): each part has the characters that it may have, and
+// every `%` is before two hex digits. An authority is `[ userinfo "@" ] host [ ":" port ]`, where a host in brackets is an
+// address (3.2.2) and a port is digits (3.2.3). Brackets are nowhere else.
 internal fun absoluteUri(text: String): Boolean {
     val scheme = text.substringBefore(':', "")
     if (scheme.isEmpty() || scheme[0] !in 'a'..'z' && scheme[0] !in 'A'..'Z' || !scheme.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "+-." }) return false
-    val rest = text.substring(scheme.length + 1)
+    var rest = text.substring(scheme.length + 1)
     if (rest.isEmpty()) return false
-    for ([index, char] in rest.withIndex()) {
+    val fragment = rest.substringAfter('#', "")
+    rest = rest.substringBefore('#')
+    val query = rest.substringAfter('?', "")
+    rest = rest.substringBefore('?')
+    var path = rest
+    if (rest.startsWith("//")) {
+        val authority = rest.substring(2).substringBefore('/')
+        path = rest.substring(2 + authority.length)
+        val server = authority.substringAfterLast('@')
+        if ('@' in authority && !characters(authority.substringBeforeLast('@'), ":")) return false
+        val host: String
+        val port: String
+        if (server.startsWith('[')) {
+            val end = server.indexOf(']')
+            if (end < 0) return false
+            host = server.substring(1, end)
+            if (host.isEmpty() || !host.all { hex(it) || it in ":.v" || it in "-._~!$&'()*+,;=" }) return false
+            val after = server.substring(end + 1)
+            if (after.isNotEmpty() && !after.startsWith(':')) return false
+            port = after.removePrefix(":")
+        } else {
+            host = server.substringBefore(':')
+            port = server.substringAfter(':', "")
+            if (server.count { it == ':' } > 1 || !characters(host, "")) return false
+        }
+        if (!port.all { it in '0'..'9' }) return false
+    }
+    return characters(path, ":@/") && characters(query, ":@/?") && characters(fragment, ":@/?")
+}
+
+// Unreserved, sub-delims and escapes (RFC 3986, 2), and [more].
+private fun characters(text: String, more: String): Boolean {
+    for ([index, char] in text.withIndex()) {
         when {
-            char == '%' -> if (index + 2 >= rest.length || !hex(rest[index + 1]) || !hex(rest[index + 2])) return false
-            char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' || char in "-._~:/?#[]@!$&'()*+,;=" -> Unit
+            char == '%' -> if (index + 2 >= text.length || !hex(text[index + 1]) || !hex(text[index + 2])) return false
+            char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' || char in "-._~!$&'()*+,;=" || char in more -> Unit
             else -> return false
         }
     }

@@ -14,8 +14,14 @@ import kotlinx.coroutines.sync.withLock
  * [SeenOnce.inMemory] is of one server. Servers that share an API share a store, such as `SET id 1 NX PXAT until` in Redis:
  * without one, each of them takes it once.
  */
-fun interface SeenOnce {
+interface SeenOnce {
     suspend fun first(id: String, now: Instant, until: Instant): Boolean
+
+    /**
+     * [id] was not acted on after all, and is taken again: what it asked for failed, and its sender tries once more
+     * (Back-Channel Logout 1.0, 2.8). `DEL id` in Redis.
+     */
+    suspend fun forget(id: String)
 
     companion object {
         /** In the memory of this server: a few dozen bytes for each, until it is too old. It has no limit: what is remembered has passed every other check. */
@@ -25,6 +31,9 @@ fun interface SeenOnce {
 
 /** [SeenOnce.first] of the hash of [id] among those of its [kind], so that the store keeps no more than a hash of what a sender chose. */
 suspend fun SeenOnce.firstOf(kind: String, id: String, now: Instant, until: Instant): Boolean = first(challenge("$kind $id"), now, until)
+
+/** [SeenOnce.forget] of what [firstOf] remembered. */
+suspend fun SeenOnce.forgetOf(kind: String, id: String) = forget(challenge("$kind $id"))
 
 private class InMemory : SeenOnce {
     private val mutex = Mutex()
@@ -40,5 +49,9 @@ private class InMemory : SeenOnce {
         val before = seen[id]
         // At [until] itself it is still remembered: what is taken up to a time and what is forgotten from it do not meet.
         if (before != null && before >= now) false else true.also { seen[id] = until }
+    }
+
+    override suspend fun forget(id: String) {
+        mutex.withLock { seen.remove(id) }
     }
 }

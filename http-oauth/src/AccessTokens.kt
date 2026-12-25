@@ -60,24 +60,32 @@ class AccessTokens internal constructor(
     @Volatile
     private var published: Kept? = kept
 
-    // The access token before the one that is kept: a call that was sent with it may still be answered.
-    private var before: Tokens? = null
+    // The access tokens that these gave last, with their type: a call that was sent with one of them may still be on its way
+    // or be answered, while others renewed. Only they are these tokens' to prove and to replace. A token that is not among
+    // them is of another credential of the client, or older than any call: it goes as it was written.
+    private val recent = LinkedHashMap<String, Tokens>().also { all -> first?.let { all[it.accessToken] = it } }
 
-    /** Whether [token] is the access token of these, the one that is kept or the one before it. */
-    internal suspend fun gave(token: String): Boolean = mutex.withLock { kept?.tokens?.accessToken == token || before?.accessToken == token }
-
-    /** The proofs that [token] is sent with, when it is an access token of these that the issuer bound to the key of the client (RFC 9449, 5). */
-    internal suspend fun proves(token: String): Proofs? = proofs?.takeIf {
-        // A token from before the last two, of a call that waited while others renewed, is not known any more. It is bound as
-        // well, unless the issuer ever gave this client a token that was not: then it goes as it was written.
-        mutex.withLock { listOfNotNull(kept?.tokens, before).firstOrNull { it.accessToken == token }?.tokenType?.equals("DPoP", ignoreCase = true) ?: !plain }
+    private fun remember(tokens: Tokens) {
+        recent.remove(tokens.accessToken)
+        recent[tokens.accessToken] = tokens
+        if (recent.size > RECENT) recent.remove(recent.keys.first())
     }
 
-    /** The proofs of the client's key, for a call that says its token as one that is bound: the security of the API says so. */
-    internal val proving: Proofs? get() = proofs
+    /** Whether [token] is an access token that these gave, among the last few. */
+    internal suspend fun gave(token: String): Boolean = mutex.withLock { token in recent }
 
-    // Whether the issuer ever answered a token that is bound to no key.
-    @Volatile private var plain = false
+    /**
+     * How [token] is sent when the security of the API wrote it as [scheme]: with the proofs of the key that the issuer bound
+     * it to (RFC 9449, 5 and 7.1), or `null` for a token that goes as it was written. That is a token that is bound to no key,
+     * and one that these did not give: its proof, when it has one, is of the key of who gave it.
+     */
+    internal suspend fun proves(scheme: String, token: String): Proofs? {
+        val type = mutex.withLock { recent[token]?.tokenType } ?: return null
+        if (proofs != null && type.equals("DPoP", ignoreCase = true)) return proofs
+        // An API of bound tokens alone takes no other (7.1), and the issuer gave this client one: nothing that is sent would be taken.
+        check(scheme != "DPoP") { "The issuer gave a token of the type $type, which is bound to no key, and this API takes only tokens that are (RFC 9449, 7.1): give the client a key, `dpop`, or ask the issuer why it binds nothing." }
+        return null
+    }
 
     // An issuer that does not say how long a token lives is taken at its word: the token is used until an API refuses it (RFC 6749, 5.1), and then [forget].
     // The margin is at most half of the life of a token, or one of a minute would be asked for at every call.
@@ -100,8 +108,7 @@ class AccessTokens internal constructor(
                 // An issuer that sends no new refresh token leaves the old one in use (RFC 6749, 6).
                 val tokens = if (answer.refreshToken == null && before?.refreshToken != null) answer.copy(refreshToken = before.refreshToken) else answer
                 // Kept first: when `renewed` throws, this call fails, and the next one still has the new refresh token.
-                this@AccessTokens.before = before
-                if (!tokens.tokenType.equals("DPoP", ignoreCase = true)) plain = true
+                remember(tokens)
                 kept = keep(tokens, asked)
                 try {
                     renewed(tokens)
@@ -136,6 +143,9 @@ data object LoginOver : OAuthProblem
 
 /** Tokens are renewed this long before the issuer's time is over, for the clock of the API and the time that a call takes. */
 internal val MARGIN: Duration = 60.seconds
+
+// A call is not on its way for longer than a handful of renewals take.
+private const val RECENT = 8
 
 /**
  * The token of the client itself (RFC 6749, 4.4), asked at the first call and again when it runs out.
@@ -199,13 +209,9 @@ fun HttpClient.with(security: Security<String, Security.Kind>, tokens: AccessTok
 fun AccessTokens.renewedOnce(origin: Origin? = null): Middleware = { handler ->
     val next: HttpHandler = { request ->
         val [scheme, token] = credential(request)
-        // A security of bound tokens says the token as `DPoP` itself, and one that takes both says `Bearer` for a token that
-        // these tokens know to be bound.
-        val proofs = when {
-            token == null -> null
-            scheme == "DPoP" -> proving
-            else -> proves(token)
-        }
+        // A security of bound tokens says the token as `DPoP` itself, and one that takes both says `Bearer`, also for a token
+        // that these tokens know to be bound. A token of another credential of the client is not touched: its proof is its own.
+        val proofs = token?.let { proves(scheme, it) }
         if (proofs == null || token == null) {
             handler(request)
         } else {

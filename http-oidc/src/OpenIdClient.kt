@@ -2,6 +2,10 @@ package http.oidc
 
 import arrow.core.raise.Raise
 import arrow.core.raise.recover
+import kotlin.time.Duration.Companion.seconds
+import http.oauth.forgetOf
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import http.PlainHttpHosts
 import http.Authentication
 import http.Endpoint
@@ -159,6 +163,7 @@ class OpenIdClient<C> private constructor(
     val oauth: OAuthClient,
     private val required: List<Pair<String, (C) -> Boolean>>,
     private val clock: Clock,
+    private val leeway: Duration,
 ) : LoginClient<OpenIdTokens<C>> {
     constructor(
         http: HttpClient,
@@ -169,7 +174,7 @@ class OpenIdClient<C> private constructor(
         idTokens: IdTokenChecks = IdTokenChecks(),
         pushed: PushedRequests = PushedRequests.WhenOffered,
         dpop: SigningKey? = null,
-    ) : this(http, issuer, claims, plainHttp, OAuthClient(http, issuer, client, plainHttp, idTokens, pushed, dpop), emptyList(), idTokens.clock)
+    ) : this(http, issuer, claims, plainHttp, OAuthClient(http, issuer, client, plainHttp, idTokens, pushed, dpop), emptyList(), idTokens.clock, idTokens.leeway)
 
     /**
      * This client, which also refuses an ID token whose claims [accepts] does not take, with a [BadIdToken] that names [claim]:
@@ -180,7 +185,7 @@ class OpenIdClient<C> private constructor(
      * It is the same provider and the same [oauth]: what was read of the provider is not read again.
      */
     fun require(claim: String, accepts: (C) -> Boolean): OpenIdClient<C> =
-        OpenIdClient(http, issuer, claims, plainHttp, oauth, required + (claim to accepts), clock)
+        OpenIdClient(http, issuer, claims, plainHttp, oauth, required + (claim to accepts), clock, leeway)
 
     // A provider has keys (OpenID Connect Discovery, 3): one without them is told as what it is, before a login asks for `openid`.
     context(raise: Raise<OAuthProblem>)
@@ -417,14 +422,15 @@ class OpenIdClient<C> private constructor(
     private suspend fun logout(token: String): Pair<LogoutToken, Instant> {
         val payload = oauth.signedClaims(token)
         if ((payload["events"] as? JsonObject)?.get(LOGOUT_EVENT) !is JsonObject) raise.raise(BadIdToken("It is not the event of a logout."))
-        if (payload["nonce"].let { it != null && it !is JsonNull }) raise.raise(BadIdToken("It has a nonce, which a logout token has not."))
+        // The member is not there at all (2.4): `null` is a nonce as well.
+        if ("nonce" in payload) raise.raise(BadIdToken("It has a nonce, which a logout token has not."))
         val subject = payload.string("sub")
         val session = payload.string("sid")
         if (subject == null && session == null) raise.raise(BadIdToken("It names no user and no session."))
         if (payload["iat"].let { it == null || it is JsonNull }) raise.raise(BadIdToken("It does not say when it was issued."))
         val id = payload.string("jti") ?: raise.raise(BadIdToken("It has no jti."))
         val expires = (payload["exp"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: raise.raise(BadIdToken("It does not say when it expires."))
-        return LogoutToken(subject, session, id) to Instant.fromEpochSeconds(expires.toLong())
+        return LogoutToken(subject, session, id) to Instant.fromEpochMilliseconds((expires * 1000).toLong())
     }
 
     /**
@@ -434,15 +440,22 @@ class OpenIdClient<C> private constructor(
      *
      * A token is taken once, until it expires: [seen] remembers its `jti` (2.6), so that one that was read on its way does not
      * end the sessions that the user started since. With `null` it is taken for as long as it has not expired.
+     * When [ended] throws, the token is forgotten again and the answer is the failure, so the provider's next try is taken.
      *
      * A token that is refused is answered with a 400 (2.8), and [ended] is not called.
      */
     fun backChannelLogout(path: String = "backchannel-logout", seen: SeenOnce? = SeenOnce.inMemory(), ended: suspend (LogoutToken) -> Unit): Route =
         Endpoint(POST, path, case(Status.Ok, Header.string("Cache-Control")), case(Status.BadRequest, text())) { form(Field.string("logout_token")) }.server { token ->
             val [logout, expires] = recover<OAuthProblem, Pair<LogoutToken, Instant>>({ logout(token) }) { raise("The logout token is refused.") }
-            // A minute more than it says, for a clock that is off: longer than any leeway that it was read with would be odd.
-            if (seen != null && !seen.firstOf("logout $issuer", logout.id, clock.now(), expires + 1.minutes)) raise("The logout token is refused.")
-            ended(logout)
+            // For as long as it is read: until it expires, and the leeway that it is read with after that.
+            if (seen != null && !seen.firstOf("logout $issuer", logout.id, clock.now(), expires + leeway + 1.seconds)) raise("The logout token is refused.")
+            try {
+                ended(logout)
+            } catch (failed: Throwable) {
+                // Nothing was ended, and the provider tells it again (2.8): that one is taken.
+                withContext(NonCancellable) { seen?.forgetOf("logout $issuer", logout.id) }
+                throw failed
+            }
             // The answer is kept by nobody (2.8).
             "no-store"
         }

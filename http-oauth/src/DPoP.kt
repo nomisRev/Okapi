@@ -1,6 +1,9 @@
 package http.oauth
 
 import arrow.core.raise.recover
+import http.In
+import http.Problem
+import http.Rejected
 import http.Content
 import http.DPoP
 import http.HttpHandler
@@ -25,7 +28,6 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.io.bytestring.ByteStringBuilder
@@ -89,21 +91,26 @@ internal class Proofs(val key: SigningKey, private val clock: Clock) {
         keep(server, nonce)
         // A body that is a stream is sent once.
         if (request.body is Content.Stream) return first
-        // An issuer says in the JSON of a 400 that it asks for a nonce, and an engine may give that body as a stream: it is
-        // read here, up to what such an answer can be, so that how the answer was framed does not decide whether it is asked again.
-        if (first.status == Status.BadRequest && first.body is Content.Stream) first = first.copy(body = read(first.body))
+        // An issuer says in the JSON of a 400 that it asks for a nonce (8), and an engine may give that body as a stream: it is
+        // read here, so that how the answer was framed does not decide whether it is asked again. The refusal of an issuer
+        // is a few hundred bytes. One that says it is longer than [REFUSAL_LIMIT] is given as it is, and one that turns out to
+        // be is no answer of an issuer: a stream is read once, so what was read of it cannot be given back whole.
+        // An API says it in a header of a 401 (9), and its 400 is not looked at.
+        val body = first.body
+        if (token == null && first.status == Status.BadRequest && body is Content.Stream) {
+            if (body.length?.let { it > REFUSAL_LIMIT } == true) return first
+            val all = ByteStringBuilder()
+            body.chunks.collect { chunk ->
+                if (all.size + chunk.size > REFUSAL_LIMIT) throw Rejected(listOf(Problem(In.Body, "body", false, "the refusal of an issuer is longer than $REFUSAL_LIMIT bytes")))
+                all.append(chunk)
+            }
+            first = first.copy(body = Content(all.toByteString()))
+        }
         if (!asksNonce(first)) return first
         first.body.discard()
         val second = next(proved(request, origin, token, nonce))
         second.headers["DPoP-Nonce"]?.takeIf { it.isNotEmpty() }?.let { keep(server, it) }
         return second
-    }
-
-    // The body of a refusal, whole: a few hundred bytes. One that is longer is no refusal of the standard, and is cut there.
-    private suspend fun read(body: Content): Content {
-        val all = ByteStringBuilder()
-        (body as Content.Stream).chunks.takeWhile { chunk -> (all.size + chunk.size <= REFUSAL_LIMIT).also { fits -> if (fits) all.append(chunk) } }.collect()
-        return Content(all.toByteString())
     }
 
     private suspend fun proved(request: Request, origin: Origin, token: String?, nonce: String?): Request {

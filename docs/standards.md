@@ -219,18 +219,19 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 | The nonce of an issuer and the one of an API are kept apart, also at one origin | RFC 9449, 8 and 9 | `Proofs` in `http-oauth/src/DPoP.kt` |
 | A proof is taken for a limited time: the window of an API is finite | RFC 9449, 11.1 | `dpop` in `http-oauth/src/DPoP.kt` |
 | A callback ends only the login that was started for its redirect URI | RFC 9700, 4.4.2.2 | `OAuthLogin.callback` in `http-oauth/src/Login.kt` |
-| An ID token with an audience besides the client is refused unless the client was told to trust it, and one for several says `azp` | OpenID Connect Core, 3.1.3.7, 3 and 4 | `checked` in `http-oauth/src/OAuthClient.kt` |
+| An ID token or a logout token with an audience besides the client is refused unless the client was told to trust it | OpenID Connect Core, 3.1.3.7, 3; Back-Channel Logout 1.0, 2.6 | `verified` in `http-oauth/src/OAuthClient.kt` |
+| The proof of a token is of the key of who was given the token: tokens of another credential are not proved | RFC 9449, 6 and 7.1 | `AccessTokens.proves` in `http-oauth/src/AccessTokens.kt` |
 | `expires_in` of zero or less is a token that is over | RFC 6749, 5.1 | `token` in `http-oauth/src/OAuthClient.kt` |
 | A token endpoint that is served answers `Cache-Control: no-store` and `Pragma: no-cache` | RFC 6749, 5.1 | `tokenEndpoint` in `http-oauth/src/TokenEndpoint.kt` |
 | A token that the issuer says is for an audience, and not the one that asks, is not in use | RFC 7662, 2.2 | `introspect` in `http-oauth/src/OAuthClient.kt` |
 | An introspection or revocation endpoint that lists how a client is known there is asked only in a way that it lists | RFC 8414, 2 | `taken` in `http-oauth/src/OAuthClient.kt` |
 | A protected resource is named by a URL of https, and of http only on this machine or a host of `plainHttp`; its metadata is served at the path of the name with its escapes undone | RFC 9728, 1.2 and 3.1 | `OAuth2.protectedResource` in `http/src/Security.kt`; `protectedResource` in `http-oauth/src/ProtectedResource.kt` |
-| A resource indicator and the `request_uri` of a pushed login are absolute URIs | RFC 8707, 2; RFC 9126, 2.2; RFC 3986, 4.3 | `absoluteUri` in `http-oauth/src/OAuthClient.kt` |
+| A resource indicator and the `request_uri` of a pushed login are absolute URIs | RFC 8707, 2; RFC 9126, 2.2; RFC 3986, 3 | `absoluteUri` in `http-oauth/src/OAuthClient.kt` |
 | A device asks for its codes, then asks for tokens every `interval` seconds, 5 without one; `authorization_pending` waits on, `slow_down` adds 5 seconds, any other error ends it | RFC 8628, 3.1, 3.2, 3.4 and 3.5 | `deviceAuthorization` and `deviceTokens` in `http-oauth/src/OAuthClient.kt` |
 | The UserInfo endpoint is asked with the access token as a Bearer, and an answer whose `sub` is not the one of the ID token is refused | OpenID Connect Core, 5.3.1 and 5.3.4 | `OpenIdClient.userInfo` in `http-oidc/src/OpenIdClient.kt` |
-| A logout token is signed by the provider for this client, is the event of a logout, names a `sub` or a `sid`, has an `iat` and a `jti` and no nonce; one that is refused is answered with a 400 | OpenID Connect Back-Channel Logout 1.0, 2.4, 2.6 and 2.8 | `OpenIdClient.logoutToken` and `backChannelLogout` in `http-oidc/src/OpenIdClient.kt` |
+| A logout token is signed by the provider for this client, is the event of a logout, names a `sub` or a `sid`, has an `iat` and a `jti` and no `nonce` member; one that is refused is answered with a 400 | OpenID Connect Back-Channel Logout 1.0, 2.4, 2.6 and 2.8 | `OpenIdClient.logoutToken` and `backChannelLogout` in `http-oidc/src/OpenIdClient.kt` |
 | A logout token ends the session of its `sid`, or all of its `sub` when it names none, among the sessions that a login of this issuer started; the answer says `Cache-Control: no-store` | OpenID Connect Back-Channel Logout 1.0, 2.7 and 2.8 | `OpenIdClient.backChannelLogout(sessions)` in `http-oidc/src/OpenIdClient.kt`, `Sessions.endOf` in `http-oauth/src/Sessions.kt` |
-| A logout token is taken once: its `jti` is remembered until the token expires | OpenID Connect Back-Channel Logout 1.0, 2.6 | `OpenIdClient.backChannelLogout` in `http-oidc/src/OpenIdClient.kt`; `SeenOnce` in `http-oauth/src/SeenOnce.kt` |
+| A logout token is taken once: its `jti` is remembered for as long as the token is read, and forgotten when the logout failed, so that it is told again | OpenID Connect Back-Channel Logout 1.0, 2.6 and 2.8 | `OpenIdClient.backChannelLogout` in `http-oidc/src/OpenIdClient.kt`; `SeenOnce` in `http-oauth/src/SeenOnce.kt` |
 | No implicit grant and no password grant | RFC 9700, 2.1.2 and 2.4 | `OAuthClient` in `http-oauth/src/OAuthClient.kt` |
 
 ## OpenAPI

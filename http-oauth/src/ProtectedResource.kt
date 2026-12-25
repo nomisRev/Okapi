@@ -45,7 +45,11 @@ data class ProtectedResource(
 fun protectedResource(resource: ProtectedResource): Route {
     // The path as a request has it, with its escapes undone: `/a%20b` is asked for as the segment `a b`.
     val place = requireNotNull(requestOrNull(GET, resourceMetadataUrl(resource.resource))) { "A protected resource is named by a URL (RFC 9728, 1.2), and this is `${resource.resource}`." }
-    require(place.path.none { '/' in it }) { "The metadata of a resource is served at the path of its name, and one with an escaped `/` in a segment has none: `${resource.resource}`." }
+    // A route is of segments that are not empty and have no `/` in them: `/team//billing`, `/team/billing/` and `/team%2Fbilling` would be served
+    // where `/team/billing` is, which is the name of another API. Serve the document of such a name with a handler of your own.
+    require(place.path.none { it.isEmpty() || '/' in it }) {
+        "The route of the metadata of a resource is at the path of its name, and a path with an empty segment or an escaped `/` has no route here: `${resource.resource}`."
+    }
     return Endpoint(GET, place.path.joinToString("/"), ok(oauthJson<ProtectedResource>())).server { resource }
 }
 

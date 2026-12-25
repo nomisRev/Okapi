@@ -50,6 +50,10 @@ private const val ISSUER = "https://id.example.com"
 private suspend fun <A> attempt(block: suspend context(Raise<OAuthProblem>) () -> A): Either<OAuthProblem, A> = either { block() }
 
 /** A provider that answers its configuration, its keys, and the ID token that a test gave it. */
+private class Now(var instant: kotlin.time.Instant) : Clock {
+    override fun now(): kotlin.time.Instant = instant
+}
+
 private class Provider(val key: SigningKey, val configuration: String = """{"issuer":"$ISSUER","authorization_endpoint":"$ISSUER/authorize","token_endpoint":"$ISSUER/token","jwks_uri":"$ISSUER/keys","userinfo_endpoint":"$ISSUER/userinfo","end_session_endpoint":"$ISSUER/logout?tenant=1"}""") {
     var idToken: String? = null
     var userInfo: Response = Response(Status.NotFound)
@@ -75,7 +79,8 @@ private class Provider(val key: SigningKey, val configuration: String = """{"iss
         val now = Clock.System.now().epochSeconds
         idToken = Jwt.sign(JsonObject.serializer(), buildJsonObject {
             put("iss", ISSUER); put("sub", "user-1"); put("aud", "app"); put("exp", now + 300); put("iat", now)
-            put("nonce", nonce); put("email", "ada@example.com"); put("email_verified", true); put("groups", "a")
+            if (nonce != null) put("nonce", nonce)
+            put("email", "ada@example.com"); put("email_verified", true); put("groups", "a")
             change()
         }, key, type)
     }
@@ -143,8 +148,13 @@ class OpenIdClientTest {
         val again = trusting.started()
         provider.sign(again) { putJsonArray("aud") { add(JsonPrimitiveOf("other")); add(JsonPrimitiveOf("app")) }; put("azp", "app") }
         assertEquals("user-1", trusting.ended(again).getOrNull()!!.claims.subject)
-        provider.sign(again) { putJsonArray("aud") { add(JsonPrimitiveOf("other")); add(JsonPrimitiveOf("app")) } }
-        assertEquals(Either.Left(BadIdToken("It is for several audiences, and does not say which it was issued to.")), trusting.ended(again))
+        // An `azp` is asked of no token (errata set 2, 3.1.3.7, 4), and one that is there is this client (5).
+        val third = trusting.started()
+        provider.sign(third) { putJsonArray("aud") { add(JsonPrimitiveOf("other")); add(JsonPrimitiveOf("app")) } }
+        assertEquals("user-1", trusting.ended(third).getOrNull()!!.claims.subject)
+        val fourth = trusting.started()
+        provider.sign(fourth) { putJsonArray("aud") { add(JsonPrimitiveOf("other")); add(JsonPrimitiveOf("app")) }; put("azp", "other") }
+        assertEquals(Either.Left(BadIdToken("It was issued to another client.")), trusting.ended(fourth))
         // An array of this client alone is an audience of one.
         provider.sign(login) { putJsonArray("aud") { add(JsonPrimitiveOf("app")) } }
         assertEquals("user-1", openId.ended(login).getOrNull()!!.claims.subject)
@@ -447,7 +457,7 @@ class OpenIdClientTest {
         val ended = mutableListOf<LogoutToken>()
         val app = routes(openId.backChannelLogout { ended += it })
         suspend fun told(): Status = app(requestOrNull(POST, "/backchannel-logout", ["Content-Type" to "application/x-www-form-urlencoded"], Content("logout_token=${provider.idToken}"))!!).status
-        val event: JsonObjectBuilder.() -> Unit = { put("nonce", null as String?); put("sid", "s-9"); put("jti", "j-1"); put("events", buildJsonObject { put("http://schemas.openid.net/event/backchannel-logout", buildJsonObject { }) }) }
+        val event: JsonObjectBuilder.() -> Unit = { put("sid", "s-9"); put("jti", "j-1"); put("events", buildJsonObject { put("http://schemas.openid.net/event/backchannel-logout", buildJsonObject { }) }) }
 
         provider.sign(nonce = null, change = event)
         assertEquals(Status.Ok, told())
@@ -460,8 +470,39 @@ class OpenIdClientTest {
         // An ID token is no logout token, nor is one with a nonce, of another key, or that names nobody.
         provider.sign(nonce = "n")
         assertEquals(Status.BadRequest, told())
-        provider.sign(nonce = null) { event(); put("nonce", "n") }
+        provider.sign(nonce = null) { event(); put("jti", "j-2"); put("nonce", "n") }
         assertEquals(Status.BadRequest, told())
+        // Not as `null` either: the member is not there (2.4).
+        provider.sign(nonce = null) { event(); put("jti", "j-3"); put("nonce", null as String?) }
+        assertEquals(Status.BadRequest, told())
+        // For this client and one that it does not trust: as an ID token (2.6, 4).
+        provider.sign(nonce = null) { event(); put("jti", "j-4"); putJsonArray("aud") { add(JsonPrimitiveOf("app")); add(JsonPrimitiveOf("other")) } }
+        assertEquals(Status.BadRequest, told())
+
+        // A token is remembered for as long as it is read: with a leeway of five minutes, two minutes after it expired as well.
+        val now = Clock.System.now()
+        val late = Now(now)
+        val patient = OpenIdClient<StandardClaims>(provider.http, ISSUER, client, idTokens = IdTokenChecks(leeway = 5.minutes, clock = late))
+        val slow = routes(patient.backChannelLogout { })
+        provider.sign(nonce = null) { event(); put("jti", "j-6") }
+        suspend fun toldSlow(): Status = slow(requestOrNull(POST, "/backchannel-logout", ["Content-Type" to "application/x-www-form-urlencoded"], Content("logout_token=${provider.idToken}"))!!).status
+        assertEquals(Status.Ok, toldSlow())
+        late.instant = now + 7.minutes
+        assertEquals(Status.BadRequest, toldSlow())
+
+        // A logout that fails is told again, and that one is taken (2.8): the sessions were not ended.
+        var fails = true
+        val flaky = routes(openId.backChannelLogout { if (fails) error("The store is away.") else ended += it })
+        suspend fun retried(): Status = try {
+            flaky(requestOrNull(POST, "/backchannel-logout", ["Content-Type" to "application/x-www-form-urlencoded"], Content("logout_token=${provider.idToken}"))!!).status
+        } catch (_: IllegalStateException) {
+            Status.InternalServerError
+        }
+        provider.sign(nonce = null) { event(); put("jti", "j-5") }
+        assertEquals(Status.InternalServerError, retried())
+        fails = false
+        assertEquals(listOf(Status.Ok, Status.BadRequest), listOf(retried(), retried()))
+        assertEquals("j-5", ended.last().id)
         provider.sign(nonce = null, key = SigningKey.generate(Algorithm.ES256, "k1"), change = event)
         assertEquals(Status.BadRequest, told())
         provider.sign(nonce = null) { event(); put("sub", null as String?); put("sid", null as String?) }
@@ -471,7 +512,7 @@ class OpenIdClientTest {
         assertEquals(Status.BadRequest, told())
         provider.sign(nonce = null) { event(); put("iat", null as Long?) }
         assertEquals(Status.BadRequest, told())
-        assertEquals(1, ended.size)
+        assertEquals(listOf("j-1", "j-5"), ended.map { it.id })
     }
 
     @Test
@@ -492,7 +533,7 @@ class OpenIdClientTest {
         }
         var told = 0
         suspend fun told(change: JsonObjectBuilder.() -> Unit): Response {
-            provider.sign(nonce = null) { put("nonce", null as String?); put("jti", "j-${told++}"); put("events", buildJsonObject { put("http://schemas.openid.net/event/backchannel-logout", buildJsonObject { }) }); change() }
+            provider.sign(nonce = null) { put("jti", "j-${told++}"); put("events", buildJsonObject { put("http://schemas.openid.net/event/backchannel-logout", buildJsonObject { }) }); change() }
             return app(requestOrNull(POST, "/backchannel-logout", ["Content-Type" to "application/x-www-form-urlencoded"], Content("logout_token=${provider.idToken}"))!!)
         }
         val phone = loggedIn("s-1")
