@@ -38,6 +38,9 @@ class JwtTest {
     @Serializable
     data class OneAudience(val iss: String, val aud: String)
 
+    @Serializable
+    data class Proof(val jti: String)
+
     private val expires = Instant.fromEpochSeconds(1300819380)
     private val then = Now(expires - 10.minutes)
     private val joe = Joe("joe", 1300819380, true)
@@ -514,5 +517,50 @@ class JwtTest {
             val forged = part("""{"alg":"RS256","kid":"${keys.first().kid}"}""") + ".e30." + base64.encode(ByteArray(256))
             assertEquals(Either.Left(JwtProblem.BadSignature), Jwt.verifier<Joe>(KeySource(keys)).read(forged), issuer)
         }
+    }
+
+    @Test
+    fun `a key has one thumbprint whatever else its text says`() = runTest {
+        // Computed apart from this library, from the members that RFC 7638, 3.2 names for each kind of key.
+        assertEquals("IsUn6_e04MaShXFIISMp4kG62LWzMIPy_MvSA5pJgX8", SigningKey.jwk(Rfc7515.A2_PRIVATE).thumbprint())
+        assertEquals("oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U", SigningKey.jwk(Rfc7515.A3_PRIVATE).thumbprint())
+        assertEquals("oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U", SigningKey.jwk(with(Rfc7515.A3_PRIVATE, "kid" to "k", "use" to "sig")).thumbprint())
+        assertFailsWith<IllegalStateException> { SigningKey.secret(Algorithm.HS256, ByteArray(32)).thumbprint() }
+    }
+
+    @Test
+    fun `a token that carries its key is believed to be of that key and of no other`() = runTest {
+        for (algorithm in [Algorithm.ES256, Algorithm.PS256, Algorithm.RS256, Algorithm.EdDSA]) {
+            val key = SigningKey.generate(algorithm, "k1")
+            val token = Jwt.sign(Proof("p1"), key, "dpop+jwt", carryKey = true)
+            val read = either<JwtProblem, SelfSigned<Proof>> { Jwt.selfSigned(token, "dpop+jwt") }.getOrNull()!!
+            assertEquals(Proof("p1"), read.claims, algorithm.name)
+            assertEquals(key.thumbprint(), read.thumbprint, algorithm.name)
+            // The key in the header has no private part, and nothing but what makes it this key.
+            val header = parser.parseToJsonElement(base64.decode(token.substringBefore('.')).decodeToString()).jsonObject
+            assertEquals(key.jwk!!.keys - setOf("kid", "use", "alg"), header.getValue("jwk").jsonObject.keys, algorithm.name)
+            assertEquals(JwtProblem.WrongType("dpop+jwt"), either<JwtProblem, SelfSigned<Proof>> { Jwt.selfSigned(token, "JWT") }.leftOrNull())
+            assertEquals(
+                JwtProblem.AlgorithmNotAllowed(algorithm.name),
+                either<JwtProblem, SelfSigned<Proof>> { Jwt.selfSigned(token, "dpop+jwt", algorithms = setOf(Algorithm.ES512)) }.leftOrNull(),
+            )
+        }
+        val key = SigningKey.generate(Algorithm.ES256)
+        val other = SigningKey.generate(Algorithm.ES256)
+        val [head, claims, signature] = Jwt.sign(Proof("p1"), key, "dpop+jwt", carryKey = true).split('.')
+        fun header(jwk: String?, alg: String = "ES256") = part("""{"alg":"$alg","typ":"dpop+jwt"${jwk?.let { ""","jwk":$it""" }.orEmpty()}}""")
+        suspend fun refused(token: String) = either<JwtProblem, SelfSigned<Proof>> { Jwt.selfSigned(token, "dpop+jwt") }.leftOrNull()
+        // The key of another, with the signature of this one.
+        assertEquals(JwtProblem.BadSignature, refused("${header(other.jwk.toString())}.$claims.$signature"))
+        // No key, a key with its private part, a secret, and a key of another kind than the algorithm.
+        assertEquals(JwtProblem.UnknownKey(null), refused("${header(null)}.$claims.$signature"))
+        assertEquals(JwtProblem.UnknownKey(null), refused("${header(Rfc7515.A3_PRIVATE)}.$claims.$signature"))
+        assertEquals(JwtProblem.UnknownKey(null), refused("${header("""{"kty":"oct","alg":"HS256","k":"${base64.encode(ByteArray(32))}"}""", "HS256")}.$claims.$signature"))
+        assertEquals(JwtProblem.AlgorithmNotAllowed("RS256"), refused("${header(key.jwk.toString(), "RS256")}.$claims.$signature"))
+        assertEquals(JwtProblem.AlgorithmNotAllowed("none"), refused("${header(key.jwk.toString(), "none")}.$claims."))
+        assertEquals(JwtProblem.Malformed, refused("not a token"))
+        // A token without `jwk` is read as before.
+        assertEquals(false, "jwk" in base64.decode(Jwt.sign(Proof("p1"), key).substringBefore('.')).decodeToString())
+        assertEquals(true, head.isNotEmpty())
     }
 }

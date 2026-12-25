@@ -241,16 +241,66 @@ object Jwt {
         clock: Clock = Clock.System,
     ): JwtVerifier<C> = JwtVerifier(claims, keys, algorithms, issuers, audiences, type, leeway, requireExpiry, clock)
 
-    /** A token of our own: [claims] signed with [key]. The header says the algorithm and the `kid` of the key, and [type]. */
-    suspend inline fun <reified C> sign(claims: C, key: SigningKey, type: String = "JWT"): String = sign(serializer<C>(), claims, key, type)
+    /**
+     * A token of our own: [claims] signed with [key]. The header says the algorithm and the `kid` of the key, and [type].
+     * With [carryKey] it also has the public key itself, `jwk` (RFC 7515, 4.1.3): a token that proves that its sender has a key,
+     * to a reader that does not know the key. See [selfSigned].
+     */
+    suspend inline fun <reified C> sign(claims: C, key: SigningKey, type: String = "JWT", carryKey: Boolean = false): String =
+        sign(serializer<C>(), claims, key, type, carryKey)
 
-    suspend fun <C> sign(serializer: SerializationStrategy<C>, claims: C, key: SigningKey, type: String = "JWT"): String {
+    suspend fun <C> sign(serializer: SerializationStrategy<C>, claims: C, key: SigningKey, type: String = "JWT", carryKey: Boolean = false): String {
         val header = buildJsonObject {
             put("alg", key.algorithm.name)
             put("typ", type)
             key.kid?.let { put("kid", it) }
+            if (carryKey) put("jwk", key.carried())
         }
         val signed = base64.encode(header.toString().encodeToByteArray()) + "." + base64.encode(parser.encodeToString(serializer, claims).encodeToByteArray())
         return signed + "." + base64.encode(key.generator.get().generateSignature(signed.encodeToByteArray()))
     }
+
+    /**
+     * The claims of a token that carries its own key in its header, `jwk` (RFC 7515, 4.1.3), and the thumbprint of that key.
+     *
+     * The signature says only that whoever made the token has the key: anyone can make one. What it is worth comes from
+     * comparing [SelfSigned.thumbprint] with a thumbprint that is believed for another reason, such as the `cnf.jkt` of an
+     * access token (RFC 9449, 6.1). A key that is a secret, or that has its private part, is refused (RFC 9449, 4.3).
+     *
+     * [type] is the `typ` that the token must say. [algorithms], [leeway] and [clock] are as those of [verifier]; a token
+     * without `exp` is taken.
+     */
+    context(raise: Raise<JwtProblem>)
+    suspend fun <C> selfSigned(
+        claims: DeserializationStrategy<C>,
+        token: String,
+        type: String,
+        algorithms: Set<Algorithm> = emptySet(),
+        leeway: Duration = 30.seconds,
+        clock: Clock = Clock.System,
+    ): SelfSigned<C> {
+        val header = try {
+            parser.parseToJsonElement(raise.jsonText(base64.decode(token.substringBefore('.')))).jsonObject
+        } catch (_: IllegalArgumentException) {
+            raise.raise(JwtProblem.Malformed)
+        }
+        val algorithm = algorithm(header.string("alg")) ?: raise.raise(JwtProblem.AlgorithmNotAllowed(header.string("alg") ?: header["alg"]?.toString()))
+        val [key, public] = (header["jwk"] as? JsonObject)?.let { carried(it, algorithm) } ?: raise.raise(JwtProblem.UnknownKey(header.string("kid")))
+        val read = verifier(claims, key, type = type, algorithms = algorithms, leeway = leeway, requireExpiry = false, clock = clock).verify(token)
+        return SelfSigned(read, thumbprint(public))
+    }
+
+    context(_: Raise<JwtProblem>)
+    suspend inline fun <reified C> selfSigned(
+        token: String,
+        type: String,
+        algorithms: Set<Algorithm> = emptySet(),
+        leeway: Duration = 30.seconds,
+        clock: Clock = Clock.System,
+    ): SelfSigned<C> = selfSigned(serializer<C>(), token, type, algorithms, leeway, clock)
+}
+
+/** What a token that carries its own key says, and the RFC 7638 thumbprint of that key: [Jwt.selfSigned]. */
+class SelfSigned<C>(val claims: C, val thumbprint: String) {
+    override fun toString(): String = "SelfSigned(thumbprint=$thumbprint)"
 }

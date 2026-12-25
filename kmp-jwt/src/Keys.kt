@@ -250,6 +250,29 @@ private class Described(val kid: String?, val algorithms: Set<Algorithm>, val si
     }
 }
 
+/**
+ * The thumbprint of a public key (RFC 7638, 3): the SHA-256 of its required members alone, in the order of their names and
+ * without a space, as base64url. Two texts of one key have one thumbprint, whatever else they say.
+ */
+internal suspend fun thumbprint(public: JsonObject): String {
+    val members = (publicMembers.getValue(public.string("kty")!!) + "kty").sorted()
+    val text = members.joinToString(",", "{", "}") { "\"$it\":${JsonPrimitive(public.string(it)!!)}" }
+    return base64.encode(provider.get(SHA256).hasher().hash(text.encodeToByteArray()))
+}
+
+/**
+ * The key that a token carries in its header, `jwk` (RFC 7515, 4.1.3), for the [algorithm] that the token says, and that key
+ * as its required members. Null for what is no public key of an asymmetric algorithm: a secret, a key with its private part,
+ * a key of another kind than the algorithm.
+ */
+internal fun carried(jwk: JsonObject, algorithm: Algorithm): Pair<Key, JsonObject>? {
+    val kty = jwk.string("kty")
+    if (algorithm.family == Family.Hmac || kty !in publicMembers || privateMembers.getValue(kty!!).any { it in jwk }) return null
+    val rsa = if (algorithm.isRsa) algorithm else Algorithm.RS256
+    val key = recover({ described(jwk, rsa, hmac = null, private = false).key() }) { return null }
+    return key to jwk.only(publicMembers.getValue(kty) + "kty")
+}
+
 private fun parse(key: String): JsonObject = try {
     parser.parseToJsonElement(key).jsonObject
 } catch (e: IllegalArgumentException) {
@@ -334,6 +357,16 @@ class SigningKey internal constructor(
     val jwk: JsonObject?,
 ) {
     override fun toString(): String = "SigningKey(kid=$kid, algorithm=$algorithm)"
+
+    /** The public key as its required members alone: what a token that carries its key has in its header (RFC 7515, 4.1.3). */
+    internal fun carried(): JsonObject =
+        checkNotNull(jwk) { "A secret is not carried by a token: it is not published." }.let { it.only(publicMembers.getValue(it.string("kty")!!) + "kty") }
+
+    /**
+     * The thumbprint of the public key (RFC 7638): a name for the key that anyone who sees the key can compute. A token that is
+     * bound to a key says this, `cnf.jkt` (RFC 9449, 6.1). A secret has none.
+     */
+    suspend fun thumbprint(): String = thumbprint(carried())
 
     companion object {
         /** A secret that the issuer and the verifier both know. It has at least the bytes of the hash of [algorithm]. */
