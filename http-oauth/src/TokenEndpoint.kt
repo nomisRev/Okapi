@@ -1,6 +1,10 @@
 package http.oauth
 
 import http.BasicCredentials
+import http.Doc
+import http.Incoming
+import http.Outgoing
+import http.QueryParameters
 import http.Case
 import http.Endpoint
 import http.Field
@@ -21,6 +25,8 @@ import http.optional
 import http.record
 import http.secured
 import http.transform
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -160,3 +166,23 @@ internal fun deviceAuthorizations(path: String): Secured<BasicCredentials?, Clie
 /** An issuer says what it knows of a token as JSON (RFC 7662, 2.2), and what it adds of its own is kept. */
 internal fun introspections(path: String): Secured<BasicCredentials?, ClientForm, OAuthError, JsonObject> =
     Endpoint(POST, path, ok(oauthJson<JsonObject>()), anyRefusal) { form(clientFields) }.secured(clientBasic)
+
+// The request of a login as a form: the parameters of the authorization endpoint, whichever they are (RFC 9126, 2.1).
+private object Pairs : Part<QueryParameters, InForm> {
+    override val docs: List<Doc> = emptyList()
+    override fun read(message: Incoming): QueryParameters = message.query
+    override fun write(value: QueryParameters, message: Outgoing) {
+        message.query.addAll(value)
+    }
+}
+
+/** A reference to the request that was pushed, and for how many seconds it holds (RFC 9126, 2.2). */
+@Serializable
+internal class PushedAnswer(
+    @SerialName("request_uri") val requestUri: String = "",
+    @SerialName("expires_in") @Serializable(with = LenientSeconds::class) val expiresIn: Long? = null,
+)
+
+/** The issuer answers a request that it took with 201 (RFC 9126, 2.2), and one that it refuses as the token endpoint does (2.3). */
+internal fun pushedAuthorizations(path: String): Secured<BasicCredentials?, QueryParameters, OAuthError, PushedAnswer> =
+    Endpoint(POST, path, case(Status.Created, oauthJson<PushedAnswer>()), anyRefusal) { form(Pairs) }.secured(clientBasic)

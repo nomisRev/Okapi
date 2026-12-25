@@ -28,6 +28,9 @@ data class IssuerMetadata(
     @SerialName("userinfo_endpoint") val userinfoEndpoint: String? = null,
     @SerialName("revocation_endpoint") val revocationEndpoint: String? = null,
     @SerialName("introspection_endpoint") val introspectionEndpoint: String? = null,
+    @SerialName("pushed_authorization_request_endpoint") val pushedAuthorizationEndpoint: String? = null,
+    /** The issuer takes no login that was not pushed to it first (RFC 9126, 5). */
+    @SerialName("require_pushed_authorization_requests") val pushedRequestsRequired: Boolean = false,
     @SerialName("end_session_endpoint") val endSessionEndpoint: String? = null,
     @SerialName("device_authorization_endpoint") val deviceAuthorizationEndpoint: String? = null,
     @SerialName("scopes_supported") val scopes: Set<String> = emptySet(),

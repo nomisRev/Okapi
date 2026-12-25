@@ -37,6 +37,7 @@ import http.oauth.OAuthClient
 import http.oauth.OAuthError
 import http.oauth.OAuthProblem
 import http.oauth.PlainHttpHosts
+import http.oauth.PushedRequests
 import http.oauth.SessionOwner
 import http.oauth.Sessions
 import http.oauth.Tokens
@@ -160,7 +161,8 @@ class OpenIdClient<C> private constructor(
         claims: DeserializationStrategy<C>,
         plainHttp: PlainHttpHosts = [],
         idTokens: IdTokenChecks = IdTokenChecks(),
-    ) : this(http, issuer, claims, plainHttp, OAuthClient(http, issuer, client, plainHttp, idTokens), emptyList())
+        pushed: PushedRequests = PushedRequests.WhenOffered,
+    ) : this(http, issuer, claims, plainHttp, OAuthClient(http, issuer, client, plainHttp, idTokens, pushed), emptyList())
 
     /**
      * This client, which also refuses an ID token whose claims [accepts] does not take, with a [BadIdToken] that names [claim]:
@@ -442,7 +444,8 @@ inline fun <reified C> OpenIdClient(
     client: ClientAuthentication,
     plainHttp: PlainHttpHosts = [],
     idTokens: IdTokenChecks = IdTokenChecks(),
-): OpenIdClient<C> = OpenIdClient(http, issuer, client, serializer<C>(), plainHttp, idTokens)
+    pushed: PushedRequests = PushedRequests.WhenOffered,
+): OpenIdClient<C> = OpenIdClient(http, issuer, client, serializer<C>(), plainHttp, idTokens, pushed)
 
 private const val LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout"
 

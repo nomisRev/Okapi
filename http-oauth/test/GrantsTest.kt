@@ -180,6 +180,64 @@ class GrantsTest {
         assertFailsWith<IllegalArgumentException> { OAuthClient(issuer.http, basic, introspectionUrl = "http://id.example.com/introspect") }
     }
 
+    @Test
+    fun `a login is pushed to an issuer that takes it and the browser carries a reference`() = runTest {
+        val reference = "urn:ietf:params:oauth:request_uri:6esc_11ACC5bwc014ltc14eY22c"
+        val issuer = Asked { form ->
+            when {
+                form["scope"] == "root" -> json("""{"error":"invalid_scope"}""", Status.BadRequest)
+                form["scope"] == "empty" -> json("""{"expires_in":60}""", Status.Created)
+                form["scope"] == "ok" -> json("""{"request_uri":"$reference"}""")
+                else -> json("""{"request_uri":"$reference","expires_in":60}""", Status.Created)
+            }
+        }
+        val metadata = IssuerMetadata(
+            "https://id.example.com", "https://id.example.com/authorize", "https://id.example.com/token",
+            pushedAuthorizationEndpoint = "https://id.example.com/par",
+        )
+        val app = attempt { OAuthClient(issuer.http, basic, metadata) }.getOrNull()!!
+        val login = attempt { app.authorization("https://app.example.com/callback", ["read"], ["prompt" to "login"]) }.getOrNull()!!
+        // The issuer was sent the whole request, by the client that says who it is (RFC 9126, 2.1).
+        assertEquals("https://id.example.com/par", issuer.urls[0])
+        assertEquals("Basic YXBwOnNlY3JldA==", issuer.authorizations[0])
+        assertEquals(
+            mapOf(
+                "response_type" to "code", "client_id" to "app", "redirect_uri" to "https://app.example.com/callback", "state" to login.state,
+                "code_challenge" to challenge(login.codeVerifier), "code_challenge_method" to "S256", "scope" to "read", "prompt" to "login",
+            ),
+            issuer.forms[0],
+        )
+        // And the browser of the user carries the reference, and nothing of the request (4).
+        assertEquals("https://id.example.com/authorize?client_id=app&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3A6esc_11ACC5bwc014ltc14eY22c", login.url)
+
+        // A refusal of the issuer is told where the login starts, and so is what is no answer of the standard: without a reference, or a 200.
+        assertEquals(Either.Left(OAuthError("invalid_scope")), attempt { app.authorization("https://app.example.com/callback", ["root"]) })
+        for (scope in ["empty", "ok"]) assertEquals(true, attempt { app.authorization("https://app.example.com/callback", [scope]) }.leftOrNull() is BadResponse, scope)
+        // What is pushed is a request, and no reference to another one.
+        assertFailsWith<IllegalArgumentException> { attempt { app.authorization("https://app.example.com/callback", parameters = ["request_uri" to "urn:x"]) } }
+
+        // A client that authenticates in the form, or with nothing, does so here as at the token endpoint.
+        val post = OAuthClient(issuer.http, ClientAuthentication.Post("app", "secret"), authorizationUrl = "https://id.example.com/authorize", pushedAuthorizationUrl = "https://id.example.com/par")
+        post.started("https://app.example.com/callback")
+        assertEquals(listOf("app", "secret", null), listOf(issuer.forms.last()["client_id"], issuer.forms.last()["client_secret"], issuer.authorizations.last()))
+        val public = OAuthClient(issuer.http, ClientAuthentication.Public("device"), authorizationUrl = "https://id.example.com/authorize", pushedAuthorizationUrl = "https://id.example.com/par")
+        public.started("https://app.example.com/callback")
+        assertEquals(listOf("device", null, null), listOf(issuer.forms.last()["client_id"], issuer.forms.last()["client_secret"], issuer.authorizations.last()))
+
+        // A client that was told to push nothing writes the request in the URL, and asks nobody.
+        val asked = issuer.forms.size
+        val never = attempt { OAuthClient(issuer.http, basic, metadata, pushed = PushedRequests.Never) }.getOrNull()!!
+        assertEquals(true, never.started("https://app.example.com/callback").url.startsWith("https://id.example.com/authorize?response_type=code&client_id=app&"))
+        assertEquals(asked, issuer.forms.size)
+        // An issuer that takes nothing else, and one that does not take it, are found when the metadata is read (5).
+        val strict = metadata.copy(pushedRequestsRequired = true)
+        assertEquals(true, attempt { OAuthClient(issuer.http, basic, strict, pushed = PushedRequests.Never); Unit }.leftOrNull() is BadResponse)
+        assertEquals(true, attempt { OAuthClient(issuer.http, basic, strict.copy(pushedAuthorizationEndpoint = null)); Unit }.leftOrNull() is BadResponse)
+        assertEquals(true, attempt { OAuthClient(issuer.http, basic, metadata.copy(pushedAuthorizationEndpoint = null), pushed = PushedRequests.Always); Unit }.leftOrNull() is BadResponse)
+        assertEquals(true, attempt { OAuthClient(issuer.http, basic, metadata.copy(pushedAuthorizationEndpoint = "http://id.example.com/par")); Unit }.leftOrNull() is BadResponse)
+        assertFailsWith<IllegalArgumentException> { OAuthClient(issuer.http, basic, pushedAuthorizationUrl = "https://id.example.com/par") }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `a device waits for its user and asks less often when it is told to`() = runTest {
