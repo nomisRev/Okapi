@@ -282,9 +282,18 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
             return respond(newResponse(null, Status.BadRequest.code, newPairs()))
         }
         val response = try {
-            handler(request).also { response ->
+            val answer = handler(request)
+            val upgrade = answer.webSocket
+            if (answer.status == Status.SwitchingProtocols && upgrade != null) {
+                upgrade.refusal(request, extendedConnect = request.method == Method.CONNECT)
+                    ?: if (canUpgrade(incoming)) answer else Response(Status.NotImplemented)
+            } else if (request.method == Method.CONNECT && canUpgrade(incoming) && answer.status.kind == Status.Kind.Successful) {
+                // RFC 9110, 9.3.6. Only a WebSocket answer may open this tunnel.
+                Response(Status.BadRequest)
+            } else {
                 // RFC 9110, 15.2: a 1xx is an interim response, and never the final one. A handler cannot answer with one.
-                check(response.status.kind != Status.Kind.Informational) { "The handler answered ${response.status.code}, which is not a final response (RFC 9110, 15.2)." }
+                check(answer.status.kind != Status.Kind.Informational) { "The handler answered ${answer.status.code}, which is not a final response (RFC 9110, 15.2)." }
+                answer
             }
         } catch (e: Throwable) {
             // A cancellation that is not the exchange's own is a failure of the handler: a timeout it set, for one.
@@ -295,6 +304,13 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
         val status = response.status
         val out = newPairs()
         response.headers.forEach { name, value -> if (!framing(name)) addPair(out, name, value) }
+        if (status == Status.SwitchingProtocols) {
+            // The Node listener has handed this socket to ws. It must not write an HTTP response.
+            return serveWebSocket(incoming, out, checkNotNull(response.webSocket)) {
+                responded = true
+                respond(incoming)
+            }
+        }
         // To HEAD, and with these statuses, a response has no body, whatever the handler answered.
         // A 205 has none either: a server must not send content with it (RFC 9110, 15.3.6), and `fetch` takes none.
         val reset = status == Status.ResetContent

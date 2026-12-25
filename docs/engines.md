@@ -363,11 +363,22 @@ server must not send content with it). A 204 and a 304 say no `Content-Length`: 
 that it stands for, which the engine does not know, and should not say it (RFC 9110, 8.6 and 15.4.5). A 1xx is never a final response (RFC 9110, 15.2): a handler that answers one
 has failed (S11).
 
-**Switching to WebSocket.** On Netty, `webSocket { … }` accepts a validated HTTP/1.1 upgrade
-(RFC 6455, 4.2). A bare `Response(Status.SwitchingProtocols)` still fails. The application
-checks the path and credentials in its HTTP handler. The engine validates the handshake and
-browser origin before it calls the block. The block receives whole messages and runs within
-the exchange lifetime. No WebSocket upgrade is implemented on Fetch or HTTP/2.
+**Switching to WebSocket.** On Netty and Node, return `webSocket { … }` after checking
+the path and credentials. The engine validates the handshake and browser origin.
+The block receives whole messages and runs within the exchange lifetime. A bare
+`Response(Status.SwitchingProtocols)` still fails.
+
+| Protocol | Method seen by the handler | Success | Closure |
+|---|---|---|---|
+| HTTP/1.1 (RFC 6455, 4.2) | GET with Upgrade | 101 | The WebSocket owns this connection |
+| HTTP/2 (RFC 8441, 3–5) | CONNECT on the requested path with `:protocol = websocket` | 200 | END_STREAM on this stream only |
+
+Netty advertises extended CONNECT on its HTTP/2 connections. On Node enable
+`nodeServer(app, webSockets = true)`, supply TLS for HTTP/2, and install
+`ws@8.23.4` where the emitted JavaScript can import it. HTTP/2 on Node uses
+the private `ws.setSocket` method to attach its frame codec. Keep the version
+pinned and run the [live tests](../issues/52-node-websocket.md) on upgrades.
+Neither Deno nor the Fetch client implements this API.
 
 **B6. A request body lives as long as its exchange.** What the handler did not read when the response is sent is
 dropped: up to 1 MiB is read and thrown away so that the connection can go on, and past that the connection is

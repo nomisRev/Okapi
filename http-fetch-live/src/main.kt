@@ -58,6 +58,7 @@ import kotlinx.io.bytestring.encodeToByteString
 // The toolchain runs the tests of a Wasm module in a browser, where nothing can listen. So this is a program:
 //
 //     ./kotlin build -m http-fetch-live
+//     npm install --prefix build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug --no-save --ignore-scripts ws@8.23.4
 //     node build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs
 //     deno run --allow-net --allow-read build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs
 
@@ -600,6 +601,7 @@ fun main() {
     val tls = Tls()
     val bytes = Bytes()
     val tests: List<Pair<String, () -> TestResult>> = listOf(
+        *(if (deno) emptyArray() else ["WebSockets on HTTP/1.1 and HTTP/2" to ::nodeWebSockets]),
         *contract(engine, "").toTypedArray(),
         *(if (deno) emptyArray() else contract(Http2(), "over HTTP/2: ").toTypedArray()),
         "a client that was given no origin refuses a request that does not say where it goes" to ::refusesWithoutAnOrigin,

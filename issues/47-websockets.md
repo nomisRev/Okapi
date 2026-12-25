@@ -5,7 +5,7 @@ The application sees whole text or binary messages. Give each connection a suspe
 block, bounded input and a lifetime inside the serving scope. Reject a foreign
 browser origin by default. Start with HTTP/1.1 on Netty, using its RFC 6455 handshake,
 frame codecs and aggregation. Test with an independent JDK client on a real port.
-Keep HTTP/2 extended CONNECT and other engines separate.
+See [HTTP/2 extended CONNECT](53-http2-websockets.md) and [Node](52-node-websocket.md) for the other transports.
 
 ## Where RSocket fits
 

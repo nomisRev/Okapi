@@ -33,7 +33,7 @@ private fun import(module: String): Promise<JsAny?> = js("import(module)")
  * This is the way between the two. The body of the request is read when the handler asks, and what the handler leaves of it is dropped.
  * The body of the response is written when the connection takes it. A connection that ends aborts the signal of the request.
  */
-private fun listen(http: JsAny, h2: Boolean, handler: (JsAny, String?, Int, String?, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?, options: JsAny?, configure: (JsAny) -> Unit): Promise<JsAny?> = js(
+private fun listen(http: JsAny, h2: Boolean, webSockets: Boolean, handler: (JsAny, String?, Int, String?, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?, options: JsAny?, configure: (JsAny) -> Unit): Promise<JsAny?> = js(
     """new Promise((resolve, reject) => {
         const listener = async (req, res) => {
             // A request of HTTP/2 is a stream of its connection: it says its host in `:authority`, and a `Connection` is not its to say.
@@ -114,7 +114,8 @@ private fun listen(http: JsAny, h2: Boolean, handler: (JsAny, String?, Int, Stri
         // `http` is `node:https` when there is a certificate, and its server takes it first. It is `node:http2` for both versions over TLS,
         // and then its server hands a connection of HTTP/1.1 to `node:http`, as `allowHTTP1` says.
         const server = cert === null ? http.createServer({ ...options }, listener)
-            : h2 ? http.createSecureServer({ allowHTTP1: true, ...options, cert, key }, listener)
+            : h2 ? http.createSecureServer({ allowHTTP1: true, ...options, cert, key,
+                settings: webSockets ? { enableConnectProtocol: true, ...options?.settings } : options?.settings }, listener)
             : http.createServer({ ...options, cert, key }, listener);
         if (h2) {
             // Node takes the limits of HTTP/1.1 on such a server from its properties, and not from its options, and it has no keepAliveTimeout:
@@ -164,11 +165,11 @@ private fun portOf(server: JsAny): Int = js("server.address().port")
  */
 private fun stopListening(server: JsAny): Promise<JsAny?> = js(
     // A session of HTTP/2 is closed with a GOAWAY: the streams that it has go on, and no other is taken (RFC 9113, 6.8).
-    "new Promise((resolve) => { server.stopping = true; for (const session of server.sessions ?? []) session.close(); server.close(() => resolve(null)); })",
+    "new Promise((resolve) => { server.stopping = true; server.webSockets?.forEach((ws) => ws.close(1001)); for (const session of server.sessions ?? []) session.close(); server.close(() => resolve(null)); })",
 )
 
 private fun closeConnections(server: JsAny): Unit = js(
-    "void (server.sessions ? (server.sessions.forEach((session) => session.destroy()), server.sockets.forEach((socket) => socket.destroy())) : server.closeAllConnections())",
+    "void (server.upgrading?.forEach((socket) => socket.destroy()), server.sessions ? (server.sessions.forEach((session) => session.destroy()), server.sockets.forEach((socket) => socket.destroy())) : server.closeAllConnections())",
 )
 
 /**
@@ -208,6 +209,8 @@ private fun closeConnections(server: JsAny): Unit = js(
  * @param http2 whether a server with [tls] speaks HTTP/2 too, with a client that offers it.
  * @param options what `http.createServer` takes, or `http2.createSecureServer` with [tls] (`https.createServer` with `http2 = false`), as Node documents it. Node reads it, and not this library:
  *   a name that Node does not know does nothing, and nobody says so. With [tls] its `cert` and `key` are those of [tls], over yours.
+ * @param webSockets install WebSocket handling on HTTP/1.1 and HTTP/2. Node must be able to import
+ *   the npm package `ws` (tested with 8.23.4). Only a server that asks for this needs the dependency.
  * @param configure called once with the `http.Server`, before it listens, for what is not an option: `maxConnections`, or an event.
  *   A listener of `request` that is added here is called besides the one of this function, for the same request: it must not answer.
  */
@@ -221,6 +224,7 @@ suspend fun nodeServer(
     tls: Certificate? = null,
     http2: Boolean = true,
     options: JsAny? = null,
+    webSockets: Boolean = false,
     configure: (JsAny) -> Unit = {},
 ): Server {
     require(context[Job] == null) { JOB_IN_CONTEXT }
@@ -231,7 +235,12 @@ suspend fun nodeServer(
         val h2 = tls != null && http2
         val http = import(if (h2) "node:http2" else if (tls != null) "node:https" else "node:http").await()!!
         val listener = { request: JsAny, address: String?, from: Int, authority: String?, said: String? -> named(scope, handler, request, peer(address, from), authority, scheme, said) }
-        listen(http, h2, listener, port?.number ?: 0, host, tls?.chain, tls?.privateKey, options, configure).await()!!
+        val ws = if (webSockets) import("ws").await()!! else null
+        val plain = if (webSockets) import("node:http").await()!! else null
+        listen(http, h2, webSockets, listener, port?.number ?: 0, host, tls?.chain, tls?.privateKey, options) { server ->
+            if (ws != null && plain != null) installWebSockets(server, ws, plain, listener)
+            configure(server)
+        }.await()!!
     }) { server, _ ->
         val closed = stopListening(server)
         // Until every connection has closed, each after the response it was in, and every exchange has ended. An exchange
