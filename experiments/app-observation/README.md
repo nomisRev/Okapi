@@ -49,11 +49,10 @@ private val invitation = Attributes<Invitation>(
     AttributeKey.long("invitation.expires").from { it.expires.epochSeconds },
 )
 private val lifetimeSeconds = AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds)
-private val rejection = apiError.classifyForServer()
 private val createInvitation = Span(
-    "create invitation", attributes = lifetimeSeconds, error = rejection, result = invitation,
+    "create invitation", attributes = lifetimeSeconds, result = invitation,
 )
-private val findInvitation = Span("find invitation", error = rejection, result = invitation)
+private val findInvitation = Span("find invitation", result = invitation)
 private val created = Counter("invitations.created")
 
 context(clock: Clock, _: Tracer, _: Meter)
@@ -73,38 +72,91 @@ private fun invitations(db: Store, users: Users, lifetime: Duration): Routes {
 }
 ```
 
-Kotlin infers `FallibleSpan<Duration, ApiError, Invitation>` for creation and
-`FallibleSpan<Unit, ApiError, Invitation>` for lookup. The handler supplies the input
-only when required. For a lookup that really returns a nullable result, use
-`Span("lookup", result = invitation.optional())`. Without a declared result, a block
-can return any type. The invocation preserves the block's precise return type.
+Kotlin infers `Span<Duration, Invitation>` for creation and `Span<Unit, Invitation>`
+for lookup. Each invocation preserves the block's precise return type. The sampler
+sees input fields at [span creation](https://opentelemetry.io/docs/specs/otel/trace/api/#span-creation).
+Only successful calls supply result fields. For a lookup that returns a nullable
+result, use `Span("lookup", result = invitation.optional())`.
 
-The [declarations](Instruments.kt) support all eight combinations of input, error and
-result. A positional second argument of type `Attributes<A>` always selects input.
-Write `result =` for a result alone. Kotlin rejects overloads differing only in parameter
-names. Using `ErrorClassifier<E, *>` for the error policy distinguishes `attributes, error` from
-`error, result`. The cost of the named syntax is seven factories plus the constructor.
+## What a plain span learns from the endpoint
 
-## What counts as an error?
+```kotlin
+val findInvitation = Span("find invitation")
 
-The route closes over the tracer and meter at startup. The endpoint supplies its
-`Raise<ApiError>` receiver at request time. The [Arrow adapter](RaiseSpan.kt) uses
-that receiver as the outer context and runs the block with a fresh `Raise<E>`.
-The span description and tracer still compile with the Kotlin standard library alone.
+Api.find.server { id ->
+    findInvitation { db.find(id) ?: raise(NotFound("invitation $id")) }
+}
+```
 
-1. Input attributes are available to the [sampler](https://opentelemetry.io/docs/specs/otel/trace/api/#span-creation).
-2. The block runs with the span current. JDBC now knows its parent.
-3. Success selects the result fields. A typed error leaving the inner `Raise` selects the
-   error fields instead. The adapter then raises the same value to the endpoint. Errors
-   recovered inside the block stay there. Explicitly raising through a captured outer
-   receiver bypasses the inner one, as does a rejection in authentication before the block.
+With the experiment's [OpenTelemetry adapter](OpenTelemetry.kt), the server already
+knows how to classify a rejection. The endpoint supplies its `Raise<ApiError>`.
+When that receiver sees a rejection, it looks up the declared case and tells the
+active application span before control leaves the block. The endpoint still receives
+the original error. The HTTP server span records the actual response separately.
+
+```text
+GET /invitations/{id}                 UNSET
+  http.response.status_code = 404
+  └── find invitation                 UNSET
+      api.error.status = "404"
+      api.error.reason = "not_found"
+```
+
+The [temporary patch](status.patch) makes the existing generated case selector
+available without encoding a response. The status mapping alone cannot tell
+`Invalid` from any other type that an API might map to 422. The generator also
+retains a label for each sealed case. `Invalid` becomes `invalid`, even though
+the HTTP status is called Unprocessable Content. Renaming a case can change its
+label. A single status with no generated name supplies only the code. These are
+application fields. The observer never receives the error payload.
+
+The JVM adapter binds the innermost plain span in the OpenTelemetry context.
+The synchronous observer reads it during `raise`, including after dispatcher switches.
+An explicit error policy takes precedence. A worker outside a server handler has no
+endpoint mapping. A local `recover` supplies its own receiver, so a handled miss stays
+invisible to the default. Authentication that fails before the span starts cannot
+label that span either. No counter is created automatically.
+
+### When to specify `error`
+
+[DefaultErrorsTest](DefaultErrorsTest.kt) compares a plain lookup with a lookup
+whose caller recovers the miss and returns 200. If the miss matters independently
+of the endpoint, opt into observing the typed error as it leaves that inner block.
+
+```kotlin
+val explicit = Span("lookup", error = apiError)
+val reason = AttributeKey.string("invitation.reason").from<ApiError> {
+    when (it) {
+        is NotFound -> "missing"
+        is Invalid -> "invalid"
+        Unauthorized -> "denied"
+    }
+}
+val custom = Span("lookup", error = reason)
+val deliver = Span("deliver", error = apiError.classifyForServer().failWhen { it == Status.NotFound })
+```
+
+* An `Output<E>` uses the declared status and server policy even outside a handler.
+* An `Attributes<E>` such as `reason` selects just the requested fields. It leaves
+  status unset. For stable labels, map each case to a literal with an exhaustive `when`.
+* An `ErrorClassifier<E, K>` also decides which categories count as failures and can
+  supply a bounded metric dimension.
+
+The [Arrow adapter](RaiseSpan.kt) uses a fresh `Raise<E>` only for these explicit
+forms. It reports an escaping error and raises the same value to the surrounding
+receiver. Errors recovered inside the block stay there.
+
+The declarations support all eight combinations of input, error and result.
+A positional `Attributes<A>` selects input. Write `result =` or `error =` to
+choose those paths. `Attributes<E>` and classifiers implement a shared
+`ErrorFields<E>` interface to keep the Kotlin overloads distinct.
 
 ## One classifier for a span and a counter
 
 The application owns the sealed `ApiError`. The library knows `Output<E>` and the
 cases declared on that value. Two APIs could map the same error to different statuses.
 The [HTTP adapter](HttpErrors.kt) can therefore derive a server policy from either
-`apiError` or `Api.find.errors`. It needs no reflection, class names or error messages.
+`apiError` or `Api.find.errors`. The status classifier needs no reflection, class names or error messages.
 
 ```kotlin
 val lookup = Api.find.errors.classifyForServer()
@@ -122,7 +174,7 @@ The adapter uses the declared status as a string called `api.error.status`. The 
 HTTP response may differ, for example if an outer operation recovers the error.
 
 The [application test](InvitationsTest.kt) receives the original typed 404. The
-lookup span contains only `api.error.status = "404"`. The proposed server default
+lookup span records both the declared status and case label. The proposed server default
 marks 5xx cases as failures. A 4xx leaves status unset. This follows the
 [server convention](https://opentelemetry.io/docs/specs/semconv/http/http-spans/)
 for the initial policy. An internal operation can add failures independently.

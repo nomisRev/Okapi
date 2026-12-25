@@ -1,14 +1,66 @@
 --- a/http/src/Output.kt
 +++ b/http/src/Output.kt
-@@ -18,0 +19,3 @@
+@@ -15,0 +16,2 @@
++internal class DeclaredCase(val status: Status, val reason: String? = null)
++
+@@ -18,0 +21,4 @@
 +
 +    /** The declared status for this value without encoding its headers or body. */
-+    abstract fun statusOf(value: O): Status
-@@ -55,0 +59 @@
-+    override fun statusOf(value: A): Status = status
-@@ -135,0 +140 @@
-+    override fun statusOf(value: O): Status = all.statusOf(value)
-@@ -154,0 +160 @@
-+    override fun statusOf(value: O): Status = all[index(value)].status
-@@ -172,0 +179 @@
-+    override fun statusOf(value: Nothing): Status = value
++    fun statusOf(value: O): Status = caseOf(value).status
++    internal abstract fun caseOf(value: O): DeclaredCase
+@@ -55,0 +62,2 @@
++    private val declared = DeclaredCase(status)
++    internal override fun caseOf(value: A): DeclaredCase = declared
+@@ -135,0 +144 @@
++    override fun caseOf(value: O): DeclaredCase = all.caseOf(value)
+@@ -149 +158 @@
+-private class OneOf<O>(val all: List<Case<out O>>, val index: (O) -> Int) : Output<O>() {
++private class OneOf<O>(val all: List<Case<out O>>, reasons: List<String>, val index: (O) -> Int) : Output<O>() {
+@@ -154,0 +164,2 @@
++    private val declared = all.mapIndexed { i, case -> DeclaredCase(case.status, reasons.getOrNull(i)) }
++    override fun caseOf(value: O): DeclaredCase = declared[index(value)]
+@@ -165 +176 @@
+-fun <O> oneOf(cases: List<Case<out O>>, index: (O) -> Int): Output<O> = OneOf(cases, index)
++fun <O> oneOf(cases: List<Case<out O>>, reasons: List<String> = [], index: (O) -> Int): Output<O> = OneOf(cases, reasons, index)
+@@ -172,0 +184 @@
++    override fun caseOf(value: Nothing): DeclaredCase = value
+--- a/http/src/Readings.kt
++++ b/http/src/Readings.kt
+@@ -4,0 +5,3 @@
++import kotlin.coroutines.AbstractCoroutineContextElement
++import kotlin.coroutines.CoroutineContext
++import kotlinx.coroutines.currentCoroutineContext
+@@ -68,0 +72,16 @@
++/** Only the declared case crosses this boundary. The error payload stays in the handler. */
++abstract class EndpointObserver : AbstractCoroutineContextElement(Key) {
++    companion object Key : CoroutineContext.Key<EndpointObserver>
++    abstract fun rejected(status: Status, reason: String?)
++}
++
++internal class ObservedRaise<E>(
++    val outer: Raise<E>, val errors: Output<E>, val observer: EndpointObserver,
++) : Raise<E> {
++    override fun raise(r: E): Nothing {
++        val case = errors.caseOf(r)
++        observer.rejected(case.status, case.reason)
++        outer.raise(r)
++    }
++}
++
+@@ -70,2 +89,3 @@
+-internal inline fun <E, O> Endpoint<*, E, O>.answer(accept: List<String>, block: Raise<E>.() -> O): Response = try {
+-    encode(accept, block)
++internal suspend inline fun <E, O> Endpoint<*, E, O>.answer(accept: List<String>, block: Raise<E>.() -> O): Response = try {
++    val observer = currentCoroutineContext()[EndpointObserver]
++    encode(accept) { block(if (observer == null) this else ObservedRaise(this, errors, observer)) }
+--- a/http-ksp/src/PartsProcessor.kt
++++ b/http-ksp/src/PartsProcessor.kt
+@@ -135,0 +136,5 @@
++        val reasons = subclasses.joinToString { subclass ->
++            val simple = subclass.simpleName.asString()
++            val reason = simple.replace(Regex("([a-z0-9])([A-Z])"), "$1_$2").lowercase()
++            "\"" + reason.replace(Regex("[^a-z0-9_]"), "_") + "\""
++        }
+@@ -140 +145 @@
+-                "    oneOf(listOf($cases)) {\n        when (it) {\n$branches\n        }\n    }\n"
++                "    oneOf(listOf($cases), listOf($reasons)) {\n        when (it) {\n$branches\n        }\n    }\n"

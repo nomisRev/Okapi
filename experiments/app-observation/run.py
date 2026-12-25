@@ -84,7 +84,7 @@ def check(root, common, agent):
     for name in ["Routes.kt", "Server.kt", "OpenTelemetry.kt", "RaiseSpan.kt", "HttpErrors.kt", "Main.kt", "Health.kt"]:
         shutil.copy2(here / name, app / "src")
     for name in ["RouteTesting.kt", "ApplicationTesting.kt", "TraceTest.kt", "InvitationsTest.kt",
-                 "MetricsTest.kt", "UploadTest.kt", "HealthTest.kt", "SpanTest.kt", "CallbackTest.kt", "ClassificationTest.kt"]:
+                 "MetricsTest.kt", "UploadTest.kt", "HealthTest.kt", "SpanTest.kt", "CallbackTest.kt", "ClassificationTest.kt", "DefaultErrorsTest.kt"]:
         shutil.copy2(here / name, app / "test")
     module = app / "module.yaml"
     extension = "  - io.opentelemetry:opentelemetry-extension-kotlin:1.68.0\n"
@@ -96,9 +96,9 @@ def check(root, common, agent):
   - org.jetbrains.kotlin:kotlin-reflect:2.5.0
 """))
     output = kotlin(root, "test", "-m", "invitations")
-    if not re.search(r"\[\s*26 tests successful", output):
-        raise SystemExit(output + "\nExpected all 26 Jupiter tests")
-    print("Jupiter: 26 tests passed", flush=True)
+    if not re.search(r"\[\s*28 tests successful", output):
+        raise SystemExit(output + "\nExpected all 28 Jupiter tests")
+    print("Jupiter: 28 tests passed", flush=True)
 
     settings = {"DATABASE_URL": "jdbc:h2:mem:app", "ISSUER": "https://id.example.com"}
     invalid = subprocess.run(["./kotlin", "run", "-m", "invitations"], cwd=root,

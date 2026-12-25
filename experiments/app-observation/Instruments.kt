@@ -23,10 +23,10 @@ class AttributeKey<T> private constructor(
 }
 
 /** Select the fields of A that can leave the application. No reflection or serialization. */
-sealed class Attributes<A> {
+sealed class Attributes<A> : ErrorFields<A> {
     fun duplicateKeys(): Set<String> = duplicates(keys)
 
-    abstract val keys: List<AttributeKey<*>>
+    abstract override val keys: List<AttributeKey<*>>
     abstract fun writeTo(writer: AttributeWriter, value: A)
 
     private class Group<A>(
@@ -71,7 +71,7 @@ interface Tracer {
         input: I,
         parent: SpanParent,
         links: List<SpanLink>,
-        error: ErrorClassifier<E, *>?,
+        error: ErrorFields<E>?,
         block: suspend ((E) -> Unit) -> R,
     ): R
 
@@ -82,7 +82,7 @@ interface Tracer {
             input: I,
             parent: SpanParent,
             links: List<SpanLink>,
-            error: ErrorClassifier<E, *>?,
+            error: ErrorFields<E>?,
             block: suspend ((E) -> Unit) -> R,
         ): R = block {}
     }
@@ -91,7 +91,7 @@ interface Tracer {
 context(tracer: Tracer)
 suspend fun currentSpanLink(): SpanLink = tracer.currentLink()
 
-class FallibleSpan<I, E, O>(val span: Span<I, O>, val error: ErrorClassifier<E, *>) {
+class FallibleSpan<I, E, O>(val span: Span<I, O>, val error: ErrorFields<E>) {
     // Success and rejection are mutually exclusive.
     fun duplicateKeys(): Set<String> = span.duplicateKeys() + duplicates(span.attributes.keys + error.keys)
 }
@@ -107,12 +107,12 @@ class Span<I, O>(
         operator fun <O> invoke(name: String, attributes: Attributes<Unit> = Attributes(), result: Attributes<O>) =
             Span<Unit, O>(name, attributes, result)
 
-        operator fun <E> invoke(name: String, error: ErrorClassifier<E, *>) = FallibleSpan(Span(name), error)
-        operator fun <I, E> invoke(name: String, attributes: Attributes<I>, error: ErrorClassifier<E, *>) =
+        operator fun <E> invoke(name: String, error: ErrorFields<E>) = FallibleSpan(Span(name), error)
+        operator fun <I, E> invoke(name: String, attributes: Attributes<I>, error: ErrorFields<E>) =
             FallibleSpan(Span(name, attributes), error)
-        operator fun <E, O> invoke(name: String, error: ErrorClassifier<E, *>, result: Attributes<O>) =
+        operator fun <E, O> invoke(name: String, error: ErrorFields<E>, result: Attributes<O>) =
             FallibleSpan(Span(name, result = result), error)
-        operator fun <I, E, O> invoke(name: String, attributes: Attributes<I>, error: ErrorClassifier<E, *>, result: Attributes<O>) =
+        operator fun <I, E, O> invoke(name: String, attributes: Attributes<I>, error: ErrorFields<E>, result: Attributes<O>) =
             FallibleSpan(Span(name, attributes, result), error)
     }
 

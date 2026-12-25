@@ -32,5 +32,9 @@ def check_agent(root, helpers, agent, settings, enabled):
                         ("invitations", "find invitation"), ("io.opentelemetry.jdbc", "SELECT ")]:
         matches = [s for owner, s in spans if owner == scope and s["name"].startswith(name)]
         assert len(matches) == 1 and matches[0].get("parentSpanId") == parent, summary
+        if scope == "invitations":
+            fields = {a["key"]: a["value"] for a in matches[0]["attributes"]}
+            assert fields["api.error.status"]["stringValue"] == "404", fields
+            assert fields["api.error.reason"]["stringValue"] == "not_found", fields
         parent = matches[0]["spanId"]
     print(f"Agent (coroutines={enabled}): remote → Netty → application → JDBC", flush=True)

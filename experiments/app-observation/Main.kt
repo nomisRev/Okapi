@@ -30,11 +30,10 @@ private val invitation = Attributes<Invitation>(
     AttributeKey.long("invitation.expires").from { it.expires.epochSeconds },
 )
 private val lifetimeSeconds = AttributeKey.long("invitation.lifetime.seconds").from(Duration::inWholeSeconds)
-private val rejection = apiError.classifyForServer()
 private val createInvitation = Span(
-    "create invitation", attributes = lifetimeSeconds, error = rejection, result = invitation,
+    "create invitation", attributes = lifetimeSeconds, result = invitation,
 )
-private val findInvitation = Span("find invitation", error = rejection, result = invitation)
+private val findInvitation = Span("find invitation", result = invitation)
 private val created = Counter("invitations.created")
 
 context(clock: Clock, _: Tracer, _: Meter)

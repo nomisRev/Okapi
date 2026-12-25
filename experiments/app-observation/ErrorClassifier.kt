@@ -2,6 +2,11 @@ package observation
 
 import kotlin.enums.enumEntries
 
+/** Only a classifier supplies a finite set of metric labels. */
+sealed interface ErrorFields<E> {
+    val keys: List<AttributeKey<*>>
+}
+
 class Category<K> internal constructor(val kind: K, val label: String, val isFailure: Boolean)
 
 /** K identifies a declared category. Only the precomputed labels can reach a metric. */
@@ -10,8 +15,8 @@ class ErrorClassifier<E, K : Any> private constructor(
     private val categories: Map<K, Category<K>>,
     private val select: (E) -> K,
     val attributes: Attributes<E>,
-) {
-    val keys = buildList {
+) : ErrorFields<E> {
+    override val keys = buildList {
         add(dimension)
         addAll(attributes.keys)
         if (categories.values.any { it.isFailure }) add(errorType)

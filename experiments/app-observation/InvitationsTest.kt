@@ -61,7 +61,8 @@ class InvitationsTest {
             val rejection = OtelKey.stringKey("api.error.status")
             val missing = finished.single { it.attributes[rejection] == "404" }
             assertEquals("find invitation", missing.name)
-            assertEquals(1, missing.attributes.size())
+            assertEquals("not_found", missing.attributes[OtelKey.stringKey("api.error.reason")])
+            assertEquals(2, missing.attributes.size())
             assertEquals(StatusCode.UNSET, missing.status.statusCode)
             val server = finished.single { it.spanId == missing.parentSpanId }
             assertEquals(SpanKind.SERVER, server.kind)
