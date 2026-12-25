@@ -1,0 +1,18 @@
+product:
+  type: jvm/lib
+
+dependencies:
+  - ../http: exported
+  - com.github.luben:zstd-jni:1.6.0-3
+
+test-dependencies:
+  - io.airlift:aircompressor:2.0.3
+  - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+
+plugins:
+  dokka-mkdocs: enabled

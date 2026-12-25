@@ -21,3 +21,15 @@ unchanged except for `Vary`. If identity and every offered coding are excluded, 
 eligible response becomes a 406. The optional trailing predicate replaces the media
 type selection. Keep secrets and reflected input out of the same compressed response.
 See [CompressionTest](../http/test/CompressionTest.kt) and [GzipTest](../http/test@jvm/GzipTest.kt).
+
+For a JVM server offering all three codings, add the optional
+[http-compression-brotli](50-brotli.md) and [http-compression-zstd](51-zstd.md)
+modules. Each ships separately because each needs a platform library.
+
+```kotlin
+val site = routes(home).with(compression(brotli(), zstd(), gzip()))
+```
+
+This order prefers Brotli when the client gives all three equal weight. A client
+can request Zstandard first with `Accept-Encoding: zstd, br;q=0.8, gzip;q=0.5`.
+The encoders work on demand and flush each slice of at most 128 KiB.
