@@ -6,6 +6,7 @@ Everything but this file and `oauth-matrix.md` (what each of them builds of OAut
 See [HTTP as a value](../experiments/http-values/Research.md) for endpoint declarations and grouping.
 See [Rich errors and Raise](../experiments/http-values/fluent/rich/README.md) for the Kotlin compiler comparison.
 See [Compression and WebSocket limits](../issues/56-streaming-limits.md) for the runtime probes and source comparisons.
+See [DPoP at the WebSocket handshake](../issues/57-websocket-dpop-review.md) for the five design phases and evidence from all 50 checkouts.
 
 | Folder | Origin | Commit | Date |
 |---|---|---|---|

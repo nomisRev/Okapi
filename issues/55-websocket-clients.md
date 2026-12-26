@@ -138,6 +138,8 @@ An unrelated 401, an invalid or repeated nonce field, or a second refusal
 ends the call. Catch `WebSocketRefused` to inspect `status` and `headers`.
 The socket client never renews a token in response to a refusal. The server
 verifier still uses its existing replay checks and does not issue nonces.
+See the [five-phase review](57-websocket-dpop-review.md) for engine capabilities
+and the proposed server policy.
 
 ## Verification
 
