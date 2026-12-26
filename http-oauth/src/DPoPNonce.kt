@@ -1,11 +1,10 @@
 package http.oauth
 
+import http.DPoP
 import http.Headers
 
 // RFC 9449, 8 and 9. One opaque nonce of 1*NQCHAR (RFC 6749, Appendix A).
-internal fun Headers.dpopNonce(): String? = all("DPoP-Nonce").singleOrNull()?.takeIf { value ->
-    value.isNotEmpty() && value.all { it == '!' || it in '#'..'[' || it in ']'..'~' }
-}
+internal fun Headers.dpopNonce(): String? = all("DPoP-Nonce").singleOrNull()?.takeIf { DPoP.validNonce(it) }
 
 // RFC 9110, 5.2, 11.2–3 and 11.6.1. Commas separate both challenges and their parameters.
 // Look for the error only in a DPoP challenge, never in another scheme or in a quoted description.

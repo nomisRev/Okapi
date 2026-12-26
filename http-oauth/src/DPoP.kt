@@ -6,6 +6,7 @@ import http.Problem
 import http.Rejected
 import http.Content
 import http.DPoP
+import http.DPoP.Proof
 import http.Headers
 import http.HttpHandler
 import http.Method
@@ -181,7 +182,9 @@ private suspend fun asksNonce(response: Response, issuer: Boolean): Boolean = wh
  * - it was made no longer than [window] ago, `iat`, give or take [leeway] for a clock that is off;
  * - and it was not shown before, `jti`: [seen] remembers it. With `null`, a proof is of use for as long as it is not too old.
  *
- * No nonce is asked of a client (9).
+ * With [nonces], require a recent resource server nonce in addition to the proof ID.
+ * A missing or stale nonce asks for a fresh proof before the handler runs (RFC 9449, 9).
+ * By default this API issues no nonces.
  *
  * @param orBearer a token that is bound to no key is taken as a bearer token as well: see [DPoP].
  */
@@ -192,35 +195,48 @@ fun OAuth2.Named.dpop(
     window: Duration = 60.seconds,
     leeway: Duration = 30.seconds,
     clock: Clock = Clock.System,
+    nonces: DPoPNonces? = null,
 ): DPoP {
     // A proof is taken for a limited time (RFC 9449, 11.1), and what is remembered of it is dropped after that.
     require(window.isPositive() && window.isFinite()) { "A proof is taken for a limited time (RFC 9449, 11.1), and this is $window." }
     require(!leeway.isNegative() && leeway.isFinite()) { "The leeway of a clock is a time that is not negative, and this is $leeway." }
     require(algorithms.isNotEmpty() && algorithms.all { it in ASYMMETRIC }) { "A proof is signed with a private key (RFC 9449, 4.2), and these are $algorithms." }
-    return DPoP(this, orBearer, algorithms.map { it.name }) { shown -> proves(shown, seen, algorithms, window, leeway, clock) }
+    require(nonces == null || seen != null) { "A reusable DPoP nonce needs a proof replay store" }
+    return DPoP(this, orBearer, algorithms.map { it.name }) { shown -> proves(shown, seen, algorithms, window, leeway, clock, nonces) }
 }
 
 /** Every algorithm of a key pair: a proof is of none other (RFC 9449, 4.3). */
 private val ASYMMETRIC: Set<Algorithm> = Algorithm.entries.filterNot { it.name.startsWith("HS") }.toSet()
 
-private suspend fun proves(shown: Shown, seen: SeenOnce?, algorithms: Set<Algorithm>, window: Duration, leeway: Duration, clock: Clock): Boolean {
+private suspend fun proves(shown: Shown, seen: SeenOnce?, algorithms: Set<Algorithm>, window: Duration, leeway: Duration, clock: Clock, nonces: DPoPNonces?): Proof {
     // One proof, and not two to choose from (RFC 9449, 4.3, 1).
-    val proof = shown.proofs.singleOrNull() ?: return false
+    val proof = shown.proofs.singleOrNull() ?: return Proof.Invalid
     // Its type, its algorithm, its key and its signature (2 to 7), and `iat` not after now.
-    val read = recover<JwtProblem, _>({ Jwt.selfSigned(JsonObject.serializer(), proof, "dpop+jwt", algorithms, leeway, clock) }) { return false }
+    val read = recover<JwtProblem, _>({ Jwt.selfSigned(JsonObject.serializer(), proof, "dpop+jwt", algorithms, leeway, clock) }) { return Proof.Invalid }
     fun said(name: String): String? = (read.claims[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
     // The key of the token (7.1), and the token itself (4.3, 12).
-    if (read.thumbprint != shown.thumbprint || said("ath") != challenge(shown.token)) return false
+    if (read.thumbprint != shown.thumbprint || said("ath") != challenge(shown.token)) return Proof.Invalid
     // This request (8 and 9): the method as it is written, and the URL without its query and its fragment, compared as URLs
     // are: the case of the host, the port of the scheme and the escapes of the path make no difference (RFC 3986, 6.2).
-    if (said("htm") != shown.method.name) return false
-    val url = said("htu")?.substringBefore('#')?.let { requestOrNull(Method.GET, it) } ?: return false
-    if (shown.origin == null || url.origin != shown.origin || url.path != shown.path) return false
+    if (said("htm") != shown.method.name) return Proof.Invalid
+    val url = said("htu")?.substringBefore('#')?.let { requestOrNull(Method.GET, it) } ?: return Proof.Invalid
+    val origin = shown.origin ?: return Proof.Invalid
+    if (url.origin != origin || url.path != shown.path) return Proof.Invalid
     // Made now (11).
-    val made = (read.claims["iat"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toDoubleOrNull()?.let { Instant.fromEpochMilliseconds((it * 1000).toLong()) } ?: return false
+    val made = (read.claims["iat"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toDoubleOrNull()?.let { Instant.fromEpochMilliseconds((it * 1000).toLong()) } ?: return Proof.Invalid
     val now = clock.now()
-    if (made < now - window - leeway) return false
-    // And not shown before (11.1). Asked last, so that only a proof that holds is remembered.
-    val id = said("jti")?.takeIf { it.isNotEmpty() } ?: return false
-    return seen == null || seen.firstOf("dpop ${read.thumbprint}", id, now, made + window + leeway + leeway)
+    if (made < now - window - leeway) return Proof.Invalid
+    val nonce = said("nonce")
+    if (nonces != null && "nonce" in read.claims && nonce == null) return Proof.Invalid
+    // RFC 9449, 11.1. Keep the ID throughout both the proof and nonce lifetimes.
+    // A challenge also consumes this ID. Only a fresh proof can retry.
+    val id = said("jti")?.takeIf { it.isNotEmpty() } ?: return Proof.Invalid
+    val active = nonces?.window(origin, read.thumbprint, now)
+    check(active == null || active.expiresAt > now) { "A DPoP nonce provider returned an expired window" }
+    val until = maxOf(made + window + leeway + leeway, active?.expiresAt ?: now)
+    if (seen != null && !seen.firstOf("dpop ${read.thumbprint}", id, now, until)) return Proof.Invalid
+    if (active == null) return Proof.Valid()
+    // RFC 9449, 8.2 and 9. Challenge only after verifying the token binding, target, time and replay ID.
+    if (nonce == null || (nonce != active.current && nonce != active.previous)) return Proof.UseNonce(active.current)
+    return Proof.Valid(active.current)
 }

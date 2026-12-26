@@ -240,7 +240,7 @@ class WebSocketEndpointTest {
         assertFailsWith<IllegalStateException> { chat.client(bound) {} }
         val api = Security.oauth2(clientCredentials("https://id.example/token")).protectedResource(origin.toString())
         for (mixed in [false, true]) {
-            val scheme = DPoP(api, mixed, ["ES256"]) { false }
+            val scheme = DPoP(api, mixed, ["ES256"]) { DPoP.Proof.Invalid }
             val secured = WebSocketEndpoint("chat").secured(scheme)
             val raw = client.with(scheme) { fail("cannot distinguish token types") }
             assertFailsWith<IllegalStateException> { secured.client(raw) {} }

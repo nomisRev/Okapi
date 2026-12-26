@@ -1,22 +1,31 @@
 package http.engine
 
 import arrow.core.raise.either
+import http.Authentication
+import http.Bound
 import http.HttpClient
+import http.HttpHandler
 import http.Path
 import http.Request
 import http.Response
 import http.Security
 import http.Status
+import http.WebSocketCredential
 import http.WebSocketEndpoint
 import http.WebSocketMessage.Text
 import http.WebSocketRefused
 import http.client
+import http.clientCredentials
 import http.div
 import http.oauth.ClientAuthentication
+import http.oauth.DPoPNonces
 import http.oauth.OAuthClient
 import http.oauth.Tokens
+import http.oauth.dpop
 import http.oauth.userTokens
 import http.oauth.with
+import http.routes
+import http.server
 import http.target
 import http.webSocket
 import io.github.nomisrev.jwt.Algorithm
@@ -27,8 +36,11 @@ import io.github.nomisrev.jwt.SigningKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Clock
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
@@ -93,4 +105,61 @@ internal suspend fun WebSocketContract.proveSocket() {
         proof.claims["nonce"]?.jsonPrimitive?.content
     }
     assertEquals([null, "challenge-1", "next", "next", "challenge-4", "challenge-5"], nonces)
+    challengeSocket(key)
+}
+
+// RFC 9449, 9 and 11.1. A real resource can accept a nonce again but must reject the same proof.
+private suspend fun WebSocketContract.challengeSocket(key: SigningKey) {
+    val issuer = "https://id.example.com/token"
+    val thumbprint = key.thumbprint()
+    val exchanges = Channel<Pair<Request, Response>>(Channel.UNLIMITED)
+    val mutex = Mutex()
+    var handler: HttpHandler? = null
+    served({ request ->
+        // Only this loopback fixture learns its ephemeral port from the first request.
+        val api = mutex.withLock {
+            handler ?: run {
+                val origin = checkNotNull(request.origin)
+                check(origin.host == "127.0.0.1")
+                val security = Security.oauth2(clientCredentials(issuer)).protectedResource(origin.toString())
+                    .dpop(nonces = DPoPNonces.inMemory())
+                val auth = Authentication(security, scopes = { _: String -> ["read"] }) { token ->
+                    if (token != "bound") raise(Unit)
+                    Bound("Ada", thumbprint)
+                }
+                routes(WebSocketEndpoint("chat").secured(security, "read").server(auth) { name -> send(Text(name)) })
+                    .also { handler = it }
+            }
+        }
+        api(request).also { exchanges.send(request to it) }
+    }) { client ->
+        val app = OAuthClient(HttpClient { fail("unexpected token exchange") },
+            ClientAuthentication.Basic("app", "secret"), tokenUrl = issuer, dpop = key)
+        val bearer = Security.bearer()
+        val room = WebSocketEndpoint("chat").secured(bearer)
+        val signed = client.with(bearer, app.userTokens(Tokens("bound", "DPoP"), Clock.System.now()))
+        repeat(2) { assertEquals(Text("Ada"), room.client(signed) { receive() }) }
+        val [initial, challenge] = exchanges.receive()
+        assertEquals(method, initial.method)
+        assertEquals(Status.Unauthorized, challenge.status)
+        assertTrue(challenge.headers["WWW-Authenticate"].orEmpty().contains("error=\"use_dpop_nonce\""))
+        assertEquals("no-store", challenge.headers["Cache-Control"])
+        val nonce = challenge.headers.all("DPoP-Nonce").single()
+        val [retried, accepted] = exchanges.receive()
+        assertNotNull(accepted.webSocket)
+        assertEquals("no-store", accepted.headers["Cache-Control"])
+        assertEquals([nonce], accepted.headers.all("DPoP-Nonce"))
+        assertNotNull(exchanges.receive().second.webSocket)
+        val replay = client.sending(bearer, {
+            WebSocketCredential("bound") { [
+                "Authorization" to "DPoP bound", "DPoP" to retried.headers.all("DPoP").single(),
+            ] }
+        }) { fail("HTTP request") }
+        val refused = assertFailsWith<WebSocketRefused> { room.client(replay) { fail("reused the same proof") } }
+        assertEquals(Status.Unauthorized, refused.status)
+        assertTrue(refused.headers["WWW-Authenticate"].orEmpty().contains("error=\"invalid_dpop_proof\""))
+        assertNull(refused.headers["DPoP-Nonce"])
+        assertEquals(Status.Unauthorized, exchanges.receive().second.status)
+        assertTrue(exchanges.tryReceive().isFailure)
+    }
 }

@@ -314,9 +314,26 @@ open class OAuth2 internal constructor(val flows: List<OAuthFlow>, resource: Str
  * making adds it with `OAuthClient.proving`; a call without one is refused by the API, for the proof.
  *
  * @param algorithms the algorithms of a proof that [proves] takes, as a 401 names them in `algs` (7.1).
- * @param proves whether what a request shows proves the key of its token.
+ * @param proves checks a proof and may request a fresh proof with a server nonce (9).
  */
-class DPoP(val oauth: OAuth2.Named, val orBearer: Boolean, val algorithms: List<String>, internal val proves: suspend (Shown) -> Boolean) : Security<String, Security.RequiredBound>() {
+class DPoP(val oauth: OAuth2.Named, val orBearer: Boolean, val algorithms: List<String>, internal val proves: suspend (Shown) -> Proof) : Security<String, Security.RequiredBound>() {
+    /** Only an otherwise valid proof can be challenged for a nonce (RFC 9449, 9). */
+    sealed interface Proof {
+        data object Invalid : Proof
+        class UseNonce(val nonce: String) : Proof {
+            init { require(validNonce(nonce)) { "Invalid DPoP nonce" } }
+        }
+        class Valid(val nextNonce: String? = null) : Proof {
+            init { require(nextNonce == null || validNonce(nextNonce)) { "Invalid DPoP nonce" } }
+        }
+    }
+
+    companion object {
+        /** A single opaque nonce of 1*NQCHAR (RFC 9449, 8.1 and RFC 6749, Appendix A). */
+        fun validNonce(value: String): Boolean =
+            value.isNotEmpty() && value.all { it == '!' || it in '#'..'[' || it in ']'..'~' }
+    }
+
     init {
         require(algorithms.isNotEmpty() && algorithms.all { name -> name.isNotEmpty() && name.all { it.isLetterOrDigit() || it in "-_+." } }) {
             "The algorithms of a proof are names of JWS algorithms, like ES256, and these are $algorithms."
@@ -876,6 +893,7 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
         var given = false
         var short = false
         var stale = false
+        var nextNonce: String? = null
         var said = whole
         val response = endpoint.answer(request.accept) {
             val credential = try {
@@ -900,12 +918,17 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
                     said = if (asBound) asDPoP!! else asBearer!!
                     val answer = bound(credential as C)
                     val thumbprint = answer.thumbprint
-                    when {
-                        // A token of a key is of no use without the key: as a bearer token it is refused (RFC 9449, 7.2).
-                        // And a token of no key is not one that this scheme carries (7.1).
-                        asBound == (thumbprint == null) -> return@Route Response(Status.Unauthorized, headers = ["WWW-Authenticate" to said.refusedToken!!])
-                        thumbprint != null && !dpop.proves(Shown(request.headers.all("DPoP"), request.method, known, request.path, credential as String, thumbprint)) ->
-                            return@Route Response(Status.Unauthorized, headers = ["WWW-Authenticate" to said.saying("error=\"invalid_dpop_proof\"")])
+                    // Bound tokens must use DPoP and unbound tokens must use Bearer (RFC 9449, 7.1–2).
+                    if (asBound == (thumbprint == null)) return@Route Response(Status.Unauthorized, headers = ["WWW-Authenticate" to said.refusedToken!!])
+                    if (thumbprint != null) {
+                        val shown = Shown(request.headers.all("DPoP"), request.method, known, request.path, credential as String, thumbprint)
+                        when (val proof = dpop.proves(shown)) {
+                            DPoP.Proof.Invalid -> return@Route Response(Status.Unauthorized, ["WWW-Authenticate" to said.saying("error=\"invalid_dpop_proof\"")])
+                            // RFC 9449, 9. Challenge before reading the input or accepting a WebSocket.
+                            is DPoP.Proof.UseNonce -> return@Route Response(Status.Unauthorized,
+                                ["WWW-Authenticate" to said.saying("error=\"use_dpop_nonce\"")]).withNonce(proof.nonce)
+                            is DPoP.Proof.Valid -> nextNonce = proof.nextNonce
+                        }
                     }
                     answer.principal
                 }
@@ -930,6 +953,8 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
             }
             handler(principal, message)
         }
+        // A WebSocket upgrade is a 101 here, including when the engine will write a successful CONNECT.
+        nextNonce?.let { if (response.webSocket != null || response.status.code in 200..299) return@Route response.withNonce(it) }
         // A 401 names the scheme, whoever raised it.
         val named = challenge == null || response.status != Status.Unauthorized || "WWW-Authenticate" in response.headers
         val told = said.invalid == null || !broken || response.status != Status.BadRequest || "WWW-Authenticate" in response.headers
@@ -943,6 +968,10 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
         }
     }
 }
+
+// RFC 9449, 8.2 and 9. Send one nonce and prevent a cache from serving it to another request.
+private fun Response.withNonce(nonce: String): Response =
+    copy(headers = headers.without("DPoP-Nonce") + ("DPoP-Nonce" to nonce) + ("Cache-Control" to "no-store"))
 
 /** What `WWW-Authenticate` says for each way that a request is refused, next to what the [challenge] of the scheme says already. */
 private class Challenges(private val challenge: String?, stepUp: StepUp?, scopes: Set<String>) {

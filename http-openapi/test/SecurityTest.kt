@@ -88,7 +88,7 @@ class SecurityTest {
     @Test
     fun `a token that is bound to a key and a login that an endpoint asks for are described in words`() {
         val oauth = Security.oauth2(clientCredentials("https://id/token")).protectedResource("https://api.example.com")
-        val dpop = DPoP(oauth, orBearer = true, algorithms = ["ES256"]) { true }
+        val dpop = DPoP(oauth, orBearer = true, algorithms = ["ES256"]) { DPoP.Proof.Valid() }
         val pay = Endpoint(POST, "pay", noContent()).secured(dpop, "pay").stepUp(StepUp(["urn:example:mfa"], 5.minutes))
         val read = Endpoint(GET, "notes", noContent()).secured(oauth, "read")
         val doc = openApi(info, [pay, read])
