@@ -14,14 +14,18 @@ import http.Pair
 import http.Parts
 import http.Query
 import http.Section
+import http.ServerSentEvent
 import http.Upload
 import http.client
 import http.form
+import http.invoke
+import http.json
 import http.multipart
 import http.multipartStream
 import http.ok
 import http.routes
 import http.server
+import http.serverSentEvents
 import http.text
 import http.Headers
 import http.HttpClient
@@ -77,6 +81,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.take
@@ -373,6 +378,55 @@ abstract class EngineContract {
                 }
             }
             assertEquals("one\ntwo\n", text)
+        }
+    }
+
+    @Test
+    fun `events arrive before the next event is produced`() = live {
+        val feed = Endpoint(GET, "feed", ok(json.serverSentEvents<String>()))
+        val read = CompletableDeferred<Unit>()
+        val first = ServerSentEvent("こんにちは\nworld", "update", "42", 1500)
+        val app = routes(feed.server {
+            flow {
+                emit(first)
+                read.await()
+                emit(ServerSentEvent("done"))
+            }
+        })
+        served(app) { http ->
+            val seen = ArrayList<ServerSentEvent<String>>()
+            val call = feed.client(http)
+            call { events ->
+                events.collect {
+                    seen += it
+                    read.complete(Unit)
+                }
+            }
+            assertEquals([first, ServerSentEvent("done", id = "42", retryMillis = 1500)], seen)
+        }
+    }
+
+    @Test
+    fun `leaving an event stream cancels its producer`() = live {
+        val feed = Endpoint(GET, "feed", ok(json.serverSentEvents<Int>()))
+        val stopped = CompletableDeferred<Unit>()
+        val app = routes(feed.server {
+            flow {
+                try {
+                    var i = 0
+                    while (true) {
+                        emit(ServerSentEvent(i++))
+                        delay(10.milliseconds)
+                    }
+                } finally {
+                    stopped.complete(Unit)
+                }
+            }
+        })
+        served(app) { http ->
+            val events = feed.client(http)
+            assertEquals(ServerSentEvent(0), events { it.first() })
+            stopped.await()
         }
     }
 

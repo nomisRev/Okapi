@@ -18,3 +18,9 @@ val route = feed.server { flowOf(ServerSentEvent(1, event = "tick", id = "7")) }
 [ServerSentEventTest](../http/test/ServerSentEventTest.kt) reads the same endpoint
 with a typed client. The ID and retry hint persist within a connection. Sending
 `id = ""` clears the ID. A comment or a retry hint alone emits no data.
+
+[EngineContract](../http-engine-tests/src/EngineContract.kt) runs the typed feed
+over every HTTP engine. Its producer waits for the reader to see the first
+event before emitting the second. Another producer runs until the reader
+leaves after one event. The test waits for the producer's cleanup before
+shutting down the server.
