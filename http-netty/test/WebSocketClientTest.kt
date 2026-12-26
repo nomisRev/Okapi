@@ -29,6 +29,21 @@ import kotlinx.io.bytestring.encodeToByteString
 
 class WebSocketClientTest {
     @Test
+    fun `both peers can close immediately after one message`() = runBlocking(Dispatchers.Default) {
+        withTimeout(15000) {
+            resourceScope {
+                for (h2c in [false, true]) {
+                    val server = nettyServer({ webSocket { send(Text("bye")) } }, host = "127.0.0.1", h2c = h2c)
+                    val http = nettyClient("http://127.0.0.1:${server.port}", h2c = h2c)
+                    repeat(30) {
+                        assertEquals(Text("bye"), http.webSocket(Request(GET, ["bye"])) { receive() })
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun `a refusal does not wait for the end of its body`() = runBlocking(Dispatchers.Default) {
         withTimeout(15000) {
             resourceScope {

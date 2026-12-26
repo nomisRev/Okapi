@@ -5,6 +5,7 @@ import http.WebSocket
 import http.WebSocketMessage
 import http.WebSocketUpgrade
 import io.netty.channel.ChannelHandlerContext
+import io.netty.channel.ChannelFuture
 import io.netty.channel.SimpleChannelInboundHandler
 import io.netty.handler.codec.TooLongFrameException
 import io.netty.handler.codec.http.DefaultFullHttpRequest
@@ -91,10 +92,16 @@ internal class NettySocket(private val channel: io.netty.channel.Channel, privat
 
     // RFC 6455, 7.1.2. Wait briefly for a peer close before releasing the channel.
     suspend fun closeNormally() {
-        if (closing.compareAndSet(false, true)) {
-            channel.writeAndFlush(CloseWebSocketFrame(1000, "")).done()
-            channel.read()
-        }
+        // RFC 6455, 7.1.1. Claim the close and enqueue it on the same loop that handles
+        // the peer's close. Otherwise the peer can finish the channel between those two steps.
+        var written: ChannelFuture? = null
+        channel.eventLoop().submit(Runnable {
+            if (closing.compareAndSet(false, true)) {
+                written = channel.writeAndFlush(CloseWebSocketFrame(1000, ""))
+                channel.read()
+            }
+        }).done()
+        written?.done()
         withTimeoutOrNull(5000) { channel.closeFuture().done() }
     }
 
