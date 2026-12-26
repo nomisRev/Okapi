@@ -51,6 +51,8 @@ import okio.BufferedSink
  * for a token request is the secret of the client and its refresh token (RFC 6749, 3.2). `{ followRedirects(true) }` has it follow them.
  * See [okHttpClient] with a client of your own.
  * [HttpClient.webSocket] uses OkHttp's HTTP/1.1 handshake and runs the [request] hook.
+ * A signed handshake requires a client without application interceptors. The hook must preserve the method,
+ * URL and headers. Redirects, cached responses, authenticators and automatic retries are disabled for that call.
  * OkHttp reassembles a message before the client can check its size.
  *
  * @param origin where a request goes that does not say: `https://api.example.com`.

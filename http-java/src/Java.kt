@@ -44,6 +44,7 @@ import java.net.http.HttpClient as JavaHttpClient
  * The JDK's client does the work, with its own defaults: see [javaClient] with a client of your own.
  * [HttpClient.webSocket] uses the JDK's separate HTTP/1.1 WebSocket builder. Pass headers
  * on the message itself because the HTTP [request] hook does not run for WebSockets.
+ * The JDK can retry a GET after a lost connection. This engine refuses proof-bound sockets before sending.
  *
  * @param origin where a request goes that does not say: `https://api.example.com`.
  * @param request called for each request, after the engine has set its method, URI, headers and body: `{ timeout(Duration.ofSeconds(10)) }`.

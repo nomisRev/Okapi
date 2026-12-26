@@ -6,6 +6,8 @@ product:
 
 dependencies:
   - ../http: exported
+  # Exercise real WebSocket proofs on the JVM and in the Wasm live program.
+  - ../http-oauth
   - org.jetbrains.kotlin:kotlin-test:2.5.0: exported
   - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0: exported
 

@@ -35,7 +35,11 @@ abstract class WebSocketContract {
 
     // RFC 6455, 4.1 and RFC 8441, 5. The client presents the same API on both transports.
     open val method: Method = Method.GET
+    open val supportsProofs: Boolean = true
     private val request = Request(Method.GET, ["chat", "a/b", "東京"], ["q" to "a+b & c"])
+
+    @Test
+    fun `a bound token signs each handshake and retries one nonce challenge`() = live { proveSocket() }
 
     @Test
     fun `a socket carries text and binary messages in both directions`() = live {

@@ -74,11 +74,15 @@ class JavaHttp2Test : SocketContract() {
 }
 
 class JavaWebSocketContractTest : WebSocketContract() {
+    override val supportsProofs = false
+
     override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A =
         JavaEngineTest().served(handler, block = block)
 }
 
 class JavaTlsWebSocketContractTest : WebSocketContract() {
+    override val supportsProofs = false
+
     @Test
     fun `a peer close racing the end of the block keeps the result`() = runBlocking {
         withTimeout(15000) {
