@@ -13,6 +13,7 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | Safe and idempotent methods; `QUERY` is safe | RFC 9110, 9.2.1 and 9.2.2; RFC 10008, 2 | `http/src/Method.kt` |
 | A `HEAD` is answered by the route of `GET` | RFC 9110, 9.1 | `http/src/Readings.kt` |
 | The WASI handler refuses a final 1xx and suppresses the body for `HEAD`, 204, 205 and 304 | RFC 9110, 9.3.2, 15.2, 15.3.5, 15.3.6 and 15.4.5 | `http-wasi/src/WasiHandler.kt` |
+| The WASI client watches for a response during upload and treats replies to `HEAD`, 204, 205 and 304 as bodiless | RFC 9112, 9.5 and RFC 9110, 9.3.2, 15.3.5, 15.3.6 and 15.4.5 | `http-wasi/src/WasiClient.kt` |
 | After an early response the WASI handler drains a bounded amount of the upload to reduce the risk of a reset | RFC 9112, 9.6 | `http-wasi/src/WasiHandler.kt` |
 | The WASI dispatcher waits for readiness and the HTTP adapter checks each write permit | `wasi:io/poll@0.2.9`, `poll` and `wasi:io/streams@0.2.9`, `output-stream.check-write` | `wasi-dispatcher/src/WasiLoop.kt` and `http-wasi/src/Streams.kt` |
 | The WASI provider reads fixed-width P-256 JWK coordinates and raw ES256 signatures | RFC 7518, 6.2.1.2, 6.2.1.3 and 3.4 | `experiments/wasi-crypto/src/WasiCrypto.kt` |

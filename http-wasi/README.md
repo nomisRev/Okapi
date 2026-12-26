@@ -48,12 +48,36 @@ resource constructors in the generated module. The dependency order is
   250 ms timeout before releasing the request. This reduces the risk of
   losing an early response to a [connection reset](https://www.rfc-editor.org/rfc/rfc9112.html#section-9.6).
 * Inside a handler or another `runWasi` call, use `wasiClient(origin)`.
-  A request's explicit origin takes precedence over that default. The
-  client finishes uploading before reading the response unless the host
-  closes the upload early, for example when the peer answers 413. It bounds
-  both uploads and buffered responses by `maxBodyBytes`, 64 KiB by default.
-  Use the server adapter for streaming responses and SSE. The client
-  currently reads the entire response before returning.
+  A request's explicit origin takes precedence over that default.
+  A client has no total body limit by default. Pass `maxBodyBytes`
+  to bound each direction, including streamed bodies.
 * The [demo](../experiments/wasi-http/src/Main.kt) chooses a deadline and
   upstream, and adds authentication examples. The adapter has no built-in
   handler deadline, destination or provider.
+
+## Reading a response as it arrives
+
+Use `exchange` to consume the response inside its block. For example, read
+one chunk, then release the stream even if the server is still sending.
+
+```kotlin
+import kotlinx.coroutines.flow.firstOrNull
+
+val first = client.exchange(request) { response ->
+    response.body.chunks().firstOrNull()
+}
+```
+
+The client reads on demand and writes the upload concurrently. A response
+with a known length up to 64 KiB arrives whole if the upload is already
+complete. During an upload even a short response streams, so the caller
+can feed the next request chunk after seeing the previous one echoed.
+For long-lived event streams use the SSE decoder inside the call. A chunk
+can end anywhere in an event. Calling `client(request)` instead waits for
+the whole response and needs memory for it.
+
+As in the [Fetch client](../docs/engines.md#42-one-call-step-by-step), the
+response owns the upload. Reading to EOF, stopping early, skipping the body,
+or cancelling the call releases the response and stops any unfinished upload,
+including on a successful status. An upload failure while waiting for the
+response or reading it reaches the caller with its original exception.

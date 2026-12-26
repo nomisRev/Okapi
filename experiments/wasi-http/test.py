@@ -2,7 +2,7 @@
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from urllib.parse import parse_qs, urlsplit
 import hashlib
 import json
@@ -15,19 +15,33 @@ import unittest
 HERE = Path(__file__).resolve().parent
 WORK = HERE.parents[1] / "build" / "wasi-http"
 
+
 class Upstream(BaseHTTPRequestHandler):
-    def do_POST(self):
-        if self.path != "/echo":
-            self.send_error(404)
-            return
+    def chunks(self):
         if self.headers.get("Transfer-Encoding") == "chunked":
-            data = bytearray()
             while size := int(self.rfile.readline(), 16):
-                data.extend(self.rfile.read(size))
+                yield self.rfile.read(size)
                 self.rfile.read(2)
             self.rfile.readline()
         else:
-            data = self.rfile.read(int(self.headers["Content-Length"]))
+            yield self.rfile.read(int(self.headers["Content-Length"]))
+
+    def do_POST(self):
+        if self.path == "/stream":
+            self.protocol_version = "HTTP/1.1"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            for data in self.chunks():
+                # Transform each byte so a local echo can't satisfy the test.
+                self.wfile.write(f"{len(data):x}\r\n".encode() + data.swapcase() + b"\r\n")
+            self.wfile.write(b"0\r\n\r\n")
+            return
+        if self.path != "/echo":
+            self.send_error(404)
+            return
+        data = b"".join(self.chunks())
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(len(data)))
@@ -36,14 +50,34 @@ class Upstream(BaseHTTPRequestHandler):
 
     def do_GET(self):
         target = urlsplit(self.path)
+        if target.path == "/events":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b"event: tick\ndata: 42\n\n")
+            # Keep the response open. Only the client can end this exchange.
+            self.connection.settimeout(5)
+            try:
+                if self.connection.recv(1) == b"":
+                    self.server.disconnected.set()
+            except ConnectionResetError:
+                self.server.disconnected.set()
+            except TimeoutError:
+                pass
+            return
         name = parse_qs(target.query)["name"][0]
         if name == "timeout":
             time.sleep(3)
             return
-        data = bytes(65537) if name == "large" else (target.path + " " + name).encode()
+        unknown = name in ("at-limit", "over-limit")
+        if unknown:
+            data = b"x" * (65536 if name == "at-limit" else 65537)
+        else:
+            data = bytes(65537) if name == "large" else (target.path + " " + name).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
+        if not unknown:
+            self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data[:2])
         time.sleep(0.03)
@@ -55,6 +89,7 @@ class HttpComponent(unittest.TestCase):
     def setUpClass(cls):
         subprocess.run([HERE / "build.sh"], check=True)
         upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+        cls.disconnected = upstream.disconnected = Event()
         Thread(target=upstream.serve_forever, daemon=True).start()
         cls.addClassCleanup(upstream.server_close)
         cls.addClassCleanup(upstream.shutdown)
@@ -131,6 +166,14 @@ class HttpComponent(unittest.TestCase):
         data = bytes(range(256)) * 256
         self.assertEqual(self.call("POST", "/relay", 200, data)[1], data[::-1])
 
+    def test_outgoing_limit_without_content_length(self):
+        self.assertEqual(self.call("GET", "/proxy?name=at-limit", 200)[1], b"x" * 65536)
+        self.call("GET", "/proxy?name=over-limit", 502)
+
+    def test_outgoing_sse_stops_after_first_event(self):
+        self.assertEqual(self.call("GET", "/first", 200)[1], b"42")
+        self.assertTrue(self.disconnected.wait(3), "the upstream SSE stream stayed open")
+
     def test_event_subscriber_disconnects(self):
         client = HTTPConnection("127.0.0.1", self.port, timeout=5)
         try:
@@ -143,19 +186,25 @@ class HttpComponent(unittest.TestCase):
         self.assertEqual(self.call("GET", "/hello?name=Ada", 200)[1], b"Hello, Ada!")
 
     def test_stream_round_trip_starts_before_upload_finishes(self):
+        self.round_trip("/stream", lambda data: data)
+
+    def test_wasi_client_reads_response_while_uploading(self):
+        self.round_trip("/duplex", bytes.swapcase)
+
+    def round_trip(self, path, transform):
         client = HTTPConnection("127.0.0.1", self.port, timeout=5)
         try:
-            data = bytes(range(256)) * 512
-            client.putrequest("POST", "/stream")
+            data = b"AbC" + bytes(range(256)) * 512
+            client.putrequest("POST", path)
             client.putheader("Content-Type", "application/octet-stream")
             client.putheader("Content-Length", str(len(data)))
             client.endheaders()
             client.send(data[:3])
             response = client.getresponse()
             self.assertEqual(response.status, 200)
-            self.assertEqual(response.read(3), data[:3])
+            self.assertEqual(response.read(3), transform(data[:3]))
             client.send(data[3:])
-            self.assertEqual(response.read(), data[3:])
+            self.assertEqual(response.read(), transform(data[3:]))
         finally:
             client.close()
 

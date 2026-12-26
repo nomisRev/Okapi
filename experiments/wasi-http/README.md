@@ -84,9 +84,14 @@ gives an early 413 time to reach the client before closing the request.
 * `GET /proxy?name=Ada` and `POST /relay` use the typed
   [WASI client](../../http-wasi/src/WasiClient.kt) to call `/hello` and `/echo` on
   `127.0.0.1`. Supply `--env UPSTREAM_PORT=...` to Wasmtime or these routes
-  return 503. The client accepts streamed uploads, finishes the upload
-  before reading the response and buffers the response. Both directions
-  have a configurable byte limit, 64 KiB in this demo.
+  return 503. Both routes set a 64 KiB limit in each direction and read
+  their responses in full.
+* `POST /duplex` and `GET /first` use the same host-selected port with
+  no total byte limit. The first forwards the upload to `/stream` and
+  relays its response as it arrives. The test peer changes the case of
+  ASCII letters. The test sends `AbC` and waits for `aBc` before sending
+  another 128 KiB. The second route reads one event from `/events` and
+  releases the upstream connection while the feed is still open.
 * `POST /sha256` hashes binary data. `POST /verify` reads a compact JWT as
   `text/plain` and returns `valid` or `invalid`. Without a trusted public JWK
   from `--env VERIFY_JWK=...` it returns `unconfigured`. The issuer is
