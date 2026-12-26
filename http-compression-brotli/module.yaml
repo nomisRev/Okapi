@@ -1,6 +1,6 @@
 product:
   type: kmp/lib
-  platforms: [jvm, macosArm64, wasmJs]
+  platforms: [jvm, macosArm64, js, wasmJs]
 
 dependencies:
   - ../http: exported
