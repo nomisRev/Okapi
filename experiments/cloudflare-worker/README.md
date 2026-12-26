@@ -17,6 +17,25 @@ Worker can do neither. A Worker gets a Wasm module as a compiled import, so `wor
 `importObject` that the toolchain wrote. The module is compiled without `builtins: ['js-string']`, and the import
 object brings the polyfills for those, so it works unchanged.
 
+## Check SSE and WebSockets locally
+
+The same Wasm application can run in workerd and in a browser. Build it
+from the repository root, then serve the generated files as local assets.
+
+```sh
+./kotlin build -m cloudflare-worker -v release
+cd experiments/cloudflare-worker/worker
+assets=../../../build/tasks/_cloudflare-worker_buildWasmJsAppWasmJsRelease
+cp streams.html "$assets/"
+npx wrangler@4 dev --local --port 8799 --assets "$assets"
+```
+
+Open [the browser check](http://127.0.0.1:8799/streams) to run
+[`fetchClient`](src/browser.kt) against the Worker. It reads a typed event
+stream and exchanges text, binary and empty messages on one WebSocket.
+From another shell in `worker`, `node streams.mjs` checks the wire format and
+the normal close code independently with Node 22.
+
 ## What was measured (wrangler 4.176.0, workerd local)
 
 | | Result |

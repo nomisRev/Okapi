@@ -1,6 +1,8 @@
 @file:OptIn(ExperimentalWasmJsInterop::class, DelicateCoroutinesApi::class)
 
 import http.Endpoint
+import http.HttpHandler
+import http.ServerSentEvent
 import http.div
 import http.Method.GET
 import http.Method.POST
@@ -20,7 +22,9 @@ import http.json
 import http.ok
 import http.routes
 import http.server
+import http.serverSentEvents
 import http.text
+import http.webSocket
 import kotlin.js.Promise
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -42,6 +46,7 @@ val user = Endpoint(GET, "users" / Path.int("id"), ok(json<User>()), case(Status
 val count = Endpoint(POST, "count", ok(json<Long>())) { stream() }
 
 val ticks = Endpoint(GET, "ticks" / Path.int("n"), ok(json.lines<Int>()))
+val events = Endpoint(GET, "events", ok(json.serverSentEvents<Int>()))
 
 val slow = Endpoint(GET, "slow" / Path.int("ms"), ok(text()))
 
@@ -51,14 +56,21 @@ private val self = fetchClient("http://127.0.0.1:8799")
 
 private val users = mapOf(1 to User(1, "Ada"), 2 to User(2, "Grace"))
 
-private val app = routes(
+private val api = routes(
     health.server { "up" },
     user.server { id -> users[id] ?: raise(NotFound("user $id")) },
     count.server { bytes -> bytes.fold(0L) { size, chunk -> size + chunk.size } },
     ticks.server { n -> flow { repeat(n) { delay(50); emit(it) } }.onCompletion { println("ticks ended: ${it ?: "all sent"}") } },
+    events.server { flow { repeat(3) { emit(ServerSentEvent(it, "tick", "$it")); delay(50) } } },
     slow.server { ms -> delay(ms.toLong()); "slept $ms" },
     proxy.server { ms -> "via " + slow.client(self)(ms) },
 )
+
+private val app: HttpHandler = { request ->
+    if (request.path == ["echo"]) webSocket {
+        while (true) send(receive() ?: break)
+    } else api(request)
+}
 
 private val handle = fetchHandler(GlobalScope, app)
 
