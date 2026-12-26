@@ -108,6 +108,7 @@ private class JdkSocket(private val limit: Int) : JavaSocket.Listener, WebSocket
         closed.complete(Unit)
     }
 
+    @Synchronized
     override fun onClose(webSocket: JavaSocket, statusCode: Int, reason: String): Nothing? {
         incoming.close()
         closed.complete(Unit)
@@ -116,11 +117,16 @@ private class JdkSocket(private val limit: Int) : JavaSocket.Listener, WebSocket
 
     suspend fun finish() {
         val peer = checkNotNull(socket)
-        if (peer.isInputClosed || stopping) return
-        stopping = true
+        // RFC 6455, 7.1.1. When onClose returns the JDK can send the reply itself.
+        // Do not let that happen between checking the peer and starting our close.
+        val sent = synchronized(this) {
+            if (peer.isInputClosed || stopping) return
+            stopping = true
+            peer.sendClose(JavaSocket.NORMAL_CLOSURE, "")
+        }
         // RFC 6455, 7.1.2. Drain any unread messages to reach the peer's close.
         withTimeoutOrNull(5000) {
-            peer.sendClose(JavaSocket.NORMAL_CLOSURE, "").answered()
+            sent.answered()
             peer.request(Long.MAX_VALUE)
             closed.await()
         }

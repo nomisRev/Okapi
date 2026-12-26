@@ -3,18 +3,26 @@ package http.java
 import arrow.fx.coroutines.resourceScope
 import http.HttpClient
 import http.HttpHandler
+import http.Method.GET
+import http.Request
 import http.Response
 import http.Scheme
 import http.Status
+import http.WebSocketMessage.Text
 import http.engine.SocketContract
 import http.engine.TestCertificates
 import http.engine.WebSocketContract
 import http.netty.nettyServer
+import http.webSocket
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
 import kotlin.coroutines.CoroutineContext
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /** An [SSLContext] that trusts [TestCertificates.authority]. */
 internal fun trusting(): SSLContext {
@@ -71,6 +79,17 @@ class JavaWebSocketContractTest : WebSocketContract() {
 }
 
 class JavaTlsWebSocketContractTest : WebSocketContract() {
+    @Test
+    fun `a peer close racing the end of the block keeps the result`() = runBlocking {
+        withTimeout(15000) {
+            served({ webSocket { send(Text("bye")) } }) { client ->
+                repeat(30) {
+                    assertEquals(Text("bye"), client.webSocket(Request(GET, ["bye"])) { receive() })
+                }
+            }
+        }
+    }
+
     override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A =
         JavaHttp2Test().served(handler, block = block)
 }
