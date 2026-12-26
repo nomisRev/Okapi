@@ -1,12 +1,23 @@
 product:
-  type: jvm/lib
+  type: kmp/lib
+  platforms: [jvm, macosArm64, wasmJs]
 
 dependencies:
   - ../http: exported
+
+dependencies@jvm:
   - com.aayushatharva.brotli4j:brotli4j:1.24.0
+
+dependencies@macosArm64:
+  - com.ensody.kompressor:kompressor-brotli--nativelib:0.5.0
+  - com.ensody.nativebuilds:brotli-libbrotlicommon:1.2.1_1
+  - com.ensody.nativebuilds:brotli-libbrotlienc:1.2.1_1
+  - com.ensody.nativebuilds:brotli-libbrotlidec:1.2.1_1
 
 test-dependencies:
   - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
+
+test-dependencies@jvm:
   - org.brotli:dec:0.1.2
 
 settings:

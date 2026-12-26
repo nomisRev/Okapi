@@ -1,16 +1,15 @@
 # 46. Response compression
 
 Offer `routes(…).with(compression(gzip()))`. Negotiate once in common code (RFC 9110,
-12.5.3), with a platform codec that works on a flow. Start with the JDK's gzip.
+12.5.3), with a platform codec that works on a flow.
 Keep an explicit identity preference, account for wildcards, and vary even an identity
 response. Test negotiation independently of the compressor and inflate real bytes.
 
 Start with an opt-in middleware for public content. Keep event streams prompt, leave
 ranges and existing encodings alone, and remove stale byte metadata. Let an application
-choose eligible responses. Leave request decoding, automatic client decoding and
-additional platform codecs for separate work.
+choose eligible responses. Leave request decoding and automatic client decoding for separate work.
 
-## Use on the JVM
+## Use from common code
 
 ```kotlin
 val public = routes(home, feed).with(compression(gzip()))
@@ -22,7 +21,7 @@ eligible response becomes a 406. The optional trailing predicate replaces the me
 type selection. Keep secrets and reflected input out of the same compressed response.
 See [CompressionTest](../http/test/CompressionTest.kt) and [GzipTest](../http/test@jvm/GzipTest.kt).
 
-For a JVM server offering all three codings, add the optional
+For a server offering all three codings, add the optional
 [http-compression-brotli](50-brotli.md) and [http-compression-zstd](51-zstd.md)
 modules. Each ships separately because each needs a platform library.
 
@@ -32,4 +31,25 @@ val site = routes(home).with(compression(brotli(), zstd(), gzip()))
 
 This order prefers Brotli when the client gives all three equal weight. A client
 can request Zstandard first with `Accept-Encoding: zstd, br;q=0.8, gzip;q=0.5`.
-The encoders work on demand and flush each slice of at most 128 KiB.
+[chunkCoding](../http/src/ChunkCoding.kt) bounds input slices to 128 KiB.
+On the JVM, macOS, Node and Deno each slice flushes before reading the next.
+
+| Target | gzip | br | zstd |
+|---|---|---|---|
+| JVM | JDK | Brotli4j | zstd-jni |
+| macOS Arm64 | System zlib | libbrotlienc | libzstd |
+| Wasm/JS on Node or Deno | node:zlib | node:zlib | node:zlib with Zstandard |
+| Other Wasm/JS hosts | CompressionStream | CompressionStream with Brotli and `quality = -1` | Unavailable |
+
+On Node and Deno [webCoding](../http/src@wasmJs/Compression.kt) checks
+`process.getBuiltinModule("node:zlib")` at middleware configuration. The
+[live tests](../http-fetch-live/src/Compression.kt) run with Node 22.22.2 and
+Deno 2.9.6. No npm dependency is required for compression. Only offer the
+codings the host can supply. An unsupported factory throws
+`UnsupportedOperationException` before the application serves responses.
+
+The [Compression Streams API](https://compression.spec.whatwg.org/) chooses when
+to flush and may buffer input until the stream ends. Use this fallback for finite
+responses. [GzipTest](../http/test@wasmJs/GzipTest.kt) runs in headless Chrome.
+The zlib [macOS test](../http/test@macosArm64/GzipTest.kt) covers full output
+buffers and empty input.
