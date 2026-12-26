@@ -7,7 +7,6 @@ import http.Status
 import http.fetch.nodeServer
 import http.staticFiles
 import http.with
-import kotlin.js.Promise
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.await
 import kotlinx.coroutines.test.TestResult
@@ -35,14 +34,3 @@ internal fun nodeFiles(): TestResult = runTest {
         SystemFileSystem.delete(root)
     }
 }
-
-private fun checkFiles(port: Int): Promise<JsAny?> = js(
-    """(async () => {
-        const assert = await import('node:assert/strict');
-        const base = 'http://127.0.0.1:' + port + '/public/';
-        const page = await fetch(base + 'index.html');
-        assert.equal(page.headers.get('content-type'), 'text/html');
-        assert.equal(await page.text(), 'héllo'.repeat(30000));
-        assert.equal((await fetch(base + 'missing')).status, 404);
-    })()""",
-)

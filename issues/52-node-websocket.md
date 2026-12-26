@@ -42,22 +42,15 @@ Use `fetchClient(origin, nodeHttp2WebSockets = true)` for that transport.
 ## Verify
 
 ```sh
-./kotlin build -m http-fetch-live
-npm install --prefix build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug --no-save --ignore-scripts ws@8.23.4
-node build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs
+scripts/test-live.sh
 ```
 
 The live program uses Node's own WebSocket client on HTTP/1.1 and writes masked
 frames on an HTTP/2 stream. It also checks a normal HTTP request on that session
-while the WebSocket is open. An [independent HTTP/2 peer](../http-fetch-live/src/RawSocketPeer.kt)
+while the WebSocket is open. An [independent HTTP/2 peer](../http-fetch-live/peer.mjs)
 checks the client's masking and offers unsolicited extensions and subprotocols
 to verify that the client refuses both.
 
 Deno 2.9.6 also runs the Node HTTP/2 WebSocket client and server through
-`node:http2`. To include this suite alongside the native Deno tests, install
-the same `ws` package and run the live program with the additional permissions
-for Node compatibility.
-
-```sh
-deno run --node-modules-dir=manual --allow-sys --allow-env=NODE_USE_SYSTEM_CA,WS_NO_BUFFER_UTIL --allow-net --allow-read build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs --node-http2
-```
+`node:http2`. The [live script](../scripts/test-live.sh) installs `ws` and runs
+both native Deno and Node compatibility mode on Kotlin/JS and WasmJS.

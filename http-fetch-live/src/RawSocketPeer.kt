@@ -10,7 +10,6 @@ import http.WebSocketMessage.Text
 import http.WebSocketRefused
 import http.client
 import http.fetch.fetchClient
-import kotlin.js.Promise
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.fail
@@ -48,7 +47,7 @@ internal fun rawSocketPeer(): TestResult = runTest {
     } finally {
         closePeer(disabled)
     }
-    val server = rawServer().await()
+    val server = rawServer(true).await()
     try {
         val client = fetchClient("http://127.0.0.1:${portOf(server)}", nodeHttp2WebSockets = true)
         for (name in ["sec-websocket-extensions", "sec-websocket-protocol"]) {
@@ -66,58 +65,3 @@ internal fun rawSocketPeer(): TestResult = runTest {
 }
 
 private fun portOf(server: JsAny): Int = js("server.address().port")
-private fun closePeer(server: JsAny): Unit = js("void server.close()")
-
-// Leave the response body open. The client must release the refused exchange on the head alone.
-private fun refusingPeer(http2: Boolean): Promise<JsAny> = js(
-    """(async () => {
-        const { once } = await import('node:events');
-        const server = http2
-            ? (await import('node:http2')).createServer({ settings: { enableConnectProtocol: true } })
-            : (await import('node:http')).createServer();
-        if (http2) server.on('stream', stream => {
-            stream.on('error', () => stream.destroy());
-            stream.respond({ ':status': 401, 'dpop-nonce': ['one', 'two'] });
-        });
-        else server.on('upgrade', (req, socket) => {
-            socket.on('error', () => socket.destroy());
-            socket.on('end', () => socket.destroy());
-            const code = req.url === '/invalid' ? 600 : 401;
-            socket.write('HTTP/1.1 ' + code + ' Refused\r\nDPoP-Nonce: one\r\nDPoP-Nonce: two\r\n\r\n');
-        });
-        server.listen(0, '127.0.0.1');
-        await once(server, 'listening');
-        return server;
-    })()""",
-)
-
-private fun rawServer(enabled: Boolean = true): Promise<JsAny> = js(
-    """(async () => {
-        const { createServer } = await import('node:http2');
-        const { once } = await import('node:events');
-        const server = createServer({ settings: { enableConnectProtocol: enabled } });
-        server.on('stream', (stream, headers) => {
-            stream.on('error', () => stream.destroy());
-            if (headers[':method'] !== 'CONNECT' || headers[':protocol'] !== 'websocket')
-                return stream.close();
-            const name = headers[':path'].slice(1);
-            if (name !== 'mask') {
-                stream.respond({ ':status': 200, [name]: 'not-offered' });
-                return stream.end();
-            }
-            stream.respond({ ':status': 200 });
-            const bytes = [];
-            stream.on('data', chunk => {
-                bytes.push(...chunk);
-                if (bytes.length >= 2 && (bytes[0] !== 129 || bytes[1] !== 129)) return stream.close();
-                if (bytes.length < 7) return;
-                if ((bytes[2] ^ bytes[6]) !== 97) return stream.close();
-                stream.removeAllListeners('data');
-                stream.end(Buffer.from([129, 2, 111, 107, 136, 2, 3, 232]));
-            });
-        });
-        server.listen(0, '127.0.0.1');
-        await once(server, 'listening');
-        return server;
-    })()""",
-)

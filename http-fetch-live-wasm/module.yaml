@@ -1,0 +1,8 @@
+product: wasm-js/app
+
+dependencies:
+  - ../http-fetch-live
+
+settings:
+  kotlin:
+    version: 2.5.0

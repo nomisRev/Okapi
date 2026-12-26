@@ -74,8 +74,6 @@ private fun isBun(): Boolean = js("typeof Bun !== 'undefined'")
 
 private fun isDeno(): Boolean = js("typeof Deno !== 'undefined'")
 
-private fun exit(code: Int): Unit = js("void (typeof Deno !== 'undefined' ? Deno.exit(code) : process.exit(code))")
-
 private val deno = isDeno()
 private fun nodeHttp2(): Boolean = js("typeof Deno === 'undefined' || Deno.args.includes('--node-http2')")
 
@@ -99,17 +97,6 @@ private class Engine : SocketContract() {
     }
 }
 
-// What the client trusts, for the tests of TLS. Node's `fetch` trusts the CAs of the process, so they are changed for a test
-// and back; Deno's takes a client of its own, which trusts the CA of the tests besides the system's.
-private fun trustOnNode(ca: String?): Unit = js(
-    """void (() => {
-        const tls = process.getBuiltinModule('node:tls');
-        // What the process trusted at first: 'default' says what it trusts now, the CA of a test included.
-        globalThis.trustedAtFirst ??= tls.getCACertificates('default');
-        tls.setDefaultCACertificates(ca === null ? globalThis.trustedAtFirst : [...globalThis.trustedAtFirst, ca]);
-    })()""",
-)
-
 private fun fetchTrustingOnDeno(ca: String): JsAny = js(
     "(() => { const client = Deno.createHttpClient({ caCerts: [ca] }); return (input, init) => fetch(input, { ...init, client }); })()",
 )
@@ -128,81 +115,6 @@ private class Tls : TlsContract() {
             }
         }
 }
-
-/**
- * A `fetch` over `node:http2`, for the tests: Node's own speaks HTTP/1.1 only. One session to [origin], which trusts the CA of the tests;
- * it fails a request when the server does not speak HTTP/2. It is full duplex: the response is handed over while the request is sent.
- */
-private fun http2Fetch(origin: String, ca: String): JsAny = js(
-    """(() => {
-        const http2 = process.getBuiltinModule('node:http2');
-        // A session for each origin: a request can say where it goes.
-        const sessions = new Map();
-        const connected = (to) => {
-            let session = sessions.get(to);
-            if (session === undefined || session.closed || session.destroyed) {
-                session = http2.connect(to, { ca });
-                session.on('error', () => {});
-                sessions.set(to, session);
-            }
-            return session;
-        };
-        const fetch = (url, init) => new Promise((resolve, reject) => {
-            const target = new URL(url);
-            const headers = { ':method': init.method, ':path': target.pathname + target.search, ':authority': target.host };
-            const given = Array.isArray(init.headers) ? init.headers : [...new Headers(init.headers)];
-            for (const [name, value] of given) {
-                const key = name.toLowerCase();
-                headers[key] = headers[key] === undefined ? value : [].concat(headers[key], value);
-            }
-            const body = init.body ?? null;
-            let stream;
-            try { stream = connected(target.origin).request(headers, { endStream: body === null }); } catch (e) { reject(new TypeError(e.message)); return; }
-            let answered = false;
-            const abort = () => { stream.close(http2.constants.NGHTTP2_CANCEL); if (!answered) reject(new DOMException('aborted', 'AbortError')); };
-            if (init.signal) { if (init.signal.aborted) { abort(); return; } init.signal.addEventListener('abort', abort); }
-            stream.on('error', (e) => { if (!answered) reject(new TypeError(e.message)); });
-            stream.on('close', () => { if (!answered) reject(new TypeError('The stream closed before its response: ' + stream.rstCode)); });
-            if (body instanceof Uint8Array) stream.end(body);
-            else if (body !== null) (async () => {
-                const reader = body.getReader();
-                try {
-                    for (;;) {
-                        const { done, value } = await reader.read();
-                        if (done) break;
-                        if (!stream.write(value)) await new Promise((drained) => stream.once('drain', drained));
-                    }
-                    stream.end();
-                } catch (e) { stream.close(http2.constants.NGHTTP2_CANCEL); }
-            })();
-            stream.on('response', (fields) => {
-                answered = true;
-                const status = fields[':status'];
-                const pairs = [];
-                for (const [name, value] of Object.entries(fields)) if (!name.startsWith(':')) for (const one of [].concat(value)) pairs.push([name, String(one)]);
-                const none = init.method === 'HEAD' || status === 204 || status === 205 || status === 304;
-                const readable = none ? null : new ReadableStream({
-                    start(c) {
-                        let left = false;
-                        stream.on('data', (chunk) => { if (left) return; stream.pause(); c.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)); });
-                        // Whole only when the stream closes without an error: Node ends a stream that is reset too.
-                        stream.on('close', () => {
-                            if (left) return;
-                            try { if (stream.rstCode === 0) c.close(); else c.error(new TypeError('The stream was reset: ' + stream.rstCode)); } catch (e) { }
-                        });
-                        stream.pause();
-                        this.leave = () => { left = true; stream.close(http2.constants.NGHTTP2_CANCEL); };
-                    },
-                    pull() { stream.resume(); },
-                    cancel() { this.leave(); },
-                }, { highWaterMark: 0 });
-                if (none) stream.resume();
-                resolve(new Response(readable, { status, headers: pairs }));
-            });
-        });
-        return { fetch, close: () => { for (const session of sessions.values()) session.close(); } };
-    })()""",
-)
 
 private fun closeFetch(fetch: JsAny): Unit = js("fetch.close()")
 
@@ -225,36 +137,6 @@ private class Http2 : SocketContract() {
         block(fetchClient(origin, fetch))
     }
 }
-
-/** Writes [bytes], one byte for each character, to a connection to [port], and reads until the server closes it, one character for each byte. */
-private fun rawBytes(port: Int, bytes: String): Promise<JsString> = js(
-    """(async () => {
-        const out = new Uint8Array(bytes.length);
-        for (let i = 0; i < bytes.length; i++) out[i] = bytes.charCodeAt(i);
-        const text = (chunk) => { let s = ''; for (const b of chunk) s += String.fromCharCode(b); return s; };
-        if (typeof Deno !== 'undefined') {
-            const connection = await Deno.connect({ hostname: '127.0.0.1', port });
-            await connection.write(out);
-            const buffer = new Uint8Array(65536);
-            let read = '';
-            for (;;) {
-                const n = await connection.read(buffer).catch(() => null);
-                if (n === null) break;
-                read += text(buffer.subarray(0, n));
-            }
-            try { connection.close(); } catch (e) { }
-            return read;
-        }
-        const net = process.getBuiltinModule('node:net');
-        return new Promise((resolve) => {
-            const socket = net.connect(port, '127.0.0.1', () => socket.write(out));
-            let read = '';
-            socket.on('data', (chunk) => read += text(chunk));
-            socket.on('close', () => resolve(read));
-            socket.on('error', () => resolve(read));
-        });
-    })()""",
-)
 
 /** Bytes that no client of ours sends, on a socket of its own (issue 41, layer 4). */
 private class Bytes : BytesContract() {
@@ -286,63 +168,6 @@ private class Endpoints : EndpointsContract() {
         block(fetchClient("http://127.0.0.1:${server.port}"))
     }
 }
-
-/** Writes [text] to a connection to [port], and reads until the server closes it. */
-private fun raw(port: Int, text: String): Promise<JsString> = js(
-    """(async () => {
-        if (typeof Deno !== 'undefined') {
-            const connection = await Deno.connect({ hostname: '127.0.0.1', port });
-            await connection.write(new TextEncoder().encode(text));
-            const buffer = new Uint8Array(65536);
-            let read = '';
-            for (;;) {
-                const n = await connection.read(buffer).catch(() => null);
-                if (n === null) break;
-                read += new TextDecoder().decode(buffer.subarray(0, n));
-            }
-            try { connection.close(); } catch (e) { }
-            return read;
-        }
-        const net = process.getBuiltinModule('node:net');
-        return new Promise((resolve) => {
-            const socket = net.connect(port, '127.0.0.1', () => socket.write(text));
-            let read = '';
-            socket.on('data', (chunk) => read += chunk);
-            socket.on('close', () => resolve(read));
-            socket.on('error', () => resolve(read));
-        });
-    })()""",
-)
-
-/** Writes [first] to a connection to [port], and [second] [gap] milliseconds later, and reads until the server closes it. */
-private fun rawTwice(port: Int, first: String, second: String, gap: Int): Promise<JsString> = js(
-    """(async () => {
-        const later = () => new Promise((resolve) => setTimeout(resolve, gap));
-        if (typeof Deno !== 'undefined') {
-            const connection = await Deno.connect({ hostname: '127.0.0.1', port });
-            await connection.write(new TextEncoder().encode(first));
-            const writing = later().then(() => connection.write(new TextEncoder().encode(second))).catch(() => {});
-            const buffer = new Uint8Array(65536);
-            let read = '';
-            for (;;) {
-                const n = await connection.read(buffer).catch(() => null);
-                if (n === null) break;
-                read += new TextDecoder().decode(buffer.subarray(0, n));
-            }
-            await writing;
-            try { connection.close(); } catch (e) { }
-            return read;
-        }
-        const net = process.getBuiltinModule('node:net');
-        return new Promise((resolve) => {
-            const socket = net.connect(port, '127.0.0.1', () => { socket.write(first); later().then(() => { if (!socket.destroyed) socket.write(second); }); });
-            let read = '';
-            socket.on('data', (chunk) => read += chunk);
-            socket.on('close', () => resolve(read));
-            socket.on('error', () => resolve(read));
-        });
-    })()""",
-)
 
 /**
  * A request that arrives on a kept connection while the server stops is answered, or is not taken: it is not cut off
@@ -393,10 +218,6 @@ private fun readsTheAbsoluteFormAndRefusesOtherTargets(): TestResult = runTest {
 }
 
 private fun impatient(): JsAny = js("({ headersTimeout: 200, requestTimeout: 200, connectionsCheckingInterval: 50 })")
-
-private fun mark(server: JsAny): Unit = js("void (server.on('connection', () => { globalThis.connectionsSeen = (globalThis.connectionsSeen ?? 0) + 1; }))")
-
-private fun marked(): Int = js("globalThis.connectionsSeen ?? 0")
 
 private fun listening(): JsAny = js("({ port: 1, onListen() { globalThis.listenedByOption = true; } })")
 
@@ -472,34 +293,6 @@ private val binary = ByteString(byteArrayOf(0, -1, 13, 10, -128))
 
 private fun paramsOfTheRuntime(title: String): String =
     js("new URLSearchParams([['title', title], ['tag', ''], ['tag', 'x,y']]).toString()")
-
-/** A form of the runtime: its content type, a line feed, and its body with one character for each byte. */
-private fun formOfTheRuntime(title: String): Promise<JsString> = js(
-    """(async () => {
-        const form = new FormData();
-        form.append('file', new Blob([new Uint8Array([0, 255, 13, 10, 128])], { type: 'application/octet-stream' }), 'a.bin');
-        form.append('title', title);
-        form.append('file', new Blob([], { type: 'text/plain' }), 'empty.txt');
-        const response = new Response(form);
-        let text = response.headers.get('content-type') + '\n';
-        for (const b of new Uint8Array(await response.arrayBuffer())) text += String.fromCharCode(b);
-        return text;
-    })()""",
-)
-
-/** What the runtime reads in a form of [type], whose [bytes] are one character each. A file is its name, its type and its bytes. */
-private fun readByTheRuntime(type: String, bytes: String): Promise<JsString> = js(
-    """(async () => {
-        const body = Uint8Array.from(bytes, (c) => c.charCodeAt(0));
-        const form = await new Response(body, { headers: { 'content-type': type } }).formData();
-        const read = [];
-        for (const [name, value] of form) {
-            read.push(typeof value === 'string' ? name + '=' + value
-                : name + '=' + value.name + ' ' + value.type + ' [' + new Uint8Array(await value.arrayBuffer()).join() + ']');
-        }
-        return read.join('\n');
-    })()""",
-)
 
 /** Our reader and writer could be wrong in the same way, so the other side here is not ours. */
 private fun writesTheFormOfUrlSearchParams(): TestResult = runTest {
@@ -669,7 +462,7 @@ private fun sockets(e: Sockets, prefix: String): List<Pair<String, () -> TestRes
 ).map { [name, test] -> prefix + name to test }
 
 @OptIn(DelicateCoroutinesApi::class)
-fun main() {
+fun runLiveTests() {
     val engine = Engine()
     val endpoints = Endpoints()
     val tls = Tls()

@@ -1,5 +1,7 @@
 # The live Fetch engine tests on Node, Bun and Deno. Run scripts/test-live.sh.
-product: wasm-js/app
+product:
+  type: kmp/lib
+  platforms: [js, wasmJs]
 
 dependencies:
   - ../http-fetch
