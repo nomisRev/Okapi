@@ -148,10 +148,20 @@ the next call.
 
 An unrelated 401, an invalid or repeated nonce field, or a second refusal
 ends the call. Catch `WebSocketRefused` to inspect `status` and `headers`.
-The socket client never renews a token in response to a refusal. The server
-verifier still uses its existing replay checks and does not issue nonces.
-See the [five-phase review](57-websocket-dpop-review.md) for engine capabilities
-and the proposed server policy.
+The socket client never renews a token in response to a refusal.
+
+To require a nonce on the server, configure the named API once and reuse
+the same security value for HTTP and WebSocket routes.
+
+```kotlin
+val security = oauth.dpop(nonces = DPoPNonces.inMemory())
+```
+
+The server checks the proof before opening a GET or extended CONNECT. A
+challenge consumes the proof ID. Several distinct proofs can use the same
+nonce concurrently. See [server configuration](../docs/oauth.md#tokens-that-are-bound-to-a-key-rfc-9449-dpop)
+for rotation and multi-instance deployment, and the [five-phase review](57-websocket-dpop-review.md)
+for engine capabilities.
 
 ## Verification
 

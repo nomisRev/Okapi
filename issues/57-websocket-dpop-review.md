@@ -5,8 +5,7 @@
 signed handshakes, refusals and success nonces across the supported engines.
 Keep server nonce issuance opt-in and independent of client support.
 
-This reviews phases 1–3 through `d55c9d1` and the phase 4 implementation.
-Phase 5 remains a proposal. [WebSocket clients](55-websocket-clients.md) describes the API.
+This reviews all five phases. [WebSocket clients](55-websocket-clients.md) describes the API.
 [Streaming limits](56-streaming-limits.md) records the runtime probes.
 The comparison covers all 50 checkouts at the commits in the
 [source index](../research-frameworks/README.md), checked against their local
@@ -129,22 +128,22 @@ when upgrading OkHttp.
 
 ## 5. Separate optional server nonces and replay checks
 
-The existing verifier in `http-oauth/src/DPoP.kt` uses `SeenOnce` by default.
-The `DPoP.proves` predicate in `http/src/Security.kt` returns a Boolean. It
-cannot express a nonce challenge independently of an invalid proof.
+The [verifier](../http-oauth/src/DPoP.kt) returns `DPoP.Proof.Invalid`,
+`UseNonce` or `Valid`. The [route](../http/src/Security.kt) emits a 401
+challenge before accepting GET or CONNECT. The server can return a nonce
+on a successful HTTP response, a 101 or a successful CONNECT. Nonce issuance
+is off by default.
 
-Introduce a distinct challenge outcome for an otherwise valid proof whose
-nonce is required or stale. Emit 401 with both challenge fields before GET
-or CONNECT succeeds. Keep ordinary proof failures distinct. Allow the server
-to attach the next nonce to a 101 or 2xx. Keep the existing behavior when
-no nonce policy is configured.
+The [policy](../http-oauth/src/DPoPNonces.kt) keeps the current and previous
+values per origin and verified key. Concurrent requests can share a nonce.
+The verifier requires a separate atomic replay store and keeps each proof ID
+until the later of the proof and nonce expiry. Instances serving the same API
+must share both stores ([RFC 9449 §§9, 11.1](https://www.rfc-editor.org/rfc/rfc9449.html#section-11.1)).
 
-Define scope, expiration and rollover for issued nonces. A nonce can be shared
-by concurrent requests. Keep atomic replay detection for the verified key
-thumbprint and proof ID across the freshness window. Multiple instances need
-shared enforcement if a proof could reach any of them. Document the limits of
-a process-local store and of opting out
-([RFC 9449 §§9, 11.1](https://www.rfc-editor.org/rfc/rfc9449.html#section-11.1)).
+The [common tests](../http-oauth/test/DPoPServerNonceTest.kt) cover expiry,
+overlap, key and origin isolation, HTTP retries and concurrent replay.
+The [live contract](../http-engine-tests/src/WebSocketProof.kt) exercises
+the challenge and rejects an exact replay on each supported transport.
 
 | Local evidence | What it tells us |
 |---|---|

@@ -36,14 +36,31 @@ The API:
 - **The method is compared as it is written, the URL as URLs are** (RFC 3986, 6.2): `HTTPS://API.example.com:443/users` is
   `https://api.example.com/users`. Query and fragment are left out (4.3).
 - **A proof is good for 60 seconds**, `window`, give or take 30 for a clock that is off, `leeway`.
-- **A proof is taken once** (11.1). `SeenOnce.inMemory()` is the default. It keeps a hash for each proof that held, until the
-  proof is too old, and it has no limit: only a proof with a token and a key of this API gets in. It is of one server.
-  Servers that share an API give a shared store, `dpop(seen = …)`; without one a proof is of use once at each of them.
-  `seen = null` keeps nothing. The RFC asks for none of this: it says that a server can remember them.
+- **A proof is taken once** (11.1). Each `dpop()` gets its own `SeenOnce.inMemory()`
+  by default. It remembers a hash of the verified key and proof ID until both
+  the proof and any nonce window expire. Even a nonce challenge consumes the
+  proof ID. `seen = null` disables replay checks and requires nonces to be off.
 - **Algorithms**: every algorithm of a key pair that `kmp-jwt` reads. `ES256` is what the examples generate.
-- **No nonce is given to a client** (8, 9). Not built yet.
+- **Server nonces are opt-in** (8.2, 9). Use
+  `val dpop = oauth.dpop(nonces = DPoPNonces.inMemory())` to require them for
+  HTTP and WebSocket requests. An otherwise valid proof with a missing or
+  stale nonce gets a 401 with `use_dpop_nonce` and the current `DPoP-Nonce`.
+  A successful response also carries the current nonce. Both responses use
+  `Cache-Control: no-store`. Invalid or replayed proofs get no new nonce.
 - **OpenAPI** has no words for it: the security is a scheme of the type `oauth2`, named `dpop`, whose description says how the
   token is sent.
+
+Reuse the same security value for routes of the same API. The in-memory
+policy keeps a window per API origin and verified key thumbprint. It rotates
+on the first request after 30 seconds and accepts each nonce for up to 60
+seconds from issuance, so concurrent calls can share it. Set `rotateEvery`
+to change the interval. Each nonce lives for two intervals.
+
+The in-memory stores are local to one process. If several instances serve
+the same API, supply shared implementations of both `SeenOnce` and
+`DPoPNonces`. Check and record each proof ID atomically. Read or rotate the
+nonce window atomically, generating unpredictable values and returning only
+unexpired ones. The window's `expiresAt` must cover both values.
 
 The client:
 
