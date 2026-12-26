@@ -1,4 +1,4 @@
-# The `fetch` engine with a network: the tests of every engine as a program for Node and Deno, with `fetch` on one side and the server of the runtime on the other.
+# The live Fetch engine tests on Node, Bun and Deno. Run scripts/test-live.sh.
 product: wasm-js/app
 
 dependencies:

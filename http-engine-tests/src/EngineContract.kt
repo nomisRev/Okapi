@@ -144,6 +144,7 @@ internal val awkwardResponses: List<Response> =
 internal val awkwardRequests: List<Request> = [
     // Empty segments, inside and at both ends, and the path `/`.
     Request(POST, ["", "a", "", "b", ""]),
+    Request(POST, ["a", "", "b", ""]),
     Request(POST, [""]),
     Request(POST, []),
     // What a path escapes: `%`, `/`, `?`, `#`, a space, a `+`, a control character, non-ASCII and a surrogate pair.
@@ -195,6 +196,9 @@ abstract class EngineContract {
     open val methods: List<Method> =
         [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, QUERY, Method("PURGE"), Method("X-ANY"), Method("!#$%&'*+-.^_`|~09AZaz"), Method("patch")]
 
+    /** A runtime that collapses leading slashes must refuse the request before sending it. */
+    open val refusesLeadingDoubleSlash: Boolean = false
+
     @Test
     fun `a request arrives as it was sent`() = live {
         val sent = Request(
@@ -226,6 +230,11 @@ abstract class EngineContract {
             Response(Status.NoContent)
         }) { http ->
             for (sent in awkwardRequests) {
+                if (refusesLeadingDoubleSlash && sent.path.size > 1 && sent.path.first() == "") {
+                    assertFailsWith<IllegalArgumentException> { http(sent) }
+                    assertTrue(seen.tryReceive().isFailure)
+                    continue
+                }
                 assertEquals(Status.NoContent, http(sent).status, "$sent")
                 val [request, body] = seen.receive()
                 assertEquals(sent.method, request.method, "the method of $sent")

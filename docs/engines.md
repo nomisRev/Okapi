@@ -13,9 +13,16 @@ rules no test checks yet.
 
 **Status.** On the JVM, Netty serves and calls HTTP/1.1 and HTTP/2. The JDK and OkHttp
 are also available as clients. On Wasm/JS, `http-fetch` calls `fetch` and serves through
-a Fetch handler, Node or Deno. See [WebSocket support](../issues/55-websocket-clients.md)
+a Fetch handler, Node, Bun (with the Node adapter) or Deno. See [WebSocket support](../issues/55-websocket-clients.md)
 for the protocols each runtime can open.
 [Open points](#11-open-points) lists what is not built.
+
+Run `scripts/test-live.sh` with Node, npm, Bun and Deno installed. It exercises
+the same WasmJS application on each runtime, including a second Deno run
+with `node:http2`. Bun 1.5.0 preserves leading slashes on its Node server
+but collapses them in Fetch. The client refuses a path starting with `//`
+before sending it through Bun's built-in Fetch. Empty segments elsewhere
+are preserved. See the [wire example](../upstream-issues/bun/fetch-path.mjs).
 
 ---
 

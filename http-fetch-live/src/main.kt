@@ -63,21 +63,14 @@ import kotlinx.io.IOException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-// The tests of every engine with a network between the client and the server: `fetch`, and the server of the runtime that runs this.
-// The toolchain runs the tests of a Wasm module in a browser, where nothing can listen. So this is a program:
-//
-//     ./kotlin build -m http-fetch-live
-//     npm install --prefix build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug --no-save --ignore-scripts ws@8.23.4
-//     node build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs
-//     deno run --allow-net --allow-read build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs
-//
-// Also exercise RFC 8441 through Deno's node:http2. Reading the test process's trusted CAs
-// needs --allow-sys. The Node TLS API and ws each consult an environment variable.
-//
-//     deno run --node-modules-dir=manual --allow-sys --allow-env=NODE_USE_SYSTEM_CA,WS_NO_BUFFER_UTIL \
-//       --allow-net --allow-read build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs --node-http2
+// The Toolchain runs WasmJS tests in a browser where nothing can listen.
+// scripts/test-live.sh runs this program with Node, Bun and Deno.
+private fun runtime(): String = js(
+    """typeof Bun !== 'undefined' ? 'Bun ' + Bun.version
+        : typeof Deno !== 'undefined' ? 'Deno ' + Deno.version.deno : 'Node ' + process.versions.node""",
+)
 
-private fun runtime(): String = js("(typeof Deno !== 'undefined' ? 'Deno ' + Deno.version.deno : 'Node ' + process.versions.node)")
+private fun isBun(): Boolean = js("typeof Bun !== 'undefined'")
 
 private fun isDeno(): Boolean = js("typeof Deno !== 'undefined'")
 
@@ -89,6 +82,8 @@ private fun nodeHttp2(): Boolean = js("typeof Deno === 'undefined' || Deno.args.
 private fun knownToNode(method: String): Boolean = js("process.getBuiltinModule('node:http').METHODS.includes(method)")
 
 private class Engine : SocketContract() {
+    override val refusesLeadingDoubleSlash = isBun()
+
     // Node's parser (llhttp) knows a fixed list of methods, `http.METHODS`, and answers 400 to any other. Deno takes any token.
     override val methods = if (deno) super.methods else super.methods.filter { knownToNode(it.name) }
     override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A =
@@ -528,14 +523,16 @@ private fun exchangesUploadsWithFormData(): TestResult = runTest {
     var record: Pair<String, List<Upload>>? = null
     val answer = HttpClient(routes(whole.server { record = it; "read" }))(request)
     check(answer.status == Status.Ok) { "${answer.status}: ${answer.body.decodeToString()}" }
-    check(record == label to files) { "$record" }
+    // Bun adds a charset when it serializes a text/plain Blob into FormData.
+    val empty = if (isBun()) Upload("empty.txt", MediaType("text/plain; charset=utf-8"), ByteString()) else files[1]
+    check(record == label to [files[0], empty]) { "$record" }
     val sections = ArrayList<Upload>()
     val each = HttpClient(routes(streamed.server { parts ->
         parts.forEachPart { sections += Upload(it.filename ?: it.name, it.mediaType, Content(it.bytes).toByteString()) }
         "read"
     }))(request)
     check(each.status == Status.Ok) { "${each.status}: ${each.body.decodeToString()}" }
-    check(sections == [files[0], Upload("title", null, label.encodeToByteString()), files[1]]) { "$sections" }
+    check(sections == [files[0], Upload("title", null, label.encodeToByteString()), empty]) { "$sections" }
 
     // Written by us, both ways, and read by the runtime.
     suspend fun read(request: Request): Set<String> {

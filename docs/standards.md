@@ -317,6 +317,7 @@ What a standard allows and the library does not do. Each is pinned by a test, so
 
 | Behaviour | Standard | Why |
 |---|---|---|
+| The built-in Fetch client on Bun refuses paths beginning with `//` | RFC 3986, 3.3 allows empty segments after the authority | Bun 1.5.0 sends only one leading slash, which can select a different route. See [the reproduction](../upstream-issues/bun/fetch-path.mjs). |
 | An empty multipart form may consist of just the closing delimiter. A matching prefix with an invalid delimiter suffix stays in the file | RFC 2046, 5.1.1 | Forms with all controls omitted can be empty. Preserving an incomplete delimiter avoids losing binary data. |
 | Parameter backslashes are quoted. Text line endings are preserved. The reader decodes literal `%22`, `%0D` and `%0A` in names and filenames | HTML, 4.10.22.8 and RFC 7578, 2 | Preserve values across the MIME quoted-string parser and read browser escapes. These three literal sequences are ambiguous. |
 | A missing file media type stays absent. Each text part defaults to UTF-8. A `_charset_` field is ordinary data and nested `multipart/mixed` files are not expanded | RFC 7578, 4.3–4.6 | Preserve the sender's metadata and interpret each part as it arrives, even if a charset field follows it. |

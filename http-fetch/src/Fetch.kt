@@ -58,7 +58,8 @@ import kotlinx.io.bytestring.ByteString
  *   asks the server for its permission before a request to another origin (CORS), and sends a streamed request only over HTTP/2.
  * - A browser does not show a redirect: what it hands over has no status and nothing else, and this client fails it with [ConnectionFailed].
  *   A worker and a server show the redirect as it is.
- * - A segment of a path that is `.` or `..` is taken out of the URL before the request is sent.
+ * - Paths with `.` or `..` segments are refused. Bun's built-in Fetch also requires us to refuse
+ *   paths starting with `//`, since it sends them with only one leading slash.
  *
  * A WebSocket uses the runtime's WebSocket constructor. Browsers cannot set request headers for it.
  * Deno accepts them directly. On Node a request with headers needs the npm package `ws@8.23.4`.
@@ -86,12 +87,18 @@ private val Method.bodiless: Boolean get() = this == Method.GET || this == Metho
 
 private val Content.empty: Boolean get() = this == Content.Empty || (this is Content.Bytes && bytes.size == 0)
 
+private fun bunFetch(fetch: JsAny?): Boolean = js("typeof Bun !== 'undefined' && (fetch == null || fetch === globalThis.fetch)")
+
 private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): Response {
     requireNotNull(origin) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or fetchClient(\"https://…\")." }
     // The Fetch standard forbids these, and the runtime would throw a `TypeError` that does not say why.
     require(request.method.name.uppercase() !in FORBIDDEN) { "`fetch` cannot send a request of the method ${request.method}: the Fetch standard forbids CONNECT, TRACE and TRACK." }
     // `fetch` takes a URL, which removes these, escaped or not (RFC 3986, 5.2.4): the request would go to another path.
     require(request.path.none { it == "." || it == ".." }) { "`fetch` cannot send the path /${request.path.joinToString("/")}: a URL removes the segments `.` and `..`." }
+    // RFC 3986, 3.3. Bun 1.5 preserves empty leading segments in Request.url but collapses them on the wire.
+    if (request.path.size > 1 && request.path.first().isEmpty()) {
+        require(!bunFetch(fetch)) { "Bun's fetch cannot send a path starting with // unchanged." }
+    }
     // `fetch` throws a `TypeError` for one. Another engine sends it: RFC 9110, 9.3.1 and 9.3.2, says that a client SHOULD NOT, and some servers ask for it.
     require(!request.method.bodiless || request.body.empty) { "A request of ${request.method} cannot have a body here: `fetch` does not send one." }
     val controller = newAbortController()
