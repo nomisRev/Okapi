@@ -7,16 +7,26 @@ The host owns the listener and outgoing sockets.
 
 ## Run
 
-The tests need Python 3 and Node for the loopback fixture and ES256 test
-tokens. Install the Rust target once, then run from the repository root.
+Use the repository's Kotlin Toolchain wrapper, Python 3, Cargo, curl and
+tar. The demo also needs the Rust WASI target. Its live tests use Node to
+sign ES256 tokens. To build both components from the repository root run
 
 ```sh
 rustup target add wasm32-wasip2
+./kotlin do packageWasi
+./kotlin do packageWasiTests
+```
+
+To run the tests directly, use
+
+```sh
+python3 -B experiments/wasi-http-tests/test_wit.py -v
 python3 experiments/wasi-http/test.py -v
 python3 experiments/wasi-http-tests/test.py -v
 ```
 
-To leave the server running after the build on Apple Silicon, use
+The live tests run the corresponding package command themselves through
+[build.sh](build.sh). To leave the server running after a build, use
 
 ```sh
 build/wasi-http/wasmtime serve --addr 127.0.0.1:8080 -S cli -W gc,exceptions,function-references build/wasi-http/server.wasm
@@ -30,25 +40,43 @@ curl -i -H 'Content-Type: application/octet-stream' --data-binary 'hello' http:/
 curl -N http://127.0.0.1:8080/events
 ```
 
-[build.sh](build.sh) also works on its own. It needs the repository's
-Kotlin toolchain, Cargo, curl, tar and shasum. It downloads checksum-pinned
-sources and a Preview 1 reactor adapter. On Apple Silicon it fetches
-Wasmtime 52.0.1 and wasm-tools 1.264.0 into `build/wasi-http`. Elsewhere
-provide both on PATH and use `wasmtime` in the command above.
-Tested with Cargo 1.92.0 on macOS arm64.
+## Build the components
+
+The [Toolchain plugin](../../tools/wasi-component/plugin.yaml) declares two
+pairs of tasks. All paths in the table are relative to `build/wasi-http/`.
+Run either package command directly. Toolchain runs its generator as needed.
+
+| `./kotlin do` | Generated sources and WIT | Package command | Validated output |
+| --- | --- | --- | --- |
+| `generateWit` | `server/bindings`, `server/wit` | `packageWasi` | `server.wasm` |
+| `generateWitTests` | `tests/bindings`, `tests/wit` | `packageWasiTests` | `tests.wasm` |
 
 The build uses [Kotlin's HTTP sample](https://github.com/Kotlin/sample-wasi-http-kotlin/tree/9fa5b53c74046a27f3f3e15e743832d2ba57dfb3)
 for its resolved WIT dependencies and [Kotlin's binding generator](https://github.com/Kotlin/wit-bindgen/tree/2a4877c7a2c486700501b79b76fde0ad75aee4e2)
-for [our world](world.wit). A separate Toolchain project under `build/`
-links the repository's HTTP module and compiles the same `kmp-jwt` sources
-on WASI without the optimal provider. It keeps generated Kotlin out of the
-ordinary test suite. The pinned wasm-tools can still compose the
-[crypto component](../wasi-crypto/README.md) but warns that its compose
-command is deprecated in favour of [wac](https://github.com/bytecodealliance/wac).
+for the [shared HTTP world](../../wasi-bindings/world.wit).
+[The generator](../../tools/wasi-wit/generate.py) checks the source archives
+and uses Cargo's lockfile. The [binding test](../wasi-http-tests/test_wit.py)
+alternates worlds in the same directory and compares every file byte for byte.
 
-The second command builds a separate [engine test component](../wasi-http-tests/src/Main.kt)
-with `build.sh --tests`. It reuses the dispatcher and HTTP adapter with a
-world that needs neither the crypto import nor a Rust crypto backend.
+[Packaging](../../tools/wasi-package/package.py) links each app in its own
+Toolchain project and embeds the resolved WIT with wasm-tools 1.264.0.
+Only [the demo](world.wit) imports crypto. It compiles the common `kmp-jwt`
+sources with the experimental provider and uses [WAC](https://github.com/bytecodealliance/wac)
+0.12.1 to plug in the [Rust component](../wasi-crypto/README.md).
+The [engine tests](../wasi-http-tests/world.wit) need only host Cargo for
+binding generation. Ordinary `./kotlin test` does not package either app.
+
+The [release checksums](../../tools/wasi-package/releases.sha256) cover
+macOS and Linux on arm64 and x86_64, including Wasmtime 52.0.1 and its
+Preview 1 reactor adapter. Downloads are cached under `build/wasi-http/cache`.
+If verification fails, remove the named cache file and retry. Tested with
+Rust 1.92.0 on macOS arm64.
+
+To check reproducibility, build in two clean checkouts on the same host
+with the same Rust toolchain. Compare `shasum -a 256 build/wasi-http/*.wasm`
+for `server.wasm` and `tests.wasm`. The build sets the relative path base
+when compiling each Kotlin library and remaps Cargo and checkout paths
+in the Rust component. Changing compiler versions can change the bytes.
 
 ## When a handler suspends
 

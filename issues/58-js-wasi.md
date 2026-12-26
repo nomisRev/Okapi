@@ -47,6 +47,16 @@ When changing the runner, try a failing test after a suspension and a suite
 with only an ignored test. Both must fail the command. Kotlin's WASI runner
 can exit successfully after reporting a failure through TeamCity messages.
 
+## WASI component packaging
+
+Run `./kotlin do packageWasi` for the demo or `./kotlin do packageWasiTests`
+for the engine contracts. The [plugin](../tools/wasi-component/plugin.yaml)
+passes both generated Kotlin and resolved WIT to the packaging task.
+Toolchain 0.15 has no plugin reference to a linked Wasm app. Packaging
+therefore calls the linker in a separate Toolchain project on every run.
+This keeps Rust out of ordinary builds and lets the inner build track
+changes to the HTTP sources. See the [commands and prerequisites](../experiments/wasi-http/README.md#build-the-components).
+
 ## WASI HTTP and authentication
 
 The [component experiment](../experiments/wasi-http/README.md) runs typed
@@ -98,6 +108,5 @@ tracks WASI in the provider roadmap.
 
 ## Next
 
-1. Investigate packaging the WASI modules with the generated WIT bindings.
-2. Share JWT fixtures with the JVM and test bad key material. Signing and
-   private key handling are separate work.
+Share JWT fixtures with the JVM and test bad key material. Signing and
+private key handling are separate work.

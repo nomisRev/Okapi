@@ -23,12 +23,12 @@ private val greeting: HttpHandler = { Response(Status.Ok, body = Content("Hello"
 object IncomingHandlerImpl : IncomingHandler by wasiHandler(greeting)
 ```
 
-In the [component build](../experiments/wasi-http/build.sh), the
-`--tests` branch shows how to assemble a component without crypto.
-The script generates `wasi-bindings` once for the component's world.
+Run `./kotlin do packageWasiTests` for the
+[component build](../experiments/wasi-http/README.md#build-the-components)
+without crypto. Toolchain generates `wasi-bindings` for the component's world.
 Kotlin's pinned generator expects the application's handler in the same
-module as the WIT imports. The build moves the export to the app and
-passes its handler to the generated ABI adapter. This keeps private WIT
+module as the WIT imports. [Export.kt](../experiments/wasi-http-tests/src/Export.kt)
+passes the app's handler to the generated ABI adapter. This keeps private WIT
 resource constructors in the generated module. The dependency order is
 `wasi-bindings` → `wasi-dispatcher` → `http-wasi` → application.
 
