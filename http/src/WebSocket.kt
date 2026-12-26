@@ -1,7 +1,11 @@
 package http
 
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.io.encoding.Base64
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.io.bytestring.ByteString
 
 /** An entire message. The engine joins fragments and answers control frames (RFC 6455, 5.4–6). */
@@ -35,12 +39,63 @@ internal suspend fun <A> WebSocket.session(block: suspend WebSocket.() -> A): A 
     }
 }
 
+/** A credential for one socket. With [proof], the security must put its credential in headers. */
+class WebSocketCredential<out C>(val value: C, val proof: WebSocketHandshake? = null)
+
+/** Prepare all application headers for the actual handshake, including the credential and its proof. */
+fun interface WebSocketHandshake {
+    suspend fun prepare(request: Request): Headers
+}
+
 /**
  * An engine's client handshake. Run [connect]'s block once on success, in the caller's
  * lifetime. A refused connection fails with an IOException before the block runs.
  */
 fun interface WebSocketClient {
     suspend fun connect(request: Request, maxMessageBytes: Int, handle: suspend WebSocket.() -> Unit)
+
+    /**
+     * Call [prepare] once with GET or extended CONNECT after negotiation, before sending anything
+     * for this request. Use the returned headers with the unchanged target. Never follow redirects.
+     */
+    suspend fun connect(
+        request: Request,
+        maxMessageBytes: Int,
+        prepare: suspend (Method) -> Headers,
+        handle: suspend WebSocket.() -> Unit,
+    ): Unit = error("This engine cannot prepare a proof for a WebSocket handshake")
+}
+
+private enum class Opening { AwaitingMethod, Preparing, Ready, Done }
+
+@OptIn(ExperimentalAtomicApi::class)
+internal suspend fun <A> WebSocketClient.openSocket(
+    request: Request,
+    limit: Int,
+    proof: WebSocketHandshake?,
+    block: suspend WebSocket.() -> A,
+): A {
+    val state = AtomicReference(if (proof == null) Opening.Ready else Opening.AwaitingMethod)
+    var result: Result<A>? = null
+    val opened: suspend WebSocket.() -> Unit = {
+        check(state.compareAndSet(Opening.Ready, Opening.Done)) { "Open the WebSocket once after preparing its handshake" }
+        result = Result.success(session(block))
+    }
+    try {
+        if (proof == null) connect(request, limit, opened)
+        else connect(request.copy(headers = []), limit, { method ->
+            // RFC 6455, 4.1 and RFC 8441, 5. Only the method can change after negotiation.
+            require(method == Method.GET || method == Method.CONNECT) { "A WebSocket uses GET or CONNECT" }
+            check(state.compareAndSet(Opening.AwaitingMethod, Opening.Preparing)) { "Prepare a WebSocket handshake once" }
+            val headers = proof.prepare(request.copy(method = method))
+            currentCoroutineContext().ensureActive()
+            check(state.compareAndSet(Opening.Preparing, Opening.Ready)) { "The WebSocket handshake is over" }
+            headers
+        }, opened)
+        return checkNotNull(result) { "The WebSocket engine returned without opening a connection" }.getOrThrow()
+    } finally {
+        state.store(Opening.Done)
+    }
 }
 
 /**

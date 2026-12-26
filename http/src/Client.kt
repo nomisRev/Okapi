@@ -154,7 +154,7 @@ private class Recorded(val handler: HttpHandler)
 private class Credential(
   val security: Security<*, *>,
   val send: suspend (Call<Any?>) -> Response,
-  val handshake: (suspend (Origin) -> Any?)?,
+  val handshake: (suspend (Origin) -> WebSocketCredential<Any?>)?,
 )
 
 /**
@@ -234,16 +234,19 @@ class HttpClient private constructor(
     request: Request,
     maxMessageBytes: Int = 65536,
     block: suspend WebSocket.() -> A,
+  ): A = webSocket(request, maxMessageBytes, null, block)
+
+  internal suspend fun <A> webSocket(
+    request: Request,
+    maxMessageBytes: Int,
+    proof: WebSocketHandshake?,
+    block: suspend WebSocket.() -> A,
   ): A {
     require(request.method == Method.GET && request.body === Content.Empty) { "A WebSocket needs a GET without a body" }
     require(maxMessageBytes > 0) { "A WebSocket message limit must be positive" }
     val client = checkNotNull(webSockets) { "This client cannot open a WebSocket" }
-    var result: Result<A>? = null
     val target = if (request.origin == null && socketOrigin != null) request.copy(origin = socketOrigin) else request
-    client.connect(target, maxMessageBytes) {
-      result = Result.success(session(block))
-    }
-    return checkNotNull(result) { "The WebSocket engine returned without opening a connection" }.getOrThrow()
+    return client.openSocket(target, maxMessageBytes, proof, block)
   }
 
   /** The whole response to [request]: a body that arrives as a stream is read to its end, however long it is. */
@@ -295,7 +298,11 @@ class HttpClient private constructor(
    * that may be missing, `bearer.optional()`, is the one of `bearer` when the client was given that, and else none is sent.
    */
   fun <C> with(security: Security<C, Security.Kind>, credential: suspend () -> C): HttpClient =
-    sending(security, { credential() }) { call -> call.send(credential()) }
+    sending(security, {
+      // A raw string cannot tell us whether the token is bound, even if the API also takes bearer tokens.
+      check(security.scheme !is DPoP) { "A DPoP WebSocket needs a provider that knows the token type" }
+      WebSocketCredential(credential())
+    }) { call -> call.send(credential()) }
 
   /**
    * This client with the credential of [security], and with how a call that has it is sent: [send] is given every call of an
@@ -317,17 +324,17 @@ class HttpClient private constructor(
   /** [handshake] supplies a credential once. The HTTP [send] policy may retry and cannot own a socket. */
   fun <C> sending(
     security: Security<C, Security.Kind>,
-    handshake: (suspend (Origin) -> C)?,
+    handshake: (suspend (Origin) -> WebSocketCredential<C>)?,
     send: suspend (Call<C>) -> Response,
   ): HttpClient =
     HttpClient(wire, credentials.filterNot { it.security == security } + Credential(security, send, handshake), webSockets, socketOrigin)
 
   @Suppress("UNCHECKED_CAST") // The credential and the security are registered together.
-  internal fun <C> handshake(security: Security<C, Security.Kind>): (suspend () -> C)? {
+  internal fun <C> handshake(security: Security<C, Security.Kind>): (suspend () -> WebSocketCredential<C>)? {
     val found = credentials.firstOrNull { it.security == security } ?: return null
     val supply = checkNotNull(found.handshake) { "No WebSocket credential was supplied for $security" }
     val origin = checkNotNull(socketOrigin) { "A WebSocket credential needs a client with a configured origin" }
-    return { supply(origin) as C }
+    return { supply(origin) as WebSocketCredential<C> }
   }
 
   /** How this client sends a call of [security], or `null` when it was given nothing for it. */

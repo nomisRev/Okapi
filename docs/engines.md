@@ -398,6 +398,16 @@ bypass HTTP middleware and retries. The browser cannot supply custom headers.
 The [WebSocket suite](../http-engine-tests/src/WebSocketContract.kt) checks the
 handshake method, target, refusal, message delivery, byte limit and peer cleanup.
 
+**Preparing a method-bound credential.** A client engine that supports proofs
+implements the `WebSocketClient.connect` overload with a suspending `prepare`
+callback. It receives the destination without application headers. Proof-bound
+credentials must be carried in headers. After negotiation
+call `prepare(Method.GET)` for an HTTP/1.1 upgrade or `prepare(Method.CONNECT)`
+for HTTP/2 once the peer enables extended CONNECT. Use the returned headers
+on that request to that destination. A failure or cancellation during preparation
+ends the attempt before sending the handshake. Invoke the session block once,
+only after acceptance. See [DPoP support and limits](../issues/55-websocket-clients.md#dpop-at-the-handshake).
+
 **B6. A request body lives as long as its exchange.** What the handler did not read when the response is sent is
 dropped: up to 1 MiB is read and thrown away so that the connection can go on, and past that the connection is
 closed. Collecting the request body after the response was sent fails with a `StreamOver`.

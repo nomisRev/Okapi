@@ -2,6 +2,7 @@ package http.oauth
 
 import arrow.core.raise.Raise
 import arrow.core.raise.recover
+import http.Bearer
 import http.Call
 import http.Content
 import http.DPoP
@@ -15,6 +16,7 @@ import http.Response
 import http.Security
 import http.Status
 import http.StepUp
+import http.WebSocketCredential
 import http.requestOrNull
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
@@ -131,12 +133,22 @@ class AccessTokens internal constructor(
         return call.send(second.accessToken) { handler -> { request -> proved(handler, request, second, origin) } }
     }
 
-    internal suspend fun handshake(): String {
+    internal suspend fun handshake(security: Security<String, Security.Kind>): WebSocketCredential<String> {
         val token = recover({ tokens() }) { throw OAuthException(it) }
-        check(!token.tokenType.equals("DPoP", ignoreCase = true)) {
-            "A WebSocket handshake cannot send a bound access token without a proof"
+        val value = token.accessToken
+        // RFC 6749, 7.1. A persisted token can have a type this client does not understand.
+        if (token.tokenType.equals("Bearer", ignoreCase = true)) return WebSocketCredential(value)
+        check(token.tokenType.equals("DPoP", ignoreCase = true)) { "Unknown WebSocket access token type" }
+        // RFC 9449, 7.1. Only a direct Authorization scheme can encode a bound token here.
+        // A transformed security could also write it into a query parameter or another header.
+        check(security === Bearer || security is OAuth2 || security is DPoP) {
+            "A bound WebSocket token needs a bearer, OAuth 2 or DPoP security"
         }
-        return token.accessToken
+        // RFC 9449, 4.2. Sign the GET or extended CONNECT chosen by the engine (RFC 8441, 5).
+        val signer = checkNotNull(proofs) { "A bound WebSocket token needs its DPoP signing key" }
+        return WebSocketCredential(value) { request ->
+            signer.prepare(request, checkNotNull(request.origin), value).headers
+        }
     }
 
     // A token that the issuer bound to the key of the client goes as `Authorization: DPoP` with a proof of that key about the
@@ -213,13 +225,19 @@ fun OAuthClient.userTokens(
  *   `Security.oauth2(flow).protectedResource("https://api.example.com")`. A call with such a token and no origin is an
  *   `IllegalStateException` when it is made.
  *
+ * A typed WebSocket asks for one token. Register a bound token directly with a bearer, OAuth 2 or DPoP security.
+ * The socket destination must match [origin] or, when omitted, the origin of the named API.
+ * A bound token needs an engine that can request the proof after selecting
+ * the handshake method. It uses any cached API nonce and does not retry the handshake.
+ *
  * Only the calls of [security] are sent this way: another credential of the client, and a request that is made of the client
  * by hand, are not touched.
  */
 fun HttpClient.with(security: Security<String, Security.Kind>, tokens: AccessTokens, origin: Origin? = null): HttpClient {
-    val at = origin ?: (security as? OAuth2 ?: (security as? DPoP)?.oauth)?.resource?.let { requestOrNull(Method.GET, it)?.origin }
+    val scheme = security.scheme
+    val at = origin ?: (scheme as? OAuth2 ?: (scheme as? DPoP)?.oauth)?.resource?.let { requestOrNull(Method.GET, it)?.origin }
     return sending(security, handshake = { destination ->
         check(at == null || destination == at) { "The WebSocket destination $destination differs from the API origin $at" }
-        tokens.handshake()
-    }) { call -> tokens.send(call, at) }
+        tokens.handshake(security)
+    }) { call -> tokens.send(call, if (security === scheme) at else origin) }
 }

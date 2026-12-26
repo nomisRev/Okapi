@@ -63,12 +63,41 @@ credential. When OAuth specifies an API origin, a different destination fails
 before token acquisition. The provider can renew an expired bearer token before
 connection. HTTP retries, response middleware, the JDK request builder and
 custom Fetch functions stay outside the handshake. A custom `sending` policy
-needs a separate `handshake` provider. DPoP requires the actual wire method
-and is unsupported on the socket client.
+supplies a `WebSocketCredential` through its `handshake` provider. Existing
+custom providers change `handshake = { token() }` to
+`handshake = { WebSocketCredential(token()) }` for a plain credential.
 
 The raw `client.webSocket(request)` call still uses only the supplied headers.
 Browsers reject custom headers. Node needs [ws](52-node-websocket.md) for
 custom headers and HTTP/2.
+
+## DPoP at the handshake
+
+The shared client and OAuth code can prepare proofs. **The bundled client
+engines do not yet open DPoP sockets.** An engine that cannot prepare headers
+after negotiation refuses the call before sending a bound token.
+
+Use `client.with(security, tokens)` so OAuth can distinguish a bound token
+from an unbound bearer token. Register bound tokens directly with a bearer,
+OAuth 2 or DPoP security. A DPoP endpoint accepts an unbound token only
+when declared with `orBearer = true`. A raw string has no token type.
+
+Consider `wss://api.example.com/rooms/7?view=compact`. The client signs the
+HTTP request that opens the session. The method depends on the transport.
+
+| Transport | `htm` | `htu` |
+|---|---|---|
+| HTTP/1.1 Upgrade | `GET` | `https://api.example.com/rooms/7` |
+| HTTP/2 extended CONNECT | `CONNECT` | `https://api.example.com/rooms/7` |
+
+Both use the HTTP target without query or fragment and bind the proof to
+the access token ([RFC 9449, 4.2](https://www.rfc-editor.org/rfc/rfc9449.html#section-4.2)).
+The signature covers the handshake only. A proxy that changes CONNECT to GET
+changes the method the verifier sees. Verify the proof where the original
+method and public target are available.
+
+The client can include a cached resource server nonce. A refusal ends the
+call. WebSocket nonce challenges and retries are separate work.
 
 ## Verification
 

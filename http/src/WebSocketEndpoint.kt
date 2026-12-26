@@ -84,10 +84,15 @@ suspend fun <C, I, E, A> SecuredWebSocketEndpoint<C, I, E>.client(
     maxMessageBytes: Int = 65536,
     block: suspend WebSocket.() -> A,
 ): A {
-    // RFC 9449, 4.2. The method bound to a proof is only known to the engine after negotiation.
-    check(get.security.scheme !is DPoP) { "WebSocket handshakes cannot supply a DPoP proof" }
     val credential = get.security.handshake(http)()
-    return http.webSocket(get.encode(input, credential), maxMessageBytes, block)
+    // RFC 9449, 7.1–2. An unbound token is only acceptable if the API also takes bearer tokens.
+    val scheme = get.security.scheme
+    check(scheme !is DPoP || scheme.orBearer || credential.proof != null) { "This WebSocket needs a DPoP proof" }
+    // The engine sees the target before it asks for headers. Keep proof-bound credentials out of that URL.
+    check(credential.proof == null || get.security.docs.none { it.location == In.Query }) {
+        "A WebSocket proof needs a credential carried in headers"
+    }
+    return http.webSocket(get.encode(input, credential.value), maxMessageBytes, credential.proof, block)
 }
 
 suspend fun <C, E, A> SecuredWebSocketEndpoint<C, Unit, E>.client(

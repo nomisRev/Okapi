@@ -70,4 +70,94 @@ class WebSocketEndpointTest {
         waiting.await()
         call.cancelAndJoin()
     }
+
+    private fun proofClient(
+        proof: WebSocketHandshake,
+        security: Security<String, Security.Kind> = bearer,
+        connectWithProof: suspend (suspend (Method) -> Headers, suspend WebSocket.() -> Unit) -> Unit,
+    ): HttpClient {
+        val engine = object : WebSocketClient {
+            override suspend fun connect(request: Request, maxMessageBytes: Int, handle: suspend WebSocket.() -> Unit) =
+                fail("A bound credential escaped to the plain handshake")
+
+            override suspend fun connect(
+                request: Request,
+                maxMessageBytes: Int,
+                prepare: suspend (Method) -> Headers,
+                handle: suspend WebSocket.() -> Unit,
+            ) {
+                assertEquals(Request(Method.GET, ["chat"], origin = origin), request)
+                connectWithProof(prepare, handle)
+            }
+        }
+        return HttpClient(engine, origin) { fail("HTTP") }
+            .sending(security, { WebSocketCredential("abc", proof) }) { fail("retry") }
+    }
+
+    @Test
+    fun `a proof-bound credential cannot appear in the engine target`() = runTest {
+        val key = Security.apiKey(Query.string("key"))
+        val client = proofClient({ fail("signed") }, key) { _, _ -> fail("connected") }
+        val secured = WebSocketEndpoint("chat").secured(key)
+        assertFailsWith<IllegalStateException> { secured.client(client) { fail("opened") } }
+    }
+
+    @Test
+    fun `only the negotiated method can change and neither proof nor session is replayed`() = runTest {
+        val maybe = WebSocketEndpoint("chat").secured(bearer.optional())
+        var signed = 0
+        var opened = 0
+        for (method in [Method.GET, Method.CONNECT]) {
+            val client = proofClient({ request ->
+                signed++
+                assertEquals(method, request.method)
+                assertEquals(origin, request.origin)
+                assertEquals(["chat"], request.path)
+                assertEquals("Bearer abc", request.headers["Authorization"])
+                request.headers + ("Proof" to "signed")
+            }) { prepare, handle ->
+                assertFailsWith<IllegalStateException> { peer.handle() }
+                assertFailsWith<IllegalArgumentException> { prepare(Method.POST) }
+                assertEquals("signed", prepare(method)["Proof"])
+                assertFailsWith<IllegalStateException> { prepare(method) }
+                peer.handle()
+                assertFailsWith<IllegalStateException> { peer.handle() }
+            }
+            maybe.client(client) { opened++ }
+        }
+        assertEquals(2, signed)
+        assertEquals(2, opened)
+    }
+
+    @Test
+    fun `an engine cannot prepare or open after cancellation during signing`() = runTest {
+        val waiting = CompletableDeferred<Unit>()
+        lateinit var prepare: suspend (Method) -> Headers
+        lateinit var handle: suspend WebSocket.() -> Unit
+        val client = proofClient({ waiting.complete(Unit); awaitCancellation() }) { sign, open ->
+            prepare = sign
+            handle = open
+            sign(Method.CONNECT)
+            fail("returned a proof")
+        }
+        val call = launch { chat.client(client) { fail("opened") } }
+        waiting.await()
+        call.cancelAndJoin()
+        assertFailsWith<IllegalStateException> { prepare(Method.GET) }
+        assertFailsWith<IllegalStateException> { peer.handle() }
+    }
+
+    @Test
+    fun `an engine without preparation cannot send a bound token and raw strings cannot bypass DPoP`() = runTest {
+        val client = HttpClient(WebSocketClient { _, _, _ -> fail("connected") }, origin) { fail("HTTP") }
+        val bound = client.sending(bearer, { WebSocketCredential("abc") { fail("signed before negotiation") } }) { fail("retry") }
+        assertFailsWith<IllegalStateException> { chat.client(bound) {} }
+        val api = Security.oauth2(clientCredentials("https://id.example/token")).protectedResource(origin.toString())
+        for (mixed in [false, true]) {
+            val scheme = DPoP(api, mixed, ["ES256"]) { false }
+            val secured = WebSocketEndpoint("chat").secured(scheme)
+            val raw = client.with(scheme) { fail("cannot distinguish token types") }
+            assertFailsWith<IllegalStateException> { secured.client(raw) {} }
+        }
+    }
 }

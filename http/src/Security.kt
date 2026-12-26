@@ -87,7 +87,7 @@ sealed class Security<C, out K : Security.Kind> {
      */
     internal open fun whenNotGiven(http: HttpClient): (suspend (Call<C>) -> Response)? = null
 
-    internal open fun handshake(http: HttpClient): suspend () -> C =
+    internal open fun handshake(http: HttpClient): suspend () -> WebSocketCredential<C> =
         http.handshake(this) ?: error("No WebSocket credential for $this. Use client.with(security) { … }.")
 
     /**
@@ -516,8 +516,8 @@ private class Maybe<C : Any, K : Security.Kind>(val security: Security<C, *>) : 
     // It may be missing: a client that was given the credential of [security] sends that one, and any other client sends none.
     override fun whenNotGiven(http: HttpClient): suspend (Call<C?>) -> Response = http.sender(security) ?: { it.send(null) }
 
-    override fun handshake(http: HttpClient): suspend () -> C? =
-        http.handshake(this) ?: http.handshake(security) ?: { null }
+    override fun handshake(http: HttpClient): suspend () -> WebSocketCredential<C?> =
+        http.handshake(this) ?: http.handshake(security) ?: { WebSocketCredential(null) }
 
     override fun equals(other: Any?): Boolean = other is Maybe<*, *> && other.security == security
 

@@ -80,13 +80,17 @@ internal class Proofs(val key: SigningKey, private val clock: Clock) {
         return Jwt.sign(JsonObject.serializer(), claims, key, "dpop+jwt", carryKey = true)
     }
 
+    // RFC 9449, 4.2 and 9. HTTP calls and WebSocket handshakes share the last nonce of the API.
+    suspend fun prepare(request: Request, origin: Origin, token: String?): Request =
+        proved(request, origin, token, nonce(origin to (token != null)))
+
     /**
      * Sends [request] to [origin] with its proof, and once more when the answer asks for a nonce. With [token], the request
      * carries that access token as `Authorization: DPoP` (RFC 9449, 7.1).
      */
     suspend fun send(next: HttpHandler, request: Request, origin: Origin, token: String?): Response {
         val server = origin to (token != null)
-        var first = next(proved(request, origin, token, nonce(server)))
+        var first = next(prepare(request, origin, token))
         val nonce = first.headers["DPoP-Nonce"]?.takeIf { it.isNotEmpty() } ?: return first
         keep(server, nonce)
         // A body that is a stream is sent once.
