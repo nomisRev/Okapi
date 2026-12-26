@@ -1,5 +1,6 @@
 package http
 
+import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
 import kotlinx.io.bytestring.ByteString
 
@@ -12,7 +13,34 @@ sealed interface WebSocketMessage {
 /** Valid for the duration of a [webSocket] block. */
 interface WebSocket {
     suspend fun send(message: WebSocketMessage)
+    /** The next complete message, or null when the peer closes normally. */
     suspend fun receive(): WebSocketMessage?
+}
+
+// Keep a socket carried out of the block from waiting on a reader that has already stopped.
+private class Session(socket: WebSocket) : WebSocket {
+    @Volatile var peer: WebSocket? = socket
+
+    private fun active(): WebSocket = peer ?: throw StreamOver("The WebSocket block is over.")
+    override suspend fun send(message: WebSocketMessage) = active().send(message)
+    override suspend fun receive(): WebSocketMessage? = active().receive()
+}
+
+internal suspend fun <A> WebSocket.session(block: suspend WebSocket.() -> A): A {
+    val session = Session(this)
+    return try {
+        session.block()
+    } finally {
+        session.peer = null
+    }
+}
+
+/**
+ * An engine's client handshake. Run [connect]'s block once on success, in the caller's
+ * lifetime. A refused connection fails with an IOException before the block runs.
+ */
+fun interface WebSocketClient {
+    suspend fun connect(request: Request, maxMessageBytes: Int, handle: suspend WebSocket.() -> Unit)
 }
 
 /**
@@ -27,7 +55,7 @@ fun webSocket(
     handle: suspend WebSocket.() -> Unit,
 ): Response {
     require(maxMessageBytes > 0) { "A WebSocket message limit must be positive" }
-    return Response(Status.SwitchingProtocols, webSocket = WebSocketUpgrade(trusted, maxMessageBytes, handle))
+    return Response(Status.SwitchingProtocols, webSocket = WebSocketUpgrade(trusted, maxMessageBytes) { session(handle) })
 }
 
 /** The engine checks the request that actually arrived before switching protocols. */

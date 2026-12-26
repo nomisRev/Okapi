@@ -183,17 +183,24 @@ class Call<in C> internal constructor(private val encode: (C) -> Request, privat
  * A client is given the credential of a security once, `client.with(bearer) { token() }`, and every call of an endpoint that
  * is secured with it sends that.
  */
-class HttpClient private constructor(private val wire: Recorded, private val credentials: List<Credential>) {
+class HttpClient private constructor(
+  private val wire: Recorded,
+  private val credentials: List<Credential>,
+  private val webSockets: WebSocketClient?,
+) {
   /**
    * [handler] answers the requests. When the body of an answer is a stream, the stream holds what [handler] opened for it
    * until its collection ends: that is all that an engine has to do. As an engine, it sends no body to a `HEAD`, nor with
    * a status 1xx, 204 or 304 (docs/engines.md, B5).
    */
-  constructor(handler: HttpHandler) : this(
+  constructor(handler: HttpHandler) : this(null, handler)
+
+  /** An engine can also open a connection for [webSocket]. */
+  constructor(webSockets: WebSocketClient?, wire: HttpHandler) : this(
     // The handler says what it opened to the call that it is a part of.
     Recorded { request ->
       val exchange = currentCoroutineContext()[Exchange] ?: error(OUTSIDE)
-      val response = handler(request)
+      val response = wire(request)
       val code = response.status.code
       if (request.method == Method.HEAD || code in 100..199 || code == 204 || code == 304) {
         response.body.discard()
@@ -205,7 +212,29 @@ class HttpClient private constructor(private val wire: Recorded, private val cre
       }
     },
     [],
+    webSockets,
   )
+
+  /**
+   * Connect to the path and origin of a bodyless GET. The engine selects the handshake
+   * (RFC 6455, 4.1 or RFC 8441, 5) and closes the socket when [block] ends, even on cancellation.
+   * This calls the engine directly. HTTP middleware and typed endpoint credentials apply
+   * only to HTTP exchanges. Supply any required headers on [request] where supported.
+   */
+  suspend fun <A> webSocket(
+    request: Request,
+    maxMessageBytes: Int = 65536,
+    block: suspend WebSocket.() -> A,
+  ): A {
+    require(request.method == Method.GET && request.body === Content.Empty) { "A WebSocket needs a GET without a body" }
+    require(maxMessageBytes > 0) { "A WebSocket message limit must be positive" }
+    val client = checkNotNull(webSockets) { "This client cannot open a WebSocket" }
+    var result: Result<A>? = null
+    client.connect(request, maxMessageBytes) {
+      result = Result.success(session(block))
+    }
+    return checkNotNull(result) { "The WebSocket engine returned without opening a connection" }.getOrThrow()
+  }
 
   /** The whole response to [request]: a body that arrives as a stream is read to its end, however long it is. */
   suspend operator fun invoke(request: Request): Response =
@@ -244,7 +273,7 @@ class HttpClient private constructor(private val wire: Recorded, private val cre
    * This client inside [middleware]: the same [Middleware] that goes around a server. The first one is the outermost.
    * `client.with(logged, retried(2))` logs a call once, and not each attempt.
    */
-  fun with(vararg middleware: Middleware): HttpClient = HttpClient(Recorded(wire.handler.with(*middleware)), credentials)
+  fun with(vararg middleware: Middleware): HttpClient = HttpClient(Recorded(wire.handler.with(*middleware)), credentials, webSockets)
 
   /**
    * This client with the credential of [security]: a call of an endpoint that is secured with [security] sends what [credential] gives.
@@ -273,7 +302,7 @@ class HttpClient private constructor(private val wire: Recorded, private val cre
    * securities of one client never see each other's calls. A response that it does not return is over: see [exchange].
    */
   fun <C> sending(security: Security<C, Security.Kind>, send: suspend (Call<C>) -> Response): HttpClient =
-    HttpClient(wire, credentials.filterNot { it.security == security } + Credential(security, send))
+    HttpClient(wire, credentials.filterNot { it.security == security } + Credential(security, send), webSockets)
 
   /** How this client sends a call of [security], or `null` when it was given nothing for it. */
   @Suppress("UNCHECKED_CAST") // `sending` takes a block of the type of its security.
