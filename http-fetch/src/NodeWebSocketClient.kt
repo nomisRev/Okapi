@@ -11,8 +11,11 @@ internal fun connectNode(
     http2: Boolean,
     listen: (JsAny) -> Unit,
     fail: (String) -> Unit,
+    tunnel: JsAny = nodeTunnel(),
 ): JsAny = js(
     """(() => {
+        // A literal import makes bundlers require ws in browser and Worker applications too.
+        const load = name => import(name);
         let cancelled = false;
         let session;
         let connected = false;
@@ -21,7 +24,7 @@ internal fun connectNode(
             if (!connected) session?.destroy();
         };
         (async () => {
-            const { WebSocket, WebSocketServer } = await import('ws');
+            const { WebSocket, WebSocketServer } = await load('ws');
             if (cancelled) return;
             const headers = Object.fromEntries(new Headers(fields));
             const options = { headers, maxPayload: limit, perMessageDeflate: false, closeTimeout: 5000 };
@@ -29,7 +32,7 @@ internal fun connectNode(
                 listen(new WebSocket(url, options));
                 return;
             }
-            const h2 = await import('node:http2');
+            const h2 = await load('node:http2');
             if (cancelled) return;
             const target = new URL(url);
             const scheme = target.protocol === 'wss:' ? 'https' : 'http';
@@ -60,13 +63,8 @@ internal fun connectNode(
                     if (response['sec-websocket-protocol'] || response['sec-websocket-extensions'])
                         return fail('Peer selected an unoffered WebSocket protocol or extension');
                     try {
-                        // ws 8.23.4 has no public tunnel constructor. As in the Node listener,
-                        // attach its frame codec here, in client mode to mask frames (RFC 6455, 5.3).
                         const config = new WebSocketServer({ noServer: true, clientTracking: false, ...options }).options;
-                        const socket = new WebSocket(null, undefined, config);
-                        socket._isServer = false;
-                        listen(socket);
-                        socket.setSocket(stream, Buffer.alloc(0), config);
+                        tunnel(WebSocket, stream, config, listen);
                         connected = true;
                     } catch (e) { fail(e.message); }
                 });

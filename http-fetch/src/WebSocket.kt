@@ -17,6 +17,7 @@ internal fun installWebSockets(
     library: JsAny,
     http: JsAny,
     handler: (JsAny, String?, Int, String?, String?) -> Promise<JsAny?>,
+    tunnel: JsAny = nodeTunnel(),
 ): Unit = js(
     """(() => {
         server.webSockets = new Set();
@@ -72,12 +73,7 @@ internal fun installWebSockets(
                     };
                     switched = true;
                     if (h2) {
-                        // ws 8 exposes no public constructor for an already negotiated tunnel.
-                        // Use the same Duplex attachment as its WebSocketServer, isolated here.
-                        const ws = new library.WebSocket(null, undefined, wss.options);
-                        stream.respond({ ...Object.fromEntries(extra), ':status': 200 });
-                        ws.setSocket(stream, Buffer.alloc(0), wss.options);
-                        bind(ws);
+                        tunnel(library.WebSocket, stream, wss.options, bind, { ...Object.fromEntries(extra), ':status': 200 });
                     } else {
                         // RFC 6455, 4.2. ws validates the handshake and writes the 101.
                         wss.on('headers', (lines) => { for (const [name, value] of extra) lines.push(name + ': ' + value); });

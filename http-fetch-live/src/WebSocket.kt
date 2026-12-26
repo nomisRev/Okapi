@@ -107,12 +107,12 @@ private fun exercise(port: Int, secure: Int, ca: String): Promise<JsAny?> = js(
             await check(Buffer.concat([frame(1, [97]), frame(128, [98])]), [129, 2, 97, 98]);
             await check(frame(130, [0, 255]), [130, 2, 0, 255]);
             await check(frame(137, [42]), [138, 1, 42]);
-            await check(frame(136, [3, 232]), [136, 2, 3, 232]);
-            stream.end();
             const other = session.request({ ':path': '/method' });
             let body = '';
             for await (const chunk of other) body += chunk;
             assert.equal(body, 'GET');
+            await check(frame(136, [3, 232]), [136, 2, 3, 232]);
+            stream.end();
         } finally {
             session.destroy();
         }

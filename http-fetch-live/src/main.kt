@@ -679,6 +679,7 @@ fun main() {
         "gzip Brotli and Zstandard" to ::compressionTests,
         *sockets(Sockets(false), "WebSocket: ").toTypedArray(),
         *(if (nodeHttp2()) sockets(Sockets(true), "WebSocket over HTTP/2: ").toTypedArray() else emptyArray()),
+        *(if (nodeHttp2()) ["HTTP/2 client against a raw peer" to ::rawSocketPeer] else emptyArray()),
         *(if (deno) emptyArray() else ["WebSockets on HTTP/1.1 and HTTP/2" to ::nodeWebSockets]),
         *(if (deno) emptyArray() else ["public files through KotlinX IO" to ::nodeFiles]),
         *contract(engine, "").toTypedArray(),
