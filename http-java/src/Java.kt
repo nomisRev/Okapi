@@ -42,6 +42,8 @@ import java.net.http.HttpClient as JavaHttpClient
  * `javaClient("https://api.example.com") { connectTimeout(Duration.ofSeconds(5)) }`.
  *
  * The JDK's client does the work, with its own defaults: see [javaClient] with a client of your own.
+ * [HttpClient.webSocket] uses the JDK's separate HTTP/1.1 WebSocket builder. Pass headers
+ * on the message itself because the HTTP [request] hook does not run for WebSockets.
  *
  * @param origin where a request goes that does not say: `https://api.example.com`.
  * @param request called for each request, after the engine has set its method, URI, headers and body: `{ timeout(Duration.ofSeconds(10)) }`.
@@ -77,7 +79,7 @@ suspend fun javaClient(
  */
 fun javaClient(client: JavaHttpClient, origin: String? = null, request: HttpRequest.Builder.() -> Unit = {}): HttpClient {
     val default = origin?.let { Origin(it) }
-    return HttpClient { message ->
+    return HttpClient(javaWebSockets(client, default)) { message ->
         val to = message.origin ?: default
         requireNotNull(to) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or javaClient(\"https://…\")." }
         val builder = HttpRequest.newBuilder(URI("$to${message.target()}"))
@@ -134,7 +136,7 @@ fun javaClient(client: JavaHttpClient, origin: String? = null, request: HttpRequ
 private val RESTRICTED: Set<String> = ["expect", "upgrade"]
 
 /** `await()` of kotlinx-coroutines calls `cancel(false)`, and the JDK's client cancels an exchange for `cancel(true)` only. */
-private suspend fun <A> CompletableFuture<A>.answered(): A = suspendCancellableCoroutine { waiting ->
+internal suspend fun <A> CompletableFuture<A>.answered(): A = suspendCancellableCoroutine { waiting ->
     whenComplete { value, e -> if (e == null) waiting.resume(value) else waiting.resumeWithException(if (e is CompletionException) e.cause ?: e else e) }
     waiting.invokeOnCancellation { cancel(true) }
 }

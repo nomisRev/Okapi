@@ -57,10 +57,15 @@ internal class ServerStreamCodec(private val extended: Boolean) : Http2StreamFra
 // RFC 8441, 5. A 200 opens this stream. DATA boundaries are independent of frame boundaries.
 // Keep the HTTP/2 codec to handle flow control and the transition to END_STREAM.
 internal suspend fun Channel.acceptWebSocket(headers: HttpHeaders, limit: Int, socket: NettySocket) {
-    pipeline().addBefore("utf8", "data", SocketData(socket))
-    pipeline().addBefore("utf8", "wsdecoder", WebSocket13FrameDecoder(true, false, limit))
-    pipeline().addBefore("utf8", "wsencoder", WebSocket13FrameEncoder(false))
+    webSocketFrames(limit, socket, client = false)
     writeAndFlush(DefaultHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.OK, headers)).done()
+}
+
+// Client-to-server frames are masked even on HTTP/2 (RFC 8441, 5 and RFC 6455, 5.3).
+internal fun Channel.webSocketFrames(limit: Int, socket: NettySocket, client: Boolean) {
+    pipeline().addBefore("utf8", "data", SocketData(socket))
+    pipeline().addBefore("utf8", "wsdecoder", WebSocket13FrameDecoder(!client, false, limit))
+    pipeline().addBefore("utf8", "wsencoder", WebSocket13FrameEncoder(client))
 }
 
 internal fun Channel.endWebSocketStream() {

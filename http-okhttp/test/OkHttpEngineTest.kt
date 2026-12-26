@@ -8,6 +8,7 @@ import http.Scheme
 import http.Status
 import http.engine.SocketContract
 import http.engine.TestCertificates
+import http.engine.WebSocketContract
 import http.netty.nettyServer
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
@@ -82,4 +83,14 @@ class OkHttpDuplexTest : SocketContract() {
     }
     /** OkHttp refuses a header value outside of US-ASCII (H3 in docs/engines.md). */
     override fun `a header value of Latin-1 arrives as it was sent`() = Unit
+}
+
+class OkHttpWebSocketContractTest : WebSocketContract() {
+    override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A =
+        OkHttpEngineTest().served(handler, block = block)
+}
+
+class OkHttpTlsWebSocketContractTest : WebSocketContract() {
+    override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A =
+        OkHttpHttp2Test().served(handler, block = block)
 }

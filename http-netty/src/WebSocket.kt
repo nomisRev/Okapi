@@ -1,5 +1,6 @@
 package http.netty
 
+import http.ConnectionFailed
 import http.WebSocket
 import http.WebSocketMessage
 import http.WebSocketUpgrade
@@ -50,9 +51,9 @@ internal suspend fun ChannelHandlerContext.upgrade(head: HttpRequest, headers: H
     return socket
 }
 
-internal class NettySocket(private val channel: io.netty.channel.Channel) :
+internal class NettySocket(private val channel: io.netty.channel.Channel, private val client: Boolean = false) :
     SimpleChannelInboundHandler<WebSocketFrame>(), WebSocket, Stoppable {
-    // The server disables auto-read. Buffer only what one network read decoded, then
+    // Both sides disable auto-read. Buffer only what one network read decoded, then
     // wait for the consumer before reading again. Partial frames still need more bytes.
     private val incoming = Channel<WebSocketMessage>(Channel.UNLIMITED)
     private val closing = AtomicBoolean()
@@ -60,7 +61,9 @@ internal class NettySocket(private val channel: io.netty.channel.Channel) :
     private var queued = 0
 
     override suspend fun receive(): WebSocketMessage? {
-        val message = incoming.receiveCatching().getOrNull() ?: return null
+        val next = incoming.receiveCatching()
+        next.exceptionOrNull()?.let { throw it }
+        val message = next.getOrNull() ?: return null
         channel.eventLoop().onLoop { if (--queued == 0) channel.read() }
         return message
     }
@@ -80,15 +83,19 @@ internal class NettySocket(private val channel: io.netty.channel.Channel) :
         channel.closeFuture().addListener { job.cancel() }
         try {
             upgrade.handle(this)
-            // RFC 6455, 7.1.2. Wait briefly for a peer close before releasing the channel.
-            if (closing.compareAndSet(false, true)) {
-                channel.writeAndFlush(CloseWebSocketFrame(1000, "")).done()
-                channel.read()
-            }
-            withTimeoutOrNull(5000) { channel.closeFuture().done() }
+            closeNormally()
         } finally {
             channel.close()
         }
+    }
+
+    // RFC 6455, 7.1.2. Wait briefly for a peer close before releasing the channel.
+    suspend fun closeNormally() {
+        if (closing.compareAndSet(false, true)) {
+            channel.writeAndFlush(CloseWebSocketFrame(1000, "")).done()
+            channel.read()
+        }
+        withTimeoutOrNull(5000) { channel.closeFuture().done() }
     }
 
     override fun channelReadComplete(ctx: ChannelHandlerContext) {
@@ -116,14 +123,21 @@ internal class NettySocket(private val channel: io.netty.channel.Channel) :
     }
 
     override fun channelInactive(ctx: ChannelHandlerContext) {
-        incoming.close()
+        if (client && closing.compareAndSet(false, true)) incoming.close(ConnectionFailed("The WebSocket ended without a close frame"))
+        else incoming.close()
         ctx.fireChannelInactive()
     }
 
     override fun closeWhenIdle() = end(1001)
 
     override fun exceptionCaught(ctx: ChannelHandlerContext, cause: Throwable) {
-        if (cause is TooLongFrameException) end(1009) else ctx.close()
+        val failure = if (client) ConnectionFailed("The WebSocket failed: ${cause.message}", cause) else null
+        if (cause is TooLongFrameException) return end(1009, failure)
+        // The awakened receiver can finish its block immediately. It must not try to
+        // send a second close on a channel the decoder has already closed.
+        closing.set(true)
+        incoming.close(failure)
+        ctx.close()
     }
 
     private fun finish() {
@@ -131,8 +145,8 @@ internal class NettySocket(private val channel: io.netty.channel.Channel) :
         else channel.close()
     }
 
-    private fun end(code: Int) {
+    private fun end(code: Int, failure: Throwable? = null) {
         if (closing.compareAndSet(false, true)) channel.writeAndFlush(CloseWebSocketFrame(code, "")).addListener { finish() }
-        incoming.close()
+        incoming.close(failure)
     }
 }

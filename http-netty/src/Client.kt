@@ -10,6 +10,8 @@ import http.Origin
 import http.Request
 import http.Response
 import http.Status
+import http.WebSocket
+import http.WebSocketClient
 import http.callWaitsFor
 import http.framing
 import http.target
@@ -97,6 +99,10 @@ import kotlinx.io.bytestring.ByteString
  * that is not read to its end, ends its stream and not the connection. Without TLS the client speaks HTTP/1.1, and HTTP/2 when it is told
  * with [h2c] that the server does.
  *
+ * [HttpClient.webSocket] upgrades a connection of HTTP/1.1 or opens one HTTP/2 stream using
+ * extended CONNECT (RFC 8441, 3–5). If the peer chooses HTTP/2 but does not advertise
+ * extended CONNECT, the call fails with [ConnectionFailed]. Use `http2 = null` for HTTP/1.1.
+ *
  * A response is handed over when its head arrives, and the request goes on while it is read. When the response is all here first:
  *
  * | The response | The rest of the request |
@@ -160,7 +166,7 @@ suspend fun nettyClient(
     val tls = tlsContext(trust).apply { if (http2 != null) applicationProtocolConfig(BOTH_VERSIONS) }.apply(ssl).build()
     val parser = HttpDecoderConfig().apply(decoder)
     val client = resources.install({ Client(default, tls, parser, lingeringTimeout, bootstrap, http2, h2c, pipeline) }) { client, _ -> client.close() }
-    return HttpClient(client::exchange)
+    return HttpClient(WebSocketClient(client::webSocket), client::exchange)
 }
 
 /** What a client of TLS trusts: the CAs of the JVM, and [trust]. The host name is checked, as `https` does (RFC 9110, 4.3.4). */
@@ -207,6 +213,21 @@ private class Client(
 
     /** For each origin the connections of HTTP/2, which take a request whenever they have a stream to spare. */
     private val shared = ConcurrentHashMap<Origin, ConcurrentLinkedDeque<Http2ClientConnection>>()
+
+    suspend fun webSocket(request: Request, limit: Int, handle: suspend WebSocket.() -> Unit) {
+        val origin = requireNotNull(request.origin ?: default) { "A WebSocket needs an origin on the request or the client" }
+        val connection = connection(origin)
+        val channel = connection.channel
+        try {
+            connection.multiplexed?.requireConnect()
+            val socket = channel.openWebSocket(origin, request, limit)
+            socket.handle()
+            socket.closeNormally()
+        } finally {
+            // Only the stream belongs to the socket on HTTP/2.
+            channel.close()
+        }
+    }
 
     suspend fun exchange(request: Request): Response {
         val origin = request.origin ?: default
@@ -343,6 +364,7 @@ private class ClientConnection(
     /** Where it waits for its next request: `null` for a stream of HTTP/2, which has one exchange and ends with it. */
     private val idle: ConcurrentLinkedDeque<ClientConnection>?,
     private val lingeringTimeout: Duration,
+    val multiplexed: Http2ClientConnection? = null,
 ) : ChannelInboundHandlerAdapter() {
     private val stream = idle == null
 
@@ -733,6 +755,14 @@ private class Http2ClientConnection(
 ) : ChannelInboundHandlerAdapter() {
     private lateinit var ctx: ChannelHandlerContext
     private val streams = AtomicInteger()
+    private val firstSettings = CompletableDeferred<Unit>()
+    @Volatile private var extended = false
+
+    // RFC 8441, 3. Never send :protocol until the peer has explicitly opted in.
+    suspend fun requireConnect() {
+        firstSettings.await()
+        if (!extended) throw ConnectionFailed("$authority did not enable extended CONNECT")
+    }
 
     /** Until the server says, 100: RFC 9113, 6.5.2, asks a server to allow no fewer. */
     @Volatile
@@ -766,7 +796,7 @@ private class Http2ClientConnection(
                 channel.config().isAutoRead = false
                 channel.closeFuture().addListener { streams.decrementAndGet() }
                 channel.pipeline().addLast("codec", Http2StreamFrameToHttpObjectCodec(false))
-                connection = ClientConnection(authority, null, lingeringTimeout).also { channel.pipeline().addLast("http", it) }
+                connection = ClientConnection(authority, null, lingeringTimeout, this@Http2ClientConnection).also { channel.pipeline().addLast("http", it) }
                 channel.pipeline().pipeline()
             }
         }).open()
@@ -785,7 +815,12 @@ private class Http2ClientConnection(
     /** What Netty tells of the connection, which it has answered: its settings, a GOAWAY, pings. */
     override fun channelRead(ctx: ChannelHandlerContext, message: Any) {
         when (message) {
-            is Http2SettingsFrame -> message.settings().maxConcurrentStreams()?.let { limit = it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
+            is Http2SettingsFrame -> {
+                val settings = message.settings()
+                settings.maxConcurrentStreams()?.let { limit = it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
+                if (settings.connectProtocolEnabled() == true) extended = true
+                firstSettings.complete(Unit)
+            }
             // The streams that it took go on; the server answers them.
             is Http2GoAwayFrame -> gone = true
         }
@@ -794,6 +829,8 @@ private class Http2ClientConnection(
 
     override fun channelInactive(ctx: ChannelHandlerContext) {
         gone = true
+        if (!firstSettings.isCompleted)
+            firstSettings.completeExceptionally(ConnectionFailed("$authority closed before sending its settings"))
         ctx.fireChannelInactive()
     }
 

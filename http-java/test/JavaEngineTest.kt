@@ -8,6 +8,7 @@ import http.Scheme
 import http.Status
 import http.engine.SocketContract
 import http.engine.TestCertificates
+import http.engine.WebSocketContract
 import http.netty.nettyServer
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
@@ -62,4 +63,14 @@ class JavaHttp2Test : SocketContract() {
 
     /** The JDK's client hands a response over when its request is all sent, over HTTP/2 too. */
     override fun `a request goes on as its response is read`() = Unit
+}
+
+class JavaWebSocketContractTest : WebSocketContract() {
+    override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A =
+        JavaEngineTest().served(handler, block = block)
+}
+
+class JavaTlsWebSocketContractTest : WebSocketContract() {
+    override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A =
+        JavaHttp2Test().served(handler, block = block)
 }

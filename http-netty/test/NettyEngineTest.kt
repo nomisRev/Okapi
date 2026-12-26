@@ -10,6 +10,7 @@ import http.Status
 import http.engine.EndpointsContract
 import http.engine.SocketContract
 import http.engine.TestCertificates
+import http.engine.WebSocketContract
 import http.engine.TlsContract
 import kotlin.coroutines.CoroutineContext
 
@@ -100,4 +101,23 @@ class NettyBytesTest : http.engine.BytesContract() {
             socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
         }
     }
+}
+
+class NettyWebSocketContractTest : WebSocketContract() {
+    override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A =
+        NettyEngineTest().served(handler, block = block)
+}
+
+class NettyHttp2WebSocketContractTest : WebSocketContract() {
+    override val method = http.Method.CONNECT
+
+    override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A =
+        NettyClientHttp2Test().served(handler, block = block)
+}
+
+class NettyH2cWebSocketContractTest : WebSocketContract() {
+    override val method = http.Method.CONNECT
+
+    override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A =
+        NettyClientH2cTest().served(handler, block = block)
 }

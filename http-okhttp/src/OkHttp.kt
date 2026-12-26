@@ -50,6 +50,8 @@ import okio.BufferedSink
  * (docs/engines.md, 8.2), and is not followed. OkHttp would send the body of a request again to where a 307 or a 308 says, which
  * for a token request is the secret of the client and its refresh token (RFC 6749, 3.2). `{ followRedirects(true) }` has it follow them.
  * See [okHttpClient] with a client of your own.
+ * [HttpClient.webSocket] uses OkHttp's HTTP/1.1 handshake and runs the [request] hook.
+ * OkHttp reassembles a message before the client can check its size.
  *
  * @param origin where a request goes that does not say: `https://api.example.com`.
  * @param duplex the stream of a request goes on as its response is read (C3 in docs/engines.md). OkHttp does that over HTTP/2 only, and
@@ -110,7 +112,7 @@ fun okHttpClient(
     request: Request.Builder.() -> Unit = {},
 ): HttpClient {
     val default = origin?.let { Origin(it) }
-    return HttpClient { message ->
+    return HttpClient(okHttpWebSockets(client, default, request)) { message ->
         val to = message.origin ?: default
         requireNotNull(to) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or okHttpClient(\"https://…\")." }
         val builder = Request.Builder().url("$to${message.target()}")
