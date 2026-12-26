@@ -1,0 +1,5 @@
+package typed-http:experiment;
+
+world server {
+    include typed-http:bindings/http;
+}

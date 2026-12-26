@@ -1,0 +1,49 @@
+tasks:
+  generateServer:
+    action: !wasi.component.generate
+      component: server
+      generator: ${project.rootDir}/tools/wasi-wit
+      inputs:
+        - ${project.rootDir}/tools/wasi-package/download.py
+        - ${project.rootDir}/wasi-bindings/world.wit
+        - ${project.rootDir}/experiments/wasi-http/world.wit
+        - ${project.rootDir}/experiments/wasi-crypto/backend/wit/crypto.wit
+      bindings: ${project.rootDir}/build/wasi-http/server/bindings
+      wit: ${project.rootDir}/build/wasi-http/server/wit
+
+  generateTests:
+    action: !wasi.component.generate
+      component: tests
+      generator: ${project.rootDir}/tools/wasi-wit
+      inputs:
+        - ${project.rootDir}/tools/wasi-package/download.py
+        - ${project.rootDir}/wasi-bindings/world.wit
+        - ${project.rootDir}/experiments/wasi-http-tests/world.wit
+      bindings: ${project.rootDir}/build/wasi-http/tests/bindings
+      wit: ${project.rootDir}/build/wasi-http/tests/wit
+
+  packageServer:
+    action: !wasi.component.assemble
+      component: server
+      script: ${project.rootDir}/tools/wasi-package/package.py
+      bindings: ${tasks.generateServer.action.bindings}
+      wit: ${tasks.generateServer.action.wit}
+      output: ${project.rootDir}/build/wasi-http/server.wasm
+
+  packageTests:
+    action: !wasi.component.assemble
+      component: tests
+      script: ${project.rootDir}/tools/wasi-package/package.py
+      bindings: ${tasks.generateTests.action.bindings}
+      wit: ${tasks.generateTests.action.wit}
+      output: ${project.rootDir}/build/wasi-http/tests.wasm
+
+commands:
+  - name: generateWit
+    performedBy: generateServer
+  - name: generateWitTests
+    performedBy: generateTests
+  - name: packageWasi
+    performedBy: packageServer
+  - name: packageWasiTests
+    performedBy: packageTests

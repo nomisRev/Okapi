@@ -1,0 +1,9 @@
+# Only the explicit component tasks need Rust and the WASI tools.
+product: jvm/lib
+
+settings:
+  kotlin:
+    version: 2.5.0
+
+plugins:
+  wasi-component: enabled

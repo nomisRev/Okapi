@@ -1,0 +1,6 @@
+package typed-http:bindings;
+
+world http {
+    import wasi:cli/environment@0.2.9;
+    include wasi:http/proxy@0.2.9;
+}

@@ -1,0 +1,7 @@
+product:
+  type: kmp/lib
+  platforms: [wasmWasi]
+
+settings:
+  kotlin:
+    version: 2.5.0

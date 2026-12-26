@@ -1,0 +1,13 @@
+9032d5cc47f31ddeeba5bea0ec40586e2757ff80a04c3e4f6deca95f7b93d57f  wasi_snapshot_preview1.reactor.wasm
+3b4db97627b6f58737f9fda994a861a49a38044382eaf357625233361fa57ef3  wasmtime-v52.0.1-aarch64-macos.tar.xz
+cbd8df41601b1a0dd9cd38909b53e70fb00b4fcacbd93bb1308d4f00643dac1f  wasmtime-v52.0.1-x86_64-macos.tar.xz
+58149ae79333e859908004dfeeac34648bf47b69a82e255a7971693365f829ca  wasmtime-v52.0.1-aarch64-linux.tar.xz
+d9ba28a44c5eef07c6ca9290264433087895a601aef48ba7ea37d92922fdca9b  wasmtime-v52.0.1-x86_64-linux.tar.xz
+d62e818727b3ee2d7c90835ab8cf6f0c5aea3eb14e02ea883dc8332b8ee6a3f1  wasm-tools-1.264.0-aarch64-macos.tar.gz
+e020bcf6662325d98a3d95ada4650e8195aad2e466458b08d967b75ca02e8192  wasm-tools-1.264.0-x86_64-macos.tar.gz
+1646cc35fb7c740c466595608588ee82e98b09f46b3976c6c79340c942df5bda  wasm-tools-1.264.0-aarch64-linux.tar.gz
+cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1  wasm-tools-1.264.0-x86_64-linux.tar.gz
+e7c42e62acdc65ee8a83c28810e48eb8b54394117eadf705094572f11f183ea8  wac-cli-aarch64-apple-darwin
+c6328394c923f598a59561ddc2bcbd102883e316af4dbd9e665f2c1f1f2717e5  wac-cli-x86_64-apple-darwin
+6e86f0ce44c2e1689bc19ad4fb3fa6f585f9ba3ec16c5d4aa75d5994cf904ee9  wac-cli-aarch64-unknown-linux-musl
+44413a0362da713548f4d7e60aa83fc1b8053edfaaf62ddbcff3f26e6c4be308  wac-cli-x86_64-unknown-linux-musl
