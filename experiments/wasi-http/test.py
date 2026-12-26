@@ -179,6 +179,10 @@ class HttpComponent(unittest.TestCase):
         self.assertEqual(headers.get_content_type(), "text/plain")
         self.assertEqual(body.decode(), "Hello, René & Ada!")
 
+    def test_unframed_get_has_no_body(self):
+        self.call("GET", "/empty", 204)
+        self.call("GET", "/empty", 400, b"data")
+
     def test_head(self):
         headers, body = self.call("HEAD", "/hello?name=Ada", 200)
         self.assertEqual(headers.get_content_type(), "text/plain")

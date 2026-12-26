@@ -12,8 +12,9 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | A method is any token, and the registry is open | RFC 9110, 9.1 and 5.6.2 | `http/src/Method.kt` |
 | Safe and idempotent methods; `QUERY` is safe | RFC 9110, 9.2.1 and 9.2.2; RFC 10008, 2 | `http/src/Method.kt` |
 | A `HEAD` is answered by the route of `GET` | RFC 9110, 9.1 | `http/src/Readings.kt` |
-| The WASI component suppresses the response body for `HEAD` | RFC 9110, 9.3.2 | `experiments/wasi-http/src/Main.kt` |
-| The WASI component waits for readiness and checks each write permit | `wasi:io/poll@0.2.9`, `poll` and `wasi:io/streams@0.2.9`, `output-stream.check-write` | `experiments/wasi-http/src/WasiLoop.kt` and `Main.kt` |
+| The WASI handler refuses a final 1xx and suppresses the body for `HEAD`, 204, 205 and 304 | RFC 9110, 9.3.2, 15.2, 15.3.5, 15.3.6 and 15.4.5 | `http-wasi/src/WasiHandler.kt` |
+| After an early response the WASI handler drains a bounded amount of the upload to reduce the risk of a reset | RFC 9112, 9.6 | `http-wasi/src/WasiHandler.kt` |
+| The WASI dispatcher waits for readiness and the HTTP adapter checks each write permit | `wasi:io/poll@0.2.9`, `poll` and `wasi:io/streams@0.2.9`, `output-stream.check-write` | `wasi-dispatcher/src/WasiLoop.kt` and `http-wasi/src/Streams.kt` |
 | The WASI provider reads fixed-width P-256 JWK coordinates and raw ES256 signatures | RFC 7518, 6.2.1.2, 6.2.1.3 and 3.4 | `experiments/wasi-crypto/src/WasiCrypto.kt` |
 | A status is any number from 100 to 599 | RFC 9110, 15 | `http/src/Status.kt` |
 | 1xx, 204 and 304 have no body | RFC 9110, 6.4.1 | `Status.bodiless` |

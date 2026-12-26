@@ -1,7 +1,7 @@
 product: wasm-wasi/app
 
 dependencies:
-  - ../../http
+  - ../../http-wasi
   - ../../kmp-jwt
   - ../wasi-crypto
 

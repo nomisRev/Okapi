@@ -1,9 +1,9 @@
 # A typed HTTP endpoint in a WASI component
 
 Wasmtime accepts a connection and invokes the component's
-`wasi:http/incoming-handler@0.2.9`. [Main.kt](src/Main.kt) converts the
-host request into an HTTP request, calls ordinary typed-http routes and
-hands the response back. The host owns the listener and outgoing sockets.
+`wasi:http/incoming-handler@0.2.9`. [Main.kt](src/Main.kt) uses
+[http-wasi](../../http-wasi/README.md) to serve ordinary typed-http routes.
+The host owns the listener and outgoing sockets.
 
 ## Run
 
@@ -13,6 +13,7 @@ tokens. Install the Rust target once, then run from the repository root.
 ```sh
 rustup target add wasm32-wasip2
 python3 experiments/wasi-http/test.py -v
+python3 experiments/wasi-http-tests/test.py -v
 ```
 
 To leave the server running after the build on Apple Silicon, use
@@ -45,11 +46,15 @@ ordinary test suite. The pinned wasm-tools can still compose the
 [crypto component](../wasi-crypto/README.md) but warns that its compose
 command is deprecated in favour of [wac](https://github.com/bytecodealliance/wac).
 
+The second command builds a separate [engine test component](../wasi-http-tests/src/Main.kt)
+with `build.sh --tests`. It reuses the dispatcher and HTTP adapter with a
+world that needs neither the crypto import nor a Rust crypto backend.
+
 ## When a handler suspends
 
 The host calls a synchronous function. A handler can return immediately.
 If it waits for a clock, a stream or an outgoing HTTP response,
-[WasiLoop](src/WasiLoop.kt) runs other ready continuations for this request.
+[WasiLoop](../../wasi-dispatcher/src/WasiLoop.kt) runs other ready continuations for this request.
 When the queue empties it calls [WASI poll](https://github.com/WebAssembly/wasi-io/blob/main/wit/poll.wit)
 with the pending subscriptions. The host wakes the loop when at least one
 is ready. Completion and cancellation both release the subscription.
@@ -60,21 +65,28 @@ The route has two seconds to produce a response. That deadline excludes
 reading the buffered request and collecting the response stream. After
 setting the status and headers the component can only end a failed stream.
 A disconnect becomes visible on the next failed host I/O operation.
+When an upload is still arriving, the adapter sends the response and
+then discards up to 64 KiB of remaining input for up to 250 ms. This
+gives an early 413 time to reach the client before closing the request.
 
 ## What the tests exercise
 
 * `POST /echo` requires a nonempty binary body. Buffered bodies have a
   64 KiB limit. One extra byte distinguishes an exact fit from an oversized
   upload even without a content length.
+* `GET /empty` checks the unbuffered path. A request with no body gives
+  `Content.Empty` and a 204. A request carrying data gives a 400.
 * `POST /stream` echoes binary data before the upload finishes. It has no
   total size limit. Reads and writes use at most 16 KiB per call and obey
   the [host's write permits](https://github.com/WebAssembly/wasi-io/blob/main/wit/streams.wit).
-  Each flow element flushes before the next one is requested.
+  The adapter flushes between flow elements and finishes the stream at its declared length.
   `GET /events` sends two SSE ticks 350 ms apart.
 * `GET /proxy?name=Ada` and `POST /relay` use the typed
-  [WASI client](src/WasiClient.kt) to call `/hello` and `/echo` on
+  [WASI client](../../http-wasi/src/WasiClient.kt) to call `/hello` and `/echo` on
   `127.0.0.1`. Supply `--env UPSTREAM_PORT=...` to Wasmtime or these routes
-  return 503. The client buffers both directions and rejects streamed input.
+  return 503. The client accepts streamed uploads, finishes the upload
+  before reading the response and buffers the response. Both directions
+  have a configurable byte limit, 64 KiB in this demo.
 * `POST /sha256` hashes binary data. `POST /verify` reads a compact JWT as
   `text/plain` and returns `valid` or `invalid`. Without a trusted public JWK
   from `--env VERIFY_JWK=...` it returns `unconfigured`. The issuer is

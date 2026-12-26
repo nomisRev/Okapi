@@ -1,4 +1,4 @@
-package impl
+package wasi
 
 import bindings.MonotonicClock
 import bindings.Poll
@@ -10,9 +10,11 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.startCoroutine
 import kotlinx.coroutines.*
 
-/** One synchronous incoming-handler call owns its continuations and WASI resources. */
+/** Run a synchronous WASI callback until its block and child coroutines have completed. */
+fun <A> runWasi(block: suspend CoroutineScope.() -> A): A = WasiLoop().run(block)
+
 @OptIn(InternalCoroutinesApi::class)
-internal class WasiLoop : CoroutineDispatcher(), Delay {
+private class WasiLoop : CoroutineDispatcher(), Delay {
     private val ready = ArrayDeque<Runnable>()
     private val waiting = mutableListOf<Wait>()
 
@@ -48,10 +50,10 @@ internal class WasiLoop : CoroutineDispatcher(), Delay {
         continuation.invokeOnCancellation { wait.dispose() }
     }
 
-    fun run(block: suspend CoroutineScope.() -> Unit) {
+    fun <A> run(block: suspend CoroutineScope.() -> A): A {
         val job = Job()
-        var result: Result<Unit>? = null
-        val call: suspend () -> Unit = { coroutineScope(block) }
+        var result: Result<A>? = null
+        val call: suspend () -> A = { coroutineScope(block) }
         try {
             call.startCoroutine(Continuation(this + job) { result = it })
             while (result == null) {
@@ -66,7 +68,7 @@ internal class WasiLoop : CoroutineDispatcher(), Delay {
                     for (index in Poll.poll(snapshot.map { it.resource })) snapshot[index.toInt()].fire()
                 }
             }
-            result.getOrThrow()
+            return result.getOrThrow()
         } finally {
             job.cancel()
             while (ready.isNotEmpty()) ready.removeFirst().run()
@@ -75,7 +77,11 @@ internal class WasiLoop : CoroutineDispatcher(), Delay {
     }
 }
 
-internal suspend fun Poll.Pollable.awaitReady() {
-    val loop = coroutineContext[ContinuationInterceptor] as WasiLoop
+/** Takes ownership of this subscription and closes it on readiness or cancellation. */
+suspend fun Poll.Pollable.awaitReady() {
+    val loop = coroutineContext[ContinuationInterceptor] as? WasiLoop ?: run {
+        close()
+        error("Await WASI resources inside runWasi")
+    }
     suspendCancellableCoroutine<Unit> { loop.listen(this, it) }
 }
