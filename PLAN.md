@@ -28,7 +28,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **Where the engines break their contract** ([issue 11](issues/11-engine-contract-gaps.md), medium), with a test in `http-engine-tests` for each.
 - [x] **Shapes that `http-ksp` and `http-checker` get wrong** ([issue 13](issues/13-ksp-and-checker-shapes.md), small).
 - [x] **Documentation that no longer says what the code does** ([issue 14](issues/14-docs-drift.md), small).
-- [ ] **Kotlin/JS and WASI** ([issue 58](issues/58-js-wasi.md)). Run linked library tests and exercise Bun with the Node adapter. Check Fetch on Kotlin/JS and a WASI HTTP component separately.
+- [x] **Kotlin/JS and WASI** ([issue 58](issues/58-js-wasi.md)). Run linked library tests, exercise Fetch on JS and WasmJS with Node, Bun and Deno, and check the experimental WASI HTTP component against shared contracts.
 - [x] **Spaces at the ends of a header value, and characters beyond ASCII** ([issue 18](issues/18-header-value-ends-and-non-ascii.md), small). Decided: a value goes to the engine as it is, and the Netty server answers 500 for one that Netty refuses, as Ktor and Spring do.
 - [x] **Checks in `http` that the engines or the application should make** ([issue 19](issues/19-too-strict-in-the-core.md), small), after a comparison with http4k, Ktor, Spring, Go and ASP.NET Core.
 - [x] **Timeouts, and engines configured with their platform's own types** ([issue 21](issues/21-timeouts.md)). Defaults are the platform's, but `idleTimeout` on `nettyServer` is 75 s; `headersTimeout` is off until it is given.

@@ -12,17 +12,22 @@ Every rule has a number. [Conformance](#10-conformance) maps each rule to the te
 rules no test checks yet.
 
 **Status.** On the JVM, Netty serves and calls HTTP/1.1 and HTTP/2. The JDK and OkHttp
-are also available as clients. On Wasm/JS, `http-fetch` calls `fetch` and serves through
+are also available as clients. On Kotlin/JS and WasmJS, `http-fetch` calls `fetch` and serves through
 a Fetch handler, Node, Bun (with the Node adapter) or Deno. See [WebSocket support](../issues/55-websocket-clients.md)
-for the protocols each runtime can open.
+for the protocols each runtime can open. The experimental [WASI component](../experiments/wasi-http/README.md)
+serves through the host's HTTP interface and has a bounded outgoing client.
 [Open points](#11-open-points) lists what is not built.
 
 Run `scripts/test-live.sh` with Node, npm, Bun and Deno installed. It exercises
-the same WasmJS application on each runtime, including a second Deno run
+the same Kotlin tests compiled to JavaScript and WasmJS on each runtime, including a second Deno run
 with `node:http2`. Bun 1.5.0 preserves leading slashes on its Node server
 but collapses them in Fetch. The client refuses a path starting with `//`
 before sending it through Bun's built-in Fetch. Empty segments elsewhere
 are preserved. See the [wire example](../upstream-issues/bun/fetch-path.mjs).
+
+For static files on Kotlin/JS, KotlinX IO looks up Node modules with `require`.
+An ES module running on Node or Bun can preload [node-io.mjs](../http-fetch-live/node-io.mjs)
+as the test script does. Fetch itself needs no such preload.
 
 ---
 
@@ -405,7 +410,7 @@ A [typed WebSocket](../issues/55-websocket-clients.md) asks for one credential
 for the client's configured origin. Both forms bypass HTTP middleware.
 Only a handshake challenge can ask the typed client to try again, before
 the session starts. The browser cannot supply custom headers.
-The [WebSocket suite](../http-engine-tests/src/WebSocketContract.kt) checks the
+The [WebSocket suite](../http-engine-tests/src@webSockets/WebSocketContract.kt) checks the
 handshake method, target, refusal, message delivery, byte limit and peer cleanup.
 
 **Preparing a method-bound credential.** A client engine that supports proofs
@@ -532,7 +537,13 @@ its documentation.
 | TLS | `tls = Certificate(…)`, PEM; the origin says `https` | `tls = Certificate(…)`, a server of `node:http2` with `allowHTTP1`, or of `node:https` with `http2 = false`; its origin is read from `:authority` | `tls = Certificate(…)`; HTTP/2 with a client that offers it, and its origin is read from `:authority` | the platform's |
 
 `BytesContract` in `http-engine-tests` writes these bytes to each server and holds every row above that it can see: Netty
-in `NettyBytesTest`, Node and Deno in `http-fetch-live`, each with the differences of its column.
+in `NettyBytesTest`, Node, Bun and Deno in `http-fetch-live`, each with the differences of its column.
+
+The [WASI tests](../experiments/wasi-http-tests/test.py) send the same bytes to Wasmtime 52.0.1.
+The host drops the fragment in `/a#b`. A target with a raw quote and braces and a request
+with `Host: %78.example` receive 400 before the handler runs. The host owns the listener
+and supplies the scheme and authority. The handler learns about a disconnect on the next
+failed I/O operation. A suspended producer waiting for a timer can therefore outlive its peer.
 
 ### 8.2 Clients
 
@@ -671,7 +682,10 @@ Tests are named as behaviours. `EC` is `EngineContract`, `SC` is `SocketContract
 `http-netty/test/FullDuplexTest.kt`, `FE` is
 `http-fetch/test/FetchEngineTest.kt`, `ET` is `http/test/EngineTest.kt`, `MT` is `http/test/MessageTest.kt`,
 `OT` is `http/test/OutputTest.kt`, `CT` is `http/test/ClientTest.kt`. The contract runs on Netty (JVM), in a browser against the function, and on
-Node and Deno through `http-fetch-live`.
+Node, Bun and Deno through `http-fetch-live`. For WASI, [the selected cases](../experiments/wasi-http-tests/src/Main.kt)
+run with separate Wasmtime instances for the client and server. Each request gets fresh
+state. Tests that coordinate the two peers through a shared coroutine or mutable variable
+need a different fixture.
 
 | Rule | Test |
 |---|---|

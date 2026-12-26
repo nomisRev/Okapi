@@ -1,18 +1,25 @@
 # Kotlin/JS and WASI
 
 Run `node scripts/test-web.mjs` as well as `./kotlin test`. Use Node 22.22.2
-or a newer release with Zstandard in `node:zlib`. For the live WasmJS engine
+or a newer release with Zstandard in `node:zlib`. For the live Kotlin/JS and WasmJS engine
 matrix run `scripts/test-live.sh` with Node, npm, Bun and Deno installed.
 
 ## What runs
 
-* Kotlin/JS builds the HTTP library, OpenAPI, JWT, OAuth, OIDC, Brotli and
+* Kotlin/JS builds the HTTP library, Fetch, OpenAPI, JWT, OAuth, OIDC, Brotli and
   Zstandard. Each linked test application gets a separate Node process.
   In a browser give each application its own page, since sharing a global
   between separately linked copies of the Kotlin runtime broke coroutines.
   Compression uses the host codecs. A browser without Zstandard window
   control must reject that coding.
-* WASI Preview 1 builds the library and OpenAPI. The runner preopens only
+* `http-fetch` shares its production sources across Kotlin/JS and WasmJS.
+  Promise callbacks work with both compilers. In Kotlin/JS 2.5.0 a
+  `Unit` function using inline `js("void call()")` lost the call, so the
+  adapter calls it directly. The live tests import their independent
+  [JavaScript peers](../http-fetch-live/peer.mjs) from both backends.
+  The Node and Bun JavaScript runs preload `require` for KotlinX IO.
+* WASI Preview 1 builds the library and OpenAPI. Both JS and WASI also run
+  the in-memory endpoint contract in `http-engine-tests`. The runner preopens only
   a temporary directory as `/public` for the KotlinX IO static files test.
   Only this target depends on [ArchiveKodec 0.2.0](https://github.com/yuroyami/ArchiveKodec/blob/v0.2.0/docs/compression.md).
   Its streaming encoder flushes one gzip member as the response arrives.
@@ -45,10 +52,17 @@ can exit successfully after reporting a failure through TeamCity messages.
 The [component experiment](../experiments/wasi-http/README.md) runs typed
 routes through Wasmtime's HTTP host. A dispatcher per request resumes
 suspended handlers when a clock, stream or outgoing response becomes ready.
-The outgoing client buffers up to 64 KiB per body. The streaming echo sends
+The outgoing client defaults to a 64 KiB limit per body. The streaming echo sends
 the first bytes before the upload finishes. The SSE route flushes each
 event before suspending for the next. Run `python3 experiments/wasi-http/test.py -v`
 separately from the Toolchain suite.
+
+`python3 experiments/wasi-http-tests/test.py -v` builds a second component
+without crypto. It uses [the dispatcher](../wasi-dispatcher/src/WasiLoop.kt)
+and [HTTP adapter](../http-wasi/src/WasiHandler.kt) with a different WIT world.
+Two Wasmtime processes run the matching client and server parts of selected
+shared contracts. The driver also sends the raw requests from `BytesContract`.
+See [the observed host differences](../docs/engines.md#81-servers).
 
 The [0.6.0 optimal provider metadata](https://repo.maven.apache.org/maven2/dev/whyoleg/cryptography/cryptography-provider-optimal/0.6.0/cryptography-provider-optimal-0.6.0.module)
 lists WasmJS only among Wasm variants. In a scratch build, enabling WASI
@@ -81,11 +95,8 @@ tracks WASI in the provider roadmap.
 
 ## Next
 
-1. Share `http-fetch` across Kotlin/JS and WasmJS with `expect` and `actual`
-   for differences in host interop. The Kotlin/JS parser rejects inline
-   optional chaining, nullish coalescing and async functions across five
-   files. Exercise streaming, cancellation and handshake failures on both
-   targets before sharing those paths. Keep browser bundles independent of ws.
+1. Cover WASI contracts that currently assume shared state across peers,
+   including streaming upload and response coordination.
 2. Exercise slow clients and cancellation during long-lived WASI streams.
    The host currently signals a disconnect on the next failed I/O operation.
 3. Share JWT fixtures with the JVM and test bad key material. Signing and
