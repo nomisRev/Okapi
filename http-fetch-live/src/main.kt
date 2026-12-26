@@ -10,6 +10,7 @@ import http.Field
 import http.HttpHandler
 import http.MediaType
 import http.Method.GET
+import http.Method.CONNECT
 import http.Method.POST
 import http.Multipart
 import http.Pair
@@ -22,6 +23,7 @@ import http.Status
 import http.Upload
 import http.decodeToString
 import http.engine.BytesContract
+import http.engine.WebSocketContract
 import http.engine.EndpointsContract
 import http.engine.SocketContract
 import http.engine.TestCertificates
@@ -37,12 +39,16 @@ import http.routes
 import http.server
 import http.text
 import http.toByteString
+import http.webSocket
+import http.WebSocketMessage.Text
 import kotlin.coroutines.CoroutineContext
 import kotlin.js.Promise
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.await
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -53,6 +59,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.encodeToByteString
+import kotlinx.io.IOException
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 // The tests of every engine with a network between the client and the server: `fetch`, and the server of the runtime that runs this.
 // The toolchain runs the tests of a Wasm module in a browser, where nothing can listen. So this is a program:
@@ -61,6 +70,12 @@ import kotlinx.io.bytestring.encodeToByteString
 //     npm install --prefix build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug --no-save --ignore-scripts ws@8.23.4
 //     node build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs
 //     deno run --allow-net --allow-read build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs
+//
+// Also exercise RFC 8441 through Deno's node:http2. Reading the test process's trusted CAs
+// needs --allow-sys. The Node TLS API and ws each consult an environment variable.
+//
+//     deno run --node-modules-dir=manual --allow-sys --allow-env=NODE_USE_SYSTEM_CA,WS_NO_BUFFER_UTIL \
+//       --allow-net --allow-read build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs --node-http2
 
 private fun runtime(): String = js("(typeof Deno !== 'undefined' ? 'Deno ' + Deno.version.deno : 'Node ' + process.versions.node)")
 
@@ -69,6 +84,7 @@ private fun isDeno(): Boolean = js("typeof Deno !== 'undefined'")
 private fun exit(code: Int): Unit = js("void (typeof Deno !== 'undefined' ? Deno.exit(code) : process.exit(code))")
 
 private val deno = isDeno()
+private fun nodeHttp2(): Boolean = js("typeof Deno === 'undefined' || Deno.args.includes('--node-http2')")
 
 private fun knownToNode(method: String): Boolean = js("process.getBuiltinModule('node:http').METHODS.includes(method)")
 
@@ -540,6 +556,8 @@ private fun exchangesUploadsWithFormData(): TestResult = runTest {
 
 /** The tests of [SocketContract] with [e], each named with [prefix]. */
 private fun contract(e: SocketContract, prefix: String): List<Pair<String, () -> TestResult>> = [
+        "events arrive before the next event is produced" to e::`events arrive before the next event is produced`,
+        "leaving an event stream cancels its producer" to e::`leaving an event stream cancels its producer`,
         "a request arrives as it was sent" to e::`a request arrives as it was sent`,
         "a form keeps its text separate from the query of the same name" to e::`a form keeps its text separate from the query of the same name`,
         "bounded and streaming uploads carry the same binary file across engine buffers" to e::`bounded and streaming uploads carry the same binary file across engine buffers`,
@@ -594,6 +612,63 @@ private fun contract(e: SocketContract, prefix: String): List<Pair<String, () ->
         "a server refuses a job in its context" to e::`a server refuses a job in its context`,
 ].map { [name, test] -> prefix + name to test }
 
+private class Sockets(private val http2: Boolean) : WebSocketContract() {
+    override val method = if (http2) CONNECT else GET
+
+    override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A = resourceScope {
+        val server = if (deno && !http2) denoServer(handler, host = "127.0.0.1")
+        else nodeServer(handler, host = "127.0.0.1", webSockets = true, tls = if (http2) TestCertificates.localhost else null)
+        if (http2) trustOnNode(TestCertificates.authority)
+        try {
+            val scheme = if (http2) "https" else "http"
+            block(fetchClient("$scheme://127.0.0.1:${server.port}", nodeHttp2WebSockets = http2))
+        } finally {
+            if (http2) trustOnNode(null)
+        }
+    }
+
+    fun cancelHandshake(): TestResult = runTest {
+        val started = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        served({
+            started.complete(Unit)
+            try { awaitCancellation() } finally { stopped.complete(Unit) }
+        }) { client ->
+            val call = launch { client.webSocket(Request(GET, ["pending"])) { error("Unexpected handshake") } }
+            started.await()
+            call.cancelAndJoin()
+            stopped.await()
+        }
+    }
+
+    fun headers(): TestResult = runTest {
+        val visited = mutableListOf<String>()
+        served({ request ->
+            visited.add(request.path.single())
+            when {
+                request.headers["Authorization"] != "Bearer test" -> Response(Status.Unauthorized)
+                request.path == ["redirect"] -> Response(Status.Found, ["Location" to "/echo"])
+                else -> webSocket { send(Text("ok")) }
+            }
+        }) { client ->
+            val request = Request(GET, ["echo"], headers = ["Authorization" to "Bearer test"])
+            assertEquals(Text("ok"), client.webSocket(request) { receive() })
+            assertFailsWith<IOException> { client.webSocket(request.copy(path = ["redirect"])) { error("Redirected") } }
+            assertEquals(["echo", "redirect"], visited)
+        }
+    }
+}
+
+private fun sockets(e: Sockets, prefix: String): List<Pair<String, () -> TestResult>> = [
+    "headers reach the peer and redirects are refused" to e::headers,
+    "cancelling during the handshake releases the peer" to e::cancelHandshake,
+    "a socket carries text and binary messages in both directions" to e::`a socket carries text and binary messages in both directions`,
+    "a refused handshake never opens the socket" to e::`a refused handshake never opens the socket`,
+    "a client enforces its incoming message limit" to e::`a client enforces its incoming message limit`,
+    "cancelling a client releases its peer" to e::`cancelling a client releases its peer`,
+    "a failed block releases its peer and keeps its failure" to e::`a failed block releases its peer and keeps its failure`,
+].map { [name, test] -> prefix + name to test }
+
 @OptIn(DelicateCoroutinesApi::class)
 fun main() {
     val engine = Engine()
@@ -601,6 +676,9 @@ fun main() {
     val tls = Tls()
     val bytes = Bytes()
     val tests: List<Pair<String, () -> TestResult>> = listOf(
+        "gzip Brotli and Zstandard" to ::compressionTests,
+        *sockets(Sockets(false), "WebSocket: ").toTypedArray(),
+        *(if (nodeHttp2()) sockets(Sockets(true), "WebSocket over HTTP/2: ").toTypedArray() else emptyArray()),
         *(if (deno) emptyArray() else ["WebSockets on HTTP/1.1 and HTTP/2" to ::nodeWebSockets]),
         *(if (deno) emptyArray() else ["public files through KotlinX IO" to ::nodeFiles]),
         *contract(engine, "").toTypedArray(),

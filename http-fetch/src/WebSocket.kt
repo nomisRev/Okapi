@@ -29,6 +29,9 @@ internal fun installWebSockets(
             stream.once('close', () => { server.upgrading.delete(stream); controller.abort(); });
             stream.pause();
             let switched = false;
+            // An upgraded HTTP/1 socket allows a half-close. If the client cancels
+            // while we're authenticating, nobody else will close the write side.
+            if (!h2) stream.once('end', () => { if (!switched) stream.destroy(); });
             const reply = async (status, headers, body) => {
                 if (!h2) {
                     res = new http.ServerResponse(req);

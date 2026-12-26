@@ -283,6 +283,8 @@ private fun shutdown(server: JsAny): Promise<JsAny?> = js("server.shutdown()")
  * Here [http.connection] knows the peer, and [http.Request.origin] is the host that the request named:
  * Deno lets in a request of HTTP/1.1 that names none, and that one has no origin.
  * With [tls] the server speaks only `https`, as the [Certificate] says it is.
+ * WebSockets use `Deno.upgradeWebSocket` on HTTP/1.1. For WebSockets over HTTP/2 on Deno,
+ * use [nodeServer] with `tls` and `webSockets = true` through Deno's Node compatibility layer.
  *
  * Deno has no limit for a client that takes long, and no option for one: a client that sends nothing, or half a request, holds its
  * connection for as long as it likes. A server that the internet reaches needs a proxy in front.

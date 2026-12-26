@@ -34,8 +34,9 @@ Node's [extended CONNECT](https://nodejs.org/api/http2.html#the-extended-connect
 uses the HTTP/2 stream as a duplex transport. The `ws` package has a public
 `handleUpgrade` for HTTP/1.1. For HTTP/2 the bridge calls its private `setSocket`
 to attach that same frame codec to an already negotiated stream. Pin the version
-and rerun the live tests before an upgrade. There is no WebSocket client in this
-engine yet.
+and rerun the live tests before an upgrade. The [HTTP/2 client](55-websocket-clients.md)
+also sets the private `_isServer` flag to false to enable client masking.
+Use `fetchClient(origin, nodeHttp2WebSockets = true)` for that transport.
 
 ## Verify
 
@@ -48,3 +49,12 @@ node build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs
 The live program uses Node's own WebSocket client on HTTP/1.1 and writes masked
 frames on an HTTP/2 stream. It also checks a normal HTTP request on that session
 after the WebSocket closes.
+
+Deno 2.9.6 also runs the Node HTTP/2 WebSocket client and server through
+`node:http2`. To include this suite alongside the native Deno tests, install
+the same `ws` package and run the live program with the additional permissions
+for Node compatibility.
+
+```sh
+deno run --node-modules-dir=manual --allow-sys --allow-env=NODE_USE_SYSTEM_CA,WS_NO_BUFFER_UTIL --allow-net --allow-read build/tasks/_http-fetch-live_buildWasmJsAppWasmJsDebug/http-fetch-live.mjs --node-http2
+```

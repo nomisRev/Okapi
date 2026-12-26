@@ -14,6 +14,7 @@ import http.Origin
 import http.Request
 import http.Response
 import http.Status
+import http.WebSocketClient
 import http.framing
 import http.originOrNull
 import http.requestOrNull
@@ -60,12 +61,22 @@ import kotlinx.io.bytestring.ByteString
  *   A worker and a server show the redirect as it is.
  * - A segment of a path that is `.` or `..` is taken out of the URL before the request is sent.
  *
+ * A WebSocket uses the runtime's WebSocket constructor. Browsers cannot set request headers for it.
+ * Deno accepts them directly. On Node a request with headers needs the npm package `ws@8.23.4`.
+ * The runtime assembles each message before the size check. A socket with 64 unread messages closes
+ * if another arrives, since the WebSocket API cannot pause input.
+ *
  * @param fetch what to call in the place of `fetch`: a function, as a test gives, or an object with a `fetch` method,
- *   as a service binding of Cloudflare is.
+ *   as a service binding of Cloudflare is. This affects HTTP requests only.
+ * @param nodeHttp2WebSockets use `node:http2` and `ws@8.23.4` on Node or Deno. Each WebSocket opens
+ *   its own HTTP/2 session and requires the peer to advertise extended CONNECT (RFC 8441, 3–5).
  */
-fun fetchClient(origin: String? = null, fetch: JsAny? = null): HttpClient {
+fun fetchClient(origin: String? = null, fetch: JsAny? = null, nodeHttp2WebSockets: Boolean = false): HttpClient {
     val default = (origin ?: pageOrigin())?.let { Origin(it) }
-    return HttpClient { request -> exchange(request, request.origin ?: default, fetch) }
+    val sockets = WebSocketClient { request, limit, handle ->
+        connectWebSocket(request, request.origin ?: default, limit, nodeHttp2WebSockets, handle)
+    }
+    return HttpClient(sockets) { request -> exchange(request, request.origin ?: default, fetch) }
 }
 
 /** The methods that `fetch` refuses, whatever their case (Fetch standard, 2.2.1: a forbidden method). */
@@ -217,6 +228,8 @@ private fun leaving(cancelled: () -> Unit = {}): Leaving {
  * A [scope] that is cancelled cancels it too, and a client that still waits for its answer is told 503.
  * A [kotlinx.coroutines.CoroutineExceptionHandler] in [scope] is told what a handler failed with: the client is told 500.
  * The exchanges are under a supervisor of their own, so one that fails ends neither the others nor [scope].
+ * A handler may return a WebSocket on Deno and Cloudflare Workers. The exchange then lives until
+ * the socket closes, the handler returns or the scope is cancelled.
  *
  * What such a runtime does not give a handler:
  *
@@ -236,11 +249,14 @@ fun fetchHandler(scope: CoroutineScope, handler: HttpHandler): (JsAny) -> Promis
 
 internal fun exchange(scope: CoroutineScope, handler: HttpHandler, incoming: JsAny, connection: Connection?, origin: Origin?): Promise<JsAny?> =
     Promise { resolve, _ ->
-        val exchange = scope.launch(connection ?: EmptyCoroutineContext, start = CoroutineStart.UNDISPATCHED) { answer(handler, incoming, origin) { resolve(it) } }
-        whenAborted(incoming) { exchange.cancel(CancellationException("The client is gone")) }
+        var detached = false
+        val exchange = scope.launch(connection ?: EmptyCoroutineContext, start = CoroutineStart.UNDISPATCHED) {
+            answer(handler, incoming, origin, { detached = true }) { resolve(it) }
+        }
+        whenAborted(incoming) { if (!detached) exchange.cancel(CancellationException("The client is gone")) }
     }
 
-private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin?, respond: (JsAny) -> Unit) {
+private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin?, detach: () -> Unit, respond: (JsAny) -> Unit) {
     var failure: Throwable? = null
     var responded = false
     try {
@@ -285,8 +301,9 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
             val answer = handler(request)
             val upgrade = answer.webSocket
             if (answer.status == Status.SwitchingProtocols && upgrade != null) {
-                upgrade.refusal(request, extendedConnect = request.method == Method.CONNECT)
-                    ?: if (canUpgrade(incoming)) answer else Response(Status.NotImplemented)
+                // Only Node's listener has already checked :protocol (RFC 8441, 4).
+                upgrade.refusal(request, extendedConnect = canUpgrade(incoming) && request.method == Method.CONNECT)
+                    ?: if (canUpgrade(incoming) || runtimeUpgrade(incoming)) answer else Response(Status.NotImplemented)
             } else if (request.method == Method.CONNECT && canUpgrade(incoming) && answer.status.kind == Status.Kind.Successful) {
                 // RFC 9110, 9.3.6. Only a WebSocket answer may open this tunnel.
                 Response(Status.BadRequest)
@@ -305,8 +322,18 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
         val out = newPairs()
         response.headers.forEach { name, value -> if (!framing(name)) addPair(out, name, value) }
         if (status == Status.SwitchingProtocols) {
+            val upgrade = checkNotNull(response.webSocket)
+            if (!canUpgrade(incoming)) {
+                // Deno can abort the request signal synchronously during upgrade. From
+                // here the socket's close event tells us when the peer is gone.
+                detach()
+                return serveRuntimeSocket(incoming, out, upgrade) {
+                    responded = true
+                    respond(it)
+                }
+            }
             // The Node listener has handed this socket to ws. It must not write an HTTP response.
-            return serveWebSocket(incoming, out, checkNotNull(response.webSocket)) {
+            return serveWebSocket(incoming, out, upgrade) {
                 responded = true
                 respond(incoming)
             }
