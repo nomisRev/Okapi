@@ -53,3 +53,12 @@ to flush and may buffer input until the stream ends. Use this fallback for finit
 responses. [GzipTest](../http/test@wasmJs/GzipTest.kt) runs in headless Chrome.
 The zlib [macOS test](../http/test@macosArm64/GzipTest.kt) covers full output
 buffers and empty input.
+
+[Precompressed files](54-multiplatform-files.md) need no runtime encoder.
+On [Workers](../experiments/cloudflare-worker/README.md), the adapter recovers
+the original client preferences from `request.cf.clientAcceptEncoding` when
+the incoming field is the host's `br, gzip` replacement. An explicit service
+binding override with a different value wins. Responses with a content coding
+use `encodeBody: "manual"` so workerd sends the supplied bytes once. The local
+Worker supports all three codecs through its Node compatibility layer. Check
+the capabilities of the deployment before enabling a codec.

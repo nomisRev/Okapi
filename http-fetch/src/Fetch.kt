@@ -262,7 +262,7 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
     try {
         val name = methodOf(incoming)
         val stream = bodyOf(incoming)
-        val headers = fieldsOf(headersOf(incoming))
+        val headers = requestHeaders(incoming)
         val length = headers["Content-Length"]?.toLongOrNull()
         // Any token is a method: one that no route declares goes to the routes like any other.
         // A body that breaks off is a client that is gone (S9). Deno says so with the body before it aborts the signal.
@@ -347,7 +347,7 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
             body.length?.let { addPair(out, "Content-Length", it.toString()) }
             val leaving = leaving(cancelled = { exchange?.cancel(CancellationException("The client is gone")) })
             // The response is handed over before the first chunk: a client of events waits for it.
-            respond(newResponse(leaving.stream, status.code, out))
+            respond(newResponse(leaving.stream, status.code, out, "Content-Encoding" in response.headers))
             responded = true
             leaving.send(body.chunks, body.length, "response")
         } else {
@@ -358,7 +358,7 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
                 // None in a 304, which could say only the length of the 200 that it stands for (RFC 9110, 8.6 and 15.4.5).
                 body is Content.Bytes && status != Status.NoContent && status != Status.NotModified -> addPair(out, "Content-Length", body.bytes.size.toString())
             }
-            respond(newResponse(bytes?.toJs(), status.code, out))
+            respond(newResponse(bytes?.toJs(), status.code, out, "Content-Encoding" in response.headers))
             responded = true
         }
         answered = true

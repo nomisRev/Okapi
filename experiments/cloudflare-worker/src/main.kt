@@ -2,6 +2,15 @@
 
 import http.Endpoint
 import http.HttpHandler
+import http.Precompressed
+import http.staticFiles
+import kotlinx.io.bytestring.ByteString
+import kotlinx.io.bytestring.encodeToByteString
+import http.brotli
+import http.compression
+import http.gzip
+import http.with
+import http.zstd
 import http.ServerSentEvent
 import http.div
 import http.Method.GET
@@ -66,10 +75,19 @@ private val api = routes(
     proxy.server { ms -> "via " + slow.client(self)(ms) },
 )
 
+// The browser uses this module too. Only the Worker needs these encoders.
+private val compressed by lazy { api.with(compression(brotli(), zstd(), gzip())) }
+
+// A pre-built Brotli representation of "up". No encoder runs on this path.
+private val assets = api.with(staticFiles(["assets"], mapOf(
+    ["health.txt"] to "up".encodeToByteString(),
+    ["health.txt.br"] to ByteString(-117, 0, -128, 117, 112, 3),
+), Precompressed("v1")))
+
 private val app: HttpHandler = { request ->
     if (request.path == ["echo"]) webSocket {
         while (true) send(receive() ?: break)
-    } else api(request)
+    } else if (request.path == ["health"]) compressed(request) else assets(request)
 }
 
 private val handle = fetchHandler(GlobalScope, app)

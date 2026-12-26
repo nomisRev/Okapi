@@ -60,6 +60,17 @@ internal fun fieldsOf(headers: JsAny): Headers {
 
 internal fun headersOf(message: JsAny): JsAny = js("message.headers")
 
+// Workers rewrites Accept-Encoding to "br, gzip". A service binding may instead
+// supply its own preferences. Only undo the host's replacement on incoming requests.
+internal fun requestHeaders(request: JsAny): Headers {
+    val headers = fieldsOf(headersOf(request))
+    if (headers["Accept-Encoding"] != "br, gzip") return headers
+    val original = clientAcceptEncoding(request) ?: return headers
+    return headers.without("Accept-Encoding") + ("Accept-Encoding" to original)
+}
+
+private fun clientAcceptEncoding(request: JsAny): String? = js("request.cf?.clientAcceptEncoding ?? null")
+
 internal fun bodyOf(message: JsAny): JsAny? = js("message.body")
 
 /** All the bytes of a `Request` or a `Response`, as a `Uint8Array`. */
@@ -83,7 +94,9 @@ internal fun whenAborted(request: JsAny, aborted: () -> Unit): Unit =
 
 internal fun statusOf(response: JsAny): Int = js("response.status")
 
-internal fun newResponse(body: JsAny?, status: Int, headers: JsAny): JsAny = js("new Response(body, { status, headers })")
+// Workers otherwise applies Content-Encoding a second time, even to precompressed files.
+internal fun newResponse(body: JsAny?, status: Int, headers: JsAny, encoded: Boolean = false): JsAny =
+    js("new Response(body, encoded ? { status, headers, encodeBody: 'manual' } : { status, headers })")
 
 internal fun newAbortController(): JsAny = js("new AbortController()")
 

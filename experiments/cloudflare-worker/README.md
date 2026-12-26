@@ -34,7 +34,10 @@ Open [the browser check](http://127.0.0.1:8799/streams) to run
 [`fetchClient`](src/browser.kt) against the Worker. It reads a typed event
 stream and exchanges text, binary and empty messages on one WebSocket.
 From another shell in `worker`, `node streams.mjs` checks the wire format and
-the normal close code independently with Node 22.
+the normal close code independently with Node 22.15 or later. It also checks
+the bytes of `/health` for gzip, Brotli, Zstandard, weighted preferences and
+identity, and decodes the embedded Brotli file at `/assets/health.txt` once.
+The Worker bundle needs no npm `ws` package.
 
 ## What was measured (wrangler 4.176.0, workerd local)
 
