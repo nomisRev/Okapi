@@ -3,12 +3,18 @@ package http.netty
 import arrow.fx.coroutines.resourceScope
 import http.ConnectionFailed
 import http.Content
+import http.HttpClient
 import http.Method.CONNECT
 import http.Method.GET
 import http.Request
 import http.Response
+import http.Security
 import http.Status
+import http.WebSocketCredential
+import http.WebSocketEndpoint
+import http.WebSocketHandshake
 import http.WebSocketMessage.Text
+import http.client
 import http.connection
 import http.decodeToString
 import http.engine.TestCertificates
@@ -22,12 +28,59 @@ import kotlin.test.fail
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.bytestring.encodeToByteString
 
 class WebSocketClientTest {
+    private val bearer = Security.bearer()
+    private val chat = WebSocketEndpoint("chat").secured(bearer)
+
+    private fun HttpClient.signing(proof: WebSocketHandshake) =
+        sending(bearer, { WebSocketCredential("token", proof) }) { fail("unexpected HTTP call") }
+
+    @Test
+    fun `a failed or cancelled proof releases the channel without sending a handshake`() = runBlocking(Dispatchers.Default) {
+        withTimeout(15000) {
+            resourceScope {
+                for (h2c in [false, true]) {
+                    val attempted = CompletableDeferred<Unit>()
+                    val server = nettyServer({ request ->
+                        if (request.path == ["chat"]) attempted.complete(Unit)
+                        Response(Status.Ok)
+                    }, host = "127.0.0.1", h2c = h2c)
+                    // The client pipeline belongs to the connection on HTTP/1 and to the child stream on HTTP/2.
+                    val closed = Channel<Unit>(Channel.UNLIMITED)
+                    val http = nettyClient("http://127.0.0.1:${server.port}", h2c = h2c, pipeline = {
+                        channel().closeFuture().addListener { closed.trySend(Unit) }
+                    })
+                    val failure = assertFailsWith<IllegalArgumentException> {
+                        chat.client(http.signing { throw IllegalArgumentException("signing failed") }) { fail("opened") }
+                    }
+                    assertEquals("signing failed", failure.message)
+                    closed.receive()
+
+                    val signing = CompletableDeferred<Unit>()
+                    val waiting = http.signing { request ->
+                        assertEquals(if (h2c) CONNECT else GET, request.method)
+                        signing.complete(Unit)
+                        awaitCancellation()
+                    }
+                    val opening = launch { chat.client(waiting) { fail("opened") } }
+                    signing.await()
+                    opening.cancelAndJoin()
+                    closed.receive()
+                    assertEquals(Status.Ok, http(Request(GET, ["hello"])).status)
+                    assertTrue(!attempted.isCompleted)
+                }
+            }
+        }
+    }
+
     @Test
     fun `both peers can close immediately after one message`() = runBlocking(Dispatchers.Default) {
         withTimeout(15000) {
@@ -127,6 +180,10 @@ class WebSocketClientTest {
                     http.webSocket(Request(GET, ["chat"])) { fail("unexpected connection") }
                 }
                 assertTrue("did not enable extended CONNECT" in failure.message.orEmpty())
+                // RFC 8441, 3. A client must know CONNECT is available before asking for a proof.
+                assertFailsWith<ConnectionFailed> {
+                    chat.client(http.signing { fail("signed before SETTINGS") }) { fail("opened") }
+                }
                 assertEquals(Status.Forbidden, http(Request(GET, ["hello"])).status)
                 assertTrue(!attempted.isCompleted)
             }

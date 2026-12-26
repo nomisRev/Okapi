@@ -1,0 +1,103 @@
+package http.netty
+
+import arrow.fx.coroutines.resourceScope
+import http.Authentication
+import http.Bound
+import http.ConnectionFailed
+import http.HttpClient
+import http.HttpHandler
+import http.Method
+import http.Method.CONNECT
+import http.Method.GET
+import http.Path
+import http.Request
+import http.Security
+import http.WebSocketEndpoint
+import http.WebSocketMessage.Text
+import http.client
+import http.clientCredentials
+import http.div
+import http.engine.TestCertificates
+import http.oauth.ClientAuthentication
+import http.oauth.OAuthClient
+import http.oauth.Tokens
+import http.oauth.dpop
+import http.oauth.userTokens
+import http.oauth.with
+import http.routes
+import http.server
+import io.github.nomisrev.jwt.Algorithm
+import io.github.nomisrev.jwt.SigningKey
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.fail
+import kotlin.time.Clock
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+
+class NettyWebSocketDPoPTest {
+    @Test
+    fun `an HTTP 2 capable client proves GET when the TLS server speaks HTTP 1 only`() = exchange(GET)
+
+    @Test
+    fun `a TLS socket negotiated over HTTP 2 proves CONNECT`() = exchange(CONNECT)
+
+    @Test
+    fun `a prior knowledge HTTP 2 socket proves CONNECT`() = exchange(CONNECT, h2c = true)
+
+    private fun exchange(method: Method, h2c: Boolean = false) = runBlocking(Dispatchers.Default) {
+        withTimeout(15000) {
+            resourceScope {
+                // The proof must name the actual port. Bind first and then name the protected resource.
+                val app = CompletableDeferred<HttpHandler>()
+                val seen = ConcurrentLinkedQueue<Request>()
+                val handler: HttpHandler = { request ->
+                    seen.add(request)
+                    app.await()(request)
+                }
+                val server = nettyServer(
+                    handler, host = "127.0.0.1", tls = if (h2c) null else TestCertificates.localhost,
+                    http2 = if (method == GET) null else ({}), h2c = h2c,
+                )
+                val scheme = if (h2c) "http" else "https"
+                val origin = "$scheme://127.0.0.1:${server.port}"
+                val issuer = "https://id.example.com/token"
+                val security = Security.oauth2(clientCredentials(issuer)).protectedResource(origin).dpop()
+                val room = WebSocketEndpoint("rooms" / Path.string("name")).secured(security, "read")
+                val key = SigningKey.generate(Algorithm.ES256)
+                val thumbprint = key.thumbprint()
+                val auth = Authentication(security, scopes = { _: String -> ["read"] }) { token ->
+                    if (token != "bound") raise(Unit)
+                    Bound("Ada", thumbprint)
+                }
+                app.complete(routes(room.server(auth) { name, id ->
+                    send(Text("$name in $id"))
+                }))
+
+                val client = nettyClient(origin, trust = [TestCertificates.authority], h2c = h2c)
+                fun signedBy(signer: SigningKey): HttpClient {
+                    val oauth = OAuthClient(HttpClient { fail("unexpected token exchange") },
+                        ClientAuthentication.Basic("app", "secret"), tokenUrl = issuer, dpop = signer)
+                    return client.with(security, oauth.userTokens(Tokens("bound", "DPoP"), Clock.System.now()))
+                }
+
+                // RFC 9449, 7.1. The very same token with another key must fail before opening.
+                val id = "a/b 東京"
+                assertFailsWith<ConnectionFailed> {
+                    room.client(signedBy(SigningKey.generate(Algorithm.ES256)), id) { fail("accepted the wrong key") }
+                }
+                val authorized = signedBy(key)
+                repeat(2) {
+                    assertEquals(Text("Ada in $id"), room.client(authorized, id) { receive() })
+                }
+                assertEquals([method, method, method], seen.map { it.method })
+                for (request in seen) assertEquals(["DPoP bound"], request.headers.all("Authorization"))
+                assertEquals(3, seen.map { it.headers.all("DPoP").single() }.distinct().size)
+            }
+        }
+    }
+}

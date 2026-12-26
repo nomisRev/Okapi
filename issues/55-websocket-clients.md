@@ -73,14 +73,33 @@ custom headers and HTTP/2.
 
 ## DPoP at the handshake
 
-The shared client and OAuth code can prepare proofs. **The bundled client
-engines do not yet open DPoP sockets.** An engine that cannot prepare headers
-after negotiation refuses the call before sending a bound token.
+**Netty supports DPoP over HTTP/1.1 and HTTP/2.** It signs the method selected
+on the connection, including when a TLS server only offers HTTP/1.1. On HTTP/2
+it waits for the server to enable extended CONNECT. The other bundled clients
+refuse a bound token before sending it.
 
 Use `client.with(security, tokens)` so OAuth can distinguish a bound token
 from an unbound bearer token. Register bound tokens directly with a bearer,
 OAuth 2 or DPoP security. A DPoP endpoint accepts an unbound token only
 when declared with `orBearer = true`. A raw string has no token type.
+
+For example, given an `OAuthClient` named `app` configured with the DPoP signing
+key and a token endpoint, the same client call works on both protocols.
+
+```kotlin
+val origin = "https://api.example.com"
+val security = Security.oauth2(clientCredentials("https://id.example.com/token"))
+    .protectedResource(origin).dpop()
+val room = WebSocketEndpoint("rooms" / Path.int("id")).secured(security, "read")
+val tokens = app.clientCredentialsTokens(scopes = ["read"])
+
+resourceScope {
+    val client = nettyClient(origin).with(security, tokens)
+    room.client(client, 7) { receive() }
+}
+```
+
+Use TLS for access tokens. The h2c test runs on loopback with a test token.
 
 Consider `wss://api.example.com/rooms/7?view=compact`. The client signs the
 HTTP request that opens the session. The method depends on the transport.
@@ -105,6 +124,9 @@ call. WebSocket nonce challenges and retries are separate work.
 real connections. The server confirms the method, encoded path and query.
 Other cases check message boundaries, UTF-8 byte limits, refusal, cancellation
 and failure. [Netty](../http-netty/test/WebSocketClientTest.kt) also checks
-SETTINGS, concurrent exchanges and unsolicited extensions. Run the
+SETTINGS, concurrent exchanges and unsolicited extensions. The [Netty DPoP
+tests](../http-netty/test/NettyWebSocketDPoPTest.kt) check the negotiated
+method, fresh proofs and rejection of a token presented with the wrong key
+over HTTP/1.1 with TLS, HTTP/2 with TLS and h2c. Run the
 [live program](../http-fetch-live/src/main.kt) on Node and Deno and the
 [local Worker](../experiments/cloudflare-worker/README.md) with a browser.

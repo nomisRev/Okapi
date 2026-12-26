@@ -4,6 +4,7 @@ import arrow.fx.coroutines.ResourceScope
 import http.LengthMismatch
 import http.ConnectionFailed
 import http.Content
+import http.Headers
 import http.HttpClient
 import http.Method
 import http.Origin
@@ -166,7 +167,7 @@ suspend fun nettyClient(
     val tls = tlsContext(trust).apply { if (http2 != null) applicationProtocolConfig(BOTH_VERSIONS) }.apply(ssl).build()
     val parser = HttpDecoderConfig().apply(decoder)
     val client = resources.install({ Client(default, tls, parser, lingeringTimeout, bootstrap, http2, h2c, pipeline) }) { client, _ -> client.close() }
-    return HttpClient(WebSocketClient(client::webSocket), default, client::exchange)
+    return HttpClient(client, default, client::exchange)
 }
 
 /** What a client of TLS trusts: the CAs of the JVM, and [trust]. The host name is checked, as `https` does (RFC 9110, 4.3.4). */
@@ -194,7 +195,7 @@ private class Client(
     private val http2: (Http2FrameCodecBuilder.() -> Unit)?,
     private val h2c: Boolean,
     private val pipeline: ChannelPipeline.() -> Unit,
-) {
+) : WebSocketClient {
     private val bootstrap = Bootstrap().option(ChannelOption.TCP_NODELAY, true).apply(configure)
 
     /** `null` when the group is not the client's own. Netty refuses a second group and a second channel. */
@@ -214,13 +215,21 @@ private class Client(
     /** For each origin the connections of HTTP/2, which take a request whenever they have a stream to spare. */
     private val shared = ConcurrentHashMap<Origin, ConcurrentLinkedDeque<Http2ClientConnection>>()
 
-    suspend fun webSocket(request: Request, limit: Int, handle: suspend WebSocket.() -> Unit) {
+    override suspend fun connect(request: Request, maxMessageBytes: Int, handle: suspend WebSocket.() -> Unit) =
+        connect(request, maxMessageBytes, { request.headers }, handle)
+
+    override suspend fun connect(
+        request: Request,
+        maxMessageBytes: Int,
+        prepare: suspend (Method) -> Headers,
+        handle: suspend WebSocket.() -> Unit,
+    ) {
         val origin = requireNotNull(request.origin) { "A WebSocket needs an origin on the request or the client" }
         val connection = connection(origin)
         val channel = connection.channel
         try {
             connection.multiplexed?.requireConnect()
-            val socket = channel.openWebSocket(origin, request, limit)
+            val socket = channel.openWebSocket(origin, request, maxMessageBytes, prepare)
             socket.handle()
             socket.closeNormally()
         } finally {

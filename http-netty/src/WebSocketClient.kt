@@ -1,6 +1,8 @@
 package http.netty
 
 import http.ConnectionFailed
+import http.Headers
+import http.Method
 import http.Origin
 import http.Request
 import http.framing
@@ -27,14 +29,21 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 
 /** The connection (a child channel on HTTP/2) is reserved for the duration of this call. */
-internal suspend fun Channel.openWebSocket(origin: Origin, request: Request, limit: Int): NettySocket {
+internal suspend fun Channel.openWebSocket(
+    origin: Origin,
+    request: Request,
+    limit: Int,
+    prepare: suspend (Method) -> Headers,
+): NettySocket {
+    // RFC 9449, 4.2 and RFC 8441, 5. Prepare in the caller's coroutine once the wire method is known.
+    val method = if (this is Http2StreamChannel) Method.CONNECT else Method.GET
     val headers = DefaultHttpHeaders()
-    request.headers.forEach { name, value -> if (!framing(name)) headers.add(name, value) }
+    prepare(method).forEach { name, value -> if (!framing(name)) headers.add(name, value) }
     // This engine offers no extensions or subprotocols (RFC 6455, 4.1).
     headers.remove("Sec-WebSocket-Extensions").remove("Sec-WebSocket-Protocol")
     val target = request.target()
     val scheme = if (origin.secure) "wss" else "ws"
-    val upgrade = if (this is Http2StreamChannel) null else WebSocketClientHandshaker13(
+    val upgrade = if (method == Method.CONNECT) null else WebSocketClientHandshaker13(
         URI("$scheme://${origin.authority}$target"), WebSocketVersion.V13, null, false, headers, limit,
     )
     val handshake = ClientHandshake(upgrade, limit)
@@ -45,7 +54,7 @@ internal suspend fun Channel.openWebSocket(origin: Origin, request: Request, lim
         }).done()
         if (upgrade == null) {
             // RFC 8441, 4–5. Keep the stream open and omit the HTTP/1-specific handshake fields.
-            val fields = DefaultHttp2Headers().method("CONNECT").authority(origin.authority)
+            val fields = DefaultHttp2Headers().method(method.name).authority(origin.authority)
                 .scheme(origin.scheme.toString()).path(target).set(":protocol", "websocket")
             HttpConversionUtil.toHttp2Headers(headers, fields)
             fields.remove("sec-websocket-key")

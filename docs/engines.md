@@ -406,7 +406,8 @@ call `prepare(Method.GET)` for an HTTP/1.1 upgrade or `prepare(Method.CONNECT)`
 for HTTP/2 once the peer enables extended CONNECT. Use the returned headers
 on that request to that destination. A failure or cancellation during preparation
 ends the attempt before sending the handshake. Invoke the session block once,
-only after acceptance. See [DPoP support and limits](../issues/55-websocket-clients.md#dpop-at-the-handshake).
+only after acceptance. Netty implements this for HTTP/1.1, HTTP/2 over TLS and
+h2c. Other bundled clients refuse proof-bound calls. See [DPoP support and limits](../issues/55-websocket-clients.md#dpop-at-the-handshake).
 
 **B6. A request body lives as long as its exchange.** What the handler did not read when the response is sent is
 dropped: up to 1 MiB is read and thrown away so that the connection can go on, and past that the connection is

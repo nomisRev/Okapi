@@ -132,6 +132,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 |---|---|---|
 | A typed socket routes GET and extended CONNECT through the same authentication and preserves the negotiated method | RFC 6455, 4.2 and RFC 8441, 5 | `http/src/WebSocketEndpoint.kt`, `http/src/Readings.kt` |
 | WebSocket proof preparation binds the selected GET or CONNECT method, HTTP target without query or fragment, and access token | RFC 9449, 4.2–3 and 7.1, RFC 6455, 4.1 and RFC 8441, 5 | `http/src/WebSocket.kt`, `http/src/WebSocketEndpoint.kt`, `http-oauth/src/DPoP.kt` |
+| Netty prepares headers after negotiation and waits for extended CONNECT support before signing an HTTP/2 WebSocket request | RFC 8441, 3–5 and RFC 9449, 4.2 | `http-netty/src/Client.kt`, `http-netty/src/WebSocketClient.kt` |
 | The WebSocket client refuses an unknown stored access token type | RFC 6749, 5.1 and 7.1 | `http-oauth/src/AccessTokens.kt` |
 | A WebSocket upgrade checks version, key and browser origin before switching protocols | RFC 6455, 4.2 and 10.2 | `http/src/WebSocket.kt` and `http-netty/src/Server.kt` |
 | A client checks the opening handshake before delivering messages. The transport masks frames from client to server | RFC 6455, 4.1 and 5.3 | `http-netty/src/WebSocketClient.kt`, `http-java/src/WebSocket.kt`, `http-okhttp/src/WebSocket.kt`, `http-fetch/src/RuntimeWebSocket.kt` |
