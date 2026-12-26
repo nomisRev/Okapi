@@ -1,0 +1,5 @@
+package typed-http:experiment;
+
+world server {
+    include wasi:http/proxy@0.2.9;
+}
