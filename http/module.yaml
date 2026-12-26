@@ -1,7 +1,10 @@
 # The library. It uses no JVM API, so it is built for every platform listed here.
 product:
   type: kmp/lib
-  platforms: [jvm, macosArm64, wasmJs]
+  platforms: [jvm, macosArm64, js, wasmJs, wasmWasi]
+
+aliases:
+  - webAndWasi: [js, wasmJs, wasmWasi]
 
 dependencies:
   - io.arrow-kt:arrow-core:2.3.0: exported
@@ -11,6 +14,10 @@ dependencies:
   - org.jetbrains.kotlinx:kotlinx-io-bytestring:0.9.3: exported
   # IOException, which is java.io.IOException on the JVM: what a failure of the network or of the peer is.
   - org.jetbrains.kotlinx:kotlinx-io-core:0.9.3: exported
+
+# Preview 1 has no host compression streams. Only WASI needs a Kotlin encoder.
+dependencies@wasmWasi:
+  - io.github.yuroyami:archivekodec:0.2.0
 
 test-dependencies:
   - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0

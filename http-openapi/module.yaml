@@ -1,7 +1,7 @@
 # OpenAPI 3.2 documents from a list of HTTP operations.
 product:
   type: kmp/lib
-  platforms: [jvm, macosArm64, wasmJs]
+  platforms: [jvm, macosArm64, js, wasmJs, wasmWasi]
 
 dependencies:
   - ../http: exported

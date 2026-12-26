@@ -2,7 +2,7 @@
 # Verifying a token is not here: a JWT is `kmp-jwt`'s, and its keys are read by `http-jwt`.
 product:
   type: kmp/lib
-  platforms: [jvm, macosArm64, wasmJs]
+  platforms: [jvm, macosArm64, js, wasmJs]
 
 dependencies:
   - ../http: exported

@@ -1,7 +1,7 @@
 # OpenID Connect for a client: a login whose ID token is checked, on the OAuth 2 of `http-oauth` and the keys of `http-jwt`.
 product:
   type: kmp/lib
-  platforms: [jvm, macosArm64, wasmJs]
+  platforms: [jvm, macosArm64, js, wasmJs]
 
 dependencies:
   - ../http-oauth: exported

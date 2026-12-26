@@ -153,7 +153,13 @@ fun <S> Validatable<String, S>.length(min: Int = 0, max: Int? = null): S {
 
 // JSON Schema Validation 2020-12, 6.3.3. Use explicit anchors for a whole-value match.
 fun <S> Validatable<String, S>.pattern(source: String): S {
-    val regex = Regex(source)
+    // Kotlin/JS lets the host's SyntaxError escape the Regex constructor.
+    val regex = try {
+        Regex(source)
+    } catch (cause: Throwable) {
+        if (cause is IllegalArgumentException || cause is Error) throw cause
+        throw IllegalArgumentException("Invalid pattern $source", cause)
+    }
     return validate(Rule(Constraint.Pattern(source), "does not match $source", regex::containsMatchIn))
 }
 

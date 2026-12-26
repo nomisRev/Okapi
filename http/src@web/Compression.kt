@@ -39,22 +39,22 @@ private fun close(encoder: JsAny): Unit = js("encoder.close()")
 
 private fun encoderFactory(name: String, quality: Int): JsAny? = js(
     """(() => {
-        const z = globalThis.process?.getBuiltinModule?.('node:zlib');
-        const c = z?.constants;
+        const z = globalThis.process && globalThis.process.getBuiltinModule && globalThis.process.getBuiltinModule('node:zlib');
+        const c = z && z.constants;
         const bytes = text => Uint8Array.from(text, ch => ch.charCodeAt(0));
         const binary = data => {
             let text = '';
-            for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode(...data.subarray(i, i + 8192));
+            for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode.apply(null, data.subarray(i, i + 8192));
             return text;
         };
         let create, flush;
-        if (name === 'gzip' && z?.createGzip) {
+        if (name === 'gzip' && z && z.createGzip) {
             create = () => z.createGzip();
             flush = c.Z_SYNC_FLUSH;
-        } else if (name === 'br' && z?.createBrotliCompress) {
+        } else if (name === 'br' && z && z.createBrotliCompress) {
             create = () => z.createBrotliCompress(quality === -1 ? {} : { params: { [c.BROTLI_PARAM_QUALITY]: quality } });
             flush = c.BROTLI_OPERATION_FLUSH;
-        } else if (name === 'zstd' && z?.createZstdCompress && c.ZSTD_c_windowLog !== undefined) {
+        } else if (name === 'zstd' && z && z.createZstdCompress && c.ZSTD_c_windowLog !== undefined) {
             // RFC 9659, 3. Bound the window to 8 MiB.
             create = () => z.createZstdCompress({ params: { [c.ZSTD_c_windowLog]: 23 } });
             flush = c.ZSTD_e_flush;
@@ -83,7 +83,7 @@ private fun encoderFactory(name: String, quality: Int): JsAny? = js(
         };
         if (name !== 'gzip' && !(name === 'br' && quality === -1)) return null;
         const format = name === 'br' ? 'brotli' : name;
-        try { new CompressionStream(format).writable.abort().catch(() => {}); } catch { return null; }
+        try { new CompressionStream(format).writable.abort().catch(() => {}); } catch (error) { return null; }
         return () => {
             const stream = new CompressionStream(format);
             const writer = stream.writable.getWriter();
@@ -91,14 +91,13 @@ private fun encoderFactory(name: String, quality: Int): JsAny? = js(
             const drained = stream.readable.pipeTo(new WritableStream({ write(data) { pending += binary(data); } }));
             drained.catch(() => {});
             return {
-                async write(input) {
-                    if (input === null) {
-                        await writer.close();
-                        await drained;
-                    } else await writer.write(bytes(input));
-                    const result = pending;
-                    pending = '';
-                    return result;
+                write(input) {
+                    const written = input === null ? writer.close().then(() => drained) : writer.write(bytes(input));
+                    return written.then(() => {
+                        const result = pending;
+                        pending = '';
+                        return result;
+                    });
                 },
                 close() { writer.abort().catch(() => {}); }
             };
