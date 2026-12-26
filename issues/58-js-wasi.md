@@ -40,14 +40,48 @@ When changing the runner, try a failing test after a suspension and a suite
 with only an ignored test. Both must fail the command. Kotlin's WASI runner
 can exit successfully after reporting a failure through TeamCity messages.
 
+## WASI HTTP and authentication
+
+The [component experiment](../experiments/wasi-http/README.md) runs two
+typed routes through Wasmtime's HTTP host. Calls are bounded to 64 KiB per
+body. A synchronous callback can drive a handler that completes immediately.
+General suspension needs a way to resume the handler when a host resource
+is ready.
+
+The [0.6.0 optimal provider metadata](https://repo.maven.apache.org/maven2/dev/whyoleg/cryptography/cryptography-provider-optimal/0.6.0/cryptography-provider-optimal-0.6.0.module)
+lists WasmJS only among Wasm variants. In a scratch build, enabling WASI
+and omitting that dependency in `kmp-jwt` and `http-oauth` let all four
+authentication modules compile. A WASI test with `cryptography-core` and
+`cryptography-provider-base` installed a provider using
+`CryptographySystem.setDefaultProvider` and verified its identity through
+`CryptographyProvider.Default`.
+
+A second probe implemented one-shot SHA-256 through a custom Wasm import.
+The Node Preview 1 host supplied `node:crypto`. The existing `challenge`
+function in `http-oauth/src/OAuthClient.kt` produced the expected PKCE
+challenge from RFC 7636, appendix B. The verifier generator also ran using
+the WASI random source. The HTTP component has no such crypto import.
+Running the same provider under Wasmtime needs a host implementation or
+a component supplying that function. JWT signatures and key decoding
+remain untested on WASI.
+
+In `research-frameworks/cryptography-kotlin` see
+[`CryptographyProvider.kt`](https://github.com/whyoleg/cryptography-kotlin/blob/0.6.0/cryptography-core/src/commonMain/kotlin/CryptographyProvider.kt)
+for the subclass opt-in and typed algorithm lookup, and
+[`CryptographySystem.kt`](https://github.com/whyoleg/cryptography-kotlin/blob/0.6.0/cryptography-core/src/commonMain/kotlin/CryptographySystem.kt)
+for installation during initialization.
+[`CryptographyRandom.wasmWasi.kt`](https://github.com/whyoleg/cryptography-kotlin/blob/0.6.0/cryptography-random/src/wasmWasiMain/kotlin/CryptographyRandom.wasmWasi.kt)
+already uses the host random source. [Upstream issue 15](https://github.com/whyoleg/cryptography-kotlin/issues/15)
+tracks WASI in the provider roadmap.
+
 ## Next
 
 1. Port the Fetch engine separately. The Kotlin/JS parser rejects inline
    optional chaining, nullish coalescing and async functions across five
    files. Exercise streaming, cancellation and handshake failures on both
    targets before sharing those paths. Keep browser bundles independent of ws.
-2. Try one bounded request and response with a
-   [WASI HTTP component](https://github.com/Kotlin/sample-wasi-http-kotlin/tree/9fa5b53c74046a27f3f3e15e743832d2ba57dfb3).
-   Preview 1 library tests exercise no HTTP host. Authentication also needs
-   a provider. The [0.6.0 provider metadata](https://repo.maven.apache.org/maven2/dev/whyoleg/cryptography/cryptography-provider-optimal/0.6.0/cryptography-provider-optimal-0.6.0.module)
-   lists WasmJS only among Wasm variants.
+2. Try a bounded outgoing WASI HTTP request. Check polling, cancellation
+   and backpressure before advertising support for streaming responses.
+3. Keep a custom provider separate. Start with a maintained backend for
+   SHA-256 and ES256 verification with a public JWK. Test against the same
+   tokens as the JVM. Signing and private key handling are separate work.

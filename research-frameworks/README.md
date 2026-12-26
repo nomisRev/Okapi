@@ -15,6 +15,7 @@ See [DPoP at the WebSocket handshake](../issues/57-websocket-dpop-review.md) for
 | `authlib` | https://github.com/authlib/authlib.git | fad2222 | 2026-12-21 |
 | `axum` (link) | https://github.com/tokio-rs/axum.git | b04b298 | 2026-12-17 |
 | `brotli` (v1.2.1, c/include) | https://github.com/google/brotli.git | db24a98 | 2026-10-21 |
+| `cryptography-kotlin` (tag 0.6.0) | https://github.com/whyoleg/cryptography-kotlin.git | 25a3dc4 | 2026-04-01 |
 | `duende-foss` | https://github.com/DuendeSoftware/foss.git | f6cf6ce | 2026-12-16 |
 | `duende-samples` | https://github.com/DuendeSoftware/samples.git | 665f55a | 2026-12-22 |
 | `effect` | https://github.com/Effect-TS/effect.git | ca5495d | 2026-12-25 |
