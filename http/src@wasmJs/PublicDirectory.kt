@@ -6,5 +6,6 @@ import kotlinx.io.files.Path as FilePath
 internal actual fun staticDirectory(
     prefix: List<String>,
     directory: FilePath,
+    variants: Precompressed?,
     mediaType: (String) -> MediaType,
-): Middleware = systemFiles(prefix, directory, mediaType, Dispatchers.Default)
+): Middleware = systemFiles(prefix, directory, variants, mediaType, Dispatchers.Default)

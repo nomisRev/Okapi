@@ -52,7 +52,20 @@ private fun compressible(response: Response): Boolean {
 private fun Response.encoded(fields: List<String>, offered: List<ContentCoding>): Response {
     val varied = if (headers.all("Vary").any { members(it).any { name -> name == "*" || name.equals("Accept-Encoding", true) } })
         headers else headers + ("Vary" to "Accept-Encoding")
-    if (fields.isEmpty()) return copy(headers = varied)
+    val coding = acceptedCoding(fields, offered.map { it.name }) { true }
+        ?: return Response(Status.NotAcceptable, Headers.Builder().apply { for (field in varied.all("Vary")) add("Vary", field) }.build())
+    if (coding == "identity") return copy(headers = varied)
+    val best = offered.first { it.name == coding }
+
+    // RFC 9110, 8.8.3.3. A strong validator of the original bytes cannot identify the coded representation.
+    var coded = varied.without("Content-Length").without("Accept-Ranges").without("Content-Digest").without("Repr-Digest").without("Content-MD5")
+    if (coded["ETag"]?.startsWith("W/") == false) coded = coded.without("ETag")
+    return copy(headers = coded + ("Content-Encoding" to best.name), body = Content(best.encode(body.chunks())))
+}
+
+// RFC 9110, 12.5.3. Probe only acceptable representations in descending order of preference.
+internal inline fun acceptedCoding(fields: List<String>, offered: List<String>, available: (String) -> Boolean): String? {
+    if (fields.isEmpty()) return "identity"
     val weights = buildMap {
         for (field in fields) for (item in members(field)) {
             val name = item.substringBefore(';').trim().lowercase()
@@ -66,22 +79,10 @@ private fun Response.encoded(fields: List<String>, offered: List<ContentCoding>)
         }
     }
     val wildcard = weights["*"] ?: 0.0
-    var best: ContentCoding? = null
-    var highest = 0.0
-    for (coding in offered) {
-        val q = weights[coding.name.lowercase()] ?: wildcard
-        if (q > highest) {
-            best = coding
-            highest = q
-        }
-    }
     val identity = weights["identity"]
-    if (best == null && (identity ?: weights["*"]) == 0.0)
-        return Response(Status.NotAcceptable, Headers.Builder().apply { for (field in varied.all("Vary")) add("Vary", field) }.build())
-    if (best == null || (identity != null && identity > highest)) return copy(headers = varied)
-
-    // RFC 9110, 8.8.3.3. A strong validator of the original bytes cannot identify the coded representation.
-    var coded = varied.without("Content-Length").without("Accept-Ranges").without("Content-Digest").without("Repr-Digest").without("Content-MD5")
-    if (coded["ETag"]?.startsWith("W/") == false) coded = coded.without("ETag")
-    return copy(headers = coded + ("Content-Encoding" to best.name), body = Content(best.encode(body.chunks())))
+    val candidates = offered.map { it to (weights[it.lowercase()] ?: wildcard) }
+        .filter { it.second > 0.0 && it.second >= (identity ?: 0.0) }
+        .sortedByDescending { it.second }
+    for ([name, _] in candidates) if (available(name)) return name
+    return if ((identity ?: weights["*"]) == 0.0) null else "identity"
 }

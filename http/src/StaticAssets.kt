@@ -13,6 +13,20 @@ import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.readByteString
 
 /**
+ * Offer adjacent .br, .zst and .gz files in that order on ties. Always keep the original file.
+ * Supply an immutable build [revision] to emit entity tags. Change it whenever any bytes change,
+ * including when rebuilding a compressed file. Omit it to serve without validators.
+ */
+class Precompressed(internal val revision: String? = null) {
+    init {
+        require(revision == null || revision.isNotEmpty() && revision.all { it.isTokenChar() })
+    }
+}
+
+private val suffixes = mapOf("br" to ".br", "zstd" to ".zst", "gzip" to ".gz")
+private val codings = suffixes.keys.toList()
+
+/**
  * Serve regular files under [prefix]. The directory and every file in it must be public.
  * Use a trusted tree that stays fixed while served. On macOS and Node the filesystem
  * resolves links separately from opening files. Node reads are synchronous.
@@ -22,23 +36,39 @@ fun staticFiles(
     prefix: List<String>,
     directory: FilePath,
     mediaType: (String) -> MediaType = ::fileType,
-): Middleware = staticDirectory(prefix, directory, mediaType)
+): Middleware = staticFiles(prefix, directory, null, mediaType)
+
+fun staticFiles(
+    prefix: List<String>,
+    directory: FilePath,
+    variants: Precompressed?,
+    mediaType: (String) -> MediaType = ::fileType,
+): Middleware = staticDirectory(prefix, directory, variants, mediaType)
 
 /** Embedded assets by relative path segments, e.g. `mapOf(listOf("css", "site.css") to styles)`. */
 fun staticFiles(
     prefix: List<String>,
     files: Map<List<String>, ByteString>,
     mediaType: (String) -> MediaType = ::fileType,
-): Middleware = serveFiles(prefix, mediaType) { path -> files[path]?.let { Content(it) } }
+): Middleware = staticFiles(prefix, files, null, mediaType)
+
+fun staticFiles(
+    prefix: List<String>,
+    files: Map<List<String>, ByteString>,
+    variants: Precompressed?,
+    mediaType: (String) -> MediaType = ::fileType,
+): Middleware = serveFiles(prefix, variants, mediaType) { path -> files[path]?.let { Content(it) } }
 
 internal expect fun staticDirectory(
     prefix: List<String>,
     directory: FilePath,
+    variants: Precompressed?,
     mediaType: (String) -> MediaType,
 ): Middleware
 
 internal fun serveFiles(
     prefix: List<String>,
+    variants: Precompressed?,
     mediaType: (String) -> MediaType,
     lookup: suspend (List<String>) -> Content?,
 ): Middleware = { next ->
@@ -49,24 +79,46 @@ internal fun serveFiles(
         // RFC 9110, 17.3. Request.path is already unescaped. Keep each name one relative segment.
         if (relative.isEmpty() || relative.any { it.isEmpty() || it == "." || it == ".." || '/' in it || '\\' in it || '\u0000' in it })
             return@handle Response(Status.NotFound)
-        val body = lookup(relative) ?: return@handle Response(Status.NotFound)
+        var body = lookup(relative) ?: return@handle Response(Status.NotFound)
         // RFC 9110, 9.3.2 and 15.5.6. For HEAD the engine writes the length without collecting.
         if (request.method != Method.GET && request.method != Method.HEAD)
             return@handle Response(Status.MethodNotAllowed, ["Allow" to "GET, HEAD"])
-        Response(Status.Ok, ["Content-Type" to mediaType(relative.last()).text, "X-Content-Type-Options" to "nosniff"], body)
+        var headers = Headers.Builder().apply {
+            add("Content-Type", mediaType(relative.last()).text)
+            add("X-Content-Type-Options", "nosniff")
+        }.build()
+        if (variants != null) {
+            // RFC 9110, 8.4 and 12.5.5. Keep the original media type even when serving a sibling.
+            val coding = acceptedCoding(request.headers.all("Accept-Encoding"), codings) { name ->
+                val sibling = relative.dropLast(1) + (relative.last() + suffixes.getValue(name))
+                val selected = lookup(sibling)
+                if (selected != null) body = selected
+                selected != null
+            } ?: return@handle Response(Status.NotAcceptable, ["Vary" to "Accept-Encoding"])
+            headers += "Vary" to "Accept-Encoding"
+            if (coding != "identity") headers += "Content-Encoding" to coding
+            // RFC 9110, 8.8.3.3, 13.1.2 and 15.4.5. Compare the selected representation weakly.
+            val tag = variants.revision?.let { "\"$it-$coding\"" }
+            if (tag != null) headers += "ETag" to tag
+            if (request.headers.all("If-None-Match").any { field ->
+                members(field).any { it == "*" || tag != null && it.removePrefix("W/") == tag }
+            }) return@handle Response(Status.NotModified, headers)
+        }
+        Response(Status.Ok, headers, body)
     }
 }
 
 internal fun systemFiles(
     prefix: List<String>,
     directory: FilePath,
+    variants: Precompressed?,
     mediaType: (String) -> MediaType,
     dispatcher: CoroutineDispatcher,
 ): Middleware {
     val fs = SystemFileSystem
     val root = fs.resolve(directory)
     require(fs.metadataOrNull(root)?.isDirectory == true) { "Expected a public directory at $root" }
-    return serveFiles(prefix, mediaType) { path ->
+    return serveFiles(prefix, variants, mediaType) { path ->
         val file = FilePath(root, *path.toTypedArray())
         val size = withContext(dispatcher) {
             try {

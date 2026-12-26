@@ -26,19 +26,27 @@ fun staticFiles(
     prefix: List<String>,
     directory: FilePath,
     mediaType: (String) -> MediaType = ::fileType,
+): Middleware = staticFiles(prefix, directory, null, mediaType)
+
+fun staticFiles(
+    prefix: List<String>,
+    directory: FilePath,
+    variants: Precompressed?,
+    mediaType: (String) -> MediaType = ::fileType,
 ): Middleware {
     val root = directory.toRealPath()
     Files.newDirectoryStream(root).use {
         require(it is SecureDirectoryStream<*>) { "Serving files requires SecureDirectoryStream on $root" }
     }
-    return serveFiles(prefix, mediaType) { path -> fileContent(root, path) }
+    return serveFiles(prefix, variants, mediaType) { path -> fileContent(root, path) }
 }
 
 internal actual fun staticDirectory(
     prefix: List<String>,
     directory: kotlinx.io.files.Path,
+    variants: Precompressed?,
     mediaType: (String) -> MediaType,
-): Middleware = staticFiles(prefix, FilePath.of(directory.toString()), mediaType)
+): Middleware = staticFiles(prefix, FilePath.of(directory.toString()), variants, mediaType)
 
 private suspend fun fileContent(root: FilePath, path: List<String>): Content? {
     val size = withContext(Dispatchers.IO) {

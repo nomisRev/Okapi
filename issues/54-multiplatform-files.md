@@ -35,3 +35,23 @@ for a filesystem.
 
 For Node, prefer embedded bytes for frequently read small files. A disk mount
 does blocking work on the event loop. There is still no macOS network engine.
+
+## Precompressed representations
+
+```kotlin
+val site = api.with(staticFiles(["assets"], Directory("public"), Precompressed("build-42")))
+```
+
+With this option, keep the original file and place any of `site.css.br`,
+`site.css.zst` and `site.css.gz` beside `site.css`. The same relative names
+work in the map overload on every target. Produce the files offline, keeping
+the Zstandard window within 8 MiB (RFC 9659, 3). The server uses the same
+[negotiation](46-compression.md) as dynamic compression, preferring Brotli,
+Zstandard and gzip in that order on ties. A missing sibling leaves the next
+choice available. The response keeps the original media type and varies by
+`Accept-Encoding`. HEAD uses the selected length without opening the file.
+
+The revision identifies an immutable build. Change it whenever any representation
+changes. Each coding, including identity, has a distinct strong ETag. A matching
+`If-None-Match` returns 304. Use `Precompressed()` to omit ETags. As with all
+files under this mount, a caller can request a sibling by its own name.

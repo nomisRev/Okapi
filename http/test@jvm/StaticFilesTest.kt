@@ -43,6 +43,13 @@ class StaticFilesTest {
         val handler = staticFiles(["assets"], kotlinx.io.files.Path(root.toString())).invoke { Response(Status.Accepted) }
         val get = Request(Method.GET, ["assets", "js", "app.js"])
         assertEquals("x".repeat(150000), handler(get).body.decodeToString())
+        val variants = staticFiles(["assets"], root, Precompressed()).invoke { Response(Status.Accepted) }
+        Files.createSymbolicLink(root.resolve("js/app.js.br"), root.parent.resolve("secret"))
+        Files.writeString(root.resolve("js/app.js.zst"), "coded")
+        val response = variants(get.copy(headers = ["Accept-Encoding" to "br, zstd"]))
+        assertEquals("zstd", response.headers["Content-Encoding"])
+        assertEquals(5L, assertIs<Content.Stream>(response.body).length)
+        assertEquals("coded", response.body.decodeToString())
         Files.createSymbolicLink(root.resolve("outside"), root.parent)
         assertEquals(Status.NotFound, handler(Request(Method.GET, ["assets", "outside", "secret"])).status)
     }
