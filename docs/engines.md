@@ -11,8 +11,10 @@ cancels it and where its failures go, and someone who writes the next engine and
 Every rule has a number. [Conformance](#10-conformance) maps each rule to the test that checks it, and says which
 rules no test checks yet.
 
-**Status.** Two engines exist: `http-netty` (JVM, HTTP/1.1 over Netty) and `http-fetch` (Wasm/JS: `fetch` as the
-client; the function of a `fetch` handler, `node:http` and `Deno.serve` as servers).
+**Status.** On the JVM, Netty serves and calls HTTP/1.1 and HTTP/2. The JDK and OkHttp
+are also available as clients. On Wasm/JS, `http-fetch` calls `fetch` and serves through
+a Fetch handler, Node or Deno. See [WebSocket support](../issues/55-websocket-clients.md)
+for the protocols each runtime can open.
 [Open points](#11-open-points) lists what is not built.
 
 ---
@@ -363,7 +365,12 @@ server must not send content with it). A 204 and a 304 say no `Content-Length`: 
 that it stands for, which the engine does not know, and should not say it (RFC 9110, 8.6 and 15.4.5). A 1xx is never a final response (RFC 9110, 15.2): a handler that answers one
 has failed (S11).
 
-**Switching to WebSocket.** On Netty and Node, return `webSocket { … }` after checking
+**Server-sent events.** An [event stream](../issues/49-server-sent-events.md) is a
+streamed HTTP response on every engine. The client reads it inside the call's block.
+The [engine tests](../http-engine-tests/src/EngineContract.kt) withhold the second
+event until the client has read the first and check cancellation when the reader leaves.
+
+**Switching to WebSocket.** On Netty, Node, Deno and Workers, return `webSocket { … }` after checking
 the path and credentials. The engine validates the handshake and browser origin.
 The block receives whole messages and runs within the exchange lifetime. A bare
 `Response(Status.SwitchingProtocols)` still fails.
@@ -378,7 +385,17 @@ Netty advertises extended CONNECT on its HTTP/2 connections. On Node enable
 `ws@8.23.4` where the emitted JavaScript can import it. HTTP/2 on Node uses
 the private `ws.setSocket` method to attach its frame codec. Keep the version
 pinned and run the [live tests](../issues/52-node-websocket.md) on upgrades.
-Neither Deno nor the Fetch client implements this API.
+`denoServer` uses `Deno.upgradeWebSocket`. A Workers Fetch handler returns the
+client half of a `WebSocketPair`. These runtimes perform the HTTP/1.1 upgrade.
+
+**Opening a WebSocket.** The client passes a bodyless GET to
+`client.webSocket(request) { … }`. An engine using extended CONNECT changes the
+method on the wire. The socket lives until the block returns, fails or is cancelled.
+Using a socket after its block ends throws `StreamOver`. The client calls its
+WebSocket transport directly, so HTTP middleware and endpoint credentials do not
+run. Supply headers explicitly where the host permits them.
+The [WebSocket suite](../http-engine-tests/src/WebSocketContract.kt) checks the
+handshake method, target, refusal, message delivery, byte limit and peer cleanup.
 
 **B6. A request body lives as long as its exchange.** What the handler did not read when the response is sent is
 dropped: up to 1 MiB is read and thrown away so that the connection can go on, and past that the connection is

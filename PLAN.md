@@ -69,11 +69,11 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 - [x] **A test plan for the text of URLs, origins and headers** ([issue 41](issues/41-text-of-urls-test-plan.md)): oracles from WPT and the RFCs, laws on generated input, raw bytes through every engine, mutation testing.
 - [x] **Properties, fuzzing and mutation testing of the text of URLs** ([issue 42](issues/42-properties-fuzzing-mutation.md)): a generator of our own, laws on every input, Jazzer and PIT by hand on the JVM.
 - [ ] **Claims: asked of a provider, and required of a token** ([issue 44](issues/44-claims-design.md)): `require` on a verifier and on `OpenIdClient` is built; step-up on an endpoint (RFC 9470) is built for an API, its client and a browser session.
-- [x] **Response compression on the JVM** with [gzip](issues/46-compression.md) and optional [Brotli](issues/50-brotli.md) and [Zstandard](issues/51-zstd.md) modules.
+- [x] **Response compression on JVM, macOS Arm64 and Wasm/JS** with [gzip](issues/46-compression.md) and optional [Brotli](issues/50-brotli.md) and [Zstandard](issues/51-zstd.md) modules. Wasm codecs depend on the host.
 - [ ] **XML as a format.** 33 APIs (1.3%) have an operation that takes only XML, and 6,721 operations (8.2% of those with a response body) can answer in it.
 - [ ] **Cookies.** No operation in the corpus has a cookie parameter, and 4 APIs take an API key from a cookie. They belong with sessions for browsers.
 - [x] **Server-sent events with metadata** ([issue 49](issues/49-server-sent-events.md)).
-- [x] **WebSocket servers on Netty and [Node](issues/52-node-websocket.md)** over [HTTP/1.1](issues/47-websockets.md) and [HTTP/2](issues/53-http2-websockets.md). Client support and the optional RSocket transport remain open.
+- [x] **WebSocket [clients and servers](issues/55-websocket-clients.md)** over [HTTP/1.1](issues/47-websockets.md) and [HTTP/2](issues/53-http2-websockets.md) where supported. The optional RSocket transport remains open.
 - [x] **[Static files in common code](issues/54-multiplatform-files.md)** from a public directory on the [JVM](issues/48-static-files.md), macOS and Node, or embedded bytes on all targets.
 - [ ] **AsyncAPI.**
 - [ ] **Redoc and Swagger UI** on the OpenAPI document ([issue 37](issues/37-interactive-docs.md)).
