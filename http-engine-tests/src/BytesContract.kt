@@ -2,6 +2,7 @@ package http.engine
 
 import http.Content
 import http.HttpHandler
+import http.Request
 import http.Response
 import http.Status
 import kotlin.test.Test
@@ -28,8 +29,7 @@ abstract class BytesContract {
     fun `every engine reads the same bytes the same way`() = live {
         var seen: String? = null
         val seeing: HttpHandler = { request ->
-            val query = (0 until request.query.size).joinToString("&") { request.query.name(it) + "=" + request.query.value(it) }
-            seen = "${request.path} ?$query ${request.origin}"
+            seen = observed(request)
             Response(Status.Ok, body = Content("seen"))
         }
         val answers = listening(seeing) { port ->
@@ -46,6 +46,12 @@ abstract class BytesContract {
     }
 
     companion object {
+        /** A host that creates a fresh instance per request returns this observation to its test driver. */
+        fun observed(request: Request): String {
+            val query = (0 until request.query.size).joinToString("&") { request.query.name(it) + "=" + request.query.value(it) }
+            return "${request.path} ?$query ${request.origin}"
+        }
+
         private fun get(target: String, host: String = "x.example") = "GET $target HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"
 
         /** By name, the bytes of one request. */

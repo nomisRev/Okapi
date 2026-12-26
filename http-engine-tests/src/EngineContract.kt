@@ -105,6 +105,11 @@ internal fun live(block: suspend CoroutineScope.() -> Unit): TestResult = runTes
     withContext(Dispatchers.Default) { withTimeout(60.seconds) { block() } }
 }
 
+/** A host such as WASI can supply its own event loop for the same tests. */
+abstract class HttpContract {
+    protected open fun live(block: suspend CoroutineScope.() -> Unit): TestResult = http.engine.live(block)
+}
+
 /** The values of a header, whether they came as one header each or as one header with a comma between them. */
 internal fun Headers.listed(name: String): List<String> =
     all(name).flatMap { it.split(',') }.map { it.trim() }
@@ -179,7 +184,7 @@ internal fun bytes(size: Int, seed: Int = 0): ByteString = ByteString(ByteArray(
  * What every engine does. An engine runs these tests on itself: it says how a handler is served and called, and that is all it says.
  * The tests do not know whether there is a network between the client and the server.
  */
-abstract class EngineContract {
+abstract class EngineContract : HttpContract() {
     /**
      * Serves [handler] with the server of the engine, and gives [block] the client of the engine for that server.
      * [context] is for the server.

@@ -165,9 +165,9 @@ for engine capabilities.
 
 ## Verification
 
-[WebSocketContract](../http-engine-tests/src/WebSocketContract.kt) runs over
+[WebSocketContract](../http-engine-tests/src@webSockets/WebSocketContract.kt) runs over
 real connections. The server confirms the method, encoded path and query.
-The [proof tests](../http-engine-tests/src/WebSocketProof.kt) check signatures,
+The [proof tests](../http-engine-tests/src@webSockets/WebSocketProof.kt) check signatures,
 freshness, nonce rotation, retry limits and redirects across client engines.
 Other cases check message boundaries, UTF-8 byte limits, refusal, cancellation
 and failure. [Netty](../http-netty/test/WebSocketClientTest.kt) also checks

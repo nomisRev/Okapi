@@ -1,7 +1,7 @@
 # 57. DPoP at the WebSocket handshake, phases 1–5
 
 **Keep the negotiated signing hook and the single pre-open retry.** The
-[shared suite](../http-engine-tests/src/WebSocketProof.kt) now exercises
+[shared suite](../http-engine-tests/src@webSockets/WebSocketProof.kt) now exercises
 signed handshakes, refusals and success nonces across the supported engines.
 Keep server nonce issuance opt-in and independent of client support.
 
@@ -142,7 +142,7 @@ must share both stores ([RFC 9449 §§9, 11.1](https://www.rfc-editor.org/rfc/rf
 
 The [common tests](../http-oauth/test/DPoPServerNonceTest.kt) cover expiry,
 overlap, key and origin isolation, HTTP retries and concurrent replay.
-The [live contract](../http-engine-tests/src/WebSocketProof.kt) exercises
+The [live contract](../http-engine-tests/src@webSockets/WebSocketProof.kt) exercises
 the challenge and rejects an exact replay on each supported transport.
 
 | Local evidence | What it tells us |

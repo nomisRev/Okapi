@@ -2,14 +2,19 @@
 # The tests are in `src`, so that the tests of an engine can extend them.
 product:
   type: kmp/lib
-  platforms: [jvm, wasmJs]
+  platforms: [jvm, wasmJs, js, wasmWasi]
+
+aliases:
+  - webSockets: [jvm, wasmJs, js]
 
 dependencies:
   - ../http: exported
-  # Exercise real WebSocket proofs on the JVM and in the Wasm live program.
-  - ../http-oauth
   - org.jetbrains.kotlin:kotlin-test:2.5.0: exported
   - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0: exported
+
+# The HTTP contracts also run on WASI, where OAuth has no published provider.
+dependencies@webSockets:
+  - ../http-oauth
 
 dependencies@jvm:
   - org.jetbrains.kotlin:kotlin-test-junit5:2.5.0: exported

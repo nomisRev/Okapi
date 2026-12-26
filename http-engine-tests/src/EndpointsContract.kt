@@ -55,7 +55,7 @@ import kotlinx.serialization.Serializable
  * Endpoints over an engine: the client of the server of a function is that function, with an engine between them too.
  * In memory there is none, and the same tests run there: an engine adds nothing to what an endpoint means.
  */
-abstract class EndpointsContract {
+abstract class EndpointsContract : HttpContract() {
     /** Serves [handler], and gives [block] a client for it. */
     abstract suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A
 
