@@ -27,10 +27,10 @@ the deployment OS and CPU. Keep these dependencies in this optional module's JVM
 
 ## macOS Arm64 and Wasm/JS
 
-[The native encoder](../http-compression-brotli/src@macosArm64/Brotli.kt) uses the
-C bindings published with [Kompressor 0.5.0](https://github.com/ensody/Kompressor)
-and the pinned NativeBuilds libbrotli libraries. The bindings are in an internal
-package, so check the [native round trip](../http-compression-brotli/test@macosArm64/BrotliTest.kt)
+[The native encoder](../http-compression-brotli/src@macosArm64/Brotli.kt) uses
+[local Kotlin/Native bindings](../http-compression-brotli/cinterop@macosArm64/brotli.def)
+generated from the upstream 1.2.1 headers. Upgrade the headers and the NativeBuilds
+libbrotli libraries together. Run the [native round trip](../http-compression-brotli/test@macosArm64/BrotliTest.kt)
 on upgrades. Calling the [Brotli API](https://www.brotli.org/encode.html)
 directly lets us flush every slice and destroy the state on cancellation.
 

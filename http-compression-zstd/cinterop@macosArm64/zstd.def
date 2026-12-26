@@ -1,0 +1,4 @@
+# facebook/zstd v1.6.0 (916e8e7), lib/zstd.h. Update with NativeBuilds libzstd.
+package = http.cinterop.zstd
+headerFilter = zstd.h
+headers = zstd.h

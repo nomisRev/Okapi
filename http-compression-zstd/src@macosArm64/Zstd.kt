@@ -2,7 +2,7 @@
 
 package http
 
-import com.ensody.kompressor.internal.zstd.*
+import http.cinterop.zstd.*
 import kotlinx.cinterop.*
 import kotlinx.io.bytestring.ByteString
 

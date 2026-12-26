@@ -2,7 +2,7 @@
 
 package http
 
-import com.ensody.kompressor.internal.zstd.ZSTD_decompress
+import http.cinterop.zstd.ZSTD_decompress
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals

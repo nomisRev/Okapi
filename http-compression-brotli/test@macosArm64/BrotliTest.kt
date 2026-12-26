@@ -2,8 +2,8 @@
 
 package http
 
-import com.ensody.kompressor.internal.brotli.BROTLI_DECODER_RESULT_SUCCESS
-import com.ensody.kompressor.internal.brotli.BrotliDecoderDecompress
+import http.cinterop.brotli.BROTLI_DECODER_RESULT_SUCCESS
+import http.cinterop.brotli.BrotliDecoderDecompress
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals

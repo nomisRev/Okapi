@@ -29,9 +29,9 @@ in tests, independently decoding the bytes emitted by zstd-jni.
 ## macOS Arm64 and Wasm/JS
 
 [The native encoder](../http-compression-zstd/src@macosArm64/Zstd.kt) uses
-the C bindings published with [Kompressor 0.5.0](https://github.com/ensody/Kompressor)
-and the pinned NativeBuilds libzstd library. The bindings are in an internal
-package, so check the [native round trip](../http-compression-zstd/test@macosArm64/ZstdTest.kt)
+[local Kotlin/Native bindings](../http-compression-zstd/cinterop@macosArm64/zstd.def)
+generated from the upstream 1.6.0 headers. Upgrade the headers and the NativeBuilds
+libzstd library together. Run the [native round trip](../http-compression-zstd/test@macosArm64/ZstdTest.kt)
 on upgrades. We need direct control over the Zstandard window and the flush
 operation, and release the context even when collection stops early.
 

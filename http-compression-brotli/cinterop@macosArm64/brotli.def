@@ -1,0 +1,9 @@
+# google/brotli v1.2.1 (db24a98), c/include. Update with the NativeBuilds libraries.
+package = http.cinterop.brotli
+headerFilter = brotli/*
+headers = brotli/decode.h brotli/encode.h brotli/types.h
+---
+// Kotlin/Native needs complete types to generate the opaque pointers.
+// Only Brotli itself allocates and frees these states.
+typedef struct BrotliEncoderStateStruct {} BrotliEncoderState;
+typedef struct BrotliDecoderStateStruct {} BrotliDecoderState;
