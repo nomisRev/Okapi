@@ -1,0 +1,12 @@
+product:
+  type: kmp/lib
+  platforms: [wasmWasi]
+
+dependencies:
+  - dev.whyoleg.cryptography:cryptography-core:0.6.0: exported
+  - $kotlin.serialization.json
+
+settings:
+  kotlin:
+    version: 2.5.0
+    serialization: enabled
