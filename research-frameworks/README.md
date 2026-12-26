@@ -5,6 +5,7 @@ Everything but this file and `oauth-matrix.md` (what each of them builds of OAut
 
 See [HTTP as a value](../experiments/http-values/Research.md) for endpoint declarations and grouping.
 See [Rich errors and Raise](../experiments/http-values/fluent/rich/README.md) for the Kotlin compiler comparison.
+See [Compression and WebSocket limits](../issues/56-streaming-limits.md) for the runtime probes and source comparisons.
 
 | Folder | Origin | Commit | Date |
 |---|---|---|---|
@@ -12,6 +13,7 @@ See [Rich errors and Raise](../experiments/http-values/fluent/rich/README.md) fo
 | `aspnetcore-security` (only: src/Security) | https://github.com/dotnet/aspnetcore.git | e37ba07 | 2026-12-23 |
 | `authlib` | https://github.com/authlib/authlib.git | fad2222 | 2026-12-21 |
 | `axum` (link) | https://github.com/tokio-rs/axum.git | b04b298 | 2026-12-17 |
+| `brotli` (v1.2.1, c/include) | https://github.com/google/brotli.git | db24a98 | 2026-10-21 |
 | `duende-foss` | https://github.com/DuendeSoftware/foss.git | f6cf6ce | 2026-12-16 |
 | `duende-samples` | https://github.com/DuendeSoftware/samples.git | 665f55a | 2026-12-22 |
 | `effect` | https://github.com/Effect-TS/effect.git | ca5495d | 2026-12-25 |
@@ -25,15 +27,20 @@ See [Rich errors and Raise](../experiments/http-values/fluent/rich/README.md) fo
 | `http4s` (link) | https://github.com/http4s/http4s.git | 473f5b7 | 2026-12-20 |
 | `keep` | https://github.com/Kotlin/KEEP.git | a421a82 | 2026-12-16 |
 | `keycloak` (only: docs/documentation/server_admin server-spi-private/src/main/java/org/keycloak/protocol/oidc services/src/main/java/org/keycloak/protocol/oidc) | https://github.com/keycloak/keycloak.git | ce60841 | 2026-12-23 |
+| `kompressor` | https://github.com/ensody/Kompressor.git | 4ed262a | 2026-03-02 |
+| `kotlin-toolchain` | https://github.com/JetBrains/kotlin-toolchain.git | 246c49f | 2026-12-25 |
 | `kotlinx.serialization` | https://github.com/Kotlin/kotlinx.serialization.git | 99172ab | 2026-11-12 |
 | `ktor` (link) | git@github.com:ktorio/ktor.git | 5adf9f793 | 2026-11-20 |
 | `ktor-typed-endpoint` | https://github.com/HayatoYagi/ktor-typed-endpoint.git | 8c0a7c8 | 2026-08-20 |
+| `kzstd` | https://github.com/meshtastic/kzstd.git | d34e97f | 2026-12-24 |
 | `micronaut-security` | https://github.com/micronaut-projects/micronaut-security.git | c15d7d9 | 2026-12-23 |
 | `microsoft-identity-web` | https://github.com/AzureAD/microsoft-identity-web.git | 089eb23 | 2026-12-23 |
+| `native-builds` | https://github.com/ensody/native-builds.git | f8bdd62 | 2026-11-15 |
 | `nimbus-jose-jwt` | https://bitbucket.org/connect2id/nimbus-jose-jwt.git | 497a21c | 2026-12-15 |
 | `nimbus-oauth-sdk` | https://bitbucket.org/connect2id/oauth-2.0-sdk-with-openid-connect-extensions.git | a15e993 | 2026-12-10 |
 | `oauth2-rs` | https://github.com/ramosbugs/oauth2-rs.git | 72ce744 | 2026-02-22 |
 | `oauth4webapi` | https://github.com/panva/oauth4webapi.git | e3d6890 | 2026-12-07 |
+| `okhttp` (parent-5.5.1, JVM/Android ws and connection) | https://github.com/square/okhttp.git | be5151a | 2026-10-22 |
 | `openid-client` | https://github.com/panva/openid-client.git | 0aff2a7 | 2026-12-07 |
 | `openidconnect-rs` | https://github.com/ramosbugs/openidconnect-rs.git | 9edc936 | 2026-12-05 |
 | `openiddict-core` | https://github.com/openiddict/openiddict-core.git | 8293c42 | 2026-12-22 |
@@ -48,7 +55,9 @@ See [Rich errors and Raise](../experiments/http-values/fluent/rich/README.md) fo
 | `tapik` | https://github.com/makiftutuncu/tapik.git | faa2a13 | 2026-12-23 |
 | `tapir` (link) | git@github.com:softwaremill/tapir.git | fea785d5f | 2026-12-02 |
 | `ts-rest` | https://github.com/ts-rest/ts-rest.git | 3d572e3 | 2026-10-26 |
+| `ws` (8.23.4) | https://github.com/websockets/ws.git | ad13b49 | 2026-12-18 |
 | `zio-http` | https://github.com/zio/zio-http.git | 6b9359c | 2026-12-23 |
 | `zitadel-oidc` | https://github.com/zitadel/oidc.git | 29c41e0 | 2026-12-24 |
+| `zstd` (v1.6.0, lib headers) | https://github.com/facebook/zstd.git | 916e8e7 | 2026-11-23 |
 
 To refresh one: `git -C <folder> pull --depth 1`. To add one: `git clone --depth 1 <url>` here, and a row above.
