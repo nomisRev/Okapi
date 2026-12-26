@@ -1,13 +1,12 @@
 # 57. DPoP at the WebSocket handshake, phases 1–5
 
-**Keep the negotiated signing hook and the single pre-open retry.** Implement
-OkHttp and Node next. Give engines separate tests for sending a proof, reading a
-refusal and observing a successful response. A client can support some of these
-without supporting all three. Keep server nonce issuance opt-in and independent
-of client support.
+**Keep the negotiated signing hook and the single pre-open retry.** The
+[shared suite](../http-engine-tests/src/WebSocketProof.kt) now exercises
+signed handshakes, refusals and success nonces across the supported engines.
+Keep server nonce issuance opt-in and independent of client support.
 
-This reviews phases 1–3 through `d55c9d1`. Phases 4–5
-are proposals. [WebSocket clients](55-websocket-clients.md) describes the API.
+This reviews phases 1–3 through `d55c9d1` and the phase 4 implementation.
+Phase 5 remains a proposal. [WebSocket clients](55-websocket-clients.md) describes the API.
 [Streaming limits](56-streaming-limits.md) records the runtime probes.
 The comparison covers all 50 checkouts at the commits in the
 [source index](../research-frameworks/README.md), checked against their local
@@ -97,33 +96,36 @@ The last case must never start another handshake.
 
 ## 4. Extend clients according to observable capabilities
 
-These are proposed client changes. Verify each against a real server with a
-401, a second refusal, a valid opening response carrying a new nonce and a
-failed upgrade carrying a nonce. Disable transparent replays and redirects
-of signed handshakes or reject the configuration if that cannot be guaranteed.
-
-Netty is the tested baseline. The other rows describe what to try in phase 4.
-“Probe” means the runtime needs a test before we can promise the behavior.
+We tested the same challenge, success, repeated refusal and redirect on the
+JVM and in the Wasm live program with Node 22.22.2 and Deno 2.9.6. A client
+that cannot prevent reuse of a proof refuses the bound call before signing.
 
 | Transport | Method to sign | Read a 401 challenge | Read a nonce on success |
 |---|---|---|---|
 | Netty | GET or CONNECT | Tested | Tested |
-| OkHttp | GET | Expected | Expected |
-| Node with ws | GET | Expected | Expected after validation |
-| Node HTTP/2 | CONNECT | Expected | Expected |
-| JDK | GET | Expected | Unavailable |
-| Deno WebSocket | Probe GET | Probe | Probe |
-| Deno with node:http2 | Probe CONNECT | Probe | Probe |
+| OkHttp | GET | Tested | Tested |
+| Node and Deno with ws | GET | Tested | Tested |
+| Node and Deno with node:http2 and ws | CONNECT | Tested | Tested |
+| JDK | Disabled due to retries | API exposes refusal | Unavailable |
+| Native Deno WebSocket | Disabled due to method changes | Unavailable | Unavailable |
 | Browser WebSocket | Cannot send proof headers | Unavailable | Unavailable |
+
+OkHttp 5.5.1 can repeat a 503 with `Retry-After: 0` even with connection
+retries off. See `okhttp/okhttp/src/commonJvmAndroid/kotlin/okhttp3/internal/http/RetryAndFollowUpInterceptor.kt`
+in the indexed revision. WebSocket calls skip network interceptors. Our
+[per-call guard](../http-okhttp/src/WebSocket.kt) records the follow-up
+decision and stops the next send when OkHttp loads cookies. This depends on
+callback order. Keep the [live regression](../http-okhttp/test/OkHttpTest.kt)
+when upgrading OkHttp.
 
 | Client | Recommendation and evidence |
 |---|---|
 | OkHttp | Sign GET. `okhttp/okhttp/src/commonJvmAndroid/kotlin/okhttp3/internal/ws/RealWebSocket.kt:157–185` forces HTTP/1.1 and delivers a failed HTTP response to the failure callback before cleanup. Copy status and headers there. Use the response from `onOpen` for success. |
 | Node with ws over HTTP/1.1 | Sign GET. `ws/lib/websocket.js:983–1016` leaves cleanup to an `unexpected-response` listener when present and emits `upgrade` before validation. Dispose of the refused exchange and stage success headers until `open`. `effect/packages/platform/node/src/NodeWS.ts:18–40` preserves cleanup while observing refusal status. `effect/packages/effect/src/socket/Socket.ts:416–435` shows why a status alone cannot supply the challenge nonce. |
-| Node and Deno compatibility over HTTP/2 | In [connectNode](../http-fetch/src/NodeWebSocketClient.kt), defer CONNECT signing until `enableConnectProtocol` and check cancellation again after signing. The current failure callback has only a string. Pass status and the [raw response fields](https://nodejs.org/api/http2.html#event-response) to the handshake so duplicate nonce fields remain detectable. Dispose of the refused stream and its dedicated session before retrying. Keep [the ws tunnel adapter](52-node-websocket.md) responsible for framing after acceptance. |
-| JDK | [WebSocketHandshakeException.getResponse](https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/WebSocketHandshakeException.html#getResponse()) exposes a failed handshake. The [open callback](https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/WebSocket.Listener.html#onOpen(java.net.http.WebSocket)) receives the socket alone. Verify the wire method and redirect behavior, then support signed GET and challenges with a documented limit on success nonces. |
+| Node and Deno compatibility over HTTP/2 | In [connectNode](../http-fetch/src/NodeWebSocketClient.kt), defer CONNECT signing until `enableConnectProtocol` and check cancellation again after signing. Pass status and the [raw response fields](https://nodejs.org/api/http2.html#event-response) to the handshake so duplicate nonce fields remain detectable. Dispose of the refused stream and its dedicated session before retrying. Keep [the ws tunnel adapter](52-node-websocket.md) responsible for framing after acceptance. |
+| JDK | [WebSocketHandshakeException.getResponse](https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/WebSocketHandshakeException.html#getResponse()) exposes a failed handshake. The [open callback](https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/WebSocket.Listener.html#onOpen(java.net.http.WebSocket)) receives the socket alone. The [Temurin 25.0.5 probe](../upstream-issues/openjdk/1-websocket-repeat/ISSUE.md) reproduced two GETs with one proof after a lost response. Avoid changing process-wide retry settings. |
 | Browser | The [standard constructor](https://websockets.spec.whatwg.org/#the-websocket-interface) accepts a URL and protocols. It provides no custom handshake header channel. Reject a bound credential before opening. Never move a token or proof into a query or subprotocol. |
-| Deno and other runtimes | [Deno exposes additional options](https://docs.deno.com/api/web/websockets/). Probe method, redirects and response visibility independently before advertising nonce support. A shared Wasm target alone cannot imply any of them. |
+| Deno and other runtimes | [Deno exposes additional options](https://docs.deno.com/api/web/websockets/). The [native constructor probe](../upstream-issues/deno/1-websocket-repeats-refused-get-as-connect/ISSUE.md) showed a refused GET repeated as CONNECT with the original headers. Use the Node compatibility path for signed calls. |
 
 ## 5. Separate optional server nonces and replay checks
 

@@ -279,7 +279,8 @@ is sent. A `LengthMismatch` is not a `ConnectionFailed`: a stream is collected o
 `ConnectionFailed` cannot send it again.
 
 For an ordinary HTTP call the engine returns a `Response` for every status, including 500.
-A refused WebSocket has no session. Netty reports `WebSocketRefused`, a `ConnectionFailed`
+A refused WebSocket has no session. Engines that support signed handshakes
+report a refusal of a signed request as `WebSocketRefused`, a `ConnectionFailed`
 that retains the HTTP status and headers. The typed HTTP client adds `UnexpectedStatus` for a status that the endpoint does not
 declare, and `Rejected` for a response that cannot be read as what the endpoint declares.
 
@@ -412,8 +413,10 @@ connection or stream and throw `WebSocketRefused(status, headers)` without
 waiting for a body. On acceptance, pass the response headers to
 the session callback once. The common client handles the challenge and owns
 the retry limit. Each invocation of `connect` makes one attempt.
-Netty implements this for HTTP/1.1, HTTP/2 over TLS and
-h2c. Other bundled clients refuse proof-bound calls. See [DPoP support and limits](../issues/55-websocket-clients.md#dpop-at-the-handshake).
+Netty implements this for HTTP/1.1, HTTP/2 over TLS and h2c. OkHttp uses
+HTTP/1.1. Node and Deno use `ws` for HTTP/1.1 and `node:http2` with `ws`
+for extended CONNECT. The JDK and browsers refuse proof-bound calls.
+See [DPoP support and limits](../issues/55-websocket-clients.md#dpop-at-the-handshake).
 
 **B6. A request body lives as long as its exchange.** What the handler did not read when the response is sent is
 dropped: up to 1 MiB is read and thrown away so that the connection can go on, and past that the connection is

@@ -48,7 +48,8 @@ The API:
 The client:
 
 - **One key for each `OAuthClient`.** It is not renewed.
-- **Netty WebSocket handshakes** share the API nonce with HTTP calls. A 401
+- **Signed WebSocket handshakes** on Netty, OkHttp, Node and Deno share
+  the API nonce with HTTP calls. A 401
   with a DPoP `use_dpop_nonce` challenge and one valid `DPoP-Nonce` permits
   one fresh proof with the same token. See [the handshake and its limits](../issues/55-websocket-clients.md#dpop-at-the-handshake).
 - **One valid nonce per response** (8, 9) is kept for each origin, the one of an issuer apart from the one of an API there.

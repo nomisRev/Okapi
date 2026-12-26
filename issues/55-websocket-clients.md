@@ -73,10 +73,21 @@ custom headers and HTTP/2.
 
 ## DPoP at the handshake
 
-**Netty supports DPoP over HTTP/1.1 and HTTP/2.** It signs the method selected
-on the connection, including when a TLS server only offers HTTP/1.1. On HTTP/2
-it waits for the server to enable extended CONNECT. The other bundled clients
-refuse a bound token before sending it.
+| Client | Signed handshakes | Configuration |
+|---|---|---|
+| Netty | GET and CONNECT | Signs after negotiation, including HTTP/1.1 fallback on TLS |
+| OkHttp | GET | Use a client without application interceptors. The request hook must preserve the method, URL, authority and prepared headers |
+| Node and Deno | GET and CONNECT | Install `ws@8.23.4`. For CONNECT set `nodeHttp2WebSockets = true` |
+| JDK and browser | None | Refuse a bound call before signing |
+
+On HTTP/2 the client waits for the peer to enable extended CONNECT. A signed
+OkHttp call disables automatic redirects, retries, authenticators and response
+caching. The [JDK can repeat a GET](../upstream-issues/openjdk/1-websocket-repeat/ISSUE.md)
+after the peer receives the proof and closes without replying. A browser
+cannot set the proof headers. The [native Deno constructor can reuse a GET
+proof for CONNECT](../upstream-issues/deno/1-websocket-repeats-refused-get-as-connect/ISSUE.md).
+Signed Deno calls therefore use the Node compatibility layer for both methods.
+Ordinary Deno sockets can still use the native constructor without `ws`.
 
 Use `client.with(security, tokens)` so OAuth can distinguish a bound token
 from an unbound bearer token. Register bound tokens directly with a bearer,
@@ -127,10 +138,11 @@ WWW-Authenticate: DPoP error="use_dpop_nonce"
 DPoP-Nonce: new-value
 ```
 
-Netty releases the refused connection or stream. The client tries once more
+The engine releases the refused exchange. The client tries once more
 with the same token and a fresh proof for the new handshake. It uses the
 nonce from that challenge even if another call updates the cache. HTTP/2
-uses a new stream and can keep the same connection. The session block only
+uses a new stream. Netty can keep the same connection. Node and Deno open a
+new HTTP/2 session. The session block only
 runs after acceptance. A 101 or successful CONNECT can supply the nonce for
 the next call.
 
@@ -145,6 +157,8 @@ and the proposed server policy.
 
 [WebSocketContract](../http-engine-tests/src/WebSocketContract.kt) runs over
 real connections. The server confirms the method, encoded path and query.
+The [proof tests](../http-engine-tests/src/WebSocketProof.kt) check signatures,
+freshness, nonce rotation, retry limits and redirects across client engines.
 Other cases check message boundaries, UTF-8 byte limits, refusal, cancellation
 and failure. [Netty](../http-netty/test/WebSocketClientTest.kt) also checks
 SETTINGS, concurrent exchanges and unsolicited extensions. The [Netty DPoP
