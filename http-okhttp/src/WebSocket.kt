@@ -213,6 +213,8 @@ private class OkHttpSocket(private val limit: Int) : WebSocketListener(), WebSoc
             response != null && response.code != 101 -> response.refusal()
             else -> ConnectionFailed("The WebSocket failed: ${t.message}", t)
         }
+        // OkHttp closes the refusal body after onFailure returns. Release this call before waking a retry.
+        if (response != null) webSocket.cancel()
         opened.completeExceptionally(failure)
         incoming.close(failure)
         closed.complete(Unit)

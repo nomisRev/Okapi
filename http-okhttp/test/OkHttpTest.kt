@@ -24,10 +24,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.io.bytestring.encodeToByteString
 
 /** What this engine adds to OkHttp: where it blocks, and duplex. */
@@ -40,6 +44,44 @@ class OkHttpTest {
             WebSocketCredential("token") { it.headers + ("Proof" to "once") }
         }) { fail("unexpected HTTP call") }
         room.client(signed) { accepted() }
+    }
+
+    @Test
+    fun `a signed WebSocket releases an unfinished 401 before the next handshake`() = runBlocking {
+        withTimeout(10000) {
+            resourceScope {
+                val stopped = CompletableDeferred<Unit>()
+                val attempts = AtomicInteger()
+                val server = nettyServer({
+                    if (attempts.incrementAndGet() == 1) {
+                        Response(Status.Unauthorized, [
+                            "WWW-Authenticate" to "DPoP error=\"use_dpop_nonce\"", "DPoP-Nonce" to "again",
+                        ], Content(flow {
+                            try {
+                                emit("refused".encodeToByteString())
+                                awaitCancellation()
+                            } finally {
+                                stopped.complete(Unit)
+                            }
+                        }))
+                    } else webSocket { receive() }
+                }, host = "127.0.0.1")
+                val dispatcher = okhttp3.Dispatcher()
+                val client = okHttpClient("http://127.0.0.1:${server.port}") { dispatcher(dispatcher) }
+                val proof = object : http.WebSocketHandshake {
+                    override suspend fun prepare(request: Request) = request.headers
+                    override suspend fun challenge(status: Status, headers: http.Headers): Boolean {
+                        assertEquals(Status.Unauthorized, status)
+                        assertTrue(dispatcher.runningCalls().all { it.isCanceled() })
+                        stopped.await()
+                        return headers["DPoP-Nonce"] == "again"
+                    }
+                }
+                val signed = client.sending(security, { WebSocketCredential("token", proof) }) { fail("HTTP request") }
+                room.client(signed) {}
+                assertEquals(2, attempts.get())
+            }
+        }
     }
 
     @Test
