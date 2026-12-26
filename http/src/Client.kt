@@ -151,7 +151,11 @@ suspend fun callWaitsFor(rest: Deferred<Unit>) {
 private class Recorded(val handler: HttpHandler)
 
 /** What a client was given for [security]: [send] makes every call that needs it. */
-private class Credential(val security: Security<*, *>, val send: suspend (Call<Any?>) -> Response)
+private class Credential(
+  val security: Security<*, *>,
+  val send: suspend (Call<Any?>) -> Response,
+  val handshake: (suspend (Origin) -> Any?)?,
+)
 
 /**
  * One call of an endpoint that is secured, before its credential is written: what [HttpClient.with] hands to the block that sends it.
@@ -187,6 +191,7 @@ class HttpClient private constructor(
   private val wire: Recorded,
   private val credentials: List<Credential>,
   private val webSockets: WebSocketClient?,
+  private val socketOrigin: Origin?,
 ) {
   /**
    * [handler] answers the requests. When the body of an answer is a stream, the stream holds what [handler] opened for it
@@ -196,7 +201,10 @@ class HttpClient private constructor(
   constructor(handler: HttpHandler) : this(null, handler)
 
   /** An engine can also open a connection for [webSocket]. */
-  constructor(webSockets: WebSocketClient?, wire: HttpHandler) : this(
+  constructor(webSockets: WebSocketClient?, wire: HttpHandler) : this(webSockets, null, wire)
+
+  /** Resolve the socket destination before asking for a credential. */
+  constructor(webSockets: WebSocketClient?, origin: Origin?, wire: HttpHandler) : this(
     // The handler says what it opened to the call that it is a part of.
     Recorded { request ->
       val exchange = currentCoroutineContext()[Exchange] ?: error(OUTSIDE)
@@ -213,6 +221,7 @@ class HttpClient private constructor(
     },
     [],
     webSockets,
+    origin,
   )
 
   /**
@@ -230,7 +239,8 @@ class HttpClient private constructor(
     require(maxMessageBytes > 0) { "A WebSocket message limit must be positive" }
     val client = checkNotNull(webSockets) { "This client cannot open a WebSocket" }
     var result: Result<A>? = null
-    client.connect(request, maxMessageBytes) {
+    val target = if (request.origin == null && socketOrigin != null) request.copy(origin = socketOrigin) else request
+    client.connect(target, maxMessageBytes) {
       result = Result.success(session(block))
     }
     return checkNotNull(result) { "The WebSocket engine returned without opening a connection" }.getOrThrow()
@@ -273,7 +283,7 @@ class HttpClient private constructor(
    * This client inside [middleware]: the same [Middleware] that goes around a server. The first one is the outermost.
    * `client.with(logged, retried(2))` logs a call once, and not each attempt.
    */
-  fun with(vararg middleware: Middleware): HttpClient = HttpClient(Recorded(wire.handler.with(*middleware)), credentials, webSockets)
+  fun with(vararg middleware: Middleware): HttpClient = HttpClient(Recorded(wire.handler.with(*middleware)), credentials, webSockets, socketOrigin)
 
   /**
    * This client with the credential of [security]: a call of an endpoint that is secured with [security] sends what [credential] gives.
@@ -285,7 +295,7 @@ class HttpClient private constructor(
    * that may be missing, `bearer.optional()`, is the one of `bearer` when the client was given that, and else none is sent.
    */
   fun <C> with(security: Security<C, Security.Kind>, credential: suspend () -> C): HttpClient =
-    sending(security) { call -> call.send(credential()) }
+    sending(security, { credential() }) { call -> call.send(credential()) }
 
   /**
    * This client with the credential of [security], and with how a call that has it is sent: [send] is given every call of an
@@ -302,7 +312,23 @@ class HttpClient private constructor(
    * securities of one client never see each other's calls. A response that it does not return is over: see [exchange].
    */
   fun <C> sending(security: Security<C, Security.Kind>, send: suspend (Call<C>) -> Response): HttpClient =
-    HttpClient(wire, credentials.filterNot { it.security == security } + Credential(security, send), webSockets)
+    sending(security, null, send)
+
+  /** [handshake] supplies a credential once. The HTTP [send] policy may retry and cannot own a socket. */
+  fun <C> sending(
+    security: Security<C, Security.Kind>,
+    handshake: (suspend (Origin) -> C)?,
+    send: suspend (Call<C>) -> Response,
+  ): HttpClient =
+    HttpClient(wire, credentials.filterNot { it.security == security } + Credential(security, send, handshake), webSockets, socketOrigin)
+
+  @Suppress("UNCHECKED_CAST") // The credential and the security are registered together.
+  internal fun <C> handshake(security: Security<C, Security.Kind>): (suspend () -> C)? {
+    val found = credentials.firstOrNull { it.security == security } ?: return null
+    val supply = checkNotNull(found.handshake) { "No WebSocket credential was supplied for $security" }
+    val origin = checkNotNull(socketOrigin) { "A WebSocket credential needs a client with a configured origin" }
+    return { supply(origin) as C }
+  }
 
   /** How this client sends a call of [security], or `null` when it was given nothing for it. */
   @Suppress("UNCHECKED_CAST") // `sending` takes a block of the type of its security.

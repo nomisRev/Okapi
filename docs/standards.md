@@ -130,17 +130,20 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 
 | Behaviour | Standard | Where |
 |---|---|---|
+| A typed socket routes GET and extended CONNECT through the same authentication and preserves the negotiated method | RFC 6455, 4.2 and RFC 8441, 5 | `http/src/WebSocketEndpoint.kt`, `http/src/Readings.kt` |
 | A WebSocket upgrade checks version, key and browser origin before switching protocols | RFC 6455, 4.2 and 10.2 | `http/src/WebSocket.kt` and `http-netty/src/Server.kt` |
 | A client checks the opening handshake before delivering messages. The transport masks frames from client to server | RFC 6455, 4.1 and 5.3 | `http-netty/src/WebSocketClient.kt`, `http-java/src/WebSocket.kt`, `http-okhttp/src/WebSocket.kt`, `http-fetch/src/RuntimeWebSocket.kt` |
 | A client waits for the peer to enable extended CONNECT before sending the WebSocket protocol on an HTTP/2 stream | RFC 8441, 3–5 | `http-netty/src/Client.kt`, `http-netty/src/WebSocketClient.kt`, `http-fetch/src/NodeWebSocketClient.kt` |
 | Deno and Workers accept the upgrade with the runtime's socket after the handler approves the request | RFC 6455, 4.2 and 10.2 | `http-fetch/src/Fetch.kt` and `http-fetch/src/RuntimeWebSocket.kt` |
 | Reassemble fragments, answer ping and close, validate text as UTF-8 | RFC 6455, 5.4–6, 7.1 and 8.1 | `http-netty/src/WebSocket.kt` |
+| Coordinate simultaneous close frames so that each peer sends its close only once | RFC 6455, 7.1.1–2 | `http-java/src/WebSocket.kt` and `http-netty/src/WebSocket.kt` |
 | A WebSocket over HTTP/2 uses extended CONNECT and a 200 on one stream. Only an explicit handshake opens the tunnel | RFC 8441, 3–5 and RFC 9110, 9.3.6 | `http-netty/src/Http2.kt`, `http-netty/src/WebSocketHttp2.kt`, `http/src/WebSocket.kt` |
-| Node accepts an HTTP/1.1 upgrade or an HTTP/2 extended CONNECT and delegates framing to ws | RFC 6455, 4.2, 5.4–6 and 7.1, RFC 8441, 3–5 and RFC 9110, 9.3.6 | `http-fetch/src/Servers.kt`, `http-fetch/src/WebSocket.kt` and `http-fetch/src/Fetch.kt` |
+| Node accepts an HTTP/1.1 upgrade or an HTTP/2 extended CONNECT and delegates framing to ws | RFC 6455, 4.2, 5.4–6 and 7.1, RFC 8441, 3–5 and RFC 9110, 9.3.6 | `http-fetch/src/Servers.kt`, `http-fetch/src/WebSocket.kt`, `http-fetch/src/NodeTunnel.kt` and `http-fetch/src/Fetch.kt` |
 | Weights, explicit exclusions, wildcards, identity and `Vary` for response compression | RFC 9110, 12.4.2, 12.5.3 and 12.5.5 | `http/src/Compression.kt` |
 | The `br` coding carries a Brotli stream | RFC 9110, 8.4 and RFC 7932, 9 | `http-compression-brotli/src/Brotli.kt` |
 | The `zstd` coding carries a Zstandard stream with a window of at most 8 MiB | RFC 8878, 7.2 and RFC 9659, 3 | `http-compression-zstd/src/Zstd.kt` |
 | Gzip changes representation bytes and invalidates a strong ETag | RFC 9110, 8.4.1.3 and 8.8.3.3 | `http/src/Gzip.kt`, `http/src/Compression.kt` |
+| Precompressed files retain the media type, vary by encoding and weakly compare If-None-Match with the selected representation's ETag | RFC 9110, 8.4, 8.8.3.3, 12.5.3, 12.5.5, 13.1.2 and 15.4.5 | `http/src/StaticAssets.kt` |
 | Static files serve GET and HEAD and check individual decoded path components | RFC 9110, 9.3.2, 15.5.6 and 17.3 | `http/src/StaticAssets.kt` and `http/src@jvm/StaticFiles.kt` |
 | An event stream ends a line in CRLF, LF or CR | WHATWG HTML, 9.2.5 | `splitLines` in `http/src/Stream.kt` |
 | An empty `data` line makes the event `""`; an event without `data` is dropped | WHATWG HTML, 9.2.6 | `readEvents` in `http/src/ServerSentEvent.kt` |

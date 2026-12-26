@@ -112,7 +112,7 @@ fun okHttpClient(
     request: Request.Builder.() -> Unit = {},
 ): HttpClient {
     val default = origin?.let { Origin(it) }
-    return HttpClient(okHttpWebSockets(client, default, request)) { message ->
+    return HttpClient(okHttpWebSockets(client, request), default) { message ->
         val to = message.origin ?: default
         requireNotNull(to) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or okHttpClient(\"https://…\")." }
         val builder = Request.Builder().url("$to${message.target()}")

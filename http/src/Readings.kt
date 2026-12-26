@@ -12,7 +12,11 @@ import kotlinx.io.bytestring.ByteString
  * An endpoint, or a secured one, with its handler. [handle] answers `null` for a request of another method, or of a path of
  * another length or with other words where [operation]'s path has words: [Router] does not ask it about those.
  */
-class Route internal constructor(val operation: Operation, internal val handle: suspend (Request) -> Response?)
+class Route internal constructor(
+    val operation: Operation,
+    internal val connect: Route? = null,
+    internal val handle: suspend (Request) -> Response?,
+)
 
 /** Only a request that cannot be read is answered as malformed. A handler that fails is not. */
 internal class Unreadable(val problems: List<Problem>) : Exception()
@@ -246,9 +250,11 @@ fun routes(routes: List<Route>): HttpHandler = routes(*routes.toTypedArray())
  * that lists the methods it has. Any other request is answered with 404.
  */
 fun routes(vararg routes: Route): HttpHandler {
-    val twice = routes.groupBy { it.operation.method to it.operation.path.shape() }.filterValues { it.size > 1 }.values
+    // RFC 8441, 5. Index both actual methods so CONNECT reaches authentication unchanged.
+    val all = if (routes.none { it.connect != null }) routes else routes.flatMap { listOfNotNull(it, it.connect) }.toTypedArray()
+    val twice = all.groupBy { it.operation.method to it.operation.path.shape() }.filterValues { it.size > 1 }.values
     check(twice.isEmpty()) { "These routes answer the same requests: " + twice.joinToString("; ") { same -> same.joinToString(" and ") { it.operation.toString() } } + "." }
-    val router = Router(routes)
+    val router = Router(all)
     // The handlers are called here, and not in the router, so that a request allocates no continuation of its own for the search.
     return { request ->
         router.answer(request)

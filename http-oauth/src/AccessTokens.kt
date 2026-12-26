@@ -131,6 +131,14 @@ class AccessTokens internal constructor(
         return call.send(second.accessToken) { handler -> { request -> proved(handler, request, second, origin) } }
     }
 
+    internal suspend fun handshake(): String {
+        val token = recover({ tokens() }) { throw OAuthException(it) }
+        check(!token.tokenType.equals("DPoP", ignoreCase = true)) {
+            "A WebSocket handshake cannot send a bound access token without a proof"
+        }
+        return token.accessToken
+    }
+
     // A token that the issuer bound to the key of the client goes as `Authorization: DPoP` with a proof of that key about the
     // request (RFC 9449, 7.1), and once more with the nonce of an API that asks for one (9). Any other goes as the security wrote it.
     private suspend fun proved(handler: HttpHandler, request: Request, tokens: Tokens, origin: Origin?): Response {
@@ -210,5 +218,8 @@ fun OAuthClient.userTokens(
  */
 fun HttpClient.with(security: Security<String, Security.Kind>, tokens: AccessTokens, origin: Origin? = null): HttpClient {
     val at = origin ?: (security as? OAuth2 ?: (security as? DPoP)?.oauth)?.resource?.let { requestOrNull(Method.GET, it)?.origin }
-    return sending(security) { call -> tokens.send(call, at) }
+    return sending(security, handshake = { destination ->
+        check(at == null || destination == at) { "The WebSocket destination $destination differs from the API origin $at" }
+        tokens.handshake()
+    }) { call -> tokens.send(call, at) }
 }

@@ -74,9 +74,9 @@ import kotlinx.io.bytestring.ByteString
 fun fetchClient(origin: String? = null, fetch: JsAny? = null, nodeHttp2WebSockets: Boolean = false): HttpClient {
     val default = (origin ?: pageOrigin())?.let { Origin(it) }
     val sockets = WebSocketClient { request, limit, handle ->
-        connectWebSocket(request, request.origin ?: default, limit, nodeHttp2WebSockets, handle)
+        connectWebSocket(request, request.origin, limit, nodeHttp2WebSockets, handle)
     }
-    return HttpClient(sockets) { request -> exchange(request, request.origin ?: default, fetch) }
+    return HttpClient(sockets, default) { request -> exchange(request, request.origin ?: default, fetch) }
 }
 
 /** The methods that `fetch` refuses, whatever their case (Fetch standard, 2.2.1: a forbidden method). */

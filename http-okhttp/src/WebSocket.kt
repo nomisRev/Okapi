@@ -1,7 +1,6 @@
 package http.okhttp
 
 import http.ConnectionFailed
-import http.Origin
 import http.WebSocket
 import http.WebSocketClient
 import http.WebSocketMessage
@@ -20,9 +19,9 @@ import okhttp3.WebSocketListener
 import okio.ByteString.Companion.toByteString
 import okio.utf8Size
 
-internal fun okHttpWebSockets(client: OkHttpClient, default: Origin?, configure: Request.Builder.() -> Unit) =
+internal fun okHttpWebSockets(client: OkHttpClient, configure: Request.Builder.() -> Unit) =
     WebSocketClient { request, limit, handle ->
-        val origin = requireNotNull(request.origin ?: default) { "A WebSocket needs an origin on the request or the client" }
+        val origin = requireNotNull(request.origin) { "A WebSocket needs an origin on the request or the client" }
         val builder = Request.Builder().url("$origin${request.target()}")
         request.headers.forEach { name, value -> if (!framing(name)) builder.addHeader(name, value) }
         val listener = OkHttpSocket(limit)

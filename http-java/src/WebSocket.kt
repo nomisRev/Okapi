@@ -1,7 +1,6 @@
 package http.java
 
 import http.ConnectionFailed
-import http.Origin
 import http.WebSocket
 import http.WebSocketClient
 import http.WebSocketMessage
@@ -20,8 +19,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.bytestring.ByteString
 
 // The JDK has a separate builder for WebSocket. Its HTTP request builder hook does not run here.
-internal fun javaWebSockets(client: HttpClient, default: Origin?) = WebSocketClient { request, limit, handle ->
-    val origin = requireNotNull(request.origin ?: default) { "A WebSocket needs an origin on the request or the client" }
+internal fun javaWebSockets(client: HttpClient) = WebSocketClient { request, limit, handle ->
+    val origin = requireNotNull(request.origin) { "A WebSocket needs an origin on the request or the client" }
     val scheme = if (origin.secure) "wss" else "ws"
     val uri = URI("$scheme://${origin.authority}${request.target()}")
     val builder = client.newWebSocketBuilder()

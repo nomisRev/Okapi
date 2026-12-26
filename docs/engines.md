@@ -391,9 +391,10 @@ client half of a `WebSocketPair`. These runtimes perform the HTTP/1.1 upgrade.
 **Opening a WebSocket.** The client passes a bodyless GET to
 `client.webSocket(request) { … }`. An engine using extended CONNECT changes the
 method on the wire. The socket lives until the block returns, fails or is cancelled.
-Using a socket after its block ends throws `StreamOver`. The client calls its
-WebSocket transport directly, so HTTP middleware and endpoint credentials do not
-run. Supply headers explicitly where the host permits them.
+Using a socket after its block ends throws `StreamOver`. This raw call uses only the supplied headers.
+A [typed WebSocket](../issues/55-websocket-clients.md) sends the credential of
+its declared security once, to the client's configured origin. Both forms
+bypass HTTP middleware and retries. The browser cannot supply custom headers.
 The [WebSocket suite](../http-engine-tests/src/WebSocketContract.kt) checks the
 handshake method, target, refusal, message delivery, byte limit and peer cleanup.
 

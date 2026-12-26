@@ -1,7 +1,9 @@
 # 56. Where to extend compression and WebSockets
 
-Research against `fd48442`. The prototypes ran in a separate checkout. The library
-still has the behavior described in [46](46-compression.md) and [55](55-websocket-clients.md).
+Research against `fd48442`. The notes below describe the initial experiments.
+For the resulting behavior see [compression](46-compression.md), [precompressed
+files](54-multiplatform-files.md), [typed WebSockets](55-websocket-clients.md)
+and [Node HTTP/2](52-node-websocket.md).
 The [source index](../research-frameworks/README.md) records the revisions inspected
 directly. Paths to third-party sources below are relative to `research-frameworks/`.
 

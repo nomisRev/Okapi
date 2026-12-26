@@ -3,6 +3,10 @@ package http.oauth
 import arrow.core.Either
 import arrow.core.raise.either
 import arrow.core.raise.recover
+import http.Origin
+import http.WebSocketClient
+import http.WebSocketEndpoint
+import http.client
 import http.case
 import http.text
 import http.with
@@ -59,6 +63,27 @@ class AccessTokensTest {
             answer?.invoke(number, body)
                 ?: Response(Status.Ok, ["Content-Type" to "application/json"], Content("""{"access_token":"token-$number","token_type":"Bearer","expires_in":300}"""))
         }
+    }
+
+    @Test
+    fun `a socket asks for a current token once and never retries a refused handshake`() = runTest {
+        val tokens = app.clientCredentialsTokens(["a"], clock = clock)
+        val security = Security.bearer()
+        val chat = WebSocketEndpoint("chat").secured(security)
+        val sent = mutableListOf<String>()
+        val client = HttpClient(WebSocketClient { request, _, _ ->
+            sent += request.headers["Authorization"]!!
+            throw IllegalArgumentException("refused")
+        }, Origin("https://chat.example")) { error("HTTP request") }
+        val elsewhere = client.with(security, tokens, Origin("https://other.example"))
+        assertFailsWith<IllegalStateException> { chat.client(elsewhere) { error("opened") } }
+        assertEquals(0, issuer.asked)
+        val authorized = client.with(security, tokens, Origin("https://chat.example"))
+        repeat(2) {
+            assertFailsWith<IllegalArgumentException> { chat.client(authorized) { error("opened") } }
+            clock.instant += 301.seconds
+        }
+        assertEquals(["Bearer token-1", "Bearer token-2"], sent)
     }
 
     private val issuer = Counting()

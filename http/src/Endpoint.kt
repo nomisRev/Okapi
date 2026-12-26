@@ -137,6 +137,9 @@ internal val Endpoint<*, *, *>.whole: Boolean get() = (this as Described).whole
 private fun <I, E, O> endpoint(method: Method, path: Path<*>, input: Part<I, InRequest>, output: Output<O>, errors: Output<E>): Endpoint<I, E, O> =
     Described(method, path, output, errors, input)
 
+internal fun <I, E, O> Endpoint<I, E, O>.connect(): Endpoint<I, E, O> =
+    Described(Method.CONNECT, path, output, errors, input, documentation)
+
 // The method, the path, the success, and the errors when there are any. The input is the block that ends the call.
 // A path hands its captures to that block, in its order. A path without a capture is a string, and its block takes nothing.
 // Without a block the captures are the input themselves: one is its value, two are a pair, three are a triple.

@@ -79,7 +79,7 @@ suspend fun javaClient(
  */
 fun javaClient(client: JavaHttpClient, origin: String? = null, request: HttpRequest.Builder.() -> Unit = {}): HttpClient {
     val default = origin?.let { Origin(it) }
-    return HttpClient(javaWebSockets(client, default)) { message ->
+    return HttpClient(javaWebSockets(client), default) { message ->
         val to = message.origin ?: default
         requireNotNull(to) { "The request does not say where it goes, and this client was given no origin: Request(…, origin = …), or javaClient(\"https://…\")." }
         val builder = HttpRequest.newBuilder(URI("$to${message.target()}"))

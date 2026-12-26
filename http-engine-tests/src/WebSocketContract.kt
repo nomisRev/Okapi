@@ -1,5 +1,13 @@
 package http.engine
 
+import http.Authentication
+import http.Security
+import http.WebSocketEndpoint
+import http.client
+import http.div
+import http.Path
+import http.routes
+import http.server
 import http.HttpClient
 import http.HttpHandler
 import http.Method
@@ -55,6 +63,20 @@ abstract class WebSocketContract {
                 answer
             }
             assertEquals(Text(""), last)
+        }
+    }
+
+    @Test
+    fun `a typed socket authenticates before accepting a room`() = live {
+        val bearer = Security.bearer()
+        val chat = WebSocketEndpoint("rooms" / Path.int("id")).secured(bearer)
+        val auth = Authentication(bearer) { token -> if (token == "abc") "Ada" else raise(Unit) }
+        val app = routes(chat.server(auth) { user, room -> send(Text("$user in $room")) })
+        served(app) { client ->
+            assertFailsWith<IOException> {
+                chat.client(client.with(bearer) { "wrong" }, 7) { fail("opened") }
+            }
+            assertEquals(Text("Ada in 7"), chat.client(client.with(bearer) { "abc" }, 7) { receive() })
         }
     }
 

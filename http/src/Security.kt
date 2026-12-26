@@ -87,6 +87,9 @@ sealed class Security<C, out K : Security.Kind> {
      */
     internal open fun whenNotGiven(http: HttpClient): (suspend (Call<C>) -> Response)? = null
 
+    internal open fun handshake(http: HttpClient): suspend () -> C =
+        http.handshake(this) ?: error("No WebSocket credential for $this. Use client.with(security) { … }.")
+
     /**
      * What this security reads, as another type: `oauth.with(tenant).transform({ [token, tenant] -> XeroCall(token, tenant) }, { it.token to it.tenant })`.
      * A client gives a security and a server reads it, so it takes both directions, as [Part.transform] does.
@@ -512,6 +515,9 @@ private class Maybe<C : Any, K : Security.Kind>(val security: Security<C, *>) : 
 
     // It may be missing: a client that was given the credential of [security] sends that one, and any other client sends none.
     override fun whenNotGiven(http: HttpClient): suspend (Call<C?>) -> Response = http.sender(security) ?: { it.send(null) }
+
+    override fun handshake(http: HttpClient): suspend () -> C? =
+        http.handshake(this) ?: http.handshake(security) ?: { null }
 
     override fun equals(other: Any?): Boolean = other is Maybe<*, *> && other.security == security
 

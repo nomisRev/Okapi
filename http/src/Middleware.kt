@@ -53,7 +53,7 @@ fun Route.around(middleware: (Operation) -> Middleware): Route {
     // that costs: issues/15-around-parses-twice.md.
     val route: HttpHandler = { request -> handle(request) ?: Response(Status.NotFound) }
     val wrapped = middleware(operation)(route)
-    return Route(operation) { request -> if (operation.answers(request)) wrapped(request) else null }
+    return Route(operation, connect?.around(middleware)) { request -> if (operation.answers(request)) wrapped(request) else null }
 }
 
 /** Each of these routes inside the middleware that [middleware] makes for its operation. */

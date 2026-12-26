@@ -41,11 +41,34 @@ requests. If the negotiated HTTP/2 peer lacks the setting, the handshake
 fails. Configure `nettyClient(origin, http2 = null)` to use HTTP/1.1 for
 such a peer. The Node adapter opens a session for the socket.
 
-The client's HTTP middleware, typed endpoint credentials, JDK HTTP request
-builder and custom Fetch function do not run for WebSockets. Put credentials
-on the request where supported. The browser refuses custom headers. Node
-needs [ws](52-node-websocket.md) for custom headers and for HTTP/2. For a
-browser, the [server](47-websockets.md) checks the Origin by default.
+## Typed paths and credentials
+
+```kotlin
+val bearer = Security.bearer()
+val room = WebSocketEndpoint("rooms" / Path.int("id")).secured(bearer)
+val auth = Authentication(bearer) { token -> if (token == "abc") "Ada" else raise(Unit) }
+val app = routes(room.server(auth) { name, id -> send(WebSocketMessage.Text("$name in $id")) })
+
+val greeting = room.client(client.with(bearer) { "abc" }, 7) { receive() }
+```
+
+The same declaration registers GET and CONNECT. Authentication, route middleware
+and the server's [Origin check](47-websockets.md) run before the session opens.
+The default refusal is 401. Pass an error output to `WebSocketEndpoint` to reuse
+an authentication with its own errors. A refused client handshake fails before
+the session block runs.
+
+Typed calls use the client's configured origin and ask only for the declared
+credential. When OAuth specifies an API origin, a different destination fails
+before token acquisition. The provider can renew an expired bearer token before
+connection. HTTP retries, response middleware, the JDK request builder and
+custom Fetch functions stay outside the handshake. A custom `sending` policy
+needs a separate `handshake` provider. DPoP requires the actual wire method
+and is unsupported on the socket client.
+
+The raw `client.webSocket(request)` call still uses only the supplied headers.
+Browsers reject custom headers. Node needs [ws](52-node-websocket.md) for
+custom headers and HTTP/2.
 
 ## Verification
 

@@ -166,7 +166,7 @@ suspend fun nettyClient(
     val tls = tlsContext(trust).apply { if (http2 != null) applicationProtocolConfig(BOTH_VERSIONS) }.apply(ssl).build()
     val parser = HttpDecoderConfig().apply(decoder)
     val client = resources.install({ Client(default, tls, parser, lingeringTimeout, bootstrap, http2, h2c, pipeline) }) { client, _ -> client.close() }
-    return HttpClient(WebSocketClient(client::webSocket), client::exchange)
+    return HttpClient(WebSocketClient(client::webSocket), default, client::exchange)
 }
 
 /** What a client of TLS trusts: the CAs of the JVM, and [trust]. The host name is checked, as `https` does (RFC 9110, 4.3.4). */
@@ -215,7 +215,7 @@ private class Client(
     private val shared = ConcurrentHashMap<Origin, ConcurrentLinkedDeque<Http2ClientConnection>>()
 
     suspend fun webSocket(request: Request, limit: Int, handle: suspend WebSocket.() -> Unit) {
-        val origin = requireNotNull(request.origin ?: default) { "A WebSocket needs an origin on the request or the client" }
+        val origin = requireNotNull(request.origin) { "A WebSocket needs an origin on the request or the client" }
         val connection = connection(origin)
         val channel = connection.channel
         try {

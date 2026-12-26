@@ -661,6 +661,7 @@ private class Sockets(private val http2: Boolean) : WebSocketContract() {
 
 private fun sockets(e: Sockets, prefix: String): List<Pair<String, () -> TestResult>> = [
     "headers reach the peer and redirects are refused" to e::headers,
+    "a typed socket authenticates before accepting a room" to e::`a typed socket authenticates before accepting a room`,
     "cancelling during the handshake releases the peer" to e::cancelHandshake,
     "a socket carries text and binary messages in both directions" to e::`a socket carries text and binary messages in both directions`,
     "a refused handshake never opens the socket" to e::`a refused handshake never opens the socket`,
