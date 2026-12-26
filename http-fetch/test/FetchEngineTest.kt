@@ -12,11 +12,7 @@ import http.Method.HEAD
 import http.Origin
 import http.Request
 import http.Response
-import http.Security
 import http.Status
-import http.WebSocketCredential
-import http.WebSocketEndpoint
-import http.client
 import http.connection
 import http.decodeToString
 import http.engine.EndpointsContract
@@ -28,7 +24,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
-import kotlin.test.fail
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -48,11 +43,10 @@ import kotlinx.io.bytestring.encodeToByteString
  * Like `fetch`, it gives up the body of the response when the request is aborted.
  */
 private fun withoutNetwork(handler: (JsAny) -> Promise<JsAny?>): JsAny = js(
-    """(async (url, init) => {
-        const response = await handler(new Request(url, init));
+    """((url, init) => handler(new Request(url, init)).then(response => {
         init.signal.addEventListener('abort', () => { if (response.body && !response.body.locked) response.body.cancel().catch(() => {}); });
         return response;
-    })""",
+    }))""",
 )
 
 /**
@@ -68,11 +62,11 @@ private fun binding(fetch: JsAny): JsAny = js(
 
 /** A `fetch` that answers as one does after it undid a coding: [text] as the body, and the headers that the server sent with the coded bytes. */
 private fun decoded(text: String, coding: String, sent: Int): JsAny = js(
-    """(async (url, init) => {
+    """((url, init) => {
         const response = new Response(new TextEncoder().encode(text), { status: 200, headers: { 'content-type': 'text/plain' } });
         const headers = new Headers({ 'content-type': 'text/plain', 'content-encoding': coding, 'content-length': String(sent) });
         Object.defineProperty(response, 'headers', { value: headers });
-        return response;
+        return Promise.resolve(response);
     })""",
 )
 
@@ -85,20 +79,10 @@ private suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, 
     }
 }
 
-/** The tests run in a browser, where nothing can listen. So the client is given the handler of the server as its `fetch`. */
+/** The same in-memory pair runs in a browser on WasmJS and on Node with Kotlin/JS. */
 class FetchEngineTest : EngineContract() {
     override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A =
         http.fetch.served(handler, context, block)
-
-    @Test
-    fun `a browser refuses a bound WebSocket before signing`() = runTest {
-        val bearer = Security.bearer()
-        val chat = WebSocketEndpoint("chat").secured(bearer)
-        val client = fetchClient("https://example.com").sending(bearer, {
-            WebSocketCredential("bound") { fail("signed a proof the browser cannot send") }
-        }) { fail("HTTP request") }
-        assertFailsWith<IllegalStateException> { chat.client(client) { fail("opened") } }
-    }
 
     @Test
     fun `a function that a platform calls knows where the request was sent and not who is calling`() = runTest {

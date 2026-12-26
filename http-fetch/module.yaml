@@ -1,7 +1,7 @@
 # The engine of a JavaScript runtime: `fetch` as the client, and a server as the function that such a runtime calls for a request.
 product:
   type: kmp/lib
-  platforms: [wasmJs]
+  platforms: [js, wasmJs]
 
 dependencies:
   - ../http: exported

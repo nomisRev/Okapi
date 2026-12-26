@@ -35,7 +35,7 @@ private fun import(module: String): Promise<JsAny?> = js("import(module)")
  */
 private fun listen(http: JsAny, h2: Boolean, webSockets: Boolean, handler: (JsAny, String?, Int, String?, String?) -> Promise<JsAny?>, port: Int, host: String, cert: String?, key: String?, options: JsAny?, configure: (JsAny) -> Unit): Promise<JsAny?> = js(
     """new Promise((resolve, reject) => {
-        const listener = async (req, res) => {
+        const listener = (req, res) => {
             // A request of HTTP/2 is a stream of its connection: it says its host in `:authority`, and a `Connection` is not its to say.
             const v2 = req.httpVersionMajor === 2;
             const controller = new AbortController();
@@ -54,13 +54,14 @@ private fun listen(http: JsAny, h2: Boolean, webSockets: Boolean, handler: (JsAn
             // host are the request's over those of the connection and of `Host` (RFC 9112, 3.2.2 and 3.3), or a path. The asterisk
             // of `OPTIONS *` (RFC 9112, 3.2.4), and any other target, is not a request for the handler (S13): `Request` or the reader refuses it.
             const target = req.url;
-            try {
+            // Install the request listeners synchronously, before yielding to the event loop.
+            new Promise(answer => {
                 const headers = [];
                 // The pseudo-headers of HTTP/2 are not fields of the request (RFC 9113, 8.3).
                 for (let i = 0; i < req.rawHeaders.length; i += 2) if (!req.rawHeaders[i].startsWith(':')) headers.push([req.rawHeaders[i], req.rawHeaders[i + 1]]);
                 // A request of HTTP/2 has a body when its HEADERS do not end its stream, whatever it says of a length (RFC 9113, 8.1).
                 const bodied = req.method !== 'GET' && req.method !== 'HEAD' && (v2 ? !req.stream.endAfterHeaders
-                    : req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0);
+                    : req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] || 0) > 0);
                 const body = !bodied ? undefined : new ReadableStream({
                     start(c) {
                         req.on('data', (chunk) => { req.pause(); c.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)); });
@@ -72,13 +73,17 @@ private fun listen(http: JsAny, h2: Boolean, webSockets: Boolean, handler: (JsAn
                     cancel() { drop(); },
                 }, { highWaterMark: 0 });
                 const named = v2 ? req.authority : undefined;
-                const request = new Request(target.startsWith('/') ? 'http://' + (named ?? req.headers.host ?? 'localhost') + target : target, { method: req.method, headers, signal: controller.signal, body, duplex: 'half' });
+                const authority = named != null ? named : (req.headers.host != null ? req.headers.host : 'localhost');
+                const request = new Request(target.startsWith('/') ? 'http://' + authority + target : target, { method: req.method, headers, signal: controller.signal, body, duplex: 'half' });
                 // The URL of a `Request` is WHATWG's: it drops dot segments and a fragment, and makes a backslash a `/` (issue 41, layer 4).
                 request.typedHttpTarget = target;
                 // Node answers a request of HTTP/1.1 that names no host by itself. One that names two, it lets in with the first.
                 const hosts = headers.filter(([name]) => name.toLowerCase() === 'host');
                 if (hosts.length > 1) throw new TypeError('The request names more than one host');
-                const response = await handler(request, req.socket.remoteAddress ?? null, req.socket.remotePort ?? 0, named ?? (hosts.length === 1 ? hosts[0][1] : null), null);
+                const address = req.socket.remoteAddress;
+                answer(handler(request, address == null ? null : address, req.socket.remotePort || 0,
+                    named != null ? named : (hosts.length === 1 ? hosts[0][1] : null), null));
+            }).then(response => {
                 res.statusCode = response.status;
                 for (const [name, value] of response.headers) res.appendHeader(name, value);
                 // A response that is written while the server stops says so, and Node closes its connection after it (S2).
@@ -89,39 +94,34 @@ private fun listen(http: JsAny, h2: Boolean, webSockets: Boolean, handler: (JsAn
                 // Node joins the head to the empty string that it sends and writes both as UTF-8, so `é` would go out as
                 // C3 A9. With bytes it writes the head as Latin-1, one byte for each character (RFC 9110, 5.5).
                 res.write(new Uint8Array(0));
-                const reader = response.body.getReader();
-                controller.signal.addEventListener('abort', () => reader.cancel().catch(() => {}));
                 // A chunk is asked for when the one before it is with the connection: a slow client is a slow stream.
-                const written = (chunk) => new Promise((done) => {
-                    const finish = () => { res.off('close', finish); done(); };
-                    res.once('close', finish);
-                    res.write(chunk, finish);
-                });
-                for (;;) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
-                    await written(value);
-                }
-                res.end();
-            } catch (e) {
+                return response.body.pipeTo(new WritableStream({
+                    write(chunk) {
+                        return new Promise(done => {
+                            const finish = () => { res.off('close', finish); done(); };
+                            res.once('close', finish);
+                            res.write(chunk, finish);
+                        });
+                    },
+                    close() { res.end(); }
+                }), { signal: controller.signal });
+            }).catch(e => {
                 // A response that has begun cannot say that it failed. A connection that ends before the body does says it.
                 // Over HTTP/2 the stream is reset with INTERNAL_ERROR: one that ends with NO_ERROR would be a response that is whole (RFC 9113, 8.1).
                 if (res.headersSent) { if (v2) res.stream.close(2); else res.destroy(); } else { res.statusCode = e instanceof TypeError ? 400 : 500; res.end(); }
-            } finally {
-                drop();
-            }
+            }).finally(drop);
         };
         // `http` is `node:https` when there is a certificate, and its server takes it first. It is `node:http2` for both versions over TLS,
         // and then its server hands a connection of HTTP/1.1 to `node:http`, as `allowHTTP1` says.
+        const given = options || {};
         const server = cert === null ? http.createServer({ ...options }, listener)
             : h2 ? http.createSecureServer({ allowHTTP1: true, ...options, cert, key,
-                settings: webSockets ? { enableConnectProtocol: true, ...options?.settings } : options?.settings }, listener)
+                settings: webSockets ? { enableConnectProtocol: true, ...given.settings } : given.settings }, listener)
             : http.createServer({ ...options, cert, key }, listener);
         if (h2) {
             // Node takes the limits of HTTP/1.1 on such a server from its properties, and not from its options, and it has no keepAliveTimeout:
             // they are those of `node:http`, and what the options say.
-            const given = options ?? {};
-            server.keepAliveTimeout = given.keepAliveTimeout ?? 5000;
+            server.keepAliveTimeout = given.keepAliveTimeout != null ? given.keepAliveTimeout : 5000;
             for (const name of ['headersTimeout', 'requestTimeout', 'connectionsCheckingInterval']) if (given[name] !== undefined) server[name] = given[name];
             // The connections, so that they can be closed: a session of HTTP/2, or a socket of HTTP/1.1.
             server.sessions = new Set();
@@ -165,11 +165,22 @@ private fun portOf(server: JsAny): Int = js("server.address().port")
  */
 private fun stopListening(server: JsAny): Promise<JsAny?> = js(
     // A session of HTTP/2 is closed with a GOAWAY: the streams that it has go on, and no other is taken (RFC 9113, 6.8).
-    "new Promise((resolve) => { server.stopping = true; server.webSockets?.forEach((ws) => ws.close(1001)); for (const session of server.sessions ?? []) session.close(); server.close(() => resolve(null)); })",
+    """new Promise(resolve => {
+        server.stopping = true;
+        if (server.webSockets) server.webSockets.forEach(ws => ws.close(1001));
+        if (server.sessions) server.sessions.forEach(session => session.close());
+        server.close(() => resolve(null));
+    })""",
 )
 
 private fun closeConnections(server: JsAny): Unit = js(
-    "void (server.upgrading?.forEach((socket) => socket.destroy()), server.sessions ? (server.sessions.forEach((session) => session.destroy()), server.sockets.forEach((socket) => socket.destroy())) : server.closeAllConnections())",
+    """(() => {
+        if (server.upgrading) server.upgrading.forEach(socket => socket.destroy());
+        if (server.sessions) {
+            server.sessions.forEach(session => session.destroy());
+            server.sockets.forEach(socket => socket.destroy());
+        } else server.closeAllConnections();
+    })()""",
 )
 
 /**
@@ -266,7 +277,8 @@ private fun serve(handler: (JsAny, String?, Int, String?, String?) -> Promise<Js
             // Deno builds the URL of a request from its target when that is in the absolute form, and from its `Host`
             // otherwise: its scheme and its host are the ones to take (RFC 9112, 3.2.2 and 3.3).
             const url = new URL(request.url);
-            return handler(request, info.remoteAddr.hostname ?? null, info.remoteAddr.port ?? 0, host === null && cert === null ? null : url.host, url.protocol.slice(0, -1));
+            const address = info.remoteAddr.hostname;
+            return handler(request, address == null ? null : address, info.remoteAddr.port || 0, host === null && cert === null ? null : url.host, url.protocol.slice(0, -1));
         },
     )""",
 )

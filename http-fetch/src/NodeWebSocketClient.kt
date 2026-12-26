@@ -23,7 +23,7 @@ internal fun connectNode(
         let connected = false;
         const stop = () => {
             cancelled = true;
-            if (!connected) session?.destroy();
+            if (!connected && session) session.destroy();
         };
         // RFC 9110, 5.2. Preserve repeated fields, omitting HTTP/2 pseudo-headers.
         const fields = raw => {
@@ -32,11 +32,11 @@ internal fun connectNode(
                 if (!raw[i].startsWith(':')) pairs.push([raw[i], raw[i+1]]);
             return pairs;
         };
-        (async () => {
-            const { WebSocket, WebSocketServer } = await load('ws').catch(e => {
-                throw Error('This WebSocket requires ws@8.23.4: ' + e.message);
-            });
+        load('ws').catch(e => {
+            throw Error('This WebSocket requires ws@8.23.4: ' + e.message);
+        }).then(library => {
             if (cancelled) return;
+            const WebSocket = library.WebSocket;
             const options = { maxPayload: limit, perMessageDeflate: false, closeTimeout: 5000 };
             if (!http2) {
                 return ready(headers => {
@@ -55,7 +55,9 @@ internal fun connectNode(
                     listen(socket);
                 });
             }
-            const h2 = await load('node:http2');
+            return load('node:http2').then(h2 => open(h2, library, options));
+        }).catch(e => fail(e.message));
+        function open(h2, library, options) {
             if (cancelled) return;
             const target = new URL(url);
             const scheme = target.protocol === 'wss:' ? 'https' : 'http';
@@ -93,18 +95,18 @@ internal fun connectNode(
                     if ('sec-websocket-protocol' in response || 'sec-websocket-extensions' in response)
                         return fail('Peer selected an unoffered WebSocket protocol or extension');
                     try {
-                        const config = new WebSocketServer({ noServer: true, clientTracking: false, ...options }).options;
+                        const config = new library.WebSocketServer({ noServer: true, clientTracking: false, ...options }).options;
                         accepted(fields(raw));
-                        tunnel(WebSocket, stream, config, listen);
+                        tunnel(library.WebSocket, stream, config, listen);
                         connected = true;
                     } catch (e) { fail(e.message); }
                 });
             }
-        })().catch(e => fail(e.message));
+        }
         return stop;
     })()""",
 )
 
-internal fun sendHandshake(send: JsAny, fields: JsAny): Unit = js("void send(Object.fromEntries(new Headers(fields)))")
+internal fun sendHandshake(send: JsAny, fields: JsAny): Unit = js("send(Object.fromEntries(new Headers(fields)))")
 
-internal fun cancelPending(stop: JsAny): Unit = js("void stop()")
+internal fun cancelPending(stop: JsAny): Unit = js("stop()")

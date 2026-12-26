@@ -23,7 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 
 internal fun runtimeUpgrade(request: JsAny): Boolean =
-    js("request instanceof Request && (typeof WebSocketPair === 'function' || typeof globalThis.Deno?.upgradeWebSocket === 'function')")
+    js("request instanceof Request && (typeof WebSocketPair === 'function' || (typeof Deno !== 'undefined' && typeof Deno.upgradeWebSocket === 'function'))")
 
 // Return the runtime's own 101. An ordinary Fetch Response does not accept a status below 200.
 private fun accept(request: JsAny, fields: JsAny, listen: (JsAny) -> Unit): JsAny = js(
@@ -56,7 +56,7 @@ internal suspend fun serveRuntimeSocket(request: JsAny, fields: JsAny, upgrade: 
 }
 
 private fun deno(): Boolean = js("typeof Deno !== 'undefined'")
-private fun node(): Boolean = js("typeof process !== 'undefined' && !!process.versions?.node")
+private fun node(): Boolean = js("typeof process !== 'undefined' && !!(process.versions && process.versions.node)")
 private fun connect(url: String, headers: JsAny): JsAny =
     js("headers.length ? new WebSocket(url, { headers }) : new WebSocket(url)")
 
@@ -213,7 +213,7 @@ private fun watch(
     })()""",
 )
 
-private fun closePeer(socket: JsAny): Unit = js("void (socket.readyState < 2 && socket.close(1000))")
+private fun closePeer(socket: JsAny): Unit = js("socket.readyState < 2 && socket.close(1000)")
 private fun buffered(socket: JsAny): Boolean = js("socket.readyState === 1 && socket.bufferedAmount > 65536")
 private fun write(socket: JsAny, data: JsAny): Unit =
     js("(() => { if (socket.readyState !== 1) throw Error('WebSocket closed'); socket.send(data); })()")

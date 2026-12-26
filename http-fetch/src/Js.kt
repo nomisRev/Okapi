@@ -43,12 +43,13 @@ internal fun JsAny.toByteString(): ByteString {
 
 internal fun newPairs(): JsAny = js("[]")
 
-internal fun addPair(pairs: JsAny, name: String, value: String): Unit = js("void pairs.push([name, value])")
+// Kotlin/JS 2.5.0 drops the operand of `void` in a Unit-returning js() call.
+internal fun addPair(pairs: JsAny, name: String, value: String): Unit = js("pairs.push([name, value])")
 
 /** The runtime checks each name and each value, and throws a `TypeError` for one that cannot be sent. */
 internal fun newHeaders(pairs: JsAny): JsAny = js("new Headers(pairs)")
 
-private fun flatPairs(headers: JsAny): JsArray<JsString> = js("Array.from(headers).flat()")
+private fun flatPairs(headers: JsAny): JsArray<JsString?> = js("Array.from(headers).flat()")
 
 /** The entries of a `Headers`: a name that came twice is here once, with its values after each other and a comma between them. */
 internal fun fieldsOf(headers: JsAny): Headers {
@@ -69,7 +70,8 @@ internal fun requestHeaders(request: JsAny): Headers {
     return headers.without("Accept-Encoding") + ("Accept-Encoding" to original)
 }
 
-private fun clientAcceptEncoding(request: JsAny): String? = js("request.cf?.clientAcceptEncoding ?? null")
+private fun clientAcceptEncoding(request: JsAny): String? =
+    js("request.cf && request.cf.clientAcceptEncoding != null ? request.cf.clientAcceptEncoding : null")
 
 internal fun bodyOf(message: JsAny): JsAny? = js("message.body")
 
@@ -90,7 +92,7 @@ internal fun originOf(request: JsAny): String = js("new URL(request.url).origin"
 internal fun pageOrigin(): String? = js("(typeof location !== 'undefined' && location && typeof location.origin === 'string' && location.origin.startsWith('http')) ? location.origin : null")
 
 internal fun whenAborted(request: JsAny, aborted: () -> Unit): Unit =
-    js("void (request.signal.aborted ? aborted() : request.signal.addEventListener('abort', () => aborted(), { once: true }))")
+    js("request.signal.aborted ? aborted() : request.signal.addEventListener('abort', () => aborted(), { once: true })")
 
 internal fun statusOf(response: JsAny): Int = js("response.status")
 
@@ -102,7 +104,7 @@ internal fun newAbortController(): JsAny = js("new AbortController()")
 
 internal fun signalOf(controller: JsAny): JsAny = js("controller.signal")
 
-internal fun abort(controller: JsAny): Unit = js("void controller.abort()")
+internal fun abort(controller: JsAny): Unit = js("controller.abort()")
 
 /**
  * `fetch`, or what is given in its place: a function, or an object with a `fetch` method, which is what a service binding
@@ -121,7 +123,7 @@ internal fun fetch(fetch: JsAny?, url: String, method: String, headers: JsAny, b
  * A `ReadableStream` that holds nothing: [wanted] is called each time its reader waits for a chunk, and [cancelled] when its reader leaves.
  * The answer is the stream and its controller.
  */
-internal fun newStream(wanted: () -> Unit, cancelled: () -> Unit): JsArray<JsAny> = js(
+internal fun newStream(wanted: () -> Unit, cancelled: () -> Unit): JsArray<JsAny?> = js(
     "(() => { let controller; const stream = new ReadableStream({ start(c) { controller = c; }, pull() { wanted(); }, cancel() { cancelled(); } }, { highWaterMark: 0 }); return [stream, controller]; })()",
 )
 
@@ -135,16 +137,13 @@ internal fun readAhead(stream: JsAny, limit: Int, broken: () -> Unit): JsAny = j
         // Over: the stream ended, failed, or its reader left. A read that was under way when its reader left is dropped.
         let over = false;
         return new ReadableStream({
-            async pull(c) {
-                let result;
-                try {
-                    result = await reader.read();
-                } catch (e) {
+            pull(c) {
+                return reader.read().then(result => {
+                    if (over) return;
+                    if (result.done) { over = true; c.close(); } else c.enqueue(result.value);
+                }, e => {
                     if (!over) { over = true; broken(); c.error(e); }
-                    return;
-                }
-                if (over) return;
-                if (result.done) { over = true; c.close(); } else c.enqueue(result.value);
+                });
             },
             cancel(reason) { over = true; return reader.cancel(reason).catch(() => {}); },
         }, new ByteLengthQueuingStrategy({ highWaterMark: limit }));
@@ -166,7 +165,7 @@ private fun isDone(result: JsAny): Boolean = js("result.done")
 
 private fun chunkOf(result: JsAny): JsAny = js("result.value")
 
-private fun leave(reader: JsAny): Unit = js("void reader.cancel().catch(() => {})")
+private fun leave(reader: JsAny): Unit = js("reader.cancel().catch(() => {})")
 
 /**
  * The body of a `Request` or a `Response` as it arrives. It is read when its collector asks, so a slow collector is a slow sender.

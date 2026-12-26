@@ -22,7 +22,7 @@ internal fun installWebSockets(
     """(() => {
         server.webSockets = new Set();
         server.upgrading = new Set();
-        const handle = async (req, stream, head, res) => {
+        const handle = (req, stream, head, res) => {
             const h2 = req.httpVersionMajor === 2;
             const controller = new AbortController();
             server.upgrading.add(stream);
@@ -33,7 +33,7 @@ internal fun installWebSockets(
             // An upgraded HTTP/1 socket allows a half-close. If the client cancels
             // while we're authenticating, nobody else will close the write side.
             if (!h2) stream.once('end', () => { if (!switched) stream.destroy(); });
-            const reply = async (status, headers, body) => {
+            const reply = (status, headers, body) => {
                 if (!h2) {
                     res = new http.ServerResponse(req);
                     res.assignSocket(stream);
@@ -42,20 +42,20 @@ internal fun installWebSockets(
                 }
                 res.statusCode = status;
                 for (const [name, value] of headers) res.appendHeader(name, value);
-                if (body) await body.pipeTo(process.getBuiltinModule('node:stream').Writable.toWeb(res));
+                if (body) return body.pipeTo(process.getBuiltinModule('node:stream').Writable.toWeb(res));
                 else res.end();
             };
-            try {
-                if (server.stopping) return await reply(503, []);
+            new Promise(answer => {
+                if (server.stopping) return answer(reply(503, []));
                 const headers = [];
                 for (let i = 0; i < req.rawHeaders.length; i += 2)
                     if (!req.rawHeaders[i].startsWith(':')) headers.push([req.rawHeaders[i], req.rawHeaders[i+1]]);
                 const hosts = headers.filter(([name]) => name.toLowerCase() === 'host');
                 // RFC 8441, 4–5. A tunnel has no HTTP request body or HTTP/1.1 key exchange.
-                if (h2 && req.headers[':protocol'] !== 'websocket') return await reply(501, []);
-                if (h2 ? (!req.authority || req.scheme !== 'https' || !req.url?.startsWith('/') || stream.endAfterHeaders)
+                if (h2 && req.headers[':protocol'] !== 'websocket') return answer(reply(501, []));
+                if (h2 ? (!req.authority || req.scheme !== 'https' || !req.url || !req.url.startsWith('/') || stream.endAfterHeaders)
                        : (hosts.length !== 1 || req.httpVersion !== '1.1' || req.headers['transfer-encoding'] ||
-                          Number(req.headers['content-length'] ?? 0) !== 0)) return await reply(400, []);
+                          Number(req.headers['content-length'] || 0) !== 0)) return answer(reply(400, []));
                 const upgrade = (maxPayload, fields, message) => {
                     const options = { noServer: true, maxPayload, clientTracking: false, closeTimeout: 5000,
                         perMessageDeflate: false, handleProtocols: () => false };
@@ -79,19 +79,20 @@ internal fun installWebSockets(
                         wss.on('headers', (lines) => { for (const [name, value] of extra) lines.push(name + ': ' + value); });
                         wss.handleUpgrade(req, stream, head, bind);
                     }
-                    return socket ?? null;
+                    return socket || null;
                 };
                 const request = { method: req.method, typedHttpTarget: req.url, body: null, headers, signal: controller.signal, typedHttpUpgrade: upgrade };
-                const response = await handler(request, req.socket.remoteAddress ?? null, req.socket.remotePort ?? 0,
-                    h2 ? req.authority : hosts[0][1], null);
-                if (response !== request) {
+                const address = req.socket.remoteAddress;
+                answer(handler(request, address == null ? null : address, req.socket.remotePort || 0,
+                    h2 ? req.authority : hosts[0][1], null).then(response => {
+                    if (response === request) return;
                     if (switched || stream.destroyed) stream.destroy();
-                    else await reply(response.status, response.headers, response.body);
-                }
-            } catch (error) {
-                if (switched || res?.headersSent) stream.destroy();
-                else await reply(500, []);
-            }
+                    else return reply(response.status, response.headers, response.body);
+                }));
+            }).catch(() => {
+                if (switched || (res && res.headersSent)) stream.destroy();
+                else return reply(500, []);
+            });
         };
         server.on('upgrade', (req, socket, head) => handle(req, socket, head));
         if (server.sessions) server.on('connect', (req, response) => {
@@ -110,9 +111,9 @@ private fun send(socket: JsAny, bytes: JsAny, binary: Boolean): Promise<JsAny?> 
     js("new Promise((resolve, reject) => socket.send(bytes, { binary }, (error) => error ? reject(error) : resolve(null)))")
 
 private fun text(bytes: JsAny): String = js("bytes.toString('utf8')")
-private fun resume(socket: JsAny): Unit = js("void socket.resume()")
-private fun closeSocket(socket: JsAny): Unit = js("void socket.close(1000)")
-private fun terminate(socket: JsAny): Unit = js("void socket.terminate()")
+private fun resume(socket: JsAny): Unit = js("socket.resume()")
+private fun closeSocket(socket: JsAny): Unit = js("socket.close(1000)")
+private fun terminate(socket: JsAny): Unit = js("socket.terminate()")
 
 internal suspend fun serveWebSocket(request: JsAny, headers: JsAny, upgrade: WebSocketUpgrade, switched: () -> Unit) {
     // ws pauses its socket on each message. Only messages already read together can queue.
