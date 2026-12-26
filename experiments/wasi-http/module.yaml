@@ -2,6 +2,8 @@ product: wasm-wasi/app
 
 dependencies:
   - ../../http
+  - ../../kmp-jwt
+  - ../wasi-crypto
 
 settings:
   kotlin:

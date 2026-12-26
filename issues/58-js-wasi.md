@@ -42,11 +42,13 @@ can exit successfully after reporting a failure through TeamCity messages.
 
 ## WASI HTTP and authentication
 
-The [component experiment](../experiments/wasi-http/README.md) runs two
-typed routes through Wasmtime's HTTP host. Calls are bounded to 64 KiB per
-body. A synchronous callback can drive a handler that completes immediately.
-General suspension needs a way to resume the handler when a host resource
-is ready.
+The [component experiment](../experiments/wasi-http/README.md) runs typed
+routes through Wasmtime's HTTP host. A dispatcher per request resumes
+suspended handlers when a clock, stream or outgoing response becomes ready.
+The outgoing client buffers up to 64 KiB per body. The streaming echo sends
+the first bytes before the upload finishes. The SSE route flushes each
+event before suspending for the next. Run `python3 experiments/wasi-http/test.py -v`
+separately from the Toolchain suite.
 
 The [0.6.0 optimal provider metadata](https://repo.maven.apache.org/maven2/dev/whyoleg/cryptography/cryptography-provider-optimal/0.6.0/cryptography-provider-optimal-0.6.0.module)
 lists WasmJS only among Wasm variants. In a scratch build, enabling WASI
@@ -60,10 +62,13 @@ A second probe implemented one-shot SHA-256 through a custom Wasm import.
 The Node Preview 1 host supplied `node:crypto`. The existing `challenge`
 function in `http-oauth/src/OAuthClient.kt` produced the expected PKCE
 challenge from RFC 7636, appendix B. The verifier generator also ran using
-the WASI random source. The HTTP component has no such crypto import.
-Running the same provider under Wasmtime needs a host implementation or
-a component supplying that function. JWT signatures and key decoding
-remain untested on WASI.
+the WASI random source.
+
+On Wasmtime the [separate provider](../experiments/wasi-crypto/README.md)
+calls a RustCrypto component through WIT. The HTTP experiment uses the
+existing `kmp-jwt` verifier with a trusted public JWK. Tests compare SHA-256
+with Python and verify Node-signed ES256 tokens, including rejection of a
+wrong key, expired token and wrong audience. The published targets are unchanged.
 
 In `research-frameworks/cryptography-kotlin` see
 [`CryptographyProvider.kt`](https://github.com/whyoleg/cryptography-kotlin/blob/0.6.0/cryptography-core/src/commonMain/kotlin/CryptographyProvider.kt)
@@ -76,12 +81,12 @@ tracks WASI in the provider roadmap.
 
 ## Next
 
-1. Port the Fetch engine separately. The Kotlin/JS parser rejects inline
+1. Share `http-fetch` across Kotlin/JS and WasmJS with `expect` and `actual`
+   for differences in host interop. The Kotlin/JS parser rejects inline
    optional chaining, nullish coalescing and async functions across five
    files. Exercise streaming, cancellation and handshake failures on both
    targets before sharing those paths. Keep browser bundles independent of ws.
-2. Try a bounded outgoing WASI HTTP request. Check polling, cancellation
-   and backpressure before advertising support for streaming responses.
-3. Keep a custom provider separate. Start with a maintained backend for
-   SHA-256 and ES256 verification with a public JWK. Test against the same
-   tokens as the JVM. Signing and private key handling are separate work.
+2. Exercise slow clients and cancellation during long-lived WASI streams.
+   The host currently signals a disconnect on the next failed I/O operation.
+3. Share JWT fixtures with the JVM and test bad key material. Signing and
+   private key handling are separate work.

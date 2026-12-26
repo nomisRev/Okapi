@@ -38,15 +38,29 @@ mkdir -p bindgen wit project/experiments/wasi-http/src
 tar -xf bindgen.tar.gz --strip-components=1 -C bindgen
 tar -xf sample.tar.gz --strip-components=2 -C wit sample-wasi-http-kotlin-9fa5b53c74046a27f3f3e15e743832d2ba57dfb3/wit/deps
 cp "$src/world.wit" wit/
+crypto="$root/experiments/wasi-crypto"
+mkdir -p wit/deps/crypto
+cp "$crypto/backend/wit/crypto.wit" wit/deps/crypto/
+cargo build --locked --release --target wasm32-wasip2 --target-dir "$work/rust" \
+    --manifest-path "$crypto/backend/Cargo.toml"
 (cd bindgen && cargo build --locked --no-default-features --features kotlin --bin wit-bindgen)
 
 # Use the repository's actual http module, including its Dokka plugin.
 [ -L project/http ] || ln -s "$root/http" project/http
 [ -L project/tools ] || ln -s "$root/tools" project/tools
+[ -L project/experiments/wasi-crypto ] || ln -s "$crypto" project/experiments/wasi-crypto
+# Compile the same JWT sources with the experimental provider. Keep the
+# published targets unchanged until the provider covers more algorithms.
+mkdir -p project/kmp-jwt/src
+cp "$root/kmp-jwt/src/"*.kt project/kmp-jwt/src/
+sed -e 's/^    - wasmJs$/    - wasmWasi/' -e '/cryptography-provider-optimal/d' \
+    "$root/kmp-jwt/module.yaml" >project/kmp-jwt/module.yaml
 cat >project/project.yaml <<'YAML'
 modules:
+  - experiments/wasi-crypto
   - experiments/wasi-http
   - http
+  - kmp-jwt
   - tools/dokka-analysis-patch
   - tools/dokka-mkdocs
 plugins:
@@ -54,12 +68,13 @@ plugins:
 YAML
 app=project/experiments/wasi-http
 cp "$src/module.yaml" "$app/"
-cp "$src/src/Main.kt" "$app/src/"
+cp "$src/src/"*.kt "$app/src/"
 bindgen/target/debug/wit-bindgen kotlin --kotlin-imports 'impl.*' \
     --generate-cabi-realloc-export=false wit --out-dir="$app/src/bindings"
 "$root/kotlin" build --project-dir "$work/project" -m wasi-http
 core=project/build/artifacts/CompiledWebArtifact/wasi-httpwasmWasidebug/kotlin-output/wasi-http.wasm
 wasm-tools component embed wit "$core" -o embedded.wasm
-wasm-tools component new embedded.wasm --adapt wasi_snapshot_preview1=reactor.wasm -o server.wasm
+wasm-tools component new embedded.wasm --adapt wasi_snapshot_preview1=reactor.wasm -o http.wasm
+wasm-tools compose http.wasm -d rust/wasm32-wasip2/release/crypto.wasm -o server.wasm
 wasm-tools validate server.wasm
 echo "$work/server.wasm"

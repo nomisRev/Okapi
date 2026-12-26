@@ -2,14 +2,16 @@
 
 Wasmtime accepts a connection and invokes the component's
 `wasi:http/incoming-handler@0.2.9`. [Main.kt](src/Main.kt) converts the
-host request into an HTTP request, calls two ordinary typed-http routes
-and hands the response back. The host owns the listener.
+host request into an HTTP request, calls ordinary typed-http routes and
+hands the response back. The host owns the listener and outgoing sockets.
 
 ## Run
 
-From the repository root, build and test over a loopback connection.
+The tests need Python 3 and Node for the loopback fixture and ES256 test
+tokens. Install the Rust target once, then run from the repository root.
 
 ```sh
+rustup target add wasm32-wasip2
 python3 experiments/wasi-http/test.py -v
 ```
 
@@ -24,6 +26,7 @@ In another terminal try
 ```sh
 curl -i 'http://127.0.0.1:8080/hello?name=Ren%C3%A9'
 curl -i -H 'Content-Type: application/octet-stream' --data-binary 'hello' http://127.0.0.1:8080/echo
+curl -N http://127.0.0.1:8080/events
 ```
 
 [build.sh](build.sh) also works on its own. It needs the repository's
@@ -36,17 +39,44 @@ Tested with Cargo 1.92.0 on macOS arm64.
 The build uses [Kotlin's HTTP sample](https://github.com/Kotlin/sample-wasi-http-kotlin/tree/9fa5b53c74046a27f3f3e15e743832d2ba57dfb3)
 for its resolved WIT dependencies and [Kotlin's binding generator](https://github.com/Kotlin/wit-bindgen/tree/2a4877c7a2c486700501b79b76fde0ad75aee4e2)
 for [our world](world.wit). A separate Toolchain project under `build/`
-links the repository's HTTP module and keeps generated Kotlin out of the
-ordinary test suite.
+links the repository's HTTP module and compiles the same `kmp-jwt` sources
+on WASI without the optimal provider. It keeps generated Kotlin out of the
+ordinary test suite. The pinned wasm-tools can still compose the
+[crypto component](../wasi-crypto/README.md) but warns that its compose
+command is deprecated in favour of [wac](https://github.com/bytecodealliance/wac).
 
-## Limits
+## When a handler suspends
 
-* Request and response bodies are buffered up to 64 KiB. Read one more
-  byte to distinguish an exact fit from an oversized upload, including a
-  chunked request. The echo endpoint requires a nonempty body.
-* The component sets the response before writing the body. The
-  [WASI output stream](https://github.com/WebAssembly/wasi-io/blob/main/imports.md)
-  accepts at most 4096 bytes per blocking write and flush.
-* The entry point is synchronous. Handlers that stay suspended and
-  streamed responses return 501. The experiment has no outgoing HTTP,
-  disconnect propagation, SSE, WebSockets or authentication.
+The host calls a synchronous function. A handler can return immediately.
+If it waits for a clock, a stream or an outgoing HTTP response,
+[WasiLoop](src/WasiLoop.kt) runs other ready continuations for this request.
+When the queue empties it calls [WASI poll](https://github.com/WebAssembly/wasi-io/blob/main/wit/poll.wit)
+with the pending subscriptions. The host wakes the loop when at least one
+is ready. Completion and cancellation both release the subscription.
+`GET /slow` cancels a five-second delay after 20 ms, then resumes again.
+There is no general scheduler for external callbacks or detached work.
+
+The route has two seconds to produce a response. That deadline excludes
+reading the buffered request and collecting the response stream. After
+setting the status and headers the component can only end a failed stream.
+A disconnect becomes visible on the next failed host I/O operation.
+
+## What the tests exercise
+
+* `POST /echo` requires a nonempty binary body. Buffered bodies have a
+  64 KiB limit. One extra byte distinguishes an exact fit from an oversized
+  upload even without a content length.
+* `POST /stream` echoes binary data before the upload finishes. It has no
+  total size limit. Reads and writes use at most 16 KiB per call and obey
+  the [host's write permits](https://github.com/WebAssembly/wasi-io/blob/main/wit/streams.wit).
+  Each flow element flushes before the next one is requested.
+  `GET /events` sends two SSE ticks 350 ms apart.
+* `GET /proxy?name=Ada` and `POST /relay` use the typed
+  [WASI client](src/WasiClient.kt) to call `/hello` and `/echo` on
+  `127.0.0.1`. Supply `--env UPSTREAM_PORT=...` to Wasmtime or these routes
+  return 503. The client buffers both directions and rejects streamed input.
+* `POST /sha256` hashes binary data. `POST /verify` reads a compact JWT as
+  `text/plain` and returns `valid` or `invalid`. Without a trusted public JWK
+  from `--env VERIFY_JWK=...` it returns `unconfigured`. The issuer is
+  `https://issuer.example` and the audience is `wasi-demo`. This diagnostic
+  does not protect the other routes. There is no signing or WebSocket engine.

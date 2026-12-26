@@ -1,5 +1,7 @@
 package typed-http:experiment;
 
 world server {
+    import typed-http:crypto/operations@0.1.0;
+    import wasi:cli/environment@0.2.9;
     include wasi:http/proxy@0.2.9;
 }
