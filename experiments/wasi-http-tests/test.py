@@ -7,6 +7,7 @@ import re
 import selectors
 import socket
 import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -15,10 +16,12 @@ HOST = "127.0.0.1"
 
 
 @contextmanager
-def serve(**variables):
+def serve(directory=None, **variables):
     runtime = WORK / "wasmtime"
     args = [runtime if runtime.exists() else "wasmtime", "serve", "--addr", f"{HOST}:0",
             "-S", "cli", "-W", "gc,exceptions,function-references"]
+    if directory:
+        args.extend(["--dir", f"{directory}::/contract"])
     for key, value in variables.items():
         args.extend(["--env", f"{key}={value}"])
     with subprocess.Popen([*args, WORK / "tests.wasm"], stdout=subprocess.PIPE,
@@ -70,8 +73,12 @@ class SharedContracts(unittest.TestCase):
     def test_contracts(self):
         self.assertTrue(self.cases["tests"])
         for name in self.cases["tests"]:
-            with self.subTest(case=name), serve(CONTRACT=name) as server:
-                with serve(CONTRACT=name, SERVER_PORT=server) as client:
+            with self.subTest(case=name), TemporaryDirectory() as shared, socket.socket() as closed:
+                # Reserve a port without listening for the connection failure case.
+                closed.bind((HOST, 0))
+                with serve(shared, CONTRACT=name) as server, serve(
+                    shared, CONTRACT=name, SERVER_PORT=server, CLOSED_PORT=closed.getsockname()[1]
+                ) as client:
                     # A 413 can race the remaining chunks of an upload.
                     for _ in range(10 if name == "limit" else 1):
                         self.assertEqual(get(client), f"passed {name}")

@@ -15,7 +15,7 @@ rules no test checks yet.
 are also available as clients. On Kotlin/JS and WasmJS, `http-fetch` calls `fetch` and serves through
 a Fetch handler, Node, Bun (with the Node adapter) or Deno. See [WebSocket support](../issues/55-websocket-clients.md)
 for the protocols each runtime can open. The experimental [WASI component](../experiments/wasi-http/README.md)
-serves through the host's HTTP interface and has a bounded outgoing client.
+serves through the host's HTTP interface and streams requests and responses with `wasiClient`.
 [Open points](#11-open-points) lists what is not built.
 
 Run `scripts/test-live.sh` with Node, npm, Bun and Deno installed. It exercises
@@ -262,6 +262,11 @@ A connection whose request was cut is closed. A block that feeds the stream of i
 `lingeringTimeout` for it. An engine says what the call waits for with `callWaitsFor`. `fetchClient` gives the rest up at
 once whatever the status: `fetch` on Node closes the connection itself, and does not say so. Deno's would go on.
 
+The [WASI client](../http-wasi/README.md) reads the response while it sends the request.
+The response stream owns the upload. Reading to the end, leaving the stream early or
+returning from `exchange` without reading it cancels any remaining upload and waits for
+its cleanup. This also applies to an early 2xx.
+
 A stream of the request that fails after the head fails the collection of the response, with its own exception, and after the whole response the call.
 Node's `fetch` sends nothing of a request, its head included, before its body has a first chunk; a browser's
 `fetch` is half duplex, and sends a stream only over HTTP/2. The JDK's client is half duplex, and so is OkHttp's
@@ -358,8 +363,10 @@ it: there is no call there, and the client fails with an `IllegalStateException`
 ## 5. Bodies
 
 **B1. A body is handed over whole when the engine has all of it without waiting for long, and as a stream
-otherwise.** Today that is: `Content-Length` says at most 64 KiB (both engines), or the whole body arrived together
-with the head (Netty). Code must not depend on which one it gets: `toByteString()`, `decodeToString()` and every
+otherwise.** Netty and Fetch buffer a known length up to 64 KiB. Netty can also receive the whole
+body with the head. WASI buffers short known responses only once the upload has ended.
+Otherwise even a short response must stream so the caller can use it to produce the next
+request chunk. Code must not depend on which one it gets: `toByteString()`, `decodeToString()` and every
 typed part read both.
 
 **B2. A streamed body is collected once.** A second collection fails with a `StreamConsumed`. A body that
@@ -547,6 +554,11 @@ failed I/O operation. A suspended producer waiting for a timer can therefore out
 
 ### 8.2 Clients
 
+The experimental WASI adapter leaves connections to the host. Its optional
+`maxBodyBytes` limits each direction independently, including streams. The default has
+no total byte limit. Use `exchange` for incremental reads. Calling `client(request)`
+collects the entire body into memory.
+
 | | Netty | `fetchClient` on Node and Deno | `fetchClient` in a browser |
 |---|---|---|---|
 | Connections | a pool per origin, owned by the client | the runtime's | the browser's |
@@ -683,9 +695,10 @@ Tests are named as behaviours. `EC` is `EngineContract`, `SC` is `SocketContract
 `http-fetch/test/FetchEngineTest.kt`, `ET` is `http/test/EngineTest.kt`, `MT` is `http/test/MessageTest.kt`,
 `OT` is `http/test/OutputTest.kt`, `CT` is `http/test/ClientTest.kt`. The contract runs on Netty (JVM), in a browser against the function, and on
 Node, Bun and Deno through `http-fetch-live`. For WASI, [the selected cases](../experiments/wasi-http-tests/src/Main.kt)
-run with separate Wasmtime instances for the client and server. Each request gets fresh
-state. Tests that coordinate the two peers through a shared coroutine or mutable variable
-need a different fixture.
+run with separate Wasmtime instances for the client and server. The
+[test fixture](../experiments/wasi-http-tests/README.md) shares progress through a
+temporary directory so each peer can wait for the other to read a chunk. The bytes
+themselves travel over HTTP. The peers cannot share coroutine jobs or exceptions.
 
 | Rule | Test |
 |---|---|

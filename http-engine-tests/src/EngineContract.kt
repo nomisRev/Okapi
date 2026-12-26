@@ -108,6 +108,20 @@ internal fun live(block: suspend CoroutineScope.() -> Unit): TestResult = runTes
 /** A host such as WASI can supply its own event loop for the same tests. */
 abstract class HttpContract {
     protected open fun live(block: suspend CoroutineScope.() -> Unit): TestResult = http.engine.live(block)
+
+    /** One peer publishes progress. The other can observe it even in a different process. */
+    interface Progress {
+        fun advance()
+        val count: Int
+        suspend fun await()
+    }
+
+    protected open fun progress(): Progress = object : Progress {
+        private val steps = MutableStateFlow(0)
+        override fun advance() { steps.value++ }
+        override val count: Int get() = steps.value
+        override suspend fun await() { steps.first { it > 0 } }
+    }
 }
 
 /** The values of a header, whether they came as one header each or as one header with a comma between them. */
@@ -375,7 +389,7 @@ abstract class EngineContract : HttpContract() {
 
     @Test
     fun `a stream is sent as it is produced`() = live {
-        val read = CompletableDeferred<Unit>()
+        val read = progress()
         served({
             Response(Status.Ok, body = Content(flow {
                 emit("one\n".encodeToByteString())
@@ -388,7 +402,7 @@ abstract class EngineContract : HttpContract() {
             http.exchange(Request(GET, ["ticks"])) { response ->
                 response.body.chunks().collect {
                     text += it.decodeToString()
-                    if (text == "one\n") read.complete(Unit)
+                    if (text == "one\n") read.advance()
                 }
             }
             assertEquals("one\ntwo\n", text)
@@ -398,7 +412,7 @@ abstract class EngineContract : HttpContract() {
     @Test
     fun `events arrive before the next event is produced`() = live {
         val feed = Endpoint(GET, "feed", ok(json.serverSentEvents<String>()))
-        val read = CompletableDeferred<Unit>()
+        val read = progress()
         val first = ServerSentEvent("こんにちは\nworld", "update", "42", 1500)
         val app = routes(feed.server {
             flow {
@@ -413,7 +427,7 @@ abstract class EngineContract : HttpContract() {
             call { events ->
                 events.collect {
                     seen += it
-                    read.complete(Unit)
+                    read.advance()
                 }
             }
             assertEquals([first, ServerSentEvent("done", id = "42", retryMillis = 1500)], seen)
@@ -423,7 +437,7 @@ abstract class EngineContract : HttpContract() {
     @Test
     fun `leaving an event stream cancels its producer`() = live {
         val feed = Endpoint(GET, "feed", ok(json.serverSentEvents<Int>()))
-        val stopped = CompletableDeferred<Unit>()
+        val stopped = progress()
         val app = routes(feed.server {
             flow {
                 try {
@@ -433,7 +447,7 @@ abstract class EngineContract : HttpContract() {
                         delay(10.milliseconds)
                     }
                 } finally {
-                    stopped.complete(Unit)
+                    stopped.advance()
                 }
             }
         })
@@ -448,11 +462,11 @@ abstract class EngineContract : HttpContract() {
     fun `a reader that waits holds the writer back`() = live {
         val chunk = bytes(64 * 1024)
         val total = 1000
-        val produced = MutableStateFlow(0)
+        val produced = progress()
         served({
             Response(Status.Ok, body = Content(flow {
                 repeat(total) {
-                    produced.value = it + 1
+                    produced.advance()
                     emit(chunk)
                 }
             }))
@@ -461,7 +475,7 @@ abstract class EngineContract : HttpContract() {
             http.exchange(Request(GET, ["large"])) { response ->
                 response.body.chunks().take(1).collect {
                     delay(500.milliseconds)
-                    held = produced.value
+                    held = produced.count
                 }
             }
             // 64 MB were on offer. What was produced while nobody read is what the buffers on the way hold, and no more.
@@ -674,7 +688,7 @@ abstract class EngineContract : HttpContract() {
 
     @Test
     fun `a stream that its reader leaves is stopped`() = live {
-        val stopped = CompletableDeferred<Unit>()
+        val stopped = progress()
         served({
             Response(Status.Ok, body = Content(flow {
                 try {
@@ -683,7 +697,7 @@ abstract class EngineContract : HttpContract() {
                         delay(10.milliseconds)
                     }
                 } finally {
-                    stopped.complete(Unit)
+                    stopped.advance()
                 }
             }))
         }) { http ->
@@ -1033,7 +1047,7 @@ abstract class SocketContract : EngineContract() {
     @Test
     fun `a multipart file is read before its producer finishes`() = live {
         val upload = Endpoint(POST, "upload", ok(text())) { multipartStream() }
-        val started = CompletableDeferred<Unit>()
+        val started = progress()
         val chunk = bytes(128 * 1024)
         val file = Section("file", "large.bin", null, flow {
             emit(chunk)
@@ -1044,7 +1058,7 @@ abstract class SocketContract : EngineContract() {
             var size = 0L
             parts.forEachPart { part ->
                 part.bytes.collect {
-                    if (it.size > 0) started.complete(Unit)
+                    if (it.size > 0 && size == 0L) started.advance()
                     size += it.size
                 }
             }

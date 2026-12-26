@@ -52,16 +52,19 @@ can exit successfully after reporting a failure through TeamCity messages.
 The [component experiment](../experiments/wasi-http/README.md) runs typed
 routes through Wasmtime's HTTP host. A dispatcher per request resumes
 suspended handlers when a clock, stream or outgoing response becomes ready.
-The outgoing client defaults to a 64 KiB limit per body. The streaming echo sends
-the first bytes before the upload finishes. The SSE route flushes each
-event before suspending for the next. Run `python3 experiments/wasi-http/test.py -v`
+The [client](../http-wasi/README.md) can read the response during an upload.
+The demo sets `maxBodyBytes` to 64 KiB for the two buffered calls. The duplex
+route forwards a stream without a total byte limit. A separate route reads one
+SSE event and releases the feed. Run `python3 experiments/wasi-http/test.py -v`
 separately from the Toolchain suite.
 
 `python3 experiments/wasi-http-tests/test.py -v` builds a second component
 without crypto. It uses [the dispatcher](../wasi-dispatcher/src/WasiLoop.kt)
 and [HTTP adapter](../http-wasi/src/WasiHandler.kt) with a different WIT world.
 Two Wasmtime processes run the matching client and server parts of selected
-shared contracts. The driver also sends the raw requests from `BytesContract`.
+shared contracts. A [per-case directory](../experiments/wasi-http-tests/README.md)
+lets each peer signal when it has read an event or part of a file. The driver
+also sends the raw requests from `BytesContract`.
 See [the observed host differences](../docs/engines.md#81-servers).
 
 The [0.6.0 optimal provider metadata](https://repo.maven.apache.org/maven2/dev/whyoleg/cryptography/cryptography-provider-optimal/0.6.0/cryptography-provider-optimal-0.6.0.module)
@@ -95,9 +98,6 @@ tracks WASI in the provider roadmap.
 
 ## Next
 
-1. Cover WASI contracts that currently assume shared state across peers,
-   including streaming upload and response coordination.
-2. Exercise slow clients and cancellation during long-lived WASI streams.
-   The host currently signals a disconnect on the next failed I/O operation.
-3. Share JWT fixtures with the JVM and test bad key material. Signing and
+1. Investigate packaging the WASI modules with the generated WIT bindings.
+2. Share JWT fixtures with the JVM and test bad key material. Signing and
    private key handling are separate work.

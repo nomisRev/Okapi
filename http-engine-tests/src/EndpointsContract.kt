@@ -45,7 +45,6 @@ import http.stream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
@@ -140,7 +139,7 @@ abstract class EndpointsContract : HttpContract() {
 
     @Test
     fun `a stream of values arrives while it is produced`() = live {
-        val read = CompletableDeferred<Unit>()
+        val read = progress()
         val server = routes(changes.server {
             flow {
                 emit(User(1, "first"))
@@ -155,7 +154,7 @@ abstract class EndpointsContract : HttpContract() {
             call { users ->
                 users.collect {
                     seen += it
-                    read.complete(Unit)
+                    read.advance()
                 }
             }
             assertEquals([User(1, "first"), User(2, "second")], seen)

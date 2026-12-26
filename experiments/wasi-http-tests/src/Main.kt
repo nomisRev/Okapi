@@ -5,13 +5,19 @@ import bindings.IncomingHandler
 import http.*
 import http.engine.BytesContract
 import http.engine.EndpointsContract
-import http.engine.EngineContract
+import http.engine.HttpContract
+import http.engine.SocketContract
 import http.wasi.wasiClient
 import http.wasi.wasiHandler
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
+import kotlinx.io.buffered
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
 import kotlinx.serialization.json.*
 
 // Wasmtime creates a fresh instance for each request. Run the same case at both
@@ -19,24 +25,46 @@ import kotlinx.serialization.json.*
 // the assertions against that handler across an actual HTTP connection.
 private class Serve(val handler: HttpHandler) : Exception()
 
+// Each pair of hosts gets a private preopened directory. One byte per step
+// keeps the count monotone and readable without replacing the file.
+private class SharedProgress : HttpContract.Progress {
+    private val file = Path("/contract/progress")
+    override fun advance() {
+        SystemFileSystem.sink(file, append = true).buffered().use { it.writeByte(1) }
+    }
+    override val count: Int get() = SystemFileSystem.metadataOrNull(file)?.size?.toInt() ?: 0
+    override suspend fun await() {
+        withTimeout(10000) { while (count == 0) delay(5) }
+    }
+}
+
 private class Contracts(private val client: HttpClient?) {
     private lateinit var body: suspend CoroutineScope.() -> Unit
 
-    private val engine = object : EngineContract() {
+    private val engine = object : SocketContract() {
+        override fun progress(): Progress = SharedProgress()
         override fun live(block: suspend CoroutineScope.() -> Unit) { body = block }
+        override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A {
+            val port = Environment.getEnvironment().toMap().getValue("CLOSED_PORT").toInt()
+            return block(wasiClient(Origin("http://127.0.0.1:$port")))
+        }
         override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A {
             check(context == EmptyCoroutineContext)
             return block(client ?: throw Serve(handler))
         }
+
+        fun shortEcho() = live { served(duplexHandler, block = ::shortResponse) }
+        fun lifetime() = live { served(duplexHandler, block = ::uploadLifetime) }
     }
 
     private val endpoints = object : EndpointsContract() {
+        override fun progress(): Progress = SharedProgress()
         override fun live(block: suspend CoroutineScope.() -> Unit) { body = block }
         override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A =
             block(client ?: throw Serve(handler))
     }
 
-    // Only tests with one served() and no in-process communication between peers.
+    // Each case uses at most one served() handler.
     val cases = mapOf(
         "response" to engine::`a response arrives as it was sent`,
         "statuses" to engine::`a response with awkward parts arrives as it was sent`,
@@ -53,10 +81,24 @@ private class Contracts(private val client: HttpClient?) {
         "bodiless" to engine::`a response of 204 or 304 has no body whatever the handler answered`,
         "whole" to engine::`a response that is asked for whole is read to its end`,
         "parallel" to engine::`requests at the same time are each answered`,
+        "stream" to engine::`a stream is sent as it is produced`,
+        "events" to engine::`events arrive before the next event is produced`,
+        "stop-events" to engine::`leaving an event stream cancels its producer`,
+        "stop-stream" to engine::`a stream that its reader leaves is stopped`,
+        "pressure" to engine::`a reader that waits holds the writer back`,
+        "nobody" to engine::`nobody who listens is a connection that failed`,
+        "multipart" to engine::`a multipart file is read before its producer finishes`,
+        "slow" to engine::`a request that is sent slowly is echoed whole`,
+        "duplex" to engine::`a request goes on as its response is read`,
+        "short-duplex" to engine::shortEcho,
+        "upload-lifetime" to engine::lifetime,
+        "fails-before" to engine::`a request whose stream fails before its response fails the call with its exception`,
+        "fails-after" to engine::`a request whose stream fails after its response began fails the response with its exception`,
         "rename" to endpoints::`the client of the server of a function is that function`,
         "lists" to endpoints::`a query and a header that is a list arrive as they were given`,
         "routing" to endpoints::`a HEAD is answered by the route of a GET without a body and a DELETE by 405`,
         "query" to endpoints::`a request of QUERY carries a body in both directions`,
+        "values" to endpoints::`a stream of values arrives while it is produced`,
         "upload" to endpoints::`a stream of bytes is an upload`,
         "security" to endpoints::`a secured endpoint lets in who its authentication lets in`,
         "limit" to endpoints::`a body over its limit is refused and the server goes on`,
@@ -95,9 +137,9 @@ private val suite: HttpHandler = { request ->
             handler(request)
         }
         else -> {
-            val client = wasiClient(Origin("http://127.0.0.1:$port"), maxBodyBytes = 4 * 1024 * 1024)
+            val client = wasiClient(Origin("http://127.0.0.1:$port"), maxBodyBytes = 8 * 1024 * 1024)
             try {
-                Contracts(client).run(name)
+                withTimeout(30000) { Contracts(client).run(name) }
                 Response(Status.Ok, body = Content("passed $name"))
             } catch (failure: Throwable) {
                 Response(Status.InternalServerError, body = Content("$name: $failure"))
