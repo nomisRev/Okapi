@@ -14,7 +14,6 @@ import http.Origin
 import http.Request
 import http.Response
 import http.Status
-import http.WebSocketClient
 import http.framing
 import http.originOrNull
 import http.requestOrNull
@@ -63,6 +62,8 @@ import kotlinx.io.bytestring.ByteString
  *
  * A WebSocket uses the runtime's WebSocket constructor. Browsers cannot set request headers for it.
  * Deno accepts them directly. On Node a request with headers needs the npm package `ws@8.23.4`.
+ * A proof-bound WebSocket uses `ws@8.23.4` on both Node and Deno to sign the selected handshake
+ * and read its response headers. A browser cannot open a proof-bound WebSocket.
  * The runtime assembles each message before the size check. A socket with 64 unread messages closes
  * if another arrives, since the WebSocket API cannot pause input.
  *
@@ -73,9 +74,7 @@ import kotlinx.io.bytestring.ByteString
  */
 fun fetchClient(origin: String? = null, fetch: JsAny? = null, nodeHttp2WebSockets: Boolean = false): HttpClient {
     val default = (origin ?: pageOrigin())?.let { Origin(it) }
-    val sockets = WebSocketClient { request, limit, handle ->
-        connectWebSocket(request, request.origin, limit, nodeHttp2WebSockets, handle)
-    }
+    val sockets = RuntimeWebSocketClient(nodeHttp2WebSockets)
     return HttpClient(sockets, default) { request -> exchange(request, request.origin ?: default, fetch) }
 }
 

@@ -3,10 +3,14 @@
 package http.fetch
 
 import http.ConnectionFailed
-import http.Origin
+import http.Headers
+import http.Method
 import http.Request
+import http.Status
 import http.WebSocket
+import http.WebSocketClient
 import http.WebSocketMessage
+import http.WebSocketRefused
 import http.WebSocketUpgrade
 import http.framing
 import http.target
@@ -56,39 +60,74 @@ private fun node(): Boolean = js("typeof process !== 'undefined' && !!process.ve
 private fun connect(url: String, headers: JsAny): JsAny =
     js("headers.length ? new WebSocket(url, { headers }) : new WebSocket(url)")
 
-internal suspend fun connectWebSocket(
+internal class RuntimeWebSocketClient(private val http2: Boolean) : WebSocketClient {
+    override suspend fun connect(request: Request, maxMessageBytes: Int, handle: suspend WebSocket.() -> Unit) =
+        connectWebSocket(request, maxMessageBytes, http2, null) { handle() }
+
+    override suspend fun connect(
+        request: Request,
+        maxMessageBytes: Int,
+        prepare: suspend (Method) -> Headers,
+        handle: suspend WebSocket.(Headers) -> Unit,
+    ) = connectWebSocket(request, maxMessageBytes, http2, prepare, handle)
+}
+
+private fun Headers.socketFields(): JsAny {
+    val fields = newPairs()
+    forEach { name, value ->
+        if (!framing(name) && !name.startsWith("Sec-WebSocket-", true) && !name.equals("Upgrade", true))
+            addPair(fields, name, value)
+    }
+    return fields
+}
+
+private suspend fun connectWebSocket(
     request: Request,
-    origin: Origin?,
     limit: Int,
     http2: Boolean,
-    handle: suspend WebSocket.() -> Unit,
+    prepare: (suspend (Method) -> Headers)?,
+    handle: suspend WebSocket.(Headers) -> Unit,
 ) {
-    requireNotNull(origin) { "A WebSocket needs an origin on the request or on fetchClient." }
+    val origin = requireNotNull(request.origin) { "A WebSocket needs an origin on the request or on fetchClient." }
     require(request.path.none { it == "." || it == ".." }) { "A URL would remove a dot segment from the WebSocket path." }
+    check(prepare == null || node()) { "A proof-bound WebSocket requires Node or Deno with ws." }
     require(!http2 || node()) { "nodeHttp2WebSockets requires node:http2." }
     require(request.headers.isEmpty() || deno() || node()) { "The browser WebSocket constructor cannot send request headers." }
-    val headers = newPairs()
-    request.headers.forEach { name, value ->
-        if (!framing(name) && !name.startsWith("Sec-WebSocket-", true) && !name.equals("Upgrade", true))
-            addPair(headers, name, value)
-    }
     val socket = RuntimeSocket(limit) {}
     val url = (if (origin.secure) "wss://" else "ws://") + origin.authority + request.target()
     var pending: JsAny? = null
+    var response = Headers.Empty
     try {
+        // Deno's native WebSocket can retry GET as CONNECT. A proof binds exactly one method (RFC 9449, 4.2).
+        val send = if (prepare != null || http2 || (!deno() && !request.headers.isEmpty())) {
+            val ready = CompletableDeferred<JsAny>()
+            pending = connectNode(
+                url, limit, http2, ready = { ready.complete(it) }, listen = socket::listen,
+                fail = { reason ->
+                    if (!ready.completeExceptionally(ConnectionFailed(reason))) socket.failed(reason)
+                },
+                refused = { status, fields ->
+                    if (Status.valid(status)) socket.opened.completeExceptionally(WebSocketRefused(Status(status), fieldsOf(fields)))
+                    else socket.failed("Invalid HTTP status $status in the WebSocket handshake")
+                },
+                accepted = { response = fieldsOf(it) },
+            )
+            ready.await()
+        } else null
+        // Sign in the caller's coroutine after SETTINGS. A signer failure stays a signer failure.
+        val headers = prepare?.invoke(if (http2) Method.CONNECT else Method.GET) ?: request.headers
+        currentCoroutineContext().ensureActive()
         try {
-            // Node's built-in WebSocket has the browser signature. Only custom headers and HTTP/2 need ws.
-            if (http2 || (!deno() && !request.headers.isEmpty())) {
-                pending = connectNode(url, headers, limit, http2, socket::listen, socket::failed)
-            } else {
-                socket.listen(connect(url, headers))
-            }
+            if (send == null) socket.listen(connect(url, headers.socketFields()))
+            else if (!socket.opened.isCompleted) sendHandshake(send, headers.socketFields())
             socket.opened.await()
+        } catch (e: WebSocketRefused) {
+            throw e
         } catch (e: Throwable) {
             currentCoroutineContext().ensureActive()
             throw ConnectionFailed("The WebSocket connection to $origin failed: ${e.message}", e)
         }
-        handle(socket)
+        handle(socket, response)
     } finally {
         socket.close()
         if (pending != null) cancelPending(pending)

@@ -12,7 +12,11 @@ import http.Method.HEAD
 import http.Origin
 import http.Request
 import http.Response
+import http.Security
 import http.Status
+import http.WebSocketCredential
+import http.WebSocketEndpoint
+import http.client
 import http.connection
 import http.decodeToString
 import http.engine.EndpointsContract
@@ -24,6 +28,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -84,6 +89,16 @@ private suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, 
 class FetchEngineTest : EngineContract() {
     override suspend fun <A> served(handler: HttpHandler, context: CoroutineContext, block: suspend (HttpClient) -> A): A =
         http.fetch.served(handler, context, block)
+
+    @Test
+    fun `a browser refuses a bound WebSocket before signing`() = runTest {
+        val bearer = Security.bearer()
+        val chat = WebSocketEndpoint("chat").secured(bearer)
+        val client = fetchClient("https://example.com").sending(bearer, {
+            WebSocketCredential("bound") { fail("signed a proof the browser cannot send") }
+        }) { fail("HTTP request") }
+        assertFailsWith<IllegalStateException> { chat.client(client) { fail("opened") } }
+    }
 
     @Test
     fun `a function that a platform calls knows where the request was sent and not who is calling`() = runTest {

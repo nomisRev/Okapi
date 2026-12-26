@@ -659,7 +659,8 @@ private class Sockets(private val http2: Boolean) : WebSocketContract() {
     }
 }
 
-private fun sockets(e: Sockets, prefix: String): List<Pair<String, () -> TestResult>> = [
+private fun sockets(e: Sockets, prefix: String): List<Pair<String, () -> TestResult>> = listOf(
+    *(if (nodeHttp2()) ["DPoP proof and nonce retry" to e::`a bound token signs each handshake and retries one nonce challenge`] else emptyArray()),
     "headers reach the peer and redirects are refused" to e::headers,
     "a typed socket authenticates before accepting a room" to e::`a typed socket authenticates before accepting a room`,
     "cancelling during the handshake releases the peer" to e::cancelHandshake,
@@ -668,7 +669,7 @@ private fun sockets(e: Sockets, prefix: String): List<Pair<String, () -> TestRes
     "a client enforces its incoming message limit" to e::`a client enforces its incoming message limit`,
     "cancelling a client releases its peer" to e::`cancelling a client releases its peer`,
     "a failed block releases its peer and keeps its failure" to e::`a failed block releases its peer and keeps its failure`,
-].map { [name, test] -> prefix + name to test }
+).map { [name, test] -> prefix + name to test }
 
 @OptIn(DelicateCoroutinesApi::class)
 fun main() {
