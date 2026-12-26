@@ -14,3 +14,9 @@ There is no project of its own here yet. Each was seen with `kmp-jwt` as it is, 
 
 To see the first two, add `tvosArm64`, `tvosSimulatorArm64`, `watchosDeviceArm64` and `watchosSimulatorArm64` to the
 platforms of `kmp-jwt/module.yaml` and run `./kotlin test -m kmp-jwt`.
+
+[KTC-5607](https://youtrack.jetbrains.com/issue/KTC-5607) tracks the diagnostic for
+JS tests. [KTC-4649](https://youtrack.jetbrains.com/issue/KTC-4649) limited WASI
+support to compilation and linking. Run `node scripts/test-web.mjs` separately
+from `./kotlin test` for both targets. [Issue 58](../../issues/58-js-wasi.md)
+describes the plugin limitation.
