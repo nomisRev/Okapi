@@ -8,9 +8,13 @@ import kotlinx.io.IOException
 
 /**
  * The network failed: nothing listens, the connection was lost, or a response did not arrive whole.
- * A response with a status is never this, whatever the status.
+ * An ordinary HTTP response is returned whatever its status. A refused WebSocket has no session to return.
  */
-class ConnectionFailed(message: String, cause: Throwable? = null) : IOException(message, cause)
+open class ConnectionFailed(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+/** A peer declined a WebSocket handshake. Keep its fields without waiting for the response body. */
+class WebSocketRefused(val status: Status, val headers: Headers) :
+    ConnectionFailed("The server refused the WebSocket handshake with status ${status.code}")
 
 /**
  * A stream sent more or fewer bytes than the length that it [said] (B3 in docs/engines.md). Its message says whether it was the stream of

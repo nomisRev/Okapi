@@ -45,6 +45,12 @@ class WebSocketCredential<out C>(val value: C, val proof: WebSocketHandshake? = 
 /** Prepare all application headers for the actual handshake, including the credential and its proof. */
 fun interface WebSocketHandshake {
     suspend fun prepare(request: Request): Headers
+
+    /** Observe a refusal. Returning true requests one more handshake, at most once per call. */
+    suspend fun challenge(status: Status, headers: Headers): Boolean = false
+
+    /** Observe the successful handshake before the session starts. */
+    suspend fun accepted(headers: Headers) {}
 }
 
 /**
@@ -57,12 +63,14 @@ fun interface WebSocketClient {
     /**
      * Call [prepare] once with GET or extended CONNECT after negotiation, before sending anything
      * for this request. Use the returned headers with the unchanged target. Never follow redirects.
+     * On refusal throw [WebSocketRefused]. Only after validating the handshake, call [handle]
+     * with the response headers. Each invocation owns one attempt.
      */
     suspend fun connect(
         request: Request,
         maxMessageBytes: Int,
         prepare: suspend (Method) -> Headers,
-        handle: suspend WebSocket.() -> Unit,
+        handle: suspend WebSocket.(Headers) -> Unit,
     ): Unit = error("This engine cannot prepare a proof for a WebSocket handshake")
 }
 
@@ -75,26 +83,39 @@ internal suspend fun <A> WebSocketClient.openSocket(
     proof: WebSocketHandshake?,
     block: suspend WebSocket.() -> A,
 ): A {
-    val state = AtomicReference(if (proof == null) Opening.Ready else Opening.AwaitingMethod)
-    var result: Result<A>? = null
-    val opened: suspend WebSocket.() -> Unit = {
-        check(state.compareAndSet(Opening.Ready, Opening.Done)) { "Open the WebSocket once after preparing its handshake" }
-        result = Result.success(session(block))
-    }
-    try {
-        if (proof == null) connect(request, limit, opened)
-        else connect(request.copy(headers = []), limit, { method ->
-            // RFC 6455, 4.1 and RFC 8441, 5. Only the method can change after negotiation.
-            require(method == Method.GET || method == Method.CONNECT) { "A WebSocket uses GET or CONNECT" }
-            check(state.compareAndSet(Opening.AwaitingMethod, Opening.Preparing)) { "Prepare a WebSocket handshake once" }
-            val headers = proof.prepare(request.copy(method = method))
+    var retried = false
+    while (true) {
+        // An escaped callback from a refused attempt cannot sign or open the next one.
+        val state = AtomicReference(if (proof == null) Opening.Ready else Opening.AwaitingMethod)
+        var result: Result<A>? = null
+        val opened: suspend WebSocket.(Headers) -> Unit = { headers ->
+            check(state.compareAndSet(Opening.Ready, Opening.Done)) { "Open the WebSocket once after preparing its handshake" }
+            proof?.accepted(headers)
+            result = Result.success(session(block))
+        }
+        try {
+            if (proof == null) connect(request, limit) { opened(Headers.Empty) }
+            else connect(request.copy(headers = []), limit, { method ->
+                // RFC 6455, 4.1 and RFC 8441, 5. Only the method can change after negotiation.
+                require(method == Method.GET || method == Method.CONNECT) { "A WebSocket uses GET or CONNECT" }
+                check(state.compareAndSet(Opening.AwaitingMethod, Opening.Preparing)) { "Prepare a WebSocket handshake once" }
+                val headers = proof.prepare(request.copy(method = method))
+                currentCoroutineContext().ensureActive()
+                check(state.compareAndSet(Opening.Preparing, Opening.Ready)) { "The WebSocket handshake is over" }
+                headers
+            }, opened)
+            return checkNotNull(result) { "The WebSocket engine returned without opening a connection" }.getOrThrow()
+        } catch (refusal: WebSocketRefused) {
+            // A signer or the session itself can throw this exception too. Only a prepared,
+            // unopened attempt can receive a challenge (RFC 9449, 9).
+            if (proof == null || !state.compareAndSet(Opening.Ready, Opening.Done)) throw refusal
             currentCoroutineContext().ensureActive()
-            check(state.compareAndSet(Opening.Preparing, Opening.Ready)) { "The WebSocket handshake is over" }
-            headers
-        }, opened)
-        return checkNotNull(result) { "The WebSocket engine returned without opening a connection" }.getOrThrow()
-    } finally {
-        state.store(Opening.Done)
+            if (!proof.challenge(refusal.status, refusal.headers) || retried) throw refusal
+            currentCoroutineContext().ensureActive()
+            retried = true
+        } finally {
+            state.store(Opening.Done)
+        }
     }
 }
 

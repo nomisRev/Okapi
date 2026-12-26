@@ -115,8 +115,29 @@ The signature covers the handshake only. A proxy that changes CONNECT to GET
 changes the method the verifier sees. Verify the proof where the original
 method and public target are available.
 
-The client can include a cached resource server nonce. A refusal ends the
-call. WebSocket nonce challenges and retries are separate work.
+### Nonce challenges
+
+The HTTP and WebSocket clients share the API nonce for an origin. The token
+issuer has a separate nonce even when it shares that origin. The client
+recognizes a challenge like this one ([RFC 9449, 9](https://www.rfc-editor.org/rfc/rfc9449.html#section-9)).
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: DPoP error="use_dpop_nonce"
+DPoP-Nonce: new-value
+```
+
+Netty releases the refused connection or stream. The client tries once more
+with the same token and a fresh proof for the new handshake. It uses the
+nonce from that challenge even if another call updates the cache. HTTP/2
+uses a new stream and can keep the same connection. The session block only
+runs after acceptance. A 101 or successful CONNECT can supply the nonce for
+the next call.
+
+An unrelated 401, an invalid or repeated nonce field, or a second refusal
+ends the call. Catch `WebSocketRefused` to inspect `status` and `headers`.
+The socket client never renews a token in response to a refusal. The server
+verifier still uses its existing replay checks and does not issue nonces.
 
 ## Verification
 
@@ -126,7 +147,8 @@ Other cases check message boundaries, UTF-8 byte limits, refusal, cancellation
 and failure. [Netty](../http-netty/test/WebSocketClientTest.kt) also checks
 SETTINGS, concurrent exchanges and unsolicited extensions. The [Netty DPoP
 tests](../http-netty/test/NettyWebSocketDPoPTest.kt) check the negotiated
-method, fresh proofs and rejection of a token presented with the wrong key
-over HTTP/1.1 with TLS, HTTP/2 with TLS and h2c. Run the
+method, fresh proofs, rejection of a token presented with the wrong key,
+nonce rotation on success and the retry limit over HTTP/1.1 with TLS,
+HTTP/2 with TLS and h2c. Run the
 [live program](../http-fetch-live/src/main.kt) on Node and Deno and the
 [local Worker](../experiments/cloudflare-worker/README.md) with a browser.

@@ -78,7 +78,7 @@ class WebSocketDPoPTest {
                         request: Request,
                         maxMessageBytes: Int,
                         prepare: suspend (Method) -> Headers,
-                        handle: suspend WebSocket.() -> Unit,
+                        handle: suspend WebSocket.(Headers) -> Unit,
                     ) {
                         assertEquals(null, request.headers["Authorization"])
                         val sent = request.copy(method = method, headers = prepare(method))
@@ -94,7 +94,7 @@ class WebSocketDPoPTest {
                         assertEquals(Status.Unauthorized, server(sent.copy(method = if (method == GET) CONNECT else GET)).status)
                         assertNotNull(server(sent).webSocket).handle(peer)
                         assertEquals(Status.Unauthorized, server(sent).status)
-                        peer.handle()
+                        peer.handle(Headers.Empty)
                     }
                 }
                 val client = HttpClient(engine, origin) { fail("HTTP request") }.with(security, tokens)
@@ -108,10 +108,10 @@ class WebSocketDPoPTest {
         val key = SigningKey.generate(Algorithm.ES256)
         val app = OAuthClient(unused, basic, tokenUrl = "https://id.example.com/token", dpop = key)
         val tokens = app.userTokens(Tokens("bound", "dpop"), Clock.System.now())
-        assertFailsWith<IllegalStateException> { tokens.handshake(Security.apiKey(Query.string("token"))) }
-        assertFailsWith<IllegalStateException> { tokens.handshake(Security.apiKey(Header.string("X-Token"))) }
-        assertFailsWith<IllegalStateException> { tokens.handshake(oauth.transform({ it }, { it })) }
-        assertNotNull(tokens.handshake(oauth).proof)
+        assertFailsWith<IllegalStateException> { tokens.handshake(Security.apiKey(Query.string("token")), origin) }
+        assertFailsWith<IllegalStateException> { tokens.handshake(Security.apiKey(Header.string("X-Token")), origin) }
+        assertFailsWith<IllegalStateException> { tokens.handshake(oauth.transform({ it }, { it }), origin) }
+        assertNotNull(tokens.handshake(oauth, origin).proof)
     }
 
     @Test

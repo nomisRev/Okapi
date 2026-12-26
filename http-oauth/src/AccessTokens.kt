@@ -133,7 +133,7 @@ class AccessTokens internal constructor(
         return call.send(second.accessToken) { handler -> { request -> proved(handler, request, second, origin) } }
     }
 
-    internal suspend fun handshake(security: Security<String, Security.Kind>): WebSocketCredential<String> {
+    internal suspend fun handshake(security: Security<String, Security.Kind>, origin: Origin): WebSocketCredential<String> {
         val token = recover({ tokens() }) { throw OAuthException(it) }
         val value = token.accessToken
         // RFC 6749, 7.1. A persisted token can have a type this client does not understand.
@@ -146,9 +146,7 @@ class AccessTokens internal constructor(
         }
         // RFC 9449, 4.2. Sign the GET or extended CONNECT chosen by the engine (RFC 8441, 5).
         val signer = checkNotNull(proofs) { "A bound WebSocket token needs its DPoP signing key" }
-        return WebSocketCredential(value) { request ->
-            signer.prepare(request, checkNotNull(request.origin), value).headers
-        }
+        return WebSocketCredential(value, signer.socket(origin, value))
     }
 
     // A token that the issuer bound to the key of the client goes as `Authorization: DPoP` with a proof of that key about the
@@ -227,8 +225,8 @@ fun OAuthClient.userTokens(
  *
  * A typed WebSocket asks for one token. Register a bound token directly with a bearer, OAuth 2 or DPoP security.
  * The socket destination must match [origin] or, when omitted, the origin of the named API.
- * A bound token needs an engine that can request the proof after selecting
- * the handshake method. It uses any cached API nonce and does not retry the handshake.
+ * A bound token needs an engine that can request the proof after selecting the handshake method.
+ * A nonce challenge allows one more handshake with the same token before opening the session.
  *
  * Only the calls of [security] are sent this way: another credential of the client, and a request that is made of the client
  * by hand, are not touched.
@@ -238,6 +236,6 @@ fun HttpClient.with(security: Security<String, Security.Kind>, tokens: AccessTok
     val at = origin ?: (scheme as? OAuth2 ?: (scheme as? DPoP)?.oauth)?.resource?.let { requestOrNull(Method.GET, it)?.origin }
     return sending(security, handshake = { destination ->
         check(at == null || destination == at) { "The WebSocket destination $destination differs from the API origin $at" }
-        tokens.handshake(security)
+        tokens.handshake(security, destination)
     }) { call -> tokens.send(call, if (security === scheme) at else origin) }
 }

@@ -74,7 +74,7 @@ class WebSocketEndpointTest {
     private fun proofClient(
         proof: WebSocketHandshake,
         security: Security<String, Security.Kind> = bearer,
-        connectWithProof: suspend (suspend (Method) -> Headers, suspend WebSocket.() -> Unit) -> Unit,
+        connectWithProof: suspend (suspend (Method) -> Headers, suspend WebSocket.(Headers) -> Unit) -> Unit,
     ): HttpClient {
         val engine = object : WebSocketClient {
             override suspend fun connect(request: Request, maxMessageBytes: Int, handle: suspend WebSocket.() -> Unit) =
@@ -84,7 +84,7 @@ class WebSocketEndpointTest {
                 request: Request,
                 maxMessageBytes: Int,
                 prepare: suspend (Method) -> Headers,
-                handle: suspend WebSocket.() -> Unit,
+                handle: suspend WebSocket.(Headers) -> Unit,
             ) {
                 assertEquals(Request(Method.GET, ["chat"], origin = origin), request)
                 connectWithProof(prepare, handle)
@@ -116,12 +116,12 @@ class WebSocketEndpointTest {
                 assertEquals("Bearer abc", request.headers["Authorization"])
                 request.headers + ("Proof" to "signed")
             }) { prepare, handle ->
-                assertFailsWith<IllegalStateException> { peer.handle() }
+                assertFailsWith<IllegalStateException> { peer.handle([]) }
                 assertFailsWith<IllegalArgumentException> { prepare(Method.POST) }
                 assertEquals("signed", prepare(method)["Proof"])
                 assertFailsWith<IllegalStateException> { prepare(method) }
-                peer.handle()
-                assertFailsWith<IllegalStateException> { peer.handle() }
+                peer.handle([])
+                assertFailsWith<IllegalStateException> { peer.handle([]) }
             }
             maybe.client(client) { opened++ }
         }
@@ -130,10 +130,96 @@ class WebSocketEndpointTest {
     }
 
     @Test
+    fun `a challenge gets one new attempt and the previous callbacks expire`() = runTest {
+        val methods = mutableListOf<Method>()
+        val proof = object : WebSocketHandshake {
+            override suspend fun prepare(request: Request): Headers {
+                methods += request.method
+                return request.headers
+            }
+            override suspend fun challenge(status: Status, headers: Headers): Boolean =
+                status == Status.Unauthorized && headers["Challenge"] == "again"
+            override suspend fun accepted(headers: Headers) {
+                assertEquals("ready", headers["Result"])
+            }
+        }
+        lateinit var stale: suspend WebSocket.(Headers) -> Unit
+        var attempts = 0
+        val client = proofClient(proof) { prepare, open ->
+            if (++attempts == 1) {
+                prepare(Method.GET)
+                stale = open
+                throw WebSocketRefused(Status.Unauthorized, ["Challenge" to "again"])
+            }
+            prepare(Method.CONNECT)
+            assertFailsWith<IllegalStateException> { peer.stale([]) }
+            peer.open(["Result" to "ready"])
+        }
+        assertEquals(42, chat.client(client) { 42 })
+        assertEquals([Method.GET, Method.CONNECT], methods)
+    }
+
+    @Test
+    fun `only a refusal before opening can cause a second handshake`() = runTest {
+        var challenges = 0
+        val proof = object : WebSocketHandshake {
+            override suspend fun prepare(request: Request): Headers = request.headers
+            override suspend fun challenge(status: Status, headers: Headers): Boolean {
+                challenges++
+                return true
+            }
+        }
+        var attempts = 0
+        val refused = proofClient(proof) { prepare, _ ->
+            prepare(Method.CONNECT)
+            throw WebSocketRefused(Status.Unauthorized, ["Attempt" to (++attempts).toString()])
+        }
+        val last = assertFailsWith<WebSocketRefused> { chat.client(refused) { fail("opened") } }
+        assertEquals("2", last.headers["Attempt"])
+        assertEquals(2, challenges)
+
+        val accepted = proofClient(proof) { prepare, open ->
+            prepare(Method.CONNECT)
+            peer.open([])
+        }
+        var sessions = 0
+        assertFailsWith<WebSocketRefused> {
+            chat.client(accepted) {
+                sessions++
+                throw WebSocketRefused(Status.Unauthorized, [])
+            }
+        }
+        assertEquals(1, sessions)
+        assertEquals(2, challenges)
+    }
+
+    @Test
+    fun `cancelling while handling a challenge cannot start another attempt`() = runTest {
+        val waiting = CompletableDeferred<Unit>()
+        val proof = object : WebSocketHandshake {
+            override suspend fun prepare(request: Request): Headers = request.headers
+            override suspend fun challenge(status: Status, headers: Headers): Boolean {
+                waiting.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        var attempts = 0
+        val client = proofClient(proof) { prepare, _ ->
+            attempts++
+            prepare(Method.CONNECT)
+            throw WebSocketRefused(Status.Unauthorized, [])
+        }
+        val call = launch { chat.client(client) { fail("opened") } }
+        waiting.await()
+        call.cancelAndJoin()
+        assertEquals(1, attempts)
+    }
+
+    @Test
     fun `an engine cannot prepare or open after cancellation during signing`() = runTest {
         val waiting = CompletableDeferred<Unit>()
         lateinit var prepare: suspend (Method) -> Headers
-        lateinit var handle: suspend WebSocket.() -> Unit
+        lateinit var handle: suspend WebSocket.(Headers) -> Unit
         val client = proofClient({ waiting.complete(Unit); awaitCancellation() }) { sign, open ->
             prepare = sign
             handle = open
@@ -144,7 +230,7 @@ class WebSocketEndpointTest {
         waiting.await()
         call.cancelAndJoin()
         assertFailsWith<IllegalStateException> { prepare(Method.GET) }
-        assertFailsWith<IllegalStateException> { peer.handle() }
+        assertFailsWith<IllegalStateException> { peer.handle([]) }
     }
 
     @Test

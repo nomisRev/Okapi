@@ -5,6 +5,8 @@ import http.Headers
 import http.Method
 import http.Origin
 import http.Request
+import http.Status
+import http.WebSocketRefused
 import http.framing
 import http.target
 import io.netty.buffer.Unpooled
@@ -28,13 +30,15 @@ import java.net.URI
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 
+internal class OpenedWebSocket(val socket: NettySocket, val headers: Headers)
+
 /** The connection (a child channel on HTTP/2) is reserved for the duration of this call. */
 internal suspend fun Channel.openWebSocket(
     origin: Origin,
     request: Request,
     limit: Int,
     prepare: suspend (Method) -> Headers,
-): NettySocket {
+): OpenedWebSocket {
     // RFC 9449, 4.2 and RFC 8441, 5. Prepare in the caller's coroutine once the wire method is known.
     val method = if (this is Http2StreamChannel) Method.CONNECT else Method.GET
     val headers = DefaultHttpHeaders()
@@ -68,6 +72,8 @@ internal suspend fun Channel.openWebSocket(
         return handshake.opened.await()
     } catch (cancelled: CancellationException) {
         throw cancelled
+    } catch (refused: WebSocketRefused) {
+        throw refused
     } catch (cause: Exception) {
         throw ConnectionFailed("WebSocket handshake with $origin failed: ${cause.message}", cause)
     }
@@ -77,32 +83,41 @@ private class ClientHandshake(
     private val upgrade: WebSocketClientHandshaker13?,
     private val limit: Int,
 ) : SimpleChannelInboundHandler<HttpResponse>() {
-    val opened = CompletableDeferred<NettySocket>()
+    val opened = CompletableDeferred<OpenedWebSocket>()
 
     override fun channelRead0(ctx: ChannelHandlerContext, response: HttpResponse) {
         response.decoderResult().cause()?.let { throw it }
         val status = response.status().code()
         if (status in 100..199 && status != 101) return
         val headers = response.headers()
+        // The HTTP/2 conversion inserts fields for the HTTP/1 codec. They did not come from the peer.
+        val fields = if (upgrade == null) headers.copied { it != "x-http2-stream-id" && it != "transfer-encoding" } else headers.copied()
+        // RFC 6455, 4.1 and RFC 8441, 5. A refusal has an ordinary HTTP head. Never wait for its body.
+        val accepted = if (upgrade != null) status == 101 else status in 200..299
+        if (!accepted) {
+            opened.completeExceptionally(WebSocketRefused(Status(status), fields))
+            ctx.close()
+            return
+        }
         // RFC 6455, 4.1. Reject a selection the client did not offer on either transport.
         if (headers.contains("Sec-WebSocket-Extensions") || headers.contains("Sec-WebSocket-Protocol"))
             throw ConnectionFailed("The server selected an unoffered WebSocket extension or subprotocol")
         val channel = ctx.channel()
         if (upgrade != null) {
-            // A 101 has no content (RFC 9110, 6.4.1). Never aggregate a refusal's body.
+            // A 101 has no content (RFC 9110, 6.4.1).
             val head = DefaultFullHttpResponse(
                 response.protocolVersion(), response.status(), Unpooled.EMPTY_BUFFER, headers, EmptyHttpHeaders.INSTANCE,
             )
             upgrade.finishHandshake(channel, head)
-        } else if (status !in 200..299 || response is FullHttpResponse) {
-            throw ConnectionFailed("The server refused extended CONNECT: ${response.status()}")
+        } else if (response is FullHttpResponse) {
+            throw ConnectionFailed("The server ended extended CONNECT before opening the WebSocket")
         }
         val socket = NettySocket(channel, client = true)
         ctx.pipeline().addBefore(ctx.name(), "utf8", Utf8FrameValidator())
         ctx.pipeline().addBefore(ctx.name(), "messages", WebSocketFrameAggregator(limit))
         if (upgrade == null) channel.webSocketFrames(limit, socket, client = true)
         ctx.pipeline().replace(this, "websocket", socket)
-        opened.complete(socket)
+        opened.complete(OpenedWebSocket(socket, fields))
     }
 
     override fun channelReadComplete(ctx: ChannelHandlerContext) {

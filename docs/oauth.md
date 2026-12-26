@@ -48,8 +48,12 @@ The API:
 The client:
 
 - **One key for each `OAuthClient`.** It is not renewed.
-- **A nonce is always honoured** (8, 9): kept for each origin, the one of an issuer apart from the one of an API there, and a
-  request that is refused for it is sent once more. Not a request whose body is a stream. The nonces of the last 64 servers
+- **Netty WebSocket handshakes** share the API nonce with HTTP calls. A 401
+  with a DPoP `use_dpop_nonce` challenge and one valid `DPoP-Nonce` permits
+  one fresh proof with the same token. See [the handshake and its limits](../issues/55-websocket-clients.md#dpop-at-the-handshake).
+- **One valid nonce per response** (8, 9) is kept for each origin, the one of an issuer apart from the one of an API there.
+  An issuer's 400 JSON error or an API's 401 DPoP challenge with `use_dpop_nonce` permits one retry
+  unless the request body is a stream. The nonces of the last 64 servers
   are kept. The 400 of an issuer that comes as a stream is read to see whether it asks for a nonce, up to 64 kB: one that
   says it is longer is given as it is, and one that does not say and turns out longer is a `BadResponse`, never a body that
   was cut. The 400 of an API is not read: an API asks in a header. Both numbers are ours.

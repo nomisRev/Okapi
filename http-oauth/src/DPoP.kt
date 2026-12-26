@@ -6,6 +6,7 @@ import http.Problem
 import http.Rejected
 import http.Content
 import http.DPoP
+import http.Headers
 import http.HttpHandler
 import http.Method
 import http.OAuth2
@@ -15,6 +16,7 @@ import http.Request
 import http.Response
 import http.Shown
 import http.Status
+import http.WebSocketHandshake
 import http.decodeToString
 import http.discard
 import http.requestOrNull
@@ -80,9 +82,30 @@ internal class Proofs(val key: SigningKey, private val clock: Clock) {
         return Jwt.sign(JsonObject.serializer(), claims, key, "dpop+jwt", carryKey = true)
     }
 
-    // RFC 9449, 4.2 and 9. HTTP calls and WebSocket handshakes share the last nonce of the API.
-    suspend fun prepare(request: Request, origin: Origin, token: String?): Request =
-        proved(request, origin, token, nonce(origin to (token != null)))
+    // RFC 9449, 4.2 and 9. An HTTP call and a socket share the API nonce. A retry uses its own
+    // challenge even if another call at the same origin has since received a different nonce.
+    fun socket(origin: Origin, token: String): WebSocketHandshake = object : WebSocketHandshake {
+        private val server = origin to true
+        private var retryNonce: String? = null
+
+        override suspend fun prepare(request: Request): Headers {
+            check(request.origin == origin) { "A WebSocket proof belongs to the configured API origin" }
+            return proved(request, origin, token, retryNonce ?: nonce(server)).headers
+        }
+
+        override suspend fun challenge(status: Status, headers: Headers): Boolean {
+            if (status != Status.Unauthorized) return false
+            val fresh = headers.dpopNonce() ?: return false
+            if (!headers.asksDPoPNonce()) return false
+            keep(server, fresh)
+            retryNonce = fresh
+            return true
+        }
+
+        override suspend fun accepted(headers: Headers) {
+            headers.dpopNonce()?.let { keep(server, it) }
+        }
+    }
 
     /**
      * Sends [request] to [origin] with its proof, and once more when the answer asks for a nonce. With [token], the request
@@ -90,8 +113,8 @@ internal class Proofs(val key: SigningKey, private val clock: Clock) {
      */
     suspend fun send(next: HttpHandler, request: Request, origin: Origin, token: String?): Response {
         val server = origin to (token != null)
-        var first = next(prepare(request, origin, token))
-        val nonce = first.headers["DPoP-Nonce"]?.takeIf { it.isNotEmpty() } ?: return first
+        var first = next(proved(request, origin, token, nonce(server)))
+        val nonce = first.headers.dpopNonce() ?: return first
         keep(server, nonce)
         // A body that is a stream is sent once.
         if (request.body is Content.Stream) return first
@@ -110,10 +133,10 @@ internal class Proofs(val key: SigningKey, private val clock: Clock) {
             }
             first = first.copy(body = Content(all.toByteString()))
         }
-        if (!asksNonce(first)) return first
+        if (!asksNonce(first, issuer = token == null)) return first
         first.body.discard()
         val second = next(proved(request, origin, token, nonce))
-        second.headers["DPoP-Nonce"]?.takeIf { it.isNotEmpty() }?.let { keep(server, it) }
+        second.headers.dpopNonce()?.let { keep(server, it) }
         return second
     }
 
@@ -130,9 +153,9 @@ private const val NONCES = 64
 private const val REFUSAL_LIMIT = 64 * 1024
 
 // An issuer says it in the JSON of a 400, and an API in the `WWW-Authenticate` of a 401 (RFC 9449, 8 and 9).
-private suspend fun asksNonce(response: Response): Boolean = when (response.status) {
-    Status.Unauthorized -> response.headers.all("WWW-Authenticate").any { "use_dpop_nonce" in it }
-    Status.BadRequest -> (response.body as? Content.Bytes)?.let { body ->
+private suspend fun asksNonce(response: Response, issuer: Boolean): Boolean = when {
+    !issuer && response.status == Status.Unauthorized -> response.headers.asksDPoPNonce()
+    issuer && response.status == Status.BadRequest -> (response.body as? Content.Bytes)?.let { body ->
         try {
             ((Json.parseToJsonElement((body as Content).decodeToString()) as? JsonObject)?.get("error") as? JsonPrimitive)?.content == "use_dpop_nonce"
         } catch (_: IllegalArgumentException) {

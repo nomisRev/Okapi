@@ -278,8 +278,9 @@ and the same call fails again: `StreamConsumed` (B2), `StreamOver` (4.4, B6), an
 is sent. A `LengthMismatch` is not a `ConnectionFailed`: a stream is collected once, so a middleware that retries a
 `ConnectionFailed` cannot send it again.
 
-`ConnectionFailed` is the one failure of a network. A status is never a failure of the engine: `500` is a
-`Response`. The typed client adds its own two on top: `UnexpectedStatus` for a status that the endpoint does not
+For an ordinary HTTP call the engine returns a `Response` for every status, including 500.
+A refused WebSocket has no session. Netty reports `WebSocketRefused`, a `ConnectionFailed`
+that retains the HTTP status and headers. The typed HTTP client adds `UnexpectedStatus` for a status that the endpoint does not
 declare, and `Rejected` for a response that cannot be read as what the endpoint declares.
 
 ### 4.4 A response is whole, or it is given to a block
@@ -392,9 +393,10 @@ client half of a `WebSocketPair`. These runtimes perform the HTTP/1.1 upgrade.
 `client.webSocket(request) { … }`. An engine using extended CONNECT changes the
 method on the wire. The socket lives until the block returns, fails or is cancelled.
 Using a socket after its block ends throws `StreamOver`. This raw call uses only the supplied headers.
-A [typed WebSocket](../issues/55-websocket-clients.md) sends the credential of
-its declared security once, to the client's configured origin. Both forms
-bypass HTTP middleware and retries. The browser cannot supply custom headers.
+A [typed WebSocket](../issues/55-websocket-clients.md) asks for one credential
+for the client's configured origin. Both forms bypass HTTP middleware.
+Only a handshake challenge can ask the typed client to try again, before
+the session starts. The browser cannot supply custom headers.
 The [WebSocket suite](../http-engine-tests/src/WebSocketContract.kt) checks the
 handshake method, target, refusal, message delivery, byte limit and peer cleanup.
 
@@ -405,8 +407,12 @@ credentials must be carried in headers. After negotiation
 call `prepare(Method.GET)` for an HTTP/1.1 upgrade or `prepare(Method.CONNECT)`
 for HTTP/2 once the peer enables extended CONNECT. Use the returned headers
 on that request to that destination. A failure or cancellation during preparation
-ends the attempt before sending the handshake. Invoke the session block once,
-only after acceptance. Netty implements this for HTTP/1.1, HTTP/2 over TLS and
+ends the attempt before sending the handshake. On an HTTP refusal, release the
+connection or stream and throw `WebSocketRefused(status, headers)` without
+waiting for a body. On acceptance, pass the response headers to
+the session callback once. The common client handles the challenge and owns
+the retry limit. Each invocation of `connect` makes one attempt.
+Netty implements this for HTTP/1.1, HTTP/2 over TLS and
 h2c. Other bundled clients refuse proof-bound calls. See [DPoP support and limits](../issues/55-websocket-clients.md#dpop-at-the-handshake).
 
 **B6. A request body lives as long as its exchange.** What the handler did not read when the response is sent is

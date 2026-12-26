@@ -216,22 +216,22 @@ private class Client(
     private val shared = ConcurrentHashMap<Origin, ConcurrentLinkedDeque<Http2ClientConnection>>()
 
     override suspend fun connect(request: Request, maxMessageBytes: Int, handle: suspend WebSocket.() -> Unit) =
-        connect(request, maxMessageBytes, { request.headers }, handle)
+        connect(request, maxMessageBytes, { request.headers }) { handle() }
 
     override suspend fun connect(
         request: Request,
         maxMessageBytes: Int,
         prepare: suspend (Method) -> Headers,
-        handle: suspend WebSocket.() -> Unit,
+        handle: suspend WebSocket.(Headers) -> Unit,
     ) {
         val origin = requireNotNull(request.origin) { "A WebSocket needs an origin on the request or the client" }
         val connection = connection(origin)
         val channel = connection.channel
         try {
             connection.multiplexed?.requireConnect()
-            val socket = channel.openWebSocket(origin, request, maxMessageBytes, prepare)
-            socket.handle()
-            socket.closeNormally()
+            val opened = channel.openWebSocket(origin, request, maxMessageBytes, prepare)
+            opened.socket.handle(opened.headers)
+            opened.socket.closeNormally()
         } finally {
             // Only the stream belongs to the socket on HTTP/2.
             channel.close()
