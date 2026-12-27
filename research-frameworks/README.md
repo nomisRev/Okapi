@@ -9,6 +9,7 @@ See [Compression and WebSocket limits](../issues/56-streaming-limits.md) for the
 See [DPoP at the WebSocket handshake](../issues/57-websocket-dpop-review.md) for the five design phases and evidence from all 50 checkouts.
 See [OpenAPI derivation](../experiments/openapi-derivation/README.md) for unions, inherited fields and serializer metadata in six frameworks.
 See [OpenAPI viewers](../experiments/openapi-viewers/README.md) for rendering and sending requests with Scalar, Swagger UI and Redoc CE.
+See [Typed examples](../experiments/openapi-examples/README.md) for request and response examples in six frameworks and the endpoint encoder experiment.
 
 | Folder | Origin | Commit | Date |
 |---|---|---|---|
@@ -68,6 +69,7 @@ See [OpenAPI viewers](../experiments/openapi-viewers/README.md) for rendering an
 | `tapik` | https://github.com/makiftutuncu/tapik.git | faa2a13 | 2026-12-23 |
 | `tapir` (link) | git@github.com:softwaremill/tapir.git | fea785d5f | 2026-12-02 |
 | `ts-rest` | https://github.com/ts-rest/ts-rest.git | 3d572e3 | 2026-10-26 |
+| `typespec` (compiler decorators and OpenAPI 3 emitter) | https://github.com/microsoft/typespec.git | 4412052 | 2026-12-25 |
 | `ws` (8.23.4) | https://github.com/websockets/ws.git | ad13b49 | 2026-12-18 |
 | `zio-http` | https://github.com/zio/zio-http.git | 6b9359c | 2026-12-23 |
 | `zio-schema` (only: zio-schema/shared/src/main) | https://github.com/zio/zio-schema.git | 95b92d6 | 2026-11-28 |
