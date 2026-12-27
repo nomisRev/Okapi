@@ -59,19 +59,50 @@ tasks:
       http: ${tasks.generateHttp.action.output}
       output: ${project.rootDir}/build/wasi-http/wasi-component.zip
 
+  cryptoBundle:
+    action: !wasi.component.assemble
+      component: crypto
+      script: ${project.rootDir}/tools/wasi-package/addon.py
+      libraries: ${tasks.resolveServer.action.libraries}
+      wit: ${tasks.resolveServer.action.wit}
+      output: ${project.rootDir}/build/wasi-http/wasi-crypto-0.0.1.zip
+
   testConsumer:
-    action: !wasi.component.verifyConsumer
+    action: !wasi.component.consumer
+      command: consumer
       script: ${project.rootDir}/tools/wasi-package/consumer.py
       http: ${tasks.generateHttp.action.output}
-      plugin: ${tasks.bundle.action.output}
+      inputs:
+        - ${tasks.bundle.action.output}
       output: ${project.rootDir}/build/wasi-http/consumer.wasm
 
   exportConsumer:
-    action: !wasi.component.exportConsumer
+    action: !wasi.component.consumer
+      command: export
       script: ${project.rootDir}/tools/wasi-package/export.py
       http: ${tasks.generateHttp.action.output}
-      plugin: ${tasks.bundle.action.output}
+      inputs:
+        - ${tasks.bundle.action.output}
       output: ${project.rootDir}/build/wasi-http/wasi-example.zip
+
+  testCryptoConsumer:
+    action: !wasi.component.consumer
+      command: consumer
+      script: ${project.rootDir}/tools/wasi-package/consumer.py
+      http: ${tasks.generateHttp.action.output}
+      inputs:
+        - ${tasks.bundle.action.output}
+        - ${tasks.generateCrypto.action.output}
+        - ${tasks.cryptoBundle.action.output}
+      output: ${project.rootDir}/build/wasi-http/consumer-crypto.wasm
+
+  exportCryptoConsumer:
+    action: !wasi.component.consumer
+      command: export
+      script: ${project.rootDir}/tools/wasi-package/export.py
+      http: ${tasks.generateHttp.action.output}
+      inputs: ${tasks.testCryptoConsumer.action.inputs}
+      output: ${project.rootDir}/build/wasi-http/wasi-example-crypto.zip
 
 commands:
   - name: generateWit
@@ -88,3 +119,9 @@ commands:
     performedBy: testConsumer
   - name: exportWasi
     performedBy: exportConsumer
+  - name: packageWasiCrypto
+    performedBy: cryptoBundle
+  - name: testWasiCryptoConsumer
+    performedBy: testCryptoConsumer
+  - name: exportWasiCrypto
+    performedBy: exportCryptoConsumer

@@ -1,0 +1,19 @@
+product: wasm-wasi/app
+
+plugins:
+  wasi-component:
+    enabled: true
+    crypto: true
+
+repositories:
+  - url: mavenLocal
+
+dependencies:
+  - local.typedhttp:http-wasi:0.0.1
+  - local.typedhttp:kmp-jwt:0.0.1
+  - local.typedhttp:wasi-crypto:0.0.1
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-XXLanguage:+CompanionBlocks"]
