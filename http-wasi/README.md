@@ -32,10 +32,12 @@ passes the app's handler to the generated ABI adapter. This keeps private WIT
 resource constructors in the generated module. The dependency order is
 `wasi-bindings` → `wasi-dispatcher` → `http-wasi` → application.
 
-To try a separate project on macOS arm64, run `./kotlin do testWasiConsumer`.
-The [consumer](../experiments/wasi-http-consumer/README.md) declares only
-`http-wasi` and resolves the other libraries transitively from a temporary
-Maven repository.
+On macOS arm64 run `./kotlin do exportWasi` to get an editable
+[standalone project](../experiments/wasi-http-consumer/README.md).
+The Toolchain test (`./kotlin do testWasiConsumer`) and
+[Gradle KMP test](../experiments/wasi-gradle-consumer/README.md) compile
+the same application outside this checkout. Both declare only `http-wasi`
+and resolve the other libraries transitively from a temporary Maven repository.
 
 ## Exchange lifetime
 
