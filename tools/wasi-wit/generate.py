@@ -1,4 +1,4 @@
-"""Generate Kotlin and the corresponding WIT tree consumed by wasm-tools."""
+"""Generate Kotlin per library and resolve the complete WIT world per app."""
 from argparse import ArgumentParser
 from pathlib import Path
 import shutil
@@ -14,7 +14,7 @@ BINDGEN = "2a4877c7a2c486700501b79b76fde0ad75aee4e2"
 SAMPLE = "9fa5b53c74046a27f3f3e15e743832d2ba57dfb3"
 
 
-def resolve_world(component: str, wit: Path, cache: Path):
+def http_world(wit: Path, cache: Path):
     # Keep the sample's complete, mutually compatible set of WASI 0.2.9 packages.
     sample = download(
         f"https://codeload.github.com/Kotlin/sample-wasi-http-kotlin/tar.gz/{SAMPLE}",
@@ -24,15 +24,27 @@ def resolve_world(component: str, wit: Path, cache: Path):
     wit.mkdir()
     subprocess.run(["tar", "-xf", sample, "--strip-components=2", "-C", wit,
                     f"sample-wasi-http-kotlin-{SAMPLE}/wit/deps"], check=True)
-    shared = wit / "deps/typed-http-bindings"
-    shared.mkdir()
-    shutil.copyfile(ROOT / "wasi-bindings/world.wit", shared / "world.wit")
-    app = "wasi-http" if component == "server" else "wasi-http-tests"
-    shutil.copyfile(ROOT / "experiments" / app / "world.wit", wit / "world.wit")
-    if component == "server":
-        crypto = wit / "deps/crypto"
-        crypto.mkdir()
-        shutil.copyfile(ROOT / "experiments/wasi-crypto/backend/wit/crypto.wit", crypto / "crypto.wit")
+    shutil.copyfile(ROOT / "wasi-bindings/world.wit", wit / "world.wit")
+
+
+def crypto_world(wit: Path):
+    crypto = ROOT / "experiments/wasi-crypto"
+    (wit / "deps/crypto").mkdir(parents=True)
+    shutil.copyfile(crypto / "world.wit", wit / "world.wit")
+    shutil.copyfile(crypto / "backend/wit/crypto.wit", wit / "deps/crypto/crypto.wit")
+
+
+def resolve_world(wit: Path, world: Path, libraries: list[Path]):
+    deps = wit / "deps"
+    deps.mkdir()
+    shutil.copyfile(world, wit / "world.wit")
+    for library in libraries:
+        source = library / "wit"
+        package = deps / f"{library.name}-bindings"
+        package.mkdir()
+        shutil.copyfile(source / "world.wit", package / "world.wit")
+        for dependency in (source / "deps").iterdir():
+            shutil.copytree(dependency, deps / dependency.name)
 
 
 # wit-bindgen assumes the app and bindings are one module. Match the complete
@@ -58,7 +70,11 @@ def adapt_handler(path: Path):
     path.write_text(text.replace(EXPORT, extension), encoding="utf-8")
 
 
-def generate(stage: Path, cache: Path):
+def generate(library: str, stage: Path, cache: Path):
+    if library == "http":
+        http_world(stage / "wit", cache)
+    else:
+        crypto_world(stage / "wit")
     archive = download(
         f"https://codeload.github.com/Kotlin/wit-bindgen/tar.gz/{BINDGEN}",
         cache / f"bindgen-{BINDGEN}.tar.gz",
@@ -66,42 +82,50 @@ def generate(stage: Path, cache: Path):
     )
     # Extract clean sources each time. Cargo locks the shared target directory
     # when the two worlds build concurrently.
-    source = stage / "bindgen"
+    source = stage.parent / "bindgen"
     source.mkdir()
     subprocess.run(["tar", "-xf", archive, "--strip-components=1", "-C", source], check=True)
     subprocess.run([
         "cargo", "run", "--locked", "--quiet", "--message-format=short",
         "--target-dir", cache / f"target-{BINDGEN}", "--no-default-features",
         "--features", "kotlin", "--bin", "wit-bindgen", "--",
-        "kotlin", "--generate-cabi-realloc-export=false", stage / "wit", "--out-dir", stage / "bindings",
+        "kotlin", "--generate-cabi-realloc-export=false", "--kotlin-package-name",
+        "bindings" if library == "http" else "bindings.crypto",
+        stage / "wit", "--out-dir", stage / "bindings",
     ], cwd=source, check=True)
-    adapt_handler(stage / "bindings/InternalServer.kt")
+    if library == "http":
+        adapt_handler(stage / "bindings/InternalHttp.kt")
 
 
 def main():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("component", choices=["server", "tests"])
-    parser.add_argument("bindings", type=Path)
-    parser.add_argument("wit", type=Path)
-    parser.add_argument("cache", type=Path)
+    parser.add_argument("component", choices=["http", "crypto", "server", "tests"])
+    parser.add_argument("output", type=Path)
+    parser.add_argument("input", type=Path, help="generator cache for a library or world.wit for an app")
+    parser.add_argument("libraries", type=Path, nargs="*")
     args = parser.parse_args()
-    output = args.bindings.parent.resolve()
-    if args.bindings.name != "bindings" or args.wit.name != "wit" or args.wit.parent.resolve() != output:
-        parser.error("expected sibling task output directories named bindings and wit")
+    output = args.output.absolute()
+    app = args.component in ("server", "tests")
+    # A library task named http must never replace the repository's http module.
+    if output.name != ("wit" if app else args.component) or output.is_symlink() or \
+            not output.resolve().is_relative_to(ROOT / "build/wasi-http"):
+        parser.error("expected a task output under build/wasi-http")
+    expected = {"server": ["http", "crypto"], "tests": ["http"]}.get(args.component, [])
+    if [library.name for library in args.libraries] != expected:
+        parser.error(f"expected library inputs {expected}")
 
-    output.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=output) as temp:
-        stage = Path(temp)
-        cache = args.cache.resolve()
-        resolve_world(args.component, stage / "wit", cache)
-        generate(stage, cache)
-        # Publish only after both steps succeed. Replacing entire task outputs
-        # discards obsolete Kotlin files and dependencies removed from a world.
-        for name in ("bindings", "wit"):
-            target = output / name
-            if target.exists():
-                shutil.rmtree(target)
-            (stage / name).rename(target)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output.parent) as temp:
+        stage = Path(temp) / "result"
+        stage.mkdir()
+        if app:
+            resolve_world(stage, args.input, args.libraries)
+        else:
+            generate(args.component, stage, args.input.resolve())
+        # Publish only after success, discarding any obsolete files.
+        if output.exists():
+            shutil.rmtree(output)
+        stage.rename(output)
 
 
 if __name__ == "__main__":

@@ -21,12 +21,21 @@ fun generate(
     component: String,
     @Input generator: Path,
     @Input inputs: List<Path>,
-    @Output bindings: Path,
-    @Output wit: Path,
+    @Output output: Path,
 ) {
     for (input in inputs) check(input.isRegularFile()) { "Missing WIT generation input $input" }
-    val cache = bindings.parent.resolveSibling("cache")
-    runScript(generator / "generate.py", component, bindings, wit, cache)
+    runScript(generator / "generate.py", component, output, output.resolveSibling("cache"), emptyList())
+}
+
+@TaskAction
+fun resolve(
+    component: String,
+    @Input generator: Path,
+    @Input world: Path,
+    @Input libraries: List<Path>,
+    @Output wit: Path,
+) {
+    runScript(generator / "generate.py", component, wit, world, libraries)
 }
 
 // The isolated project links sources from several modules which aren't inputs of this task.
@@ -34,24 +43,34 @@ fun generate(
 fun assemble(
     component: String,
     @Input script: Path,
-    @Input bindings: Path,
+    @Input libraries: List<Path>,
     @Input wit: Path,
     @Output output: Path,
 ) {
-    runScript(script, component, bindings, wit, output)
+    runScript(script, component, output, wit, libraries)
     check(output.isRegularFile()) { "Missing WASI component at $output" }
 }
 
-private fun runScript(script: Path, component: String, bindings: Path, wit: Path, destination: Path) {
-    val process = ProcessBuilder(
-        "python3", "-B", script.toString(), component, bindings.toString(), wit.toString(), destination.toString(),
-    )
-        .directory(script.parent.parent.parent.toFile())
-        .inheritIO()
-    // Invocations with distinct --build-dir values still share this component's files.
-    val lock = bindings.parent.createDirectories() / "component.lock"
-    val status = FileChannel.open(lock, CREATE, WRITE).use { channel ->
-        channel.lock().use { process.start().waitFor() }
+private fun runScript(script: Path, component: String, output: Path, input: Path, libraries: List<Path>) {
+    val root = script.parent.parent.parent
+    val command = buildList {
+        add("python3")
+        add("-B")
+        add(script.toString())
+        add(component)
+        add(output.toString())
+        add(input.toString())
+        libraries.mapTo(this) { it.toString() }
+    }
+    val process = ProcessBuilder(command).directory(root.toFile()).inheritIO()
+    val lock = (root / "build" / "wasi-http").createDirectories() / "component.lock"
+    // Both apps read the same generated tree. Toolchain loads concurrent tasks
+    // in separate classloaders, so use one monitor per lock path in this JVM.
+    // The file lock protects other processes using different --build-dir values.
+    val status = synchronized(lock.toString().intern()) {
+        FileChannel.open(lock, CREATE, WRITE).use { channel ->
+            channel.lock().use { process.start().waitFor() }
+        }
     }
     check(status == 0) { "$script exited with status $status for $component" }
 }

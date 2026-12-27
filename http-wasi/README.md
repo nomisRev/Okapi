@@ -1,9 +1,9 @@
 # HTTP on a WASI host
 
 The [handler](src/WasiHandler.kt) and [client](src/WasiClient.kt) run in a
-WASI 0.2 HTTP component. The host owns the sockets. These experimental
-modules build in the component project because the WIT world determines
-the Kotlin binding types.
+WASI 0.2 HTTP component. The host owns the sockets. Both example apps
+use the same [HTTP bindings](../wasi-bindings/world.wit), dispatcher and
+HTTP adapter. The demo adds its crypto bindings separately.
 
 ## A component
 
@@ -25,7 +25,7 @@ object IncomingHandlerImpl : IncomingHandler by wasiHandler(greeting)
 
 Run `./kotlin do packageWasiTests` for the
 [component build](../experiments/wasi-http/README.md#build-the-components)
-without crypto. Toolchain generates `wasi-bindings` for the component's world.
+without crypto. Toolchain generates `wasi-bindings` from the shared HTTP world.
 Kotlin's pinned generator expects the application's handler in the same
 module as the WIT imports. [Export.kt](../experiments/wasi-http-tests/src/Export.kt)
 passes the app's handler to the generated ABI adapter. This keeps private WIT

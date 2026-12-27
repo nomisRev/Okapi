@@ -1,6 +1,6 @@
 package typed-http:experiment;
 
 world server {
-    import typed-http:crypto/operations@0.1.0;
     include typed-http:bindings/http;
+    include typed-http:crypto-bindings/client;
 }

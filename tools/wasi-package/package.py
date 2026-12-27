@@ -66,10 +66,12 @@ def link(project, bindings, demo):
         descriptor = HERE / "jwt.yaml" if name == "kmp-jwt" else source / "module.yaml"
         (target / "module.yaml").write_text(descriptor.read_text() + settings)
         if name == "wasi-bindings":
-            shutil.copytree(bindings, target / "src")
+            shutil.copytree(bindings["http"], target / "src")
         else:
             for directory in source.glob("src*"):
                 shutil.copytree(directory, target / directory.name)
+            if name == "experiments/wasi-crypto":
+                shutil.copytree(bindings["crypto"], target / "src/generated")
     if not demo:
         # Toolchain resolves the engine suite's dependencies for all platforms.
         for dependency in ["http-jwt", "http-oauth", "kmp-jwt"]:
@@ -129,7 +131,8 @@ def package(component, bindings, wit, output):
 
 
 if __name__ == "__main__":
-    _, component, bindings, wit, output = sys.argv
+    _, component, output, wit, *libraries = sys.argv
     if component not in ("server", "tests") or Path(output) != ROOT / "build/wasi-http" / f"{component}.wasm":
         sys.exit("Expected a Toolchain component output under build/wasi-http")
-    package(component, Path(bindings), Path(wit), Path(output))
+    bindings = {path.name: path / "bindings" for path in map(Path, libraries)}
+    package(component, bindings, Path(wit), Path(output))

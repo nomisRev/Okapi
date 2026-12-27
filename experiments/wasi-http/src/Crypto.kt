@@ -2,7 +2,7 @@ package impl
 
 import arrow.core.raise.recover
 import bindings.Environment
-import bindings.Operations
+import bindings.crypto.Operations
 import dev.whyoleg.cryptography.CryptographySystem
 import dev.whyoleg.cryptography.algorithms.SHA256
 import http.*

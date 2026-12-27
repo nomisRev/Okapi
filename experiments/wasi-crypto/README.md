@@ -8,8 +8,10 @@ Private keys, signing and other curves are unsupported.
 The [WIT interface](backend/wit/crypto.wit) separates Kotlin key decoding
 from the [RustCrypto backend](backend/src/lib.rs). The backend validates
 the public point and delegates verification and hashing to `p256` and
-`sha2`. The [HTTP experiment](../wasi-http/README.md) composes both
-components and installs the provider before creating the JWT verifier.
+`sha2`. The build generates the Kotlin imports in `bindings.crypto`
+inside `wasi-crypto`. The HTTP bindings have no crypto dependency.
+The [HTTP experiment](../wasi-http/README.md) composes both components
+and installs the provider before creating the JWT verifier.
 This keeps Rust and the provider opt-in out of the published libraries.
 
 Run `python3 experiments/wasi-http/test.py -v` from the repository root.
