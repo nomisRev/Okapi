@@ -182,6 +182,7 @@ def check(directory):
 
 if __name__ == "__main__":
     check_document(read(Path("example/testResources/openapi.json")))
+    check_document(read(Path(sys.argv[1]) / "viewers.json")["document"])
     check(Path(sys.argv[1]))
     check_events(Path(sys.argv[1]))
     check_exchanges(Path(sys.argv[1]))

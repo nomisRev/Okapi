@@ -10,6 +10,7 @@ on:
       - http-json-schema/**
       - http-openapi/**
       - example/**
+      - experiments/openapi-viewers/**
       - http-ksp/**
       - kotlin
       - project.yaml
@@ -29,4 +30,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install uv
-      - run: sh scripts/test-openapi.sh
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - run: sh scripts/test-openapi.sh --viewers

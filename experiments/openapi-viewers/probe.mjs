@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { dirname, join, basename } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { chromium } from '../../build/viewers/playwright/index.mjs'
 
@@ -15,6 +16,7 @@ for (const [name, path] of Object.entries({
 })) {
   const bytes = readFileSync(dir + path)
   assets.set(name, bytes)
+  assets.set('assets/' + basename(path), bytes)
   console.log(name, bytes.length, 'bytes, gzip -9', gzipSync(bytes, { level: 9 }).length)
 }
 
@@ -32,6 +34,7 @@ const prefix = '/team/api'
 const docs = prefix + '/docs/'
 const servers = [{ url: prefix }]
 const feed = JSON.parse(readFileSync(process.argv[2]))
+const mounted = JSON.parse(readFileSync(join(dirname(process.argv[2]), 'viewers.json')))
 const response = (content, type = 'application/json') => ({
   responses: { 200: { description: 'OK', content: { [type]: content } } },
 })
@@ -42,6 +45,7 @@ const books = (path, components = {}) => ({
 const simple = response({ schema: record('echoValue') })
 const tree = { $ref: '#/components/schemas/Tree' }
 const cases = {
+  mounted: mounted.document,
   directory: JSON.parse(readFileSync('example/testResources/openapi.json')),
   feed,
   live: { ...feed, servers },
@@ -65,6 +69,8 @@ const server = createServer((req, res) => {
   if (req.url.startsWith(docs)) {
     if (req.headers.cookie !== 'session=probe') return res.writeHead(401).end()
     const name = req.url.slice(docs.length)
+    if (name === 'guide') return send('text/html', mounted[current.viewer])
+    if (name === 'guide/openapi.json') return send('application/json', JSON.stringify(mounted.document))
     if (!name) return send('text/html', '<!doctype html><meta charset="utf-8">' + current.html)
     if (name === 'openapi.json') return send('application/json', JSON.stringify(current.doc))
     if (assets.has(name)) return send(name.endsWith('.css') ? 'text/css' : 'text/javascript', assets.get(name))
@@ -81,13 +87,14 @@ const server = createServer((req, res) => {
 })
 
 async function exercise(page, viewer, name, snapshot) {
-  const method = { live: 'GET', query: 'QUERY', custom: 'PURGE', auth: 'GET' }[name]
+  const method = { mounted: 'PURGE', live: 'GET', query: 'QUERY', custom: 'PURGE', auth: 'GET' }[name]
   if (viewer === 'redoc' || !method) return
   if (viewer === 'scalar') {
     await page.getByRole('button', { name: /Test Request/ }).first().click()
     if (name === 'auth') await page.getByRole('textbox', { name: 'Bearer Token' }).fill('probe')
     await page.getByRole('button', { name: /^Send .* request to/ }).click()
   } else {
+    if (name === 'mounted') await page.getByRole('button', { name: /PURGE .*Purge books/ }).click()
     if (name === 'auth') await page.evaluate(() => window.ui.preauthorizeApiKey('bearer', 'probe'))
     await page.getByText('Try it out', { exact: true }).click()
     await page.getByText('Execute', { exact: true }).click()
@@ -116,7 +123,7 @@ try {
   for (const [viewer, html] of Object.entries(pages)) {
     const blocked = new Set()
     for (const [name, doc] of Object.entries(cases)) {
-      current = { doc, html }
+      current = { doc, html, viewer }
       const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } })
       page.setDefaultTimeout(8000)
       const errors = []
@@ -132,12 +139,17 @@ try {
         return text
       }
       await page.context().addCookies([{ url: origin + docs, name: 'session', value: 'probe' }])
-      const loaded = page.waitForResponse(origin + docs + 'openapi.json')
-      await page.goto(origin + docs)
+      const guide = name === 'mounted'
+      const loaded = page.waitForResponse(origin + docs + (guide ? 'guide/' : '') + 'openapi.json')
+      await page.goto(origin + docs + (guide ? 'guide' : ''))
       assert.equal((await loaded).status(), 200)
       await page.waitForLoadState('networkidle')
       const initial = await snapshot('')
       assert.match(initial, /Directory|books|feed/i, viewer + ' ' + name)
+      if (guide) {
+        assert.match(initial, /Purge books/)
+        assert.match(await page.title(), /Library & Co/)
+      }
       if (viewer === 'swagger' && name === 'custom') {
         console.log('Swagger UI offers PURGE by default', initial.includes('Try it out'))
         current.html = html.replace('docExpansion:', 'supportedSubmitMethods:["PURGE"],docExpansion:')

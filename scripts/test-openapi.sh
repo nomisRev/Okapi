@@ -23,3 +23,7 @@ schema dialect dialect/2026-02-26
 schema meta meta/2026-02-26
 
 uv run --no-project --with jsonschema==4.25.1 python scripts/check-openapi.py "$OPENAPI_CONFORMANCE_DIR"
+
+if [ "${1:-}" = --viewers ]; then
+    sh experiments/openapi-viewers/run.sh "$OPENAPI_CONFORMANCE_DIR/events.json"
+fi

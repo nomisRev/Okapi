@@ -42,14 +42,13 @@ asset lists vary on the serving side. The client automation varies because the c
 - Build the [OpenAPI document](../../http-openapi/src/OpenApi.kt) once from the selected
   operations. Serve the same bytes at `./openapi.json` or write them with the page to a static
   directory. Exclude the documentation routes from the input.
-- Mount an opt-in page with a trailing slash, the document and local assets together. Resolve
+- Mount an opt-in page, the document and local assets together. Resolve
   their URLs relative to that page. Apply the application's access policy to the whole mount.
   Keep credentials for trying API calls separate. The probe uses a cookie scoped to the docs
   and a dummy bearer token for the API.
 - Keep the public API base separate from the docs mount. The send tests use
-  `servers: [{"url":"/team/api"}]` with paths like `/books`. Currently `openApi` accepts
-  `List<Origin>`, which only describes scheme, host and port. Support a public base path
-  once in generation for proxies that strip a prefix. If the operation paths already have
+  `servers: [{"url":"/team/api"}]` with paths like `/books`. Use `serverPrefix`
+  for proxies that strip a prefix. If the operation paths already have
   the prefix, leave it off the server URL.
 - Let a viewer supply the boot code, configuration and a small list of asset names and URLs.
   Reuse [staticFiles](../../http/src/StaticAssets.kt) for local embedded or caller-hosted files.
@@ -68,8 +67,8 @@ without it. The download sizes exclude optional OAuth files and source maps.
 ## Repeat the comparison
 
 Use Node 22, npm, installed Google Chrome and the normal project test tools. From the repository
-root, run `sh scripts/test-openapi.sh`. Pass the generated events file from the directory
-printed at the start of that run.
+root, run `sh scripts/test-openapi.sh --viewers`. To repeat just the browser run, pass
+the generated events file from the directory printed at the start of that run.
 
 ```sh
 sh experiments/openapi-viewers/run.sh build/openapi-run.XXXXXX/events.json
@@ -80,7 +79,10 @@ Replace `XXXXXX` with the run's suffix. The script downloads the pinned npm arch
 [Directory example](../../example/testResources/openapi.json), the generated events document,
 a copy with a prefixed server and seven isolated fixtures. The payment fixture reuses the
 actual events document's `Source` schema. The loopback server holds the second event until the
-browser has been inspected.
+browser has been inspected. In addition to the ten comparison cases, each viewer now loads
+the page and document returned by the [Kotlin routes](../../http-openapi/test@jvm/ViewerBrowserTest.kt)
+under `/team/api/docs/guide`. Both interactive viewers must send `PURGE /team/api/books`
+with their production configuration.
 
 The script checks document access, initial rendering, page errors, request paths, methods,
 bearer headers and the final event. It reports early event visibility and blocked URLs.
