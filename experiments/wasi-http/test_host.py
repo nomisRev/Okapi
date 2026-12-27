@@ -1,4 +1,5 @@
 """Exercise the live drivers without a component build or network access."""
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -8,9 +9,24 @@ from zipfile import ZipFile
 
 import wasmtime_host as host
 import releases
+from download import download
 
 
 class HostTest(unittest.TestCase):
+    @patch.dict("os.environ", WASI_OFFLINE="1")
+    def test_offline_downloads_require_a_verified_cache_hit(self):
+        digest = sha256(b"pinned").hexdigest()
+        with TemporaryDirectory() as temp, patch("subprocess.run") as fetch:
+            path = Path(temp) / "tool"
+            with self.assertRaisesRegex(FileNotFoundError, "WASI_OFFLINE"):
+                download("https://example.invalid/tool", path, digest)
+            path.write_bytes(b"corrupt")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                download("https://example.invalid/tool", path, digest)
+            path.write_bytes(b"pinned")
+            self.assertEqual(download("https://example.invalid/tool", path, digest), path)
+            fetch.assert_not_called()
+
     def test_windows_drivers_build_both_apps_with_the_batch_wrapper(self):
         root = Path(__file__).resolve().parents[2]
         for component, task in (("server", "packageWasi"), ("tests", "packageWasiTests")):

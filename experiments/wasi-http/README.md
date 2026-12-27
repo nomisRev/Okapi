@@ -101,13 +101,32 @@ Downloads are cached under `build/wasi-http/cache`.
 If verification fails, remove the named cache file and retry. Tested with
 Rust 1.92.0 on macOS and Linux arm64.
 
-To check reproducibility, build in two clean checkouts on the same host
-with the same Rust toolchain. Compare `shasum -a 256 build/wasi-http/*.wasm`
-for `server.wasm` and `tests.wasm`. The build sets the relative path base
-when compiling each Kotlin library and remaps Cargo and checkout paths
-in the Rust component. Independent macOS and Linux builds produced
-different component hashes. The workflow distributes one build so that
-every host runs identical bytes.
+## Reproduce the build
+
+Run `python3 -B experiments/wasi-http-tests/test_reproducibility.py -v`.
+The [test](../wasi-http-tests/test_reproducibility.py) compares two clean
+builds under different absolute paths. It checks both components, the plugin
+ZIP and the four HTTP KLIBs in each build of each app. It copies pinned
+downloads between builds and recompiles the generator. Kotlin uses relative
+source paths in the libraries and Rust remaps Cargo and checkout paths.
+
+To compare against an existing build, first set `JAVA_HOME` to a JDK 25
+installation. A fresh Toolchain project can otherwise request the JDK
+catalog even after a previous project downloaded its JDK. Run
+
+```sh
+./kotlin do packageWasi
+./kotlin do packageWasiTests
+./kotlin do packageWasiPlugin
+python3 -B experiments/wasi-http-tests/test_reproducibility.py --offline --existing -v
+```
+
+`--offline` sets `CARGO_NET_OFFLINE=true` and `WASI_OFFLINE=1`. Every WASI
+archive must be cached and pass its checksum. The Linux workflow also runs
+the rebuild in a network namespace with only loopback, covering Kotlin and
+the wrapper. Compare outputs on the same host with the same tools.
+Independent macOS and Linux builds produced different component hashes.
+The workflow distributes one build so every runtime job uses identical bytes.
 
 ## When a handler suspends
 

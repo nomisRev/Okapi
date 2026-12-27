@@ -76,11 +76,17 @@ jobs:
 
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       RUSTUP_TOOLCHAIN: "1.92.0"
     steps:
       - uses: actions/checkout@v5
+      # A clean checkout otherwise asks JetBrains for the JDK catalog even
+      # when the previous build provisioned a JDK on the same host.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -88,7 +94,18 @@ jobs:
       - run: python3 -B experiments/wasi-http-tests/test_wit.py -v
       - run: ./kotlin do packageWasi
       - run: ./kotlin do packageWasiTests
+      - run: ./kotlin do packageWasiPlugin
       - run: python3 -B experiments/wasi-http-tests/test_shared_libraries.py -v
+      - name: Rebuild without network access and compare all WASI artifacts
+        # Set up only loopback, then drop privileges before running any project code.
+        run: |
+          sudo -n unshare --net -- sh -ec '
+            ip link set lo up
+            exec sudo -H -u "$SUDO_USER" env PATH="$1" RUSTUP_TOOLCHAIN="$2" \
+              CARGO_HOME="$3" RUSTUP_HOME="$4" LD_LIBRARY_PATH="$5" JAVA_HOME="$6" \
+              python3 -B experiments/wasi-http-tests/test_reproducibility.py --offline --existing -v
+          ' sh "$PATH" "$RUSTUP_TOOLCHAIN" "${CARGO_HOME:-$HOME/.cargo}" \
+            "${RUSTUP_HOME:-$HOME/.rustup}" "${LD_LIBRARY_PATH:-}" "$JAVA_HOME"
       - uses: actions/upload-artifact@v7
         with:
           name: wasi-components
