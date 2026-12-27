@@ -1,8 +1,8 @@
 package http.openapi
 
 // Swagger UI 5.36 reads value but ignores OpenAPI 3.2 dataValue (4.19.1).
-// Adapt only Example Objects in Swagger's parsed copy. A schema or payload may itself
-// have properties called examples and dataValue. Local references point at components.
+// Visit only the relevant objects in Swagger's parsed copy. Payloads can themselves
+// contain properties called examples and dataValue.
 internal val swaggerExamples = """
 function examplePlugin() {
   const each = (map, visit) => Object.values(map ?? {}).forEach(visit)
@@ -10,6 +10,7 @@ function examplePlugin() {
     if (e && Object.hasOwn(e, "dataValue")) {
       e.value = e.dataValue
       delete e.dataValue
+      delete e.serializedValue
     }
   }
   function field(f) {
@@ -23,6 +24,31 @@ function examplePlugin() {
   function message(m) {
     each(m?.headers, field)
     each(m?.content, media)
+  }
+  // The form editor seeds each input from its property schema and checks "Send empty"
+  // by default. Change only the editor's props, keeping user edits and the document intact.
+  const RequestBody = (Original, {React}) => props => {
+    let {requestBody, requestBodyInclusionSetting: include} = props
+    const content = requestBody.get("content")
+    const type = props.contentType || content?.keySeq().first()
+    if (type !== "application/x-www-form-urlencoded" && type !== "multipart/form-data") {
+      return React.createElement(Original, props)
+    }
+    const media = content.get(type)
+    const examples = media?.get("examples")
+    const values = (examples?.get("default") ?? examples?.first())?.get("value")?.toJS?.()
+    if (!values || typeof values !== "object") return React.createElement(Original, props)
+    const path = ["content", type, "schema", "properties"]
+    const properties = requestBody.getIn(path)
+    properties?.forEach((schema, key) => {
+      if (!schema?.set) return
+      const present = Object.hasOwn(values, key)
+      if (!present && !include.has(key)) include = include.set(key, false)
+      const empty = schema.get("type") === "array" ? [] : ""
+      const input = schema.set("examples", [present ? values[key] : empty])
+      requestBody = requestBody.setIn([...path, key], input)
+    })
+    return React.createElement(Original, {...props, requestBody, requestBodyInclusionSetting: include})
   }
   function operation(op) {
     each(op?.parameters, field)
@@ -51,6 +77,6 @@ function examplePlugin() {
       return original(doc)
     }
   }
-  return {statePlugins: {spec: {wrapActions: {updateJsonSpec}}}}
+  return {wrapComponents: {RequestBody}, statePlugins: {spec: {wrapActions: {updateJsonSpec}}}}
 }
 """.trimIndent().prependIndent("              ").trimStart()

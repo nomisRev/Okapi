@@ -6,7 +6,8 @@ mkdir -p build
 work=$(mktemp -d "$PWD/build/body-examples.XXXXXX")
 echo "Examples in $work"
 probe="$PWD/experiments/openapi-body-examples"
-cp -R kotlin http http-json-schema http-openapi "$work/"
+# Reproduce the original viewer comparison before form examples shipped.
+git archive 8ba6ffb kotlin http http-json-schema http-openapi | tar -x -C "$work"
 cd "$work"
 git apply --no-index "$probe/projection.patch"
 cp "$probe/BodyExamples.kt" http/src/

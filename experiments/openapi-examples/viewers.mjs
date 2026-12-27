@@ -11,12 +11,14 @@ const assets = {
   'swagger-ui.css': 'swagger/swagger-ui.css',
   'redoc.standalone.js': 'redoc/bundles/redoc.standalone.js',
 }
-const source = readFileSync(dir + '/created.json', 'utf8')
-const spec = JSON.parse(source)
-assert.equal(spec.paths['/users/{id}'].put.parameters[0].examples.created.dataValue, 42)
+const pages = ['scalar', 'swagger', 'redoc']
+if (process.argv.includes('--forms')) pages.push('order', 'multi')
 const browser = await chromium.launch({ channel: 'chrome' })
 try {
-  for (const viewer of ['scalar', 'swagger', 'redoc']) {
+  for (const viewer of pages) {
+    const form = viewer === 'order' || viewer === 'multi'
+    const source = readFileSync(dir + '/' + (form ? viewer : 'created') + '.json', 'utf8')
+    if (!form) assert.equal(JSON.parse(source).paths['/users/{id}'].put.parameters[0].examples.created.dataValue, 42)
     const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } })
     page.setDefaultTimeout(10000)
     let sent
@@ -34,6 +36,7 @@ try {
       if (url.pathname.startsWith('/assets/')) {
         return route.fulfill({ path: 'build/viewers/' + assets[url.pathname.split('/').pop()] })
       }
+      if (form && request.method() === 'POST' && url.pathname === '/' + viewer) return route.fulfill({ status: 204 })
       if (request.method() === 'PUT') {
         sent = [url.pathname, request.headers()['if-match'], request.postData()]
         return route.fulfill({ status: 201, json: { id: 42, name: 'Ada Stored' } })
@@ -43,6 +46,23 @@ try {
     await page.goto(origin)
     await page.waitForLoadState('networkidle')
     const button = name => page.getByRole('button', { name }).first()
+    if (form) {
+      await button(/POST .*\//).click()
+      await button('Try it out').click()
+      const submitted = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === '/' + viewer)
+      await button('Execute').click()
+      const request = await submitted
+      const type = request.headers()['content-type']
+      assert.equal(type.split(';')[0], viewer === 'order' ? 'application/x-www-form-urlencoded' : 'multipart/form-data')
+      const fields = await new Response(request.postDataBuffer(), { headers: { 'Content-Type': type } }).formData()
+      assert.deepEqual(fields.getAll('title'), ['Ada + tea & 茶'])
+      assert.deepEqual(fields.getAll('copies'), ['2', '7'])
+      assert.equal(fields.get('gift'), 'false')
+      assert.equal(fields.has('note'), false)
+      console.log('swagger', viewer, [...fields])
+      await page.close()
+      continue
+    }
     if (viewer === 'swagger') {
       // Exercise the same plugin on reusable objects and a custom method. The nested
       // fields are ordinary user data, even when they happen to look like examples.

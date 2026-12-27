@@ -25,22 +25,30 @@ internal fun Doc.parameter(schemas: JsonSchemas, requests: List<MessageExample>)
     examples(requests, this@parameter)
 }
 
-internal fun JsonObjectBuilder.examples(messages: List<MessageExample>, field: Doc) = examples(messages) { message ->
-    val values = message.values(field)
-    if (values.isEmpty()) return@examples null
+internal fun JsonObjectBuilder.examples(messages: List<MessageExample>, field: Doc) =
+    examples(messages) { it.literal(field) }
+
+internal fun MessageExample.literal(field: Doc): JsonElement? {
+    val values = values(field)
+    if (values.isEmpty()) return null
     val array = field.schema as? Schema.Array
     val item = array?.items ?: field.schema
-    val literals = values.map { requireNotNull(item.literal(it)) { "Invalid example '${message.name}' for ${field.name}." } }
-    if (array != null || field.occurrences != null) JsonArray(literals) else literals.single()
+    val literals = values.map { requireNotNull(item.literal(it)) { "Invalid example '$name' for ${field.name}." } }
+    return if (array != null || field.occurrences != null) JsonArray(literals) else literals.single()
 }
 
 // OpenAPI 3.2, 4.19.1. A dataValue is the value before parameter or media type serialization.
-internal inline fun JsonObjectBuilder.examples(messages: List<MessageExample>, value: (MessageExample) -> JsonElement?) {
+internal inline fun JsonObjectBuilder.examples(
+    messages: List<MessageExample>, body: Boolean = false, value: (MessageExample) -> JsonElement?,
+) {
     if (messages.isEmpty()) return
     val examples = buildJsonObject {
         for (message in messages) {
             val data = value(message) ?: continue
-            putJsonObject(message.name) { put("dataValue", data) }
+            putJsonObject(message.name) {
+                put("dataValue", data)
+                if (body) message.serializedValue?.let { put("serializedValue", it) }
+            }
         }
     }
     if (examples.isNotEmpty()) put("examples", examples)

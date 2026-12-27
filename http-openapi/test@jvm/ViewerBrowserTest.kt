@@ -10,6 +10,24 @@ import kotlin.test.*
 // The browser probe serves these exact responses under /team/api, as a proxy would.
 class ViewerBrowserTest {
     @Test
+    fun `Swagger UI receives named examples for both form encodings`() {
+        val fields = Parts.Triple(Field.string("title"), Field.int("copies").list(),
+            Parts.Pair(Field.boolean("gift").default(true), Field.string("note").nullable()))
+        for ([key, body] in ["order" to form(fields), "multi" to multipart(fields)]) {
+            val save = Endpoint(Method.POST, key, noContent()) { body }
+                .requestExample(Triple("Ada + tea & 茶", [2, 7], false to null), "first")
+                .requestExample(Triple("Another", [3], true to "later"), "second")
+            val document = openApi(ApiInfo("Forms", "1"), [save])
+            val page = Viewer.SwaggerUI.render(document, assets = "./assets")
+            assertFalse("Ada" in page)
+            System.getenv("OPENAPI_CONFORMANCE_DIR")?.let { dir ->
+                File(dir, "$key.json").writeText(document.toString())
+                File(dir, "$key.html").writeText(page)
+            }
+        }
+    }
+
+    @Test
     fun `all three pages point at the same mounted API`() = runTest {
         val purge = Endpoint(Method("PURGE"), "books", ok(json<Map<String, String>>())).documented(summary = "Purge books")
         val api = [purge.server { mapOf("echoValue" to "RECEIVED") }]

@@ -187,6 +187,8 @@ class Outgoing(val accept: List<String> = []) {
     val headers: Headers.Builder = Headers.Builder()
     var body: Content = Content.Empty
     internal var files: Map<String, List<Upload>> = emptyMap()
+    // Only documentation needs the rendered form fields before they become bytes.
+    internal var inspectForm: ((Outgoing) -> Unit)? = null
 }
 
 /** A part travels in a message or inside a form. Records can be built in either place. */
@@ -219,8 +221,12 @@ interface Part<A, out W : Place> {
     fun write(value: A, message: Outgoing)
 }
 
-internal fun <A> Part<A, *>.written(value: A, accept: List<String> = []): Outgoing =
-    Outgoing(accept).also { write(value, it) }
+internal fun <A> Part<A, *>.written(
+    value: A, accept: List<String> = [], inspectForm: ((Outgoing) -> Unit)? = null,
+): Outgoing = Outgoing(accept).also {
+    it.inspectForm = inspectForm
+    write(value, it)
+}
 
 internal class PartOf<A, W : Place>(
     override val docs: List<Doc>,

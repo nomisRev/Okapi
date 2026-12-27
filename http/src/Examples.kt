@@ -12,6 +12,8 @@ class MessageExample internal constructor(
     private val fields: Map<Pair<In, String>, List<String>>,
     val mediaType: MediaType?,
     val body: JsonElement?,
+    /** The exact URL-encoded body. Multipart boundaries vary on each write. */
+    val serializedValue: String? = null,
 ) {
     /** The rendered values before URL escaping. An omitted parameter has no values. */
     fun values(doc: Doc): List<String> = fields[doc.location to doc.name].orEmpty()
@@ -59,10 +61,14 @@ private val privateHeaders: Set<String> = ["authorization", "proxy-authorization
 private fun <A> Part<A, *>.sample(value: A, name: String, accept: List<String>, status: Status?): MessageExample {
     val parts = docs
     val body = parts.firstOrNull { it.location == In.Body }
-    require(body == null || !body.streamed && body.fields.isEmpty()) {
-        "Example '$name' needs a buffered JSON or text body. Streams and forms are not supported."
+    require(body?.streamed != true) { "Example '$name' cannot consume a stream." }
+    var form: QueryParameters? = null
+    val out = written(value, accept) { inner ->
+        require(inner.files.values.all { it.isEmpty() }) {
+            "Example '$name' contains a file. Multipart examples support text fields only."
+        }
+        form = inner.query.build()
     }
-    val out = written(value, accept)
     val headers = out.headers.build()
     val query = out.query.build()
     val content = out.body
@@ -74,6 +80,12 @@ private fun <A> Part<A, *>.sample(value: A, name: String, accept: List<String>, 
     read(Incoming(out.captures, query, headers, content))
 
     val fields = buildMap {
+        form?.let { inner ->
+            for (field in body?.fields.orEmpty()) {
+                val values = inner.all(field.name)
+                if (values.isNotEmpty()) put(In.Field to field.name, values)
+            }
+        }
         for (doc in parts) {
             val values = when (doc.location) {
                 In.Path -> listOfNotNull(out.captures[doc.name])
@@ -89,6 +101,11 @@ private fun <A> Part<A, *>.sample(value: A, name: String, accept: List<String>, 
         }
     }
     if (bytes == null) return MessageExample(name, status, fields, null, null)
+    if (form != null) {
+        val media = requireNotNull(body).mediaTypes.single()
+        val wire = if (media == MediaType.Application.FormUrlEncoded) bytes.decodeToString() else null
+        return MessageExample(name, status, fields, media, null, wire)
+    }
     val media = requireNotNull(body?.mediaTypes?.firstOrNull { it.text == headers[CONTENT_TYPE] }) {
         "Example '$name' needs a declared Content-Type."
     }

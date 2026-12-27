@@ -52,13 +52,29 @@ specific input actually produces that response, test the handler too.
 For a choice of representations, the first is used by default. Pass
 `accept = ["application/json"]` to `requestExample`, `responseExample` or
 `errorExample` to select JSON. Only the chosen representation gets the example.
-Use buffered JSON or text bodies. Streams, forms and binary bodies are unsupported.
+Use buffered JSON, text, URL-encoded forms or text-only multipart examples.
 Cookies and authorization headers are omitted. Use fictitious data for all other
 fields, including custom headers, since it becomes part of the published document.
 
 The document uses OpenAPI 3.2 `examples` with `dataValue` on parameters, response
 headers and media types. Shared schemas stay unchanged. The Swagger UI page
 translates these objects to `value` in memory for the pinned viewer version.
+
+### Form examples
+
+```kotlin
+--8<-- "docs-samples/src/Concepts.kt:form-examples"
+```
+
+Both examples describe an object with a string `title` and an integer array `copies`.
+The URL-encoded example also includes the exact `serializedValue`,
+`title=Ada+%2B+tea&copies=2&copies=7`. The multipart boundary changes on each
+write, so only the object is published. You can omit an optional file. Attaching
+an example with an actual file, a binary body or a stream fails at run time.
+
+Swagger UI's form editor has no example selector. It opens with the example named
+`default` or the first available example. Repeated text values are separate fields.
+In Scalar, check which optional multipart fields are enabled before sending.
 
 ## Interactive documentation
 

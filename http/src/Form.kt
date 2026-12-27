@@ -52,6 +52,7 @@ class FormBody<A> internal constructor(
     override fun write(value: A, message: Outgoing) {
         val inner = Outgoing()
         fields.write(value, inner)
+        message.inspectForm?.invoke(inner)
         encode(inner, message, fieldDocs)
     }
 }

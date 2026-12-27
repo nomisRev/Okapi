@@ -28,7 +28,21 @@ internal fun JsonSchemas.content(body: Doc, direction: Direction, messages: List
                 applyConstraints(body.constraints)
             }
         } else put("schema", schema)
-        examples(messages) { if (it.mediaType == media) it.body else null }
+        // OpenAPI 3.2, 4.15.1. Each repeated text field is written once per value in both form encodings.
+        val repeated = body.fields.filter { !it.file && it.occurrences != null }
+        if (repeated.isNotEmpty()) putJsonObject("encoding") {
+            for (field in repeated) putJsonObject(field.name) {
+                put("style", "form")
+                put("explode", true)
+            }
+        }
+        examples(messages, body = true) { message ->
+            if (message.mediaType != media) null
+            else if (body.fields.isEmpty()) message.body
+            else buildJsonObject {
+                for (field in body.fields) message.literal(field)?.let { put(field.name, it) }
+            }
+        }
     }
 }
 

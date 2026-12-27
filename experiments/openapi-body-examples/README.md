@@ -1,9 +1,9 @@
 # Examples for forms, streams and binary bodies
 
-**Start with forms.** They can use the current typed calls unchanged. For streams,
-separate the reusable item codec from the HTTP framing before choosing a public API.
-For raw binary content, keep publication of files explicit. Everything here runs in a
-private copy of the modules. No production API has changed.
+This comparison runs on a private copy of revision `8ba6ffb` to preserve the original
+viewer results. [Form examples](../../docs/openapi.md#form-examples) have since shipped
+with fixes for Swagger UI. The [synchronous framing experiment](../synchronous-frames/README.md)
+continues the stream investigation. Raw binary content remains unsupported.
 
 ## What other frameworks do
 

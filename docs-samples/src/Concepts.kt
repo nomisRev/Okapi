@@ -59,6 +59,14 @@ val lookup = Endpoint(GET, user, ok(json<User>()), case(Status.NotFound, text())
 val examples = openApiJson(ApiInfo("Users", "1.0"), [lookup])
 // --8<-- [end:examples]
 
+// --8<-- [start:form-examples]
+val orderFields = Parts.Pair(Field.string("title"), Field.int("copies").list())
+val order = Endpoint(POST, "order", noContent()) { form(orderFields) }
+    .requestExample("Ada + tea" to [2, 7], name = "order")
+val upload = Endpoint(POST, "upload", noContent()) { multipart(orderFields) }
+    .requestExample("Ada + tea" to [2, 7])
+// --8<-- [end:form-examples]
+
 // --8<-- [start:viewers]
 val api = [get.server { id -> User(id, "Ada") }]
 val docs = documentation("docs", ApiInfo("Users", "1.0"), api)
