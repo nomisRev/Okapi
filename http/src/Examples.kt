@@ -12,7 +12,7 @@ class MessageExample internal constructor(
     private val fields: Map<Pair<In, String>, List<String>>,
     val mediaType: MediaType?,
     val body: JsonElement?,
-    /** The exact URL-encoded body. Multipart boundaries vary on each write. */
+    /** The exact URL-encoded form or framed stream. Multipart boundaries vary on each write. */
     val serializedValue: String? = null,
 ) {
     /** The rendered values before URL escaping. An omitted parameter has no values. */
@@ -23,12 +23,12 @@ class MessageExample internal constructor(
             (mediaType != null && mediaType == other.mediaType || fields.keys.any { it in other.fields })
 }
 
-/** Document the request fields and buffered body written for [input]. [accept] selects a representation. */
+/** Document the request fields and body written for [input]. Use [exampleFlow] for framed streams. */
 fun <I, E, O> Endpoint<I, E, O>.requestExample(
     input: I, name: String = "default", accept: List<String> = [],
 ): Endpoint<I, E, O> = adding(this.input.sample(input, name, accept, null))
 
-/** Document the status, headers and buffered body selected by [output]. */
+/** Document the status, headers and body selected by [output]. Use [exampleFlow] for framed streams. */
 fun <I, E, O> Endpoint<I, E, O>.responseExample(
     output: O, name: String = "default", accept: List<String> = [],
 ): Endpoint<I, E, O> = adding(this.output.sample(output, name, accept))
@@ -61,7 +61,9 @@ private val privateHeaders: Set<String> = ["authorization", "proxy-authorization
 private fun <A> Part<A, *>.sample(value: A, name: String, accept: List<String>, status: Status?): MessageExample {
     val parts = docs
     val body = parts.firstOrNull { it.location == In.Body }
-    require(body?.streamed != true) { "Example '$name' cannot consume a stream." }
+    require(body?.streamed != true || body.schema is Schema.Described) {
+        "Example '$name' cannot consume a raw or multipart stream."
+    }
     var form: QueryParameters? = null
     val out = written(value, accept) { inner ->
         require(inner.files.values.all { it.isEmpty() }) {
@@ -72,7 +74,10 @@ private fun <A> Part<A, *>.sample(value: A, name: String, accept: List<String>, 
     val headers = out.headers.build()
     val query = out.query.build()
     val content = out.body
-    require(content !is Content.Stream) { "Example '$name' cannot consume a stream." }
+    val frames = (content as? Content.Stream)?.chunks as? ExampleFrames
+    require(content !is Content.Stream || frames != null) {
+        "Example '$name' cannot collect a flow. Supply the framed items with exampleFlow(list)."
+    }
     val bytes = (content as? Content.Bytes)?.bytes
     val limit = body?.readLimit(request = status == null)
     if (bytes != null && limit != null && bytes.size > limit) throw Rejected([tooLarge(limit)])
@@ -99,6 +104,10 @@ private fun <A> Part<A, *>.sample(value: A, name: String, accept: List<String>, 
             }
             if (values.isNotEmpty()) put(doc.location to doc.name, values)
         }
+    }
+    if (frames != null) {
+        val sample = frames.snapshot()
+        return MessageExample(name, status, fields, requireNotNull(body).mediaTypes.single(), sample.values, sample.wire)
     }
     if (bytes == null) return MessageExample(name, status, fields, null, null)
     if (form != null) {

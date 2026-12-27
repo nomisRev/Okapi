@@ -2,9 +2,7 @@ package http
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
 import kotlinx.io.bytestring.ByteString
-import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.serializer
 
@@ -31,45 +29,44 @@ data class ServerSentEvent<out A>(
 inline fun <reified A> TextFormat.serverSentEvents(): FramedStream<ServerSentEvent<A>> =
     serverSentEvents(text.serializersModule.serializer<A>())
 
-fun <A> TextFormat.serverSentEvents(serializer: KSerializer<A>): FramedStream<ServerSentEvent<A>> = FramedStream(
-    MediaType.Text.EventStream,
-    { values ->
-        values.map { value ->
-            buildString {
-                value.event?.let { append("event: $it\n") }
-                value.id?.let { append("id: $it\n") }
-                value.retryMillis?.let { append("retry: $it\n") }
-                for (line in text.encodeToString(serializer, value.data).lineSequence()) append("data: $line\n")
-                append('\n')
-            }.encodeToByteString()
-        }
-    },
-    { chunks ->
-        chunks.readEvents(Body.DEFAULT_LIMIT) { data, event, id, retry ->
-            ServerSentEvent(text.decodeFromString(serializer, data), event, id, retry)
-        }
-    },
-    text.schema(serializer),
-    eventDataType = codecs.single().mediaType,
-    eventMetadata = true,
-)
+fun <A> TextFormat.serverSentEvents(serializer: KSerializer<A>): FramedStream<ServerSentEvent<A>> =
+    FramedStream(FrameCodec(MediaType.Text.EventStream, text.schema(serializer), codecs.single().mediaType, metadata = true,
+        write = { value -> eventText(text.encodeToString(serializer, value.data), value) },
+        read = { data, event, id, retry -> ServerSentEvent(text.decodeFromString(serializer, data), event, id, retry) },
+    ))
+
+internal fun eventText(payload: String, value: ServerSentEvent<*>? = null) = buildString {
+    value?.event?.let { append("event: $it\n") }
+    value?.id?.let { append("id: $it\n") }
+    value?.retryMillis?.let { append("retry: $it\n") }
+    for (line in payload.lineSequence()) append("data: $line\n")
+    append('\n')
+}
 
 // HTML 9.2.5–6. A blank line commits a block. EOF discards an unfinished one.
 internal fun <A> Flow<ByteString>.readEvents(
     limit: Long,
     decode: (String, String?, String?, Long?) -> A,
 ): Flow<A> = flow {
-    var first = true
-    var event: String? = null
-    var id: String? = null
-    var retry: Long? = null
-    val data = ArrayList<String>()
-    var size: Long = 0
-    splitLines(limit, loneReturn = true).collect { raw ->
+    val parser = EventParser(limit)
+    splitLines(limit, loneReturn = true).collect { line ->
+        parser.line(line) { data, event, id, retry -> emit(decode(data, event, id, retry)) }
+    }
+}
+
+internal class EventParser(private val limit: Long) {
+    private var first = true
+    private var event: String? = null
+    private var id: String? = null
+    private var retry: Long? = null
+    private val data = ArrayList<String>()
+    private var size: Long = 0
+
+    inline fun line(raw: String, dispatch: (String, String?, String?, Long?) -> Unit) {
         val line = if (first) raw.removePrefix("\uFEFF") else raw
         first = false
         if (line.isEmpty()) {
-            if (data.isNotEmpty()) emit(decode(data.joinToString("\n"), event, id, retry))
+            if (data.isNotEmpty()) dispatch(data.joinToString("\n"), event, id, retry)
             data.clear()
             event = null
             size = 0

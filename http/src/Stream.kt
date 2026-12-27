@@ -24,9 +24,8 @@ internal class Streamed<A>(
     private val mediaType: MediaType,
     private val encode: (Flow<A>) -> Flow<ByteString>,
     private val decode: (Flow<ByteString>) -> Flow<A>,
-    private val schema: Schema = Schema.Binary,
-    private val eventDataType: MediaType? = null,
-    private val eventMetadata: Boolean = false,
+    private val codec: FrameCodec<A>? = null,
+    private val rules: ItemRules<A>? = null,
 ) : Part<Flow<A>, Anywhere> {
     init {
         mediaType.declared()
@@ -34,8 +33,9 @@ internal class Streamed<A>(
 
     override val docs: List<Doc> get() = [
         Doc(
-            In.Body, "body", mediaType.text, true, [mediaType], streamed = true, schema = schema,
-            eventDataType = eventDataType, eventMetadata = eventMetadata,
+            In.Body, "body", mediaType.text, true, [mediaType], streamed = true, schema = codec?.schema ?: Schema.Binary,
+            eventDataType = codec?.eventDataType, eventMetadata = codec?.metadata == true,
+            constraints = rules?.constraints.orEmpty(),
         ),
     ]
 
@@ -44,14 +44,18 @@ internal class Streamed<A>(
         accepting(message.headers, [mediaType])
         val refused = message.refused
         // Only what the framing refuses is a problem of the message: what the collector throws is not caught here.
-        return decode(message.body.chunks()).catch { e ->
+        val values = decode(message.body.chunks()).catch { e ->
             throw if (e is IllegalArgumentException) refused([Problem(In.Body, "body", false, e.message ?: "invalid")]) else e
         }
+        return rules?.check(values, refused) ?: values
     }
 
     override fun write(value: Flow<A>, message: Outgoing) {
         message.headers.add(CONTENT_TYPE, mediaType.text)
-        message.body = Content.Stream(null, encode(value))
+        val chunks = encode(rules?.check(value, ::Rejected) ?: value)
+        message.body = if (codec != null && value is ExampleFlow<A>) {
+            Content.Stream(null, ExampleFrames(chunks) { codec.example(value.items, rules) })
+        } else Content.Stream(null, chunks)
     }
 }
 
@@ -79,35 +83,64 @@ class RawStream internal constructor(mediaType: MediaType) : Part<Flow<ByteStrin
     }
 }
 
+/** One record at a time. Chunk boundaries belong to the network adapter. */
+internal class FrameCodec<A>(
+    val media: MediaType,
+    val schema: Schema.Described,
+    val eventDataType: MediaType? = null,
+    val metadata: Boolean = false,
+    private val write: (A) -> String,
+    val read: (String, String?, String?, Long?) -> A,
+) {
+    fun encode(value: A): ByteString = write(value).encodeToByteString()
+
+    fun part(rules: ItemRules<A>? = null): Part<Flow<A>, Anywhere> = Streamed(
+        media,
+        { values -> values.map { encode(it) } },
+        { chunks ->
+            if (eventDataType == null) chunks.splitLines().mapNotBlank { read(it, null, null, null) }
+            else chunks.readEvents(Body.DEFAULT_LIMIT, read)
+        },
+        this, rules,
+    )
+}
+
 /** Counts logical values, whether an element spans several chunks or a chunk holds several elements. */
-class FramedStream<A> internal constructor(
-    mediaType: MediaType,
-    encode: (Flow<A>) -> Flow<ByteString>,
-    decode: (Flow<ByteString>) -> Flow<A>,
-    schema: Schema,
-    eventDataType: MediaType? = null,
-    eventMetadata: Boolean = false,
-) : Part<Flow<A>, Anywhere> by Streamed(mediaType, encode, decode, schema, eventDataType, eventMetadata) {
+class FramedStream<A> internal constructor(private val codec: FrameCodec<A>) : Part<Flow<A>, Anywhere> by codec.part() {
     /** Check the maximum and the predicate before forwarding each value. Only a normal end checks the minimum. */
     fun items(
         min: Int = 0,
         max: Int? = null,
         reason: String = "invalid item",
         accepts: ((A) -> Boolean)? = null,
-    ): Part<Flow<A>, Anywhere> = validating(
-        listOfNotNull(Constraint.Size(min, max), accepts?.let { Constraint.Custom(reason) }),
-    ) { items, refused ->
-        flow {
-            fun fail(message: String): Nothing = throw refused([Problem(In.Body, "body", false, message)])
-            var count = 0L
-            items.collect { item ->
-                count++
-                if (max != null && count > max) fail("more than $max items")
-                if (accepts != null && !accepts(item)) fail("item $count: $reason")
-                emit(item)
-            }
+    ): Part<Flow<A>, Anywhere> = codec.part(ItemRules(min, max, reason, accepts))
+}
+
+internal class ItemRules<A>(val min: Int, val max: Int?, val reason: String, val accepts: ((A) -> Boolean)?) {
+    val constraints = listOfNotNull(Constraint.Size(min, max), accepts?.let { Constraint.Custom(reason) })
+
+    inner class Counter(private val refused: (List<Problem>) -> Exception) {
+        private var count = 0L
+        private fun fail(message: String): Nothing = throw refused([Problem(In.Body, "body", false, message)])
+
+        fun next(item: A) {
+            count++
+            if (max != null && count > max) fail("more than $max items")
+            if (accepts != null && !accepts(item)) fail("item $count: $reason")
+        }
+
+        fun finish() {
             if (count < min) fail("fewer than $min items")
         }
+    }
+
+    fun check(items: Flow<A>, refused: (List<Problem>) -> Exception): Flow<A> = flow {
+        val counter = Counter(refused)
+        items.collect {
+            counter.next(it)
+            emit(it)
+        }
+        counter.finish()
     }
 }
 
@@ -133,15 +166,21 @@ private const val RETURN = '\r'.code.toByte()
  * A line of more than [limit] bytes is refused, so that a stream without a line end is not read into memory.
  */
 internal fun Flow<ByteString>.splitLines(limit: Long = Body.DEFAULT_LIMIT, loneReturn: Boolean = false): Flow<String> = flow {
-    var rest = ByteStringBuilder()
+    val lines = LineParser(limit, loneReturn)
+    collect { chunk -> lines.chunk(chunk) { emit(it) } }
+    lines.finish()?.let { emit(it) }
+}
+
+internal class LineParser(private val limit: Long, private val loneReturn: Boolean) {
+    private var rest = ByteStringBuilder()
     // The last line ended in `\r` at the end of a chunk: a `\n` that starts the next one is the same line end.
-    var afterReturn = false
-    fun line(): String = rest.toByteString().decodeToString().removeSuffix("\r").also { rest = ByteStringBuilder() }
-    fun end(chunk: ByteString, from: Int): Int {
+    private var afterReturn = false
+    private fun line(): String = rest.toByteString().decodeToString().removeSuffix("\r").also { rest = ByteStringBuilder() }
+    private fun end(chunk: ByteString, from: Int): Int {
         for (index in from until chunk.size) if (chunk[index] == NEWLINE || (loneReturn && chunk[index] == RETURN)) return index
         return -1
     }
-    collect { chunk ->
+    inline fun chunk(chunk: ByteString, emit: (String) -> Unit) {
         var start = 0
         if (afterReturn && chunk.size > 0) {
             if (chunk[0] == NEWLINE) start = 1
@@ -160,7 +199,7 @@ internal fun Flow<ByteString>.splitLines(limit: Long = Body.DEFAULT_LIMIT, loneR
             }
         }
     }
-    if (rest.size > 0) emit(line())
+    fun finish(): String? = if (rest.size > 0) line() else null
 }
 
 /**
@@ -177,18 +216,15 @@ internal fun Flow<ByteString>.splitEvents(limit: Long = Body.DEFAULT_LIMIT): Flo
 inline fun <reified A> TextFormat.lines(mediaType: MediaType = MediaType.Application.NdJson): FramedStream<A> =
     lines(text.serializersModule.serializer<A>(), mediaType)
 
-fun <A> TextFormat.lines(serializer: KSerializer<A>, mediaType: MediaType = MediaType.Application.NdJson): FramedStream<A> = FramedStream(
-    mediaType,
-    { values ->
-        values.map { value ->
+fun <A> TextFormat.lines(serializer: KSerializer<A>, mediaType: MediaType = MediaType.Application.NdJson): FramedStream<A> =
+    FramedStream(FrameCodec(mediaType, text.schema(serializer),
+        write = { value ->
             val line = text.encodeToString(serializer, value)
             check('\n' !in line) { "A value on a line cannot have a line break in it: this format prints one. Is it printing prettily?" }
-            (line + "\n").encodeToByteString()
-        }
-    },
-    { chunks -> chunks.splitLines().mapNotBlank { text.decodeFromString(serializer, it) } },
-    text.schema(serializer),
-)
+            line + "\n"
+        },
+        read = { line, _, _, _ -> text.decodeFromString(serializer, line) },
+    ))
 
 /**
  * The values of this format as server-sent events: `ok(json.events<Price>())` is a `Flow<Price>` on both sides,
@@ -196,16 +232,10 @@ fun <A> TextFormat.lines(serializer: KSerializer<A>, mediaType: MediaType = Medi
  */
 inline fun <reified A> TextFormat.events(): FramedStream<A> = events(text.serializersModule.serializer<A>())
 
-fun <A> TextFormat.events(serializer: KSerializer<A>): FramedStream<A> = FramedStream(
-    MediaType.Text.EventStream,
-    { values ->
-        values.map { value ->
-            (text.encodeToString(serializer, value).lineSequence().joinToString("") { "data: $it\n" } + "\n").encodeToByteString()
-        }
-    },
-    { chunks -> chunks.splitEvents().map { text.decodeFromString(serializer, it) } },
-    text.schema(serializer),
-    eventDataType = codecs.single().mediaType,
-)
+fun <A> TextFormat.events(serializer: KSerializer<A>): FramedStream<A> =
+    FramedStream(FrameCodec(MediaType.Text.EventStream, text.schema(serializer), codecs.single().mediaType,
+        write = { value -> eventText(text.encodeToString(serializer, value)) },
+        read = { data, _, _, _ -> text.decodeFromString(serializer, data) },
+    ))
 
 private fun <A> Flow<String>.mapNotBlank(transform: (String) -> A): Flow<A> = flow { collect { if (it.isNotBlank()) emit(transform(it)) } }
