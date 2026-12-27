@@ -1,5 +1,8 @@
 # Experiment: the coroutines of a call
 
+See [Can we replace the builders?](builders.md) for the three prototypes, their cancellation and OpenTelemetry
+counterexamples, four JVM benchmark runs and an isolated Netty comparison. Run `compare` to repeat the measurements.
+
 Read [Coroutine boundaries on the request path](boundaries.md) before changing an engine. It covers the current code,
 context costs, cancellation, dispatch and a reproducible OpenTelemetry restoration problem. The December 19 counts below
 describe an earlier client.

@@ -1,0 +1,12 @@
+--- a/http-netty/src/Server.kt
++++ b/http-netty/src/Server.kt
+@@ -364,1 +364,2 @@
+     private lateinit var scope: CoroutineScope
++    private lateinit var prepared: experiment.PreparedLaunch
+@@ -446,1 +447,2 @@
+         scope = CoroutineScope(exchanges + ctx.executor().asCoroutineDispatcher() + (peer ?: EmptyCoroutineContext) + context)
++        if (inline) prepared = experiment.PreparedLaunch(scope)
+@@ -720,1 +722,2 @@
+-        exchange.job = scope.launch(start = if (inline) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) { answer(exchange, request) }
++        exchange.job = if (inline) prepared.start { answer(exchange, request) }
++        else scope.launch(start = CoroutineStart.DEFAULT) { answer(exchange, request) }
