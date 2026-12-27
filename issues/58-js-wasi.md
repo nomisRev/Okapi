@@ -68,9 +68,20 @@ for `wasi-bindings`, `wasi-dispatcher` and `http-wasi` byte for byte.
 
 `./kotlin do testWasiConsumer` publishes all four libraries to a temporary
 Maven repository, removes the producer project and builds a
-[separate application](../experiments/wasi-http-consumer/README.md).
-CI runs this on macOS arm64 because publishing `http` includes its native
-target. On Linux arm64 Toolchain could not provision the Kotlin/Native compiler.
+[separate application](../experiments/wasi-http-consumer/README.md)
+outside this checkout. Only `http-wasi` is a direct dependency.
+`./kotlin do exportWasi` keeps a copy of the project, wrappers, plugin and
+local publications in `build/wasi-http/wasi-example.zip`. For an existing
+project, `./kotlin do packageWasiPlugin` exports just the source plugin
+with its matching WIT and packaging tools.
+
+The [Gradle test](../experiments/wasi-gradle-consumer/README.md) compiles
+the same source with Kotlin Multiplatform. It checks the WASI variants on
+both Gradle classpaths and exercises the linked application in Wasmtime.
+CI runs the publication tests in sequence on macOS arm64 because publishing
+`http` includes its native target. On Linux arm64 Toolchain could not
+provision the Kotlin/Native compiler. Concurrent publications in separate
+checkouts can also lose the shared Kotlin/Native compiler during extraction.
 
 [Gobley's UniFFI plugin](https://gobley.dev/docs/gradle-plugins/uniffi/)
 generates stubs for `wasmWasi`. Its
@@ -87,8 +98,8 @@ uses a timer to bound the wait for Wasmtime's first line. On Windows,
 [Python selectors](https://docs.python.org/3/library/selectors.html) accept
 only sockets and cannot watch a subprocess pipe.
 
-An independent Windows job packages and tests both components using
-`kotlin.bat` and `python`. Staging copies directories and resolves generator
+An independent Windows job runs both Python drivers from source. Each driver
+invokes `kotlin.bat` before starting Wasmtime. Staging copies directories and resolves generator
 symlinks inside the source archive. The pinned [Wasmtime](https://github.com/bytecodealliance/wasmtime/releases/tag/v52.0.1)
 and [wasm-tools](https://github.com/bytecodealliance/wasm-tools/releases/tag/v1.264.0)
 releases include Windows x64 ZIPs. [WAC](https://github.com/bytecodealliance/wac/releases/tag/v0.12.1)

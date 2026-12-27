@@ -11,6 +11,14 @@ import releases
 
 
 class HostTest(unittest.TestCase):
+    def test_windows_drivers_build_both_apps_with_the_batch_wrapper(self):
+        root = Path(__file__).resolve().parents[2]
+        for component, task in (("server", "packageWasi"), ("tests", "packageWasiTests")):
+            with self.subTest(component=component), patch("sys.platform", "win32"), \
+                    patch("sys.argv", ["test.py"]), patch("subprocess.run") as build:
+                host.prepare(component)
+                build.assert_called_once_with([root / "kotlin.bat", "do", task], cwd=root, check=True)
+
     @patch("platform.system", return_value="Windows")
     @patch("platform.machine", return_value="AMD64")
     def test_windows_packaging_installs_only_the_pinned_executables(self, machine, system):
@@ -32,6 +40,10 @@ class HostTest(unittest.TestCase):
             for name in ("wasmtime", "wasm-tools", "wac"):
                 self.assertEqual((work / f"{name}.exe").read_bytes(), name.encode())
             self.assertFalse((work / "unrelated").exists())
+            # Windows locks a running executable. A second driver can reuse
+            # the same verified Wasmtime binary while the first is serving.
+            with patch.object(Path, "replace", side_effect=PermissionError("in use")):
+                releases.install_wasmtime(work)
 
     def test_prebuilt_requires_a_nonempty_artifact_before_downloading_or_building(self):
         with TemporaryDirectory() as work, patch.object(host, "WORK", Path(work)), \
