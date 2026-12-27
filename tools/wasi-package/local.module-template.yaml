@@ -1,0 +1,11 @@
+# Only the disposable producer project uses these coordinates.
+repositories:
+  - url: mavenLocal
+    resolve: false
+    publish: true
+
+settings:
+  publishing:
+    enabled: true
+    group: local.typedhttp
+    version: 0.0.1

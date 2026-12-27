@@ -1,0 +1,12 @@
+product: wasm-wasi/app
+
+repositories:
+  - url: mavenLocal
+
+dependencies:
+  - local.typedhttp:http-wasi:0.0.1
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CompanionBlocks"]

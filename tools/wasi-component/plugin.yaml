@@ -53,6 +53,12 @@ tasks:
       wit: ${tasks.resolveTests.action.wit}
       output: ${project.rootDir}/build/wasi-http/tests.wasm
 
+  testConsumer:
+    action: !wasi.component.verifyConsumer
+      script: ${project.rootDir}/tools/wasi-package/consumer.py
+      http: ${tasks.generateHttp.action.output}
+      output: ${project.rootDir}/build/wasi-http/consumer.wasm
+
 commands:
   - name: generateWit
     performedBy: resolveServer
@@ -62,3 +68,5 @@ commands:
     performedBy: packageServer
   - name: packageWasiTests
     performedBy: packageTests
+  - name: testWasiConsumer
+    performedBy: testConsumer

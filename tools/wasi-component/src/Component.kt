@@ -51,10 +51,16 @@ fun assemble(
     check(output.isRegularFile()) { "Missing WASI component at $output" }
 }
 
+@TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
+fun verifyConsumer(@Input script: Path, @Input http: Path, @Output output: Path) {
+    runScript(script, "consumer", output, http, emptyList())
+    check(output.isRegularFile()) { "Missing consumer component at $output" }
+}
+
 private fun runScript(script: Path, component: String, output: Path, input: Path, libraries: List<Path>) {
     val root = script.parent.parent.parent
     val command = buildList {
-        add("python3")
+        add(if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3")
         add("-B")
         add(script.toString())
         add(component)
