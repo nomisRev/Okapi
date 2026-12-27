@@ -7,6 +7,7 @@ import http.Doc
 import http.Endpoint
 import http.In
 import http.MediaType
+import http.MessageExample
 import http.Schema
 import http.Secured
 import http.Status
@@ -16,7 +17,7 @@ import http.text
 import kotlinx.serialization.json.*
 
 // OpenAPI 3.2, 4.13–4.15. A stream of bytes is one representation, a framed stream has an item schema.
-internal fun JsonSchemas.content(body: Doc, direction: Direction) = buildJsonObject {
+internal fun JsonSchemas.content(body: Doc, direction: Direction, messages: List<MessageExample>) = buildJsonObject {
     for (media in body.mediaTypes) putJsonObject(media.text) {
         val described = (body.mediaSchemas[media] ?: body.schema) as? Schema.Described
         val schema = describe(body, direction, media)
@@ -27,6 +28,7 @@ internal fun JsonSchemas.content(body: Doc, direction: Direction) = buildJsonObj
                 applyConstraints(body.constraints)
             }
         } else put("schema", schema)
+        examples(messages) { if (it.mediaType == media) it.body else null }
     }
 }
 
@@ -59,6 +61,7 @@ private fun JsonSchemas.response(
     stepUp: StepUp?,
     automaticText: Boolean,
     sharedStatus: Boolean,
+    messages: List<MessageExample>,
 ) = buildJsonObject {
     put("description", description)
     val headers = docs.filter { it.location == In.Header && !it.name.equals("Content-Type", ignoreCase = true) }
@@ -80,12 +83,13 @@ private fun JsonSchemas.response(
             put("required", header.required && !sharedStatus)
             header.description?.let { put("description", it) }
             put("schema", describe(header, Direction.Encode))
+            examples(messages, header)
         }
     }
     val body = docs.firstOrNull { it.location == In.Body }
     if (body != null || automaticText) putJsonObject("content") {
         fun add(body: Doc) {
-            for ((key, value) in content(body, Direction.Encode)) put(key, value)
+            for ((key, value) in content(body, Direction.Encode, messages)) put(key, value)
         }
         body?.let(::add)
         if (automaticText) add(text().docs.single())
@@ -132,6 +136,7 @@ internal fun JsonSchemas.responses(endpoint: Endpoint<*, *, *>, secured: Secured
             stepUp = if (unauthorized) secured?.stepUp else null,
             automaticText = status in automatic,
             sharedStatus = case != null && (status in automatic || scopeFailure),
+            messages = endpoint.documentation.examples.filter { it.status == status },
         ))
     }
 }

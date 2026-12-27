@@ -27,6 +27,7 @@ fun <I, E> WebSocketEndpoint(path: Captures<*, I>, errors: Output<E>): WebSocket
 // The engine writes the successful handshake and owns the upgraded connection.
 private object Upgrade : Output<Response>() {
     override val cases: List<CaseDoc> = [CaseDoc(Status.SwitchingProtocols, [])]
+    override fun select(value: Response): Case<Response> = error("The engine writes the WebSocket handshake.")
     override fun encode(value: Response, accept: List<String>): Response = value
     override fun decoder(status: Status): (suspend (Response) -> Response)? = null
 }

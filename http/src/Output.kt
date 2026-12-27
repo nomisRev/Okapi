@@ -10,6 +10,8 @@ class CaseDoc(val status: Status, val docs: List<Doc>, val description: String? 
 
 class UnexpectedStatus(val status: Status) : Exception("The response has the undeclared status $status${status.reason?.let { " ($it)" } ?: ""}")
 
+internal fun Doc.readLimit(request: Boolean): Long = limit ?: if (request) Body.DEFAULT_LIMIT else Long.MAX_VALUE
+
 internal fun tooLarge(limit: Long): Problem =
     Problem(In.Body, "body", false, "is larger than $limit bytes, the most that is read of it. A body says another limit with limit(bytes), and a stream has none.", status = Status.ContentTooLarge)
 
@@ -17,8 +19,14 @@ internal fun tooLarge(limit: Long): Problem =
 sealed class Output<O> {
     abstract val cases: List<CaseDoc>
 
+    internal abstract fun select(value: O): Case<O>
+
     /** [accept] is what the request said in its `Accept` headers: a body that can be in more than one format is written in the one asked for. */
-    internal abstract fun encode(value: O, accept: List<String> = []): Response
+    internal open fun encode(value: O, accept: List<String> = []): Response {
+        val case = select(value)
+        val out = case.part.written(value, accept)
+        return Response(case.status, out.headers.build(), out.body)
+    }
 
     /** `null` when [status] is not one of the cases. A body that is read whole is read to its end first. */
     internal abstract fun decoder(status: Status): (suspend (Response) -> O)?
@@ -58,15 +66,11 @@ class Case<A> internal constructor(val status: Status, internal val part: Part<A
     fun description(text: String): Case<A> = Case(status, part, text)
 
     // A client reads all of a body that is read whole. Only the body itself can say that this is too much.
-    private val whole: Long? = part.docs.firstOrNull { it.location == In.Body && !it.streamed }?.let { it.limit ?: Long.MAX_VALUE }
+    private val whole: Long? = part.docs.firstOrNull { it.location == In.Body && !it.streamed }?.readLimit(request = false)
 
     private val bodiless: Boolean = part.docs.none { it.location == In.Body }
 
-    override fun encode(value: A, accept: List<String>): Response {
-        val out = Outgoing(accept)
-        part.write(value, out)
-        return Response(status, out.headers.build(), out.body)
-    }
+    override fun select(value: A): Case<A> = this
 
     override fun decoder(status: Status): (suspend (Response) -> A)? = if (status != this.status) null else { response ->
         val body = try {
@@ -134,7 +138,7 @@ fun <A, B> Case<A>.map(to: (A) -> B): Case<B> = throw UnsupportedOperationExcept
 
 private class Answering<O>(val all: Output<O>, override val unreadable: (List<Problem>) -> O) : Output<O>() {
     override val cases: List<CaseDoc> get() = all.cases
-    override fun encode(value: O, accept: List<String>): Response = all.encode(value, accept)
+    override fun select(value: O): Case<O> = all.select(value)
     override fun decoder(status: Status): (suspend (Response) -> O)? = all.decoder(status)
 }
 
@@ -155,7 +159,7 @@ private class OneOf<O>(val all: List<Case<out O>>, val index: (O) -> Int) : Outp
     override val cases: List<CaseDoc> get() = all.flatMap { it.cases }
 
     @Suppress("UNCHECKED_CAST")
-    override fun encode(value: O, accept: List<String>): Response = (all[index(value)] as Case<O>).encode(value, accept)
+    override fun select(value: O): Case<O> = all[index(value)] as Case<O>
 
     override fun decoder(status: Status): (suspend (Response) -> O)? = all.firstNotNullOfOrNull { it.decoder(status) }
 }
@@ -171,6 +175,6 @@ fun <S> only(case: Case<Unit>, value: S): Case<S> = case.transform({ value }, { 
 /** The errors of an endpoint that cannot fail. */
 internal object Never : Output<Nothing>() {
     override val cases: List<CaseDoc> get() = []
-    override fun encode(value: Nothing, accept: List<String>): Response = value
+    override fun select(value: Nothing): Case<Nothing> = value
     override fun decoder(status: Status): (suspend (Response) -> Nothing)? = null
 }

@@ -219,6 +219,9 @@ interface Part<A, out W : Place> {
     fun write(value: A, message: Outgoing)
 }
 
+internal fun <A> Part<A, *>.written(value: A, accept: List<String> = []): Outgoing =
+    Outgoing(accept).also { write(value, it) }
+
 internal class PartOf<A, W : Place>(
     override val docs: List<Doc>,
     private val reader: (Incoming) -> A,

@@ -62,14 +62,7 @@ private fun JsonSchemas.value(
             is Schema.Array -> include(this, value(item, direction))
             Schema.Any -> Unit
         }
-        default?.let { text ->
-            val literal = when ((item as? Schema.Primitive)?.type) {
-                Schema.Type.Integer, Schema.Type.Number -> number(text)
-                Schema.Type.Boolean -> text.toBooleanStrictOrNull()?.let { JsonPrimitive(it) }
-                else -> JsonPrimitive(text)
-            }
-            if (literal != null) put("default", literal)
-        }
+        default?.let { item.literal(it) }?.let { put("default", it) }
         applyConstraints(constraints)
     }
     val count = occurrences
@@ -81,6 +74,13 @@ private fun JsonSchemas.value(
         count?.min?.takeIf { it > 0 }?.let { put("minItems", it) }
         count?.max?.let { put("maxItems", it) }
     }
+}
+
+/** Convert one rendered scalar to its JSON value, preserving the declared type and numeric precision. */
+fun Schema.literal(text: String): JsonPrimitive? = when ((this as? Schema.Primitive)?.type) {
+    Schema.Type.Integer, Schema.Type.Number -> number(text)
+    Schema.Type.Boolean -> text.toBooleanStrictOrNull()?.let { JsonPrimitive(it) }
+    else -> JsonPrimitive(text)
 }
 
 // Parse the literal without rounding through Double (in particular ULong.MAX_VALUE).

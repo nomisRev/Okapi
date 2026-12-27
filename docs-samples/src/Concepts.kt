@@ -49,6 +49,16 @@ val request: Request = search.encode(Search("ada", page = 2))
 val document: String = openApiJson(ApiInfo("Users", "1.0"), [get, delete, search, rename])
 // --8<-- [end:openapi]
 
+// --8<-- [start:examples]
+val lookup = Endpoint(GET, user, ok(json<User>()), case(Status.NotFound, text()))
+    .example(42, User(42, "Ada"), name = "found")
+    .requestExample(17, name = "missing")
+    .errorExample("Unknown user", name = "missing")
+    .responseExample(User(7, "Grace"), name = "another")
+
+val examples = openApiJson(ApiInfo("Users", "1.0"), [lookup])
+// --8<-- [end:examples]
+
 // --8<-- [start:viewers]
 val api = [get.server { id -> User(id, "Ada") }]
 val docs = documentation("docs", ApiInfo("Users", "1.0"), api)

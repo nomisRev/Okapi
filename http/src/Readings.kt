@@ -36,7 +36,7 @@ internal fun <A> Part<A, InRequest>.readOrRefuse(message: Incoming): A = try {
  */
 internal fun <A> Part<A, InRequest>.receiver(): suspend (Incoming) -> A {
     val body = docs.firstOrNull { it.location == In.Body && !it.streamed }
-    val limit = body?.let { it.limit ?: Body.DEFAULT_LIMIT }
+    val limit = body?.readLimit(request = true)
     val mediaTypes = body?.mediaTypes.orEmpty().map { it.without("charset") }
     return { message ->
         val here = try {

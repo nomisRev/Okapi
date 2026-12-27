@@ -2,6 +2,8 @@ package http.openapi
 
 import http.Doc
 import http.In
+import http.MessageExample
+import http.Schema
 import http.jsonschema.*
 import kotlinx.serialization.json.*
 
@@ -14,10 +16,32 @@ internal fun Doc.isParameter(): Boolean = when (location) {
     else -> false
 }
 
-internal fun Doc.parameter(schemas: JsonSchemas) = buildJsonObject {
+internal fun Doc.parameter(schemas: JsonSchemas, requests: List<MessageExample>) = buildJsonObject {
     put("name", name)
     put("in", location.name.lowercase())
     put("required", required)
     description?.let { put("description", it) }
     put("schema", schemas.describe(this@parameter, Direction.Decode))
+    examples(requests, this@parameter)
+}
+
+internal fun JsonObjectBuilder.examples(messages: List<MessageExample>, field: Doc) = examples(messages) { message ->
+    val values = message.values(field)
+    if (values.isEmpty()) return@examples null
+    val array = field.schema as? Schema.Array
+    val item = array?.items ?: field.schema
+    val literals = values.map { requireNotNull(item.literal(it)) { "Invalid example '${message.name}' for ${field.name}." } }
+    if (array != null || field.occurrences != null) JsonArray(literals) else literals.single()
+}
+
+// OpenAPI 3.2, 4.19.1. A dataValue is the value before parameter or media type serialization.
+internal inline fun JsonObjectBuilder.examples(messages: List<MessageExample>, value: (MessageExample) -> JsonElement?) {
+    if (messages.isEmpty()) return
+    val examples = buildJsonObject {
+        for (message in messages) {
+            val data = value(message) ?: continue
+            putJsonObject(message.name) { put("dataValue", data) }
+        }
+    }
+    if (examples.isNotEmpty()) put("examples", examples)
 }

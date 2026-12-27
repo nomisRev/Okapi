@@ -19,6 +19,29 @@ def check_document(document):
     Draft202012Validator(read(Path("build/openapi-base.json")), registry=registry).validate(document)
 
 
+def slots(operation):
+    yield from operation.get("parameters", [])
+    yield from operation.get("requestBody", {}).get("content", {}).values()
+    for response in operation["responses"].values():
+        yield from response.get("headers", {}).values()
+        yield from response.get("content", {}).values()
+
+
+def check_examples(path, expected):
+    doc = read(path)
+    check_document(doc)
+    count = 0
+    for item in doc["paths"].values():
+        for op in item.values():
+            for slot in slots(op):
+                for example in slot.get("examples", {}).values():
+                    schema = dict(slot["schema"], components=doc.get("components", {}))
+                    Draft202012Validator(schema).validate(example["dataValue"])
+                    count += 1
+    assert count == expected, (path, count)
+    print(f"{path.name} validated {count} typed example values")
+
+
 def check_events(directory):
     doc = read(directory / "events.json")
     check_document(doc)
@@ -183,6 +206,8 @@ def check(directory):
 if __name__ == "__main__":
     check_document(read(Path("example/testResources/openapi.json")))
     check_document(read(Path(sys.argv[1]) / "viewers.json")["document"])
+    check_examples(Path(sys.argv[1]) / "created.json", 5)
+    check_examples(Path(sys.argv[1]) / "examples.json", 7)
     check(Path(sys.argv[1]))
     check_events(Path(sys.argv[1]))
     check_exchanges(Path(sys.argv[1]))

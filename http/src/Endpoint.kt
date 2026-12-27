@@ -71,7 +71,7 @@ private class Described<I, E, O>(
     /** Whether no part of the response is a stream. Said once, so that a call does not look for it. */
     val whole: Boolean = output.cases.none { case -> case.docs.any { it.streamed } }
 
-    override fun encode(input: I): Request = request(Outgoing().also { this.input.write(input, it) })
+    override fun encode(input: I): Request = request(this.input.written(input))
 
     override fun describe(): String = buildString {
         append(name)
@@ -94,6 +94,7 @@ data class Documentation(
     val tags: List<String> = [],
     val id: String? = null,
     val deprecated: Boolean = false,
+    val examples: List<MessageExample> = [],
 )
 
 fun <I, E, O> Endpoint<I, E, O>.documented(
@@ -102,7 +103,10 @@ fun <I, E, O> Endpoint<I, E, O>.documented(
     tags: List<String> = documentation.tags,
     id: String? = documentation.id,
     deprecated: Boolean = documentation.deprecated,
-): Endpoint<I, E, O> = Described(method, path, output, errors, input, Documentation(summary, description, tags, id, deprecated))
+): Endpoint<I, E, O> = documented(documentation.copy(summary, description, tags, id, deprecated))
+
+internal fun <I, E, O> Endpoint<I, E, O>.documented(metadata: Documentation): Endpoint<I, E, O> =
+    Described(method, path, output, errors, input, metadata)
 
 /** A status that says that the request did not succeed: 4xx or 5xx. */
 private val Status.failed: Boolean get() = kind == Status.Kind.ClientError || kind == Status.Kind.ServerError

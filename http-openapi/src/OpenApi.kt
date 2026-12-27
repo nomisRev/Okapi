@@ -147,6 +147,7 @@ private fun Document.operation(operation: Operation): JsonObject = buildJsonObje
     }
     if (secured != null) put("security", security.requirements(secured))
     val inputs = endpoint.input.docs + extra
+    val requests = metadata.examples.filter { it.status == null }
     val parameters = inputs.filter { it.isParameter() }
     if (parameters.isNotEmpty()) putJsonArray("parameters") {
         for (doc in parameters) {
@@ -154,7 +155,7 @@ private fun Document.operation(operation: Operation): JsonObject = buildJsonObje
             if (doc.location == In.Path) require(name.isNotEmpty() && '{' !in name && '}' !in name) {
                 "Invalid OpenAPI path parameter '$name' in $endpoint."
             }
-            add(doc.parameter(schemas))
+            add(doc.parameter(schemas, requests))
         }
     }
     val body = inputs.firstOrNull { it.location == In.Body }
@@ -162,7 +163,7 @@ private fun Document.operation(operation: Operation): JsonObject = buildJsonObje
         putJsonObject("requestBody") {
             put("required", body.required)
             body.description?.let { put("description", it) }
-            put("content", schemas.content(body, Direction.Decode))
+            put("content", schemas.content(body, Direction.Decode, requests))
         }
     }
     put("responses", schemas.responses(endpoint, secured, inputs))
