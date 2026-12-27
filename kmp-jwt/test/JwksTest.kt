@@ -126,18 +126,22 @@ class JwksTest {
         // The `kid` is a hint (RFC 7515, 4.1.4), and these keys have none to compare it with: the token is tried with them.
         repeat(4) {
             assertEquals(Either.Right(joe), verifier.read(Jwt.sign(joe, key)))
-            clock.instant += 2.minutes
+            clock.instant += 1.minutes
         }
         assertEquals(1, requests)
     }
 
     @Test
-    fun `the keys that are known stay in use while the issuer cannot be read`() = runTest {
+    fun `with an infinite maximum age known keys stay in use while the issuer cannot be read`() = runTest {
         val key = SigningKey.generate(Algorithm.ES256, kid = "k1")
         val token = Jwt.sign(joe, key)
         var down = true
         var requests = 0
-        val verifier = Jwt.verifier<Joe>(Jwks(attempts = 4, clock = clock) { requests++; if (down) error("connection refused") else jwkSet(key).toString() }, clock = clock)
+        val keys = Jwks(refresh = 1.hours, maxAge = Duration.INFINITE, attempts = 4, clock = clock) {
+            requests++
+            if (down) error("connection refused") else jwkSet(key).toString()
+        }
+        val verifier = Jwt.verifier<Joe>(keys, clock = clock)
 
         // No document was ever read: that says nothing about the token. There are no keys to go on with, so each token
         // asks again, for as long as there are attempts.
@@ -276,7 +280,7 @@ class JwksTest {
         // The keys are old and the issuer does not answer yet. The caller that found them old waits for the request,
         // and the others verify with the old keys at once.
         gate = CompletableDeferred()
-        clock.instant += 2.hours
+        clock.instant += 5.minutes
         val first = async { verifier.read(token) }
         runCurrent()
         assertEquals(List(3) { Either.Right(joe) }, List(3) { verifier.read(token) })
@@ -307,7 +311,7 @@ class JwksTest {
         hangs = false
         assertEquals(Either.Right(joe), verifier.read(Jwt.sign(joe, key)))
         hangs = true
-        clock.instant += 2.hours
+        clock.instant += 5.minutes
         assertEquals(Either.Right(joe), verifier.read(Jwt.sign(joe, key)))
         assertEquals(20_000L, currentTime)
         clock.instant += 2.minutes

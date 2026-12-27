@@ -197,7 +197,8 @@ tracks WASI in the provider roadmap.
 ## Next
 
 The [lifetime probes](../experiments/wasi-http/jwks-lifetime.md) found no
-cross-request key reuse on Wasmtime, Spin or `wash dev`. Decide whether
-to share issuer keys across requests and how to handle stale keys before
-issuer discovery.
+cross-request key reuse on Wasmtime, Spin or `wash dev`. Within one instance
+the [JWKS policy](26-jwt-without-http.md#what-a-later-read-does-to-the-callers-of-that-moment)
+now limits the use of stale keys. Evaluate HTTP revalidation and whether
+to share issuer keys across requests before issuer discovery.
 Signing and private key handling are separate work.

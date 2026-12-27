@@ -13,7 +13,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -22,7 +21,7 @@ import kotlin.time.Instant
  * The keys of an issuer, as the JWKS document that it publishes has them.
  *
  * The document is read by the first token that needs it, or before that with [read]: `Jwks(issuer).also { it.read() }` has
- * the keys before a server takes its first request. It is read again after [refresh], and for a `kid` that it does
+ * the keys before a server takes its first request. It is read again at [refresh], and for a `kid` that it does
  * not have (OpenID Connect Core, 10.1.1: "the verifier knows to go back to the jwks_uri location to re-retrieve the keys
  * when it sees an unfamiliar kid value"): a key that the issuer rotated in is found at once.
  *
@@ -30,15 +29,15 @@ import kotlin.time.Instant
  * one more is allowed every [retry]. So a read that failed is tried again by the next token, and an issuer that is down,
  * or a stream of tokens with made-up `kid`s, costs one request every [retry] once the [attempts] are spent.
  *
- * Callers that need the document at the same time wait for one request, and its answer is theirs.
- * When the document cannot be read, the keys that are known stay in use. A token is refused with
- * [JwtProblem.KeysUnavailable] while no document was ever read, and when its `kid` is not in the keys and the last read
- * failed: neither says anything about the token.
+ * The age of the keys counts from the last successful read. At [refresh] (five minutes by default) one caller asks
+ * for the document again. While it waits, or if the read fails or the bucket is empty, the known keys stay in use
+ * until [maxAge] (fifteen minutes by default). A successful read replaces all the keys at once.
+ * Set [maxAge] equal to [refresh] to stop using the keys as soon as a read is due, or to `Duration.INFINITE`
+ * to keep using them until a read succeeds.
  *
- * A request for the document that takes longer than [timeout] has failed; `Duration.INFINITE` waits however long it takes.
- * While a request runs because the keys are old, a token signed by a key that they have is verified with them, without
- * waiting: only the caller that found the keys old waits for the request. A caller waits for it too when no document was
- * ever read, or when its `kid` is not in the keys.
+ * Callers with no document, an expired document or an unfamiliar `kid` wait for the same read. A request that takes
+ * longer than [timeout] has failed. `Duration.INFINITE` waits however long it takes. A token is refused with
+ * [JwtProblem.KeysUnavailable] while there is no unexpired document, or when its `kid` is missing and the last read failed.
  *
  * An RSA key verifies its `alg`, and without one [rsa].
  */
@@ -50,9 +49,12 @@ class Jwks internal constructor(
     private val attempts: Int,
     private val timeout: Duration,
     private val clock: Clock,
+    private val maxAge: Duration,
 ) : KeySource() {
     init {
         requireRsa(rsa)
+        require(refresh >= Duration.ZERO) { "The refresh interval must be non-negative." }
+        require(maxAge > Duration.ZERO && maxAge >= refresh) { "maxAge must be positive and at least refresh." }
         require(attempts > 0) { "With $attempts attempts the document is never read: one or more." }
     }
 
@@ -77,26 +79,25 @@ class Jwks internal constructor(
         return if (back >= attempts - left) attempts else left + back.toInt().coerceAtLeast(0)
     }
 
-    /** Whether the document is wanted for a token with this [kid], and the bucket has a read for it. */
-    private fun State.isDue(kid: String?): Boolean {
-        val now = clock.now()
-        return (read == null || now - read > refresh || !knows(kid)) && reads(now) > 0
-    }
-
-    /** This state after a read that a token asked for: it takes one from the bucket. */
+    /** A token can ask for a new read only when there is one left in the bucket. */
     private suspend fun State.again(): State {
         val now = clock.now()
-        val had = reads(now).coerceAtLeast(1)
+        val had = reads(now)
+        if (had == 0) return this
         // The time that brought reads back is spent, and what is over of it counts for the next one.
-        val from = if (since == null || had == attempts) now else since + retry * (had - left)
-        return asked(now, had - 1, from)
+        val from = when {
+            since == null || had == attempts -> now
+            had == left -> since
+            else -> since + retry * (had - left)
+        }
+        return asked(had - 1, from)
     }
 
-    /** This state after a request for the document at [now], with a bucket that has [left] reads since [since]. */
-    private suspend fun State.asked(now: Instant, left: Int, since: Instant?): State = try {
+    /** Only a successful read starts the age of the document over. */
+    private suspend fun State.asked(left: Int, since: Instant?): State = try {
         val arrived = if (timeout.isInfinite()) document() else withTimeoutOrNull(timeout) { document() }
         if (arrived == null) State(keys, read, "The document did not arrive within $timeout.", left, since)
-        else State(Key.jwks(arrived, rsa), now, null, left, since)
+        else State(Key.jwks(arrived, rsa), clock.now(), null, left, since)
     } catch (e: CancellationException) {
         // The cancellation of this caller ends the read. One that the request threw by itself, as a timeout of its own
         // does, is a read that failed: it is not the caller that was cancelled.
@@ -111,21 +112,19 @@ class Jwks internal constructor(
 
     /**
      * Reads the document now, and not when a token needs it. Before a server takes its first request, its first tokens do
-     * not wait for the issuer. In a coroutine of the application, every half hour, no token ever does: the keys are not
-     * old when one arrives.
+     * not wait for the issuer. An application can also call this in its own coroutine before [refresh].
      *
      * Each call is a request to the issuer, whatever the age of the keys, and no longer than `timeout`. It is not counted
      * against `attempts`: those are for the reads that a token asks for, and it is the application that asks here.
      * A request that is under way when this is called answers this call too.
      *
-     * It raises why the document could not be read. The keys that were known stay in use then, and a token asks again as
-     * it would have.
+     * It raises why the document could not be read. The keys that were known stay in use until [maxAge].
      */
     context(raise: Raise<JwtProblem.KeysUnavailable>)
     suspend fun read() {
         val current = state
         val answer = mutex.withLock {
-            if (state === current) state = current.asked(clock.now(), current.left, current.since)
+            if (state === current) state = current.asked(current.left, current.since)
             state
         }
         answer.failure?.let { raise.raise(JwtProblem.KeysUnavailable(it)) }
@@ -139,38 +138,39 @@ class Jwks internal constructor(
 
     context(raise: Raise<JwtProblem>)
     override suspend fun find(kid: String?): List<Key> {
-        var current = state
-        if (current.isDue(kid)) {
-            current = if (current.read != null && current.knows(kid)) {
-                // The keys are only old, and they have this one: the caller that asks first reads them again, and the others do not wait.
-                if (!mutex.tryLock()) current
-                else try {
-                    if (state.isDue(kid)) state = state.again()
-                    state
-                } finally {
-                    mutex.unlock()
-                }
-            } else mutex.withLock {
-                // Another caller may have asked for the document while this one waited: its answer is this caller's too,
-                // also when it is that the document cannot be read. So one request is under way at a time.
-                if (state === current) state = current.again()
-                state
-            }
+        val current = state
+        val now = clock.now()
+        if (current.read != null && current.knows(kid) && now - current.read < maxAge) {
+            // Only the first caller waits for a refresh while the keys are still usable.
+            if (now - current.read < refresh || current.reads(now) == 0 || !mutex.tryLock())
+                return current.keys.filter { it.signs(kid) }
+        } else {
+            // Even an empty bucket can share a read already under way, including an application's read().
+            mutex.lock()
         }
-        // Neither says anything about the token: there are no keys, or the keys could not be asked about its `kid`.
-        val failure = current.failure
-        if (current.read == null || (failure != null && !current.knows(kid))) raise.raise(JwtProblem.KeysUnavailable(failure.orEmpty()))
-        return current.keys.filter { it.signs(kid) }
+        val answer = try {
+            if (state === current) state = current.again()
+            state
+        } finally {
+            mutex.unlock()
+        }
+        // A slow read may have failed after the previous document expired.
+        val failure = answer.failure
+        if (answer.read == null || clock.now() - answer.read >= maxAge)
+            raise.raise(JwtProblem.KeysUnavailable(failure ?: "The JWKS document has expired."))
+        if (failure != null && !answer.knows(kid)) raise.raise(JwtProblem.KeysUnavailable(failure))
+        return answer.keys.filter { it.signs(kid) }
     }
 }
 
 /** With a client of your own, or with keys from somewhere else: [fetch] answers the document as text. `Jwks { keysOfTheDatabase() }`. */
 fun Jwks(
     rsa: Algorithm = Algorithm.RS256,
-    refresh: Duration = 1.hours,
+    refresh: Duration = 5.minutes,
     retry: Duration = 1.minutes,
     attempts: Int = 10,
     timeout: Duration = 10.seconds,
     clock: Clock = Clock.System,
+    maxAge: Duration = 15.minutes,
     fetch: suspend () -> String,
-): Jwks = Jwks({ parser.parseToJsonElement(fetch()).jsonObject }, rsa, refresh, retry, attempts, timeout, clock)
+): Jwks = Jwks({ parser.parseToJsonElement(fetch()).jsonObject }, rsa, refresh, retry, attempts, timeout, clock, maxAge)

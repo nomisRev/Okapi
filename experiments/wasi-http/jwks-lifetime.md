@@ -59,12 +59,18 @@ checks returned 401 in both runs.
 
 The [cache, lock and lookup budget](../../kmp-jwt/src/Jwks.kt) belong to
 one `Jwks` object. The defaults allow ten reads and restore one per minute.
-The one-hour refresh interval determines when to try reading again.
-It places no upper bound on how long an already known key can be used
-while refreshes fail.
+At the measured revision, refreshes were due after one hour and failed
+reads left known keys usable indefinitely. The [current policy](../../issues/26-jwt-without-http.md#what-a-later-read-does-to-the-callers-of-that-moment)
+refreshes after five minutes and stops using keys at fifteen minutes
+from the last successful read. The policy applies within one instance.
+
+We repeated the single-invocation control with the new defaults on all
+three hosts. With the issuer offline, a known key worked at five and ten
+minutes. At exactly fifteen minutes four concurrent checks shared one
+failed refresh and all returned 503. A successful read at minute five
+moved that cutoff to minute twenty. ES256 and RS256 behaved alike.
 
 For rotation use a new `kid` and publish overlapping keys, as described in
 [OpenID Connect Core §10.1.1](https://openid.net/specs/openid-connect-core-1_0.html#RotateSigKeys).
-Before sharing keys across requests, decide how quickly removal must take
-effect and how long a failed refresh may leave known keys usable. Measure
-issuer traffic separately from calls to any cache in front of it.
+Any future shared cache must preserve the age of the keys across requests.
+Measure issuer traffic separately from calls to any cache in front of it.

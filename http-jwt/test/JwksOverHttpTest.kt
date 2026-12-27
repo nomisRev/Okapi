@@ -22,11 +22,41 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class JwksOverHttpTest {
     private val clock = Now(Instant.parse("2026-12-19T12:00:00Z"))
     private val joe = Joe("joe", 9999999999, true)
+
+    @Test
+    fun `a failed HTTP refresh cannot renew the age of the keys`() = runTest {
+        val key = SigningKey.generate(Algorithm.ES256, kid = "k1")
+        val token = Jwt.sign(joe, key)
+        var requests = 0
+        val issuer = HttpClient {
+            requests++
+            if (requests == 1) Response(Status.Ok, body = Content(jwkSet(key).toString()))
+            else Response(Status.ServiceUnavailable)
+        }
+        val verifier = Jwt.verifier<Joe>(Jwks(issuer, clock = clock), clock = clock)
+        assertEquals(Either.Right(joe), verifier.read(token))
+        clock.instant += 5.minutes
+        assertEquals(Either.Right(joe), verifier.read(token))
+        assertEquals(2, requests)
+        clock.instant += 10.minutes
+        assertIs<JwtProblem.KeysUnavailable>(verifier.read(token).leftOrNull())
+        assertEquals(3, requests)
+
+        requests = 0
+        val strict = Jwks(issuer, refresh = 2.minutes, maxAge = 2.minutes, clock = clock)
+        val other = Jwt.verifier<Joe>(strict, clock = clock)
+        assertEquals(Either.Right(joe), other.read(token))
+        clock.instant += 2.minutes
+        assertIs<JwtProblem.KeysUnavailable>(other.read(token).leftOrNull())
+        assertEquals(2, requests)
+    }
 
     @Test
     fun `the document is fetched with the client of this library`() = runTest {
