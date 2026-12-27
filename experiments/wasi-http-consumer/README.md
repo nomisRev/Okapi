@@ -13,6 +13,26 @@ Windows). The launcher selects the bundled Maven repository and gives the
 JVM, Gradle and Kotlin dependency resolver a private home for this example.
 Use a new directory for each export so fixed local versions cannot collide.
 
+## Try a protected endpoint
+
+Use Rust 1.92.0 from rustup on the producer. Install its `wasm32-wasip2`
+target with `rustup target add wasm32-wasip2`. The add-on includes the
+standard library notices from the Rust installation and the license files
+of the locked target dependencies. Run `./kotlin do exportWasiCrypto` to produce
+`build/wasi-http/wasi-example-crypto.zip`. The [instructions](../../tools/wasi-package/example-crypto.md)
+use Node to sign short-lived example tokens. The [handler](../wasi-crypto-consumer/app/src/Main.kt)
+verifies them with a host-supplied public P-256 key and requires the `profile`
+scope for `GET /me`. The consumer uses a prebuilt backend and needs no Cargo.
+
+In an existing Toolchain project, extract the output of
+`./kotlin do packageWasiCrypto` (`build/wasi-http/wasi-crypto-0.0.1.zip`)
+next to the HTTP plugin so `wasi-component`, `wasi-crypto` and `project.yaml`
+share a directory. Enable `crypto: true` under `plugins.wasi-component` and
+declare the matching Maven dependencies as in the
+[authenticated module](../wasi-crypto-consumer/app/module.yaml). The HTTP
+plugin defaults to `crypto: false`, so an ordinary HTTP application needs
+only the HTTP plugin and its own HTTP dependencies.
+
 ## Use the plugin in another Toolchain project
 
 Run `./kotlin do packageWasiPlugin` on the producer. Extract
@@ -59,3 +79,9 @@ without cleaning. The same request must reach the other handler and return
 `Shop`. Neither build may write to the application module.
 The temporary repository is removed and the validated component remains at
 `build/wasi-http/consumer.wasm`.
+
+`./kotlin do testWasiCryptoConsumer` repeats the independent exports and
+isolated builds for the protected endpoint. It removes the transitive
+`cryptography-provider-wasi` KLIB before the first resolution, restores
+it after the expected failure, packages the example and sends requests
+through Wasmtime. The resulting component is `build/wasi-http/consumer-crypto.wasm`.

@@ -89,12 +89,14 @@ both Gradle classpaths and exercises the linked application in Wasmtime.
 Both consumers must fail to resolve a missing transitive `wasi-bindings`
 KLIB before the restored project can pass. Gradle also links offline.
 The [Linux rebuild](../experiments/wasi-http/README.md#reproduce-the-build)
-checks both components, the plugin and the shared KLIBs without network access.
+checks both components, the plugin, the crypto add-on and the shared KLIBs without network access.
 
 CI runs the publication tests in sequence on macOS arm64 because publishing
 `http` includes its native target. On Linux arm64 Toolchain could not
 provision the Kotlin/Native compiler. Concurrent publications in separate
 checkouts can also lose the shared Kotlin/Native compiler during extraction.
+The Linux and Windows consumer jobs take the exported project from macOS
+and test both builds without rebuilding the Rust backend.
 
 [Gobley's UniFFI plugin](https://gobley.dev/docs/gradle-plugins/uniffi/)
 generates stubs for `wasmWasi`. Its
@@ -174,6 +176,12 @@ bearer token, so a configuration failure does not invalidate the caller's token.
 The [live tests](../experiments/wasi-http/test.py) check the status, challenge
 and response body with disposable Node-signed tokens.
 
+The [independent project](../experiments/wasi-http/README.md#use-the-provider-in-another-project)
+uses the same application and isolated Maven repository for Kotlin Toolchain
+and Gradle. The opt-in `wasi-crypto` library installs the provider. The
+matching add-on supplies a prebuilt backend, so the consumer needs no Rust.
+The plain HTTP plugin requires neither the provider nor the add-on.
+
 In `research-frameworks/cryptography-kotlin` see
 [`CryptographyProvider.kt`](https://github.com/whyoleg/cryptography-kotlin/blob/0.6.0/cryptography-core/src/commonMain/kotlin/CryptographyProvider.kt)
 for the subclass opt-in and typed algorithm lookup, and
@@ -185,5 +193,5 @@ tracks WASI in the provider roadmap.
 
 ## Next
 
-Package the opt-in provider for independent component consumers.
+Review the scope of RS256 verification and issuer key discovery for WASI.
 Signing and private key handling are separate work.

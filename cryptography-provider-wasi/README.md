@@ -14,8 +14,20 @@ The [HTTP experiment](../experiments/wasi-http/README.md) generates the
 Kotlin imports in `bindings.crypto` and composes the backend into its
 component. The HTTP bindings have no crypto dependency.
 
-The application [installs its provider](../experiments/wasi-http/src/Crypto.kt)
-once per component instance, before any use of `CryptographyProvider.Default`.
+The [Toolchain](../experiments/wasi-http-consumer/README.md#try-a-protected-endpoint)
+and [Gradle](../experiments/wasi-gradle-consumer/README.md#opt-in-to-bearer-verification)
+examples depend on `wasi-crypto`. Its [installer](../wasi-crypto/src/Install.kt)
+connects the generated imports to the provider. Call it once per component
+instance, before any use of `CryptographyProvider.Default`.
+
+```kotlin
+import http.wasi.crypto.installWasiCrypto
+
+val provider = installWasiCrypto()
+```
+
+An application that generates its own bindings can wire them directly,
+as in the [demo](../experiments/wasi-http/src/Crypto.kt).
 
 ```kotlin
 import bindings.crypto.Operations

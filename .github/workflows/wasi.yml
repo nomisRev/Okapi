@@ -21,6 +21,7 @@ on:
       - kmp-jwt/**
       - tools/**
       - wasi-bindings/**
+      - wasi-crypto/**
       - wasi-dispatcher/**
   workflow_dispatch:
 
@@ -35,7 +36,7 @@ jobs:
   consumer:
     # Publishing the real http module also builds its macosArm64 target.
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       RUSTUP_TOOLCHAIN: "1.92.0"
     steps:
@@ -43,13 +44,54 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - run: ./kotlin do testWasiConsumer
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "25"
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: ./kotlin do testWasiConsumer
       - run: python3 -B experiments/wasi-gradle-consumer/test.py
+      - run: rustup target add --toolchain "$RUSTUP_TOOLCHAIN" wasm32-wasip2
+      - run: ./kotlin do testWasiCryptoConsumer
+      - run: python3 -B experiments/wasi-gradle-consumer/test.py --crypto
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wasi-crypto-example
+          path: build/wasi-http/wasi-example-crypto.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  exported-consumer:
+    needs: consumer
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: actions/download-artifact@v8
+        with:
+          name: wasi-crypto-example
+          path: build/wasi-http
+          digest-mismatch: error
+      - run: python -B experiments/wasi-gradle-consumer/test.py --prebuilt-crypto
 
   windows-build:
     runs-on: windows-2025
@@ -101,6 +143,8 @@ jobs:
       - run: ./kotlin do packageWasi
       - run: ./kotlin do packageWasiTests
       - run: ./kotlin do packageWasiPlugin
+      - run: ./kotlin do packageWasiCrypto
+      - run: python3 -B experiments/wasi-http-tests/test_crypto_package.py -v
       - run: python3 -B experiments/wasi-http-tests/test_shared_libraries.py -v
       - name: Rebuild without network access and compare all WASI artifacts
         # Set up only loopback, then drop privileges before running any project code.

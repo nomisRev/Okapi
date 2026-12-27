@@ -9,11 +9,12 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = Path("build/wasi-http")
-COMMANDS = ("packageWasi", "packageWasiTests", "packageWasiPlugin")
+COMMANDS = ("packageWasi", "packageWasiTests", "packageWasiPlugin", "packageWasiCrypto")
 
 
 def artifacts():
     yield Path("wasi-component.zip")
+    yield Path("wasi-crypto-0.0.1.zip")
     for app in ("server", "tests"):
         yield Path(f"{app}.wasm")
         modules = ["http", "wasi-bindings", "wasi-dispatcher", "http-wasi"]
@@ -76,7 +77,7 @@ def compare(first, second, verbose):
             print(f"{digest}  {artifact}")
     if differences:
         raise SystemExit("\n".join(differences))
-    print("Both components, the plugin and the HTTP and cryptography libraries are byte-identical.")
+    print("Both components, plugin, crypto add-on and libraries are byte-identical.")
 
 
 def main():

@@ -147,7 +147,7 @@ compiled `wasi-bindings`, `wasi-dispatcher` and `http-wasi` libraries byte for b
 [Packaging](../../tools/wasi-package/package.py) links each app in its own
 Toolchain project. wasm-tools 1.264.0 checks the complete application
 world when embedding it. Generation alone checks each library's world.
-Only [the demo](world.wit) imports crypto. It builds `kmp-jwt` and
+Of these two apps, only [the demo](world.wit) imports crypto. It builds `kmp-jwt` and
 `cryptography-provider-wasi` from their module descriptors and uses
 [WAC](https://github.com/bytecodealliance/wac) 0.12.1 to plug in the
 [Rust component](../../cryptography-provider-wasi/README.md).
@@ -161,12 +161,30 @@ Downloads are cached under `build/wasi-http/cache`.
 If verification fails, remove the named cache file and retry. Tested with
 Rust 1.92.0 on macOS and Linux arm64.
 
+## Use the provider in another project
+
+On macOS arm64 with Rust 1.92.0 from rustup and the `wasm32-wasip2` target,
+run `./kotlin do exportWasiCrypto` to create
+`build/wasi-http/wasi-example-crypto.zip`. Extract it outside the checkout.
+The [instructions](../../tools/wasi-package/example-crypto.md) show how to
+build the same protected `GET /me` route with [Kotlin Toolchain](../wasi-http-consumer/README.md#try-a-protected-endpoint)
+or [Gradle](../wasi-gradle-consumer/README.md#opt-in-to-bearer-verification).
+Both resolve the seven local libraries from the archive's Maven repository.
+Only the producer builds Rust. Consumers download pinned Wasm tools on first use.
+
+`./kotlin do packageWasiCrypto` produces the add-on alone at
+`build/wasi-http/wasi-crypto-0.0.1.zip`. It includes the prebuilt component,
+resolved WIT, composition scripts and third-party notices. Its manifest checks
+the version, interface and hashes of the backend and WIT before composition.
+Use a trusted copy of the archive since the manifest travels with it.
+The plain HTTP plugin and its four libraries remain usable on their own.
+
 ## Reproduce the build
 
 Run `python3 -B experiments/wasi-http-tests/test_reproducibility.py -v`.
 The [test](../wasi-http-tests/test_reproducibility.py) compares two clean
 builds under different absolute paths. It checks both components, the plugin
-ZIP, the four HTTP KLIBs for each app and the demo's provider and JWT KLIBs. It copies pinned
+and add-on ZIPs, the four HTTP KLIBs for each app and the demo's provider and JWT KLIBs. It copies pinned
 downloads between builds and recompiles the generator. Kotlin uses relative
 source paths in the libraries and Rust remaps Cargo and checkout paths.
 
@@ -178,6 +196,8 @@ catalog even after a previous project downloaded its JDK. Run
 ./kotlin do packageWasi
 ./kotlin do packageWasiTests
 ./kotlin do packageWasiPlugin
+./kotlin do packageWasiCrypto
+python3 -B experiments/wasi-http-tests/test_crypto_package.py -v
 python3 -B experiments/wasi-http-tests/test_reproducibility.py --offline --existing -v
 ```
 
