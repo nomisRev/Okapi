@@ -101,10 +101,13 @@ class HttpComponent(unittest.TestCase):
             UPSTREAM_PORT=upstream.server_port, VERIFY_JWK=json.dumps(cls.tokens["jwk"])
         ))
 
-    def call(self, method, target, status, body=None, media_type="application/octet-stream"):
-        client = HTTPConnection("127.0.0.1", self.port, timeout=10)
+    def call(self, method, target, status, body=None, media_type="application/octet-stream", *,
+             authorization=None, port=None):
+        client = HTTPConnection("127.0.0.1", port or self.port, timeout=10)
         try:
             headers = {} if body is None else {"Content-Type": media_type}
+            if authorization is not None:
+                headers["Authorization"] = authorization
             client.request(method, target, body, headers, encode_chunked=body is not None and not isinstance(body, bytes))
             response = client.getresponse()
             self.assertEqual(response.status, status)
@@ -124,6 +127,52 @@ class HttpComponent(unittest.TestCase):
             with self.subTest(case=case):
                 result = self.call("POST", "/verify", 200, self.tokens[case].encode(), "text/plain")[1]
                 self.assertEqual(result, b"valid" if case == "valid" else b"invalid")
+
+    def test_bearer_subject(self):
+        for case, scheme, subject in [("valid", "Bearer", b"ada"), ("anotherSubject", "bearer", b"bob")]:
+            with self.subTest(case=case):
+                headers, body = self.call("GET", "/me", 200, authorization=scheme + " " + self.tokens["access"][case])
+                self.assertIn("Content-Type", headers)
+                self.assertEqual(headers.get_content_type(), "text/plain")
+                self.assertNotIn("WWW-Authenticate", headers)
+                self.assertEqual(body, subject)
+
+    def test_bearer_credentials(self):
+        for authorization in [None, "Basic YTpi"]:
+            with self.subTest(authorization=authorization):
+                headers, body = self.call("GET", "/me", 401, authorization=authorization)
+                self.assertEqual(headers.get_all("WWW-Authenticate"), ["Bearer"])
+                self.assertEqual(body, b"")
+        headers, _ = self.call("GET", "/me", 400, authorization="Bearer")
+        self.assertEqual(headers.get_all("WWW-Authenticate"), ['Bearer error="invalid_request"'])
+
+    def test_bearer_invalid_token(self):
+        tokens = {**self.tokens["access"], "malformed": "not-a-jwt"}
+        for case in ["malformed", "otherKey", "changedPayload", "expired", "missingExpiry", "otherAudience", "otherIssuer",
+                     "missingType", "otherType", "otherAlgorithm", "embeddedKey", "missingSubject", "emptySubject",
+                     "numericSubject", "nullSubject", "numericScope", "nullScope"]:
+            with self.subTest(case=case):
+                headers, body = self.call("GET", "/me", 401, authorization="Bearer " + tokens[case])
+                self.assertEqual(headers.get_all("WWW-Authenticate"), ['Bearer error="invalid_token"'])
+                self.assertEqual(body, b"")
+
+    def test_bearer_insufficient_scope(self):
+        for case in ["missingScope", "otherScope"]:
+            with self.subTest(case=case):
+                headers, body = self.call("GET", "/me", 403, authorization="Bearer " + self.tokens["access"][case])
+                self.assertEqual(headers.get_all("WWW-Authenticate"),
+                                 ['Bearer error="insufficient_scope", scope="profile"'])
+                self.assertEqual(body, b"")
+
+    def test_bearer_unavailable_key(self):
+        # 32 zero bytes in base64url. Both coordinates have the right shape but (0, 0) isn't on P-256.
+        off_curve = dict(self.tokens["jwk"], x="A" * 43, y="A" * 43)
+        for config in [{}, {"VERIFY_JWK": "not-json"}, {"VERIFY_JWK": json.dumps(off_curve)}]:
+            with self.subTest(config=config), host.serve(**config) as port:
+                headers, body = self.call("GET", "/me", 503, port=port,
+                                          authorization="Bearer " + self.tokens["access"]["valid"])
+                self.assertNotIn("WWW-Authenticate", headers)
+                self.assertEqual(body, b"")
 
     def test_cancellation_releases_the_longer_timer(self):
         start = time.monotonic()

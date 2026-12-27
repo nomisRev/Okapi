@@ -165,7 +165,14 @@ Only the other targets depend on `cryptography-provider-optimal`. The demo
 installs its provider once per instance. It runs the same [public ES256
 fixtures](../kmp-jwt/test/Es256.kt) as the JVM, including malformed JWKs
 and signature failures. The provider supports SHA-256 and ES256 verification
-only. The OAuth and OIDC targets still need live component tests.
+only. The OAuth client and OIDC targets still need live component tests.
+
+The [protected route](../experiments/wasi-http/README.md#bearer-authentication)
+uses the same `Authentication` and `secured` APIs as other engines. The host
+sets the public key. If it is unavailable the route returns 503 for a supplied
+bearer token, so a configuration failure does not invalidate the caller's token.
+The [live tests](../experiments/wasi-http/test.py) check the status, challenge
+and response body with disposable Node-signed tokens.
 
 In `research-frameworks/cryptography-kotlin` see
 [`CryptographyProvider.kt`](https://github.com/whyoleg/cryptography-kotlin/blob/0.6.0/cryptography-core/src/commonMain/kotlin/CryptographyProvider.kt)
@@ -178,5 +185,5 @@ tracks WASI in the provider roadmap.
 
 ## Next
 
-Exercise bearer authentication on a protected route with a trusted public JWK.
+Package the opt-in provider for independent component consumers.
 Signing and private key handling are separate work.

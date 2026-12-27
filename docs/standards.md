@@ -123,6 +123,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | No credential: 401 with the challenge of the scheme | RFC 9110, 15.5.2 and 11.6.1 | `http/src/Security.kt` |
 | A credential that cannot be read: 400 | RFC 9110, 15.5.1 | `http/src/Security.kt` |
 | A bearer token is token68 | RFC 6750, 2.1 | `Bearer` in `http/src/Security.kt` |
+| The WASI demo requires an access token with `typ` of `at+jwt` or `application/at+jwt` and reads `scope` as a space-separated string | RFC 9068, 4 and RFC 8693, 4.2 | `experiments/wasi-http/src/Crypto.kt` |
 | A bearer 400 says `error="invalid_request"`; a 401 without a credential says no error, and one for a token that is refused says `error="invalid_token"` | RFC 6750, 3 and 3.1 | `route` in `http/src/Security.kt` |
 | A token of OAuth 2 without the scopes of an endpoint is answered with 403 and `error="insufficient_scope"` with those scopes: the route compares them, and no verification does | RFC 6750, 3.1 | `route` in `http/src/Security.kt` |
 | A token whose login falls short of the step-up of an endpoint is answered with 401 and `error="insufficient_user_authentication"`, with `acr_values` in the order of preference and `max_age` in seconds; one of the classes is enough, compared as text | RFC 9470, 3 | `StepUp`, `stepUp` and `route` in `http/src/Security.kt` |
@@ -330,6 +331,7 @@ What a standard allows and the library does not do. Each is pinned by a test, so
 
 | Behaviour | Standard | Why |
 |---|---|---|
+| An unnamed bearer challenge without credentials is just `Bearer` | RFC 6750, 3 requires at least one authentication parameter | The shared scheme has no realm or resource metadata to advertise. RFC 9449, 7.2, figure 17 also shows a bare `Bearer` alongside a DPoP challenge. |
 | The built-in Fetch client on Bun refuses paths beginning with `//` | RFC 3986, 3.3 allows empty segments after the authority | Bun 1.5.0 sends only one leading slash, which can select a different route. See [the reproduction](../upstream-issues/bun/fetch-path.mjs). |
 | An empty multipart form may consist of just the closing delimiter. A matching prefix with an invalid delimiter suffix stays in the file | RFC 2046, 5.1.1 | Forms with all controls omitted can be empty. Preserving an incomplete delimiter avoids losing binary data. |
 | Parameter backslashes are quoted. Text line endings are preserved. The reader decodes literal `%22`, `%0D` and `%0A` in names and filenames | HTML, 4.10.22.8 and RFC 7578, 2 | Preserve values across the MIME quoted-string parser and read browser escapes. These three literal sequences are ambiguous. |

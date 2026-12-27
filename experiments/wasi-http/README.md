@@ -42,7 +42,34 @@ In another terminal try
 curl -i 'http://127.0.0.1:8080/hello?name=Ren%C3%A9'
 curl -i -H 'Content-Type: application/octet-stream' --data-binary 'hello' http://127.0.0.1:8080/echo
 curl -N http://127.0.0.1:8080/events
+curl -i http://127.0.0.1:8080/me
 ```
+
+## Bearer authentication
+
+[`GET /me`](src/Crypto.kt) returns the verified subject as plain text.
+The host sets `VERIFY_JWK` to a trusted public P-256 JWK. The route accepts
+ES256 access tokens from `https://issuer.example` for `wasi-demo` with an
+expiry, a nonempty `sub` and the `profile` scope. The token must have
+`typ` of `at+jwt` or `application/at+jwt`. A key in the token cannot select
+the verifier. This example covers a subset of [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.html#section-2.1).
+
+To try it with disposable credentials, run the live tests against the built
+component. [Node](tokens.mjs) generates a fresh key pair and signs the
+tokens. The private key stays in Node. Use only test tokens on loopback.
+Use TLS for deployed bearer authentication ([RFC 6750, 5.2](https://www.rfc-editor.org/rfc/rfc6750.html#section-5.2)).
+
+```sh
+python3 -B experiments/wasi-http/test.py --prebuilt -v -k bearer
+```
+
+| Request | Status | `WWW-Authenticate` |
+| --- | --- | --- |
+| No credentials or another scheme | 401 | `Bearer` |
+| Empty bearer credential | 400 | `Bearer error="invalid_request"` |
+| Token fails verification | 401 | `Bearer error="invalid_token"` |
+| Verified token lacks `profile` | 403 | `Bearer error="insufficient_scope", scope="profile"` |
+| Bearer token supplied but the host key is missing or invalid | 503 | None |
 
 ## Run prebuilt components
 
@@ -209,5 +236,5 @@ gives an early 413 time to reach the client before closing the request.
 * `POST /sha256` hashes binary data. `POST /verify` reads a compact JWT as
   `text/plain` and returns `valid` or `invalid`. Without a trusted public JWK
   from `--env VERIFY_JWK=...` it returns `unconfigured`. The issuer is
-  `https://issuer.example` and the audience is `wasi-demo`. This diagnostic
-  does not protect the other routes. There is no signing or WebSocket engine.
+  `https://issuer.example` and the audience is `wasi-demo`. Only [`GET /me`](#bearer-authentication)
+  requires bearer authentication. There is no signing or WebSocket engine.
