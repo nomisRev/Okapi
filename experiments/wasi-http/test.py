@@ -1,4 +1,4 @@
-"""Run a freshly built component on a Wasmtime-assigned loopback port."""
+"""Run a local or prebuilt component on a Wasmtime-assigned loopback port."""
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -6,14 +6,13 @@ from threading import Event, Thread
 from urllib.parse import parse_qs, urlsplit
 import hashlib
 import json
-import re
-import selectors
 import subprocess
 import time
 import unittest
 
+from wasmtime_host import RUNTIME, WORK, prepare, run_tests, serving_port
+
 HERE = Path(__file__).resolve().parent
-WORK = HERE.parents[1] / "build" / "wasi-http"
 
 
 class Upstream(BaseHTTPRequestHandler):
@@ -87,33 +86,24 @@ class Upstream(BaseHTTPRequestHandler):
 class HttpComponent(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        subprocess.run([HERE / "build.sh"], check=True)
+        prepare("server")
         upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
         cls.disconnected = upstream.disconnected = Event()
         Thread(target=upstream.serve_forever, daemon=True).start()
         cls.addClassCleanup(upstream.server_close)
         cls.addClassCleanup(upstream.shutdown)
-        runtime = WORK / "wasmtime"
         cls.tokens = json.loads(subprocess.check_output(["node", HERE / "tokens.mjs"]))
         server = subprocess.Popen(
-            [runtime if runtime.exists() else "wasmtime", "serve", "--addr", "127.0.0.1:0",
+            [RUNTIME, "serve", "--addr", "127.0.0.1:0",
              "--env", f"UPSTREAM_PORT={upstream.server_port}",
              "--env", "VERIFY_JWK=" + json.dumps(cls.tokens["jwk"]),
              # Force the component to split writes at a host permit smaller than a flow chunk.
              "-S", "cli,http-outgoing-body-chunk-size=1024,http-outgoing-body-buffer-chunks=1",
              "-W", "gc,exceptions,function-references", WORK / "server.wasm"],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
         )
         cls.addClassCleanup(cls.stop, server)
-        with selectors.DefaultSelector() as ready:
-            ready.register(server.stdout, selectors.EVENT_READ)
-            if not ready.select(30):
-                raise TimeoutError("Wasmtime did not start")
-            line = server.stdout.readline()
-        match = re.search(r"Serving HTTP on http://127\.0\.0\.1:(\d+)", line)
-        if not match:
-            raise RuntimeError(line)
-        cls.port = int(match[1])
+        cls.port = serving_port(server, timeout=30)
 
     @staticmethod
     def stop(server):
@@ -270,4 +260,4 @@ class HttpComponent(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    run_tests()

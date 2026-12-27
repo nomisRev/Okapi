@@ -3,39 +3,30 @@ from contextlib import contextmanager
 from http.client import HTTPConnection, HTTPResponse
 import json
 from pathlib import Path
-import re
-import selectors
 import socket
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-HERE = Path(__file__).resolve().parent
-WORK = HERE.parents[1] / "build" / "wasi-http"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wasi-http"))
+from wasmtime_host import RUNTIME, WORK, prepare, run_tests, serving_port
+
 HOST = "127.0.0.1"
 
 
 @contextmanager
 def serve(directory=None, **variables):
-    runtime = WORK / "wasmtime"
-    args = [runtime if runtime.exists() else "wasmtime", "serve", "--addr", f"{HOST}:0",
+    args = [RUNTIME, "serve", "--addr", f"{HOST}:0",
             "-S", "cli", "-W", "gc,exceptions,function-references"]
     if directory:
         args.extend(["--dir", f"{directory}::/contract"])
     for key, value in variables.items():
         args.extend(["--env", f"{key}={value}"])
     with subprocess.Popen([*args, WORK / "tests.wasm"], stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, text=True) as server:
+                          stderr=subprocess.STDOUT, encoding="utf-8") as server:
         try:
-            with selectors.DefaultSelector() as ready:
-                ready.register(server.stdout, selectors.EVENT_READ)
-                if not ready.select(60):
-                    raise TimeoutError("Wasmtime did not start")
-                line = server.stdout.readline()
-            match = re.search(r"Serving HTTP on http://127\.0\.0\.1:(\d+)", line)
-            if not match:
-                raise RuntimeError(line)
-            yield int(match[1])
+            yield serving_port(server)
         finally:
             if server.poll() is None:
                 server.terminate()
@@ -66,7 +57,7 @@ def get(port):
 class SharedContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        subprocess.run([HERE.parent / "wasi-http" / "build.sh", "--tests"], check=True)
+        prepare("tests")
         with serve() as port:
             cls.cases = json.loads(get(port))
 
@@ -122,4 +113,4 @@ class SharedContracts(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    run_tests()

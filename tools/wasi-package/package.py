@@ -2,52 +2,14 @@
 import json
 import os
 from pathlib import Path
-import platform
 import shutil
 import subprocess
 import sys
-import tarfile
-import tempfile
 
-from download import download
+from releases import install
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-DIGESTS = {name: digest for digest, name in
-           (line.split() for line in (HERE / "releases.sha256").read_text().splitlines())}
-
-
-def release(work, repo, version, name):
-    url = f"https://github.com/bytecodealliance/{repo}/releases/download/v{version}/{name}"
-    return download(url, work / "cache" / repo / version / name, DIGESTS[name])
-
-
-def install(work, demo):
-    system = {"Darwin": "macos", "Linux": "linux"}.get(platform.system())
-    arch = {"arm64": "aarch64", "aarch64": "aarch64", "x86_64": "x86_64"}.get(platform.machine())
-    if not system or not arch:
-        sys.exit("WASI packaging requires macOS or Linux on arm64 or x86_64")
-    host = f"{arch}-{system}"
-    # A running contract host may still be using the previous executable.
-    with tempfile.TemporaryDirectory(dir=work) as tmp:
-        for tool, version, name, suffix in [
-            ("wasm-tools", "1.264.0", f"wasm-tools-1.264.0-{host}", ".tar.gz"),
-            ("wasmtime", "52.0.1", f"wasmtime-v52.0.1-{host}", ".tar.xz"),
-        ]:
-            archive = release(work, tool, version, name + suffix)
-            binary = Path(tmp) / tool
-            with tarfile.open(archive) as tar, tar.extractfile(f"{name}/{tool}") as src, binary.open("wb") as dst:
-                shutil.copyfileobj(src, dst)
-            binary.chmod(0o755)
-            binary.replace(work / tool)
-        if demo:
-            target = "apple-darwin" if system == "macos" else "unknown-linux-musl"
-            wac = release(work, "wac", "0.12.1", f"wac-cli-{arch}-{target}")
-            binary = Path(tmp) / "wac"
-            shutil.copyfile(wac, binary)
-            binary.chmod(0o755)
-            binary.replace(work / "wac")
-    return release(work, "wasmtime", "52.0.1", "wasi_snapshot_preview1.reactor.wasm")
 
 
 def link(project, bindings, demo):

@@ -1,0 +1,79 @@
+name: WASI HTTP
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/wasi.yml
+      - kotlin
+      - project.yaml
+      - "**/module.yaml"
+      - experiments/wasi-*/**
+      - http/**
+      - http-engine-tests/**
+      - http-wasi/**
+      - kmp-jwt/**
+      - tools/**
+      - wasi-bindings/**
+      - wasi-dispatcher/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wasi-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: "1.92.0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-wasip2
+      - run: python3 -B experiments/wasi-http-tests/test_wit.py -v
+      - run: ./kotlin do packageWasi
+      - run: ./kotlin do packageWasiTests
+      - run: python3 -B experiments/wasi-http-tests/test_shared_libraries.py -v
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wasi-components
+          path: |
+            build/wasi-http/server.wasm
+            build/wasi-http/tests.wasm
+          if-no-files-found: error
+          retention-days: 7
+
+  live:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v8
+        with:
+          name: wasi-components
+          path: build/wasi-http
+          digest-mismatch: error
+      - run: python -B experiments/wasi-http/test_host.py -v
+      - id: demo
+        run: python experiments/wasi-http/test.py --prebuilt -v
+      - run: python experiments/wasi-http-tests/test.py --prebuilt -v
+        if: ${{ !cancelled() && steps.demo.outcome != 'skipped' }}
