@@ -15,7 +15,7 @@ from component import wrap
 from consumer import exercise
 from download import download
 from package import KOTLIN
-from publication import publish
+from publication import publish, require_missing_bindings
 
 
 def gradle(base):
@@ -43,9 +43,14 @@ def run():
         shutil.copytree(HERE.parent / "wasi-http-consumer/app/src", project / "src/wasmWasiMain/kotlin")
         for script in ("settings.gradle.kts", "build.gradle.kts"):
             shutil.copyfile(HERE / script, project / script)
-        subprocess.run([gradle(base), "--no-daemon", f"-Prepository={repository}",
-                        "checkWasiVariants", "compileDevelopmentExecutableKotlinWasmWasi"],
-                       cwd=project, check=True)
+        command = [gradle(base), "--no-daemon", "--no-build-cache", "--gradle-user-home", base / "gradle",
+                   f"-Prepository={repository}"]
+        tasks = ["checkWasiVariants", "compileDevelopmentExecutableKotlinWasmWasi"]
+        subprocess.run(command + tasks, cwd=project, check=True)
+        # A warm Gradle cache must not mask a missing KLIB from the exclusive file repository.
+        require_missing_bindings(repository, command + ["--offline", "checkWasiVariants"],
+                                 "Could not find", cwd=project)
+        subprocess.run(command + ["--offline", "clean"] + tasks, cwd=project, check=True)
         core = project / "build/compileSync/wasmWasi/main/developmentExecutable/kotlin/wasi-gradle-consumer.wasm"
         component = wrap(core, http / "wit", Path(tmp), WORK)
         exercise(component)
