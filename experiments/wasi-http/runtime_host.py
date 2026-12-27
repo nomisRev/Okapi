@@ -27,7 +27,7 @@ class Host:
 
     def run_tests(self):
         parser = ArgumentParser(add_help=False, allow_abbrev=False)
-        parser.add_argument("--runtime", choices=["wasmtime", "spin"], default=self.runtime)
+        parser.add_argument("--runtime", choices=["wasmtime", "spin", "wash"], default=self.runtime)
         parser.add_argument("--prebuilt", action="store_true", help="use the existing .wasm file")
         if self.component == "tests":
             parser.add_argument("--strict-raw", action="store_true", help="require the original BytesContract results")
@@ -46,13 +46,14 @@ class Host:
             wrapper = ROOT / ("kotlin.bat" if sys.platform == "win32" else "kotlin")
             subprocess.run([wrapper, "do", task], cwd=ROOT, check=True)
 
-        if self.runtime == "spin":
+        if self.runtime == "wash":
+            import wash_host as driver
+        elif self.runtime == "spin":
             import spin_host as driver
-            driver.prepare()
         else:
             import wasmtime_host as driver
-            if self.prebuilt:  # Both package tasks already install Wasmtime.
-                driver.prepare()
+        if self.prebuilt or self.runtime != "wasmtime":  # Both package tasks install Wasmtime.
+            driver.prepare()
         self.driver = driver
         print(f"Testing {self.artifact.name} on {self.runtime}", flush=True)
 
@@ -64,7 +65,12 @@ class Host:
         return {} if self.strict_raw else self.driver.RAW_DIFFERENCES
 
 
-def wait_for_port(server, ready, timeout, kill):
+def loopback_hosts(variables):
+    return [f"http://127.0.0.1:{int(variables[key])}"
+            for key in ("SERVER_PORT", "UPSTREAM_PORT", "CLOSED_PORT") if key in variables]
+
+
+def wait_for_port(server, ready, timeout, kill, *, listening=None):
     # Windows selectors cannot wait on a subprocess pipe. Killing a stalled
     # host releases readline even if it wrote only part of its first line.
     expired = False
@@ -75,13 +81,21 @@ def wait_for_port(server, ready, timeout, kill):
         kill()
 
     boot = deque(maxlen=20)
+    port = None
     deadline = Timer(timeout, abort)
     deadline.start()
     try:
         while line := server.stdout.readline():
             boot.append(line)
-            match = re.search(ready, line)
-            if match:
+            # Some hosts announce a bound socket before deploying the component.
+            if port is None:
+                match = re.search(listening or ready, line)
+                if not match:
+                    continue
+                port = int(match[1])
+                if listening:
+                    continue
+            if not listening or re.search(ready, line):
                 break
     finally:
         deadline.cancel()
@@ -90,11 +104,11 @@ def wait_for_port(server, ready, timeout, kill):
         raise TimeoutError(f"Host did not start in {timeout}s: {''.join(boot)}")
     if not line:
         raise RuntimeError(f"Host exited before serving HTTP: {''.join(boot)}")
-    return int(match[1])
+    return port
 
 
 @contextmanager
-def run_host(args, ready, *, cwd=None, timeout=60, process_group=False, env=None):
+def run_host(args, ready, *, listening=None, cwd=None, timeout=60, process_group=False, env=None):
     """Own the host from startup through shutdown, including CLI child processes."""
     with subprocess.Popen(args, cwd=cwd, env=env, start_new_session=process_group,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -129,7 +143,7 @@ def run_host(args, ready, *, cwd=None, timeout=60, process_group=False, env=None
 
         reader = Thread(target=drain, daemon=True)
         try:
-            port = wait_for_port(server, ready, timeout, lambda: stop(force=True))
+            port = wait_for_port(server, ready, timeout, lambda: stop(force=True), listening=listening)
             reader.start()
             yield port
             if server.poll() is not None:

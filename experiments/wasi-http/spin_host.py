@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from runtime_host import run_host
+from runtime_host import loopback_hosts, run_host
 from spin_release import ensure_spin
 
 # Observations on Spin 4.4.0. RFC 9112, 3.2 requires 400 for missing
@@ -45,9 +45,7 @@ def serve(component: Path, directory=None, **variables):
         app = Path(temp)
         (app / "component.wasm").symlink_to(component)
         args = [prepare(), "up", "--listen", "127.0.0.1:0"]
-        hosts = [f"http://127.0.0.1:{int(variables[key])}"
-                 for key in ("SERVER_PORT", "UPSTREAM_PORT", "CLOSED_PORT") if key in variables]
-        manifest = MANIFEST + f"allowed_outbound_hosts = {json.dumps(hosts)}\n"
+        manifest = MANIFEST + f"allowed_outbound_hosts = {json.dumps(loopback_hosts(variables))}\n"
         if directory is not None:
             # Both peers must see each other's progress in the same disposable directory.
             (app / "shared").symlink_to(Path(directory).resolve())
