@@ -65,6 +65,9 @@ class JwtTest {
     }
 
     @Test
+    fun `ES256 verifies the public example and refuses invalid keys and signatures`() = runTest { checkEs256() }
+
+    @Test
     fun `the examples of the specification verify`() = runTest {
         assertEquals(Either.Right(joe), joes(hs256).read(Rfc7515.A1_TOKEN))
         assertEquals(Either.Right(joe), joes(rs256).read(Rfc7515.A2_TOKEN))
