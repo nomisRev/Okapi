@@ -120,9 +120,30 @@ class BodyTest {
         assertEquals(JsonPrimitive("integer"), framed.at("itemSchema")["type"])
         assertEquals(JsonPrimitive(1), framed.at("schema")["minItems"])
         val events = operationOf(Endpoint(GET, "events", ok(json.events<String>())))
-        val data = events.at("responses","200","content","text/event-stream","itemSchema","properties","data")
+        val fields = events.at("responses","200","content","text/event-stream","itemSchema","properties")
+        assertEquals(["data"], fields.keys.toList())
+        val data = fields.at("data")
         assertEquals(JsonPrimitive("application/json"), data["contentMediaType"])
         assertEquals(JsonPrimitive("string"), data.at("contentSchema")["type"])
+    }
+
+    @Test
+    fun `server sent events expose optional metadata beside the encoded data in both directions`() {
+        val stream = json.serverSentEvents<Int>().items(min = 1)
+        val op = operationOf(Endpoint(POST, "events", ok(stream)) { stream })
+        val request = op.at("requestBody", "content", "text/event-stream")
+        val response = op.at("responses", "200", "content", "text/event-stream")
+        for (media in [request, response]) {
+            assertEquals(JsonPrimitive(1), media.at("schema")["minItems"])
+            val item = media.at("itemSchema")
+            assertEquals(JsonArray([JsonPrimitive("data")]), item["required"])
+            val fields = item.at("properties")
+            assertEquals(JsonPrimitive("integer"), fields.at("data", "contentSchema")["type"])
+            assertEquals(JsonPrimitive("string"), fields.at("event")["type"])
+            assertEquals(JsonPrimitive("string"), fields.at("id")["type"])
+            assertEquals(JsonPrimitive("integer"), fields.at("retry")["type"])
+            assertEquals(JsonPrimitive(0), fields.at("retry")["minimum"])
+        }
     }
 
     @Test

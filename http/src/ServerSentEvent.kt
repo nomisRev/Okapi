@@ -51,6 +51,7 @@ fun <A> TextFormat.serverSentEvents(serializer: KSerializer<A>): FramedStream<Se
     },
     text.schema(serializer),
     eventDataType = codecs.single().mediaType,
+    eventMetadata = true,
 )
 
 // HTML 9.2.5–6. A blank line commits a block. EOF discards an unfinished one.

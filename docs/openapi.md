@@ -51,7 +51,9 @@ on the capture, parameter, body or case before applying `optional`, `default` or
 | `form`, `multipart` or `multipartStream` | Object properties for declared fields. Repeated files are arrays of binary values. |
 | `text()`, `bytes()`, `stream()` | Text is a string. Whole bytes and a byte stream have the binary format. |
 | `json<T>()` or `(json or cbor)<T>()` | The serialization descriptor supplies the schema for each media type. |
-| `json.lines<T>()` or `json.events<T>()` | An `itemSchema` for each line or parsed event. Event data is a string with a media type and a `contentSchema`. |
+| `json.lines<T>()` | An `itemSchema` for each line. |
+| `json.events<T>()` | An `itemSchema` for each parsed event. Its required `data` string contains JSON with the schema of `T`. |
+| `json.serverSentEvents<T>()` | The same `data` field plus optional `event` and `id` strings and a non-negative integer `retry` in milliseconds. |
 
 A transform keeps the original wire type. A custom scalar defaults to a string and can supply
 a `Schema`. Numeric bounds, Unicode lengths, patterns and collection sizes become JSON Schema
@@ -63,6 +65,17 @@ the enclosing type. A collision of short names gets a numeric suffix. Lists use 
 with simple keys use `additionalProperties`, enums use serialized names and inline classes use their underlying
 value. Inherited fields appear on the record that serializes them. `JsonElement` accepts
 any JSON value. The other JSON tree types describe their own shapes.
+
+### Server-sent events
+
+For `text/event-stream`, [OpenAPI 3.2](https://spec.openapis.org/oas/v3.2.0.html#special-considerations-for-server-sent-events)
+applies `itemSchema` after parsing an event. Multiple `data` lines form one string.
+Its `contentMediaType` tells a reader how to decode it. Check the decoded value against
+`contentSchema` separately, since JSON Schema validators skip that check by default.
+
+An event named `updated` can carry several variants of a sealed type. The JSON
+discriminator and its `oneOf` belong inside the data schema. The sender chooses
+the event name independently and can omit it entirely.
 
 ### A schema without an OpenAPI document
 

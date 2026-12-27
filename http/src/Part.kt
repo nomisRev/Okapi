@@ -133,6 +133,8 @@ data class Doc(
     val mediaSchemas: Map<MediaType, Schema> = emptyMap(),
     /** The format inside the data field of a server-sent event. */
     val eventDataType: MediaType? = null,
+    /** Whether the stream exposes the event name, ID and retry delay alongside the data. */
+    val eventMetadata: Boolean = false,
 )
 
 /**

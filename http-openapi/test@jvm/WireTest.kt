@@ -3,12 +3,14 @@
 package http.openapi
 
 import http.*
+import http.Method.GET
 import http.Method.POST
 import http.jsonschema.Direction
 import http.jsonschema.Draft
 import http.jsonschema.jsonSchema
 import http.openapi.JsonConfigurationTest.*
 import http.openapi.JsonConfigurationTest.User as Account
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.*
 import kotlinx.serialization.json.*
@@ -43,6 +45,34 @@ class WireTest {
     interface Message
     @Serializable @SerialName("sms") data class Sms(val text: String) : Message
     @Serializable data class Envelope(@Polymorphic val message: Message, @Contextual val sender: User)
+
+    @Test fun `an event name is independent of the discriminator in multiline JSON data`() = runTest {
+        val format = Format(MediaType.Application.Json, Json { prettyPrint = true })
+        val feed = Endpoint(GET, "feed", ok(format.serverSentEvents<Source>()))
+        val server = routes(feed.server {
+            flowOf(
+                ServerSentEvent(Source.Card("42"), event = "updated", id = "α", retryMillis = 0),
+                ServerSentEvent(Source.Bank("BE")),
+                ServerSentEvent(Source.Bank("NL"), event = "updated", id = ""),
+            )
+        })
+        val response = server(Request(GET, ["feed"]))
+        assertEquals(Status.Ok, response.status)
+        val wire = response.body.decodeToString()
+        assertContains(wire, "data: {\ndata: ")
+        val document = openApi(ApiInfo("Events", "1"), [feed])
+        val content = document.at("paths", "/feed", "get", "responses", "200", "content")
+        val item = content.at("text/event-stream", "itemSchema")
+        assertFalse("oneOf" in item)
+        val ref = item.at("properties", "data", "contentSchema").getValue("\$ref").jsonPrimitive.content
+        val source = document.at("components", "schemas", ref.substringAfterLast('/'))
+        assertEquals(JsonPrimitive("via"), source.at("discriminator")["propertyName"])
+        assertEquals(2, source.getValue("oneOf").jsonArray.size)
+        System.getenv("OPENAPI_CONFORMANCE_DIR")?.let { dir ->
+            File(dir, "events.json").writeText(document.toString())
+            File(dir, "feed.sse").writeText(wire)
+        }
+    }
 
     @Test fun `the server reads and writes the examples in the conformance document`() = runTest {
         val operations = mutableListOf<Operation>()

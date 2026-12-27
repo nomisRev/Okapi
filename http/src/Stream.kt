@@ -26,13 +26,17 @@ internal class Streamed<A>(
     private val decode: (Flow<ByteString>) -> Flow<A>,
     private val schema: Schema = Schema.Binary,
     private val eventDataType: MediaType? = null,
+    private val eventMetadata: Boolean = false,
 ) : Part<Flow<A>, Anywhere> {
     init {
         mediaType.declared()
     }
 
     override val docs: List<Doc> get() = [
-        Doc(In.Body, "body", mediaType.text, true, [mediaType], streamed = true, schema = schema, eventDataType = eventDataType),
+        Doc(
+            In.Body, "body", mediaType.text, true, [mediaType], streamed = true, schema = schema,
+            eventDataType = eventDataType, eventMetadata = eventMetadata,
+        ),
     ]
 
     /** No body is the stream without an element. */
@@ -82,7 +86,8 @@ class FramedStream<A> internal constructor(
     decode: (Flow<ByteString>) -> Flow<A>,
     schema: Schema,
     eventDataType: MediaType? = null,
-) : Part<Flow<A>, Anywhere> by Streamed(mediaType, encode, decode, schema, eventDataType) {
+    eventMetadata: Boolean = false,
+) : Part<Flow<A>, Anywhere> by Streamed(mediaType, encode, decode, schema, eventDataType, eventMetadata) {
     /** Check the maximum and the predicate before forwarding each value. Only a normal end checks the minimum. */
     fun items(
         min: Int = 0,

@@ -206,8 +206,10 @@ The ordinary Kotlin tests stay offline. Each independent run prints a fresh dire
 under `build/` containing the generated document, requests, responses and rejected inputs.
 
 [The independent validator](../scripts/check-openapi.py) checks the example fixture and
-the generated document against the [OpenAPI 3.2 base schema](https://spec.openapis.org/oas/#schema-iterations).
-It checks each exchange against the embedded OpenAPI schemas and again against standalone
+the generated documents against the [OpenAPI 3.2 base schema](https://spec.openapis.org/oas/#schema-iterations).
+For server-sent events it parses the response in `feed.sse`, checks each event against
+`itemSchema` and validates the JSON from its combined data lines against `contentSchema`.
+It checks each JSON exchange against the embedded OpenAPI schemas and again against standalone
 Draft 2020-12 and Draft 7 schemas. Each standalone schema must pass its own meta-schema.
 All three runs cover accepted and rejected requests, real responses, invalid response
 examples and swapped payloads where the two directions differ.

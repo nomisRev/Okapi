@@ -19,6 +19,43 @@ def check_document(document):
     Draft202012Validator(read(Path("build/openapi-base.json")), registry=registry).validate(document)
 
 
+def check_events(directory):
+    doc = read(directory / "events.json")
+    check_document(doc)
+    content = doc["paths"]["/feed"]["get"]["responses"]["200"]["content"]
+    item = content["text/event-stream"]["itemSchema"]
+    envelope = Draft202012Validator(dict(item, components=doc["components"]))
+    data = item["properties"]["data"]
+    assert data["contentMediaType"] == "application/json"
+    # OpenAPI 3.2, 4.14.4. contentSchema does not automatically validate the encoded JSON.
+    payload = Draft202012Validator(dict(data["contentSchema"], components=doc["components"]))
+    wire = (directory / "feed.sse").read_text(encoding="utf-8")
+    blocks = wire.split("\n\n")
+    expected = [("card", {"event": "updated", "id": "α", "retry": 0}),
+                ("bank", {}), ("bank", {"event": "updated", "id": ""})]
+    assert len(blocks) == len(expected) + 1 and blocks[-1] == ""
+    for block, (tag, metadata) in zip(blocks[:-1], expected):
+        # Parse the fields emitted by our writer, preserving the indentation on each data line.
+        event, lines = {}, []
+        for line in block.split("\n"):
+            field, value = line.split(": ", 1)
+            if field == "data":
+                lines.append(value)
+            else:
+                event[field] = int(value) if field == "retry" else value
+        assert event == metadata
+        event["data"] = "\n".join(lines)
+        envelope.validate(event)
+        value = json.loads(event["data"])
+        assert value["via"] == tag
+        payload.validate(value)
+    for bad in [{}, {"data": {}}, {"data": "{}", "event": 1}, {"data": "{}", "id": 7},
+                {"data": "{}", "retry": -1}, {"data": "{}", "retry": "0"}]:
+        assert not envelope.is_valid(bad), bad
+    assert not payload.is_valid({"via": "card", "iban": "BE"})
+    print("OpenAPI validated 3 parsed events and their JSON payloads and rejected 7 invalid examples")
+
+
 def check(directory):
     doc, wire = read(directory / "openapi.json"), read(directory / "wire.json")
     requests = read(directory / "requests.json")
@@ -103,3 +140,4 @@ def check(directory):
 if __name__ == "__main__":
     check_document(read(Path("example/testResources/openapi.json")))
     check(Path(sys.argv[1]))
+    check_events(Path(sys.argv[1]))

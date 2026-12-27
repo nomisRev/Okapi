@@ -20,7 +20,7 @@ internal fun JsonSchemas.content(body: Doc, direction: Direction) = buildJsonObj
         val described = (body.mediaSchemas[media] ?: body.schema) as? Schema.Described
         val schema = describe(body, direction, media)
         if (body.streamed && described != null) {
-            put("itemSchema", body.eventDataType?.let { event(schema, it) } ?: schema)
+            put("itemSchema", body.eventDataType?.let { event(schema, it, body.eventMetadata) } ?: schema)
             if (body.constraints.any { it is Constraint.Size }) putJsonObject("schema") {
                 put("type", "array")
                 applyConstraints(body.constraints)
@@ -30,7 +30,7 @@ internal fun JsonSchemas.content(body: Doc, direction: Direction) = buildJsonObj
 }
 
 // OpenAPI 3.2, 4.14.4. The data of a parsed event is a string containing the encoded value.
-private fun event(payload: JsonObject, dataType: MediaType) = buildJsonObject {
+private fun event(payload: JsonObject, dataType: MediaType, metadata: Boolean) = buildJsonObject {
     put("type", "object")
     putJsonArray("required") { add("data") }
     putJsonObject("properties") {
@@ -38,6 +38,14 @@ private fun event(payload: JsonObject, dataType: MediaType) = buildJsonObject {
             put("type", "string")
             put("contentMediaType", dataType.text)
             put("contentSchema", payload)
+        }
+        if (metadata) {
+            putJsonObject("event") { put("type", "string") }
+            putJsonObject("id") { put("type", "string") }
+            putJsonObject("retry") {
+                put("type", "integer")
+                put("minimum", 0)
+            }
         }
     }
 }
