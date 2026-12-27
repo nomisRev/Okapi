@@ -1,6 +1,6 @@
 # A typed HTTP endpoint in a WASI component
 
-Wasmtime accepts a connection and invokes the component's
+Wasmtime or Spin accepts a connection and invokes the component's
 `wasi:http/incoming-handler@0.2.9`. [Main.kt](src/Main.kt) uses
 [http-wasi](../../http-wasi/README.md) to serve ordinary typed-http routes.
 The host owns the listener and outgoing sockets.
@@ -47,8 +47,8 @@ curl -N http://127.0.0.1:8080/events
 ## Run prebuilt components
 
 The [WASI workflow](../../.github/workflows/wasi.yml) builds both components
-once on Linux. Each Linux, macOS and Windows job runs the same files
-with its own copy of Wasmtime 52.0.1. A separate Windows x64 job generates
+once on Linux. The live jobs use those files with Wasmtime 52.0.1 on Linux,
+macOS and Windows and Spin 4.4.0 on Linux and macOS. A separate Windows x64 job generates
 bindings, builds both apps, compares their shared libraries and runs the
 live tests on the Windows-built components.
 
@@ -62,9 +62,26 @@ python experiments/wasi-http/test.py --prebuilt -v
 python experiments/wasi-http-tests/test.py --prebuilt -v
 ```
 
-Each driver requires its component to exist and verifies the Wasmtime
-download against the [pinned checksums](../../tools/wasi-package/releases.sha256).
-These commands skip Kotlin, Rust and WIT generation.
+Wasmtime is the default. To run the same assertions on Spin, use
+
+```sh
+python -B -m unittest discover -s experiments/wasi-http -p "test_spin*.py" -v
+python -B experiments/wasi-http/test.py --runtime spin --prebuilt -v
+python -B experiments/wasi-http-tests/test.py --runtime spin --prebuilt -v
+```
+
+With `--prebuilt` each driver requires a nonempty component, skips Kotlin,
+Rust and WIT generation and installs only the selected host. Both
+[Wasmtime](../../tools/wasi-package/releases.sha256) and
+[Spin](spin_release.py) verify the downloaded archive on every run.
+Once the archive is cached in `build/wasi-http/cache`, set `WASI_OFFLINE=1`
+to require a cache hit. Omit `--prebuilt` to build the component first.
+
+The [Spin adapter](spin_host.py) supports Linux and macOS on x64 and ARM64.
+It uses POSIX process groups and symbolic links. Each host gets a temporary
+manifest. Outbound HTTP is limited to the loopback ports for the case.
+Only the Wasmtime demo forces 1 KiB write permits. See the
+[raw HTTP checks](../wasi-http-tests/README.md#raw-http) for parser differences.
 
 ## Build the components
 

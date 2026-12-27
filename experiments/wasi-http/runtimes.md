@@ -2,7 +2,8 @@
 
 These are local compatibility measurements for the components built at
 `5faf685`. The [automated runtime jobs](../../.github/workflows/wasi.yml)
-use Wasmtime. The other hosts were tested separately on ARM64.
+now run the [shared harness](README.md#run-prebuilt-components) with
+Wasmtime and Spin. The other hosts were tested separately on ARM64.
 
 The smallest check was to serve the [standalone app](../wasi-http-consumer/app/src/Main.kt)
 and get `Hello René` from its suspending handler. The other two inputs were
@@ -19,8 +20,9 @@ same three files. Node required an extra transpilation step.
 | WasmEdge [PR 5170](https://github.com/WasmEdge/WasmEdge/pull/5170) (`-O0`) | Linux | 14 | 33 | 26 |
 
 The raw column counts exact matches against the original `BytesContract`
-expectations. The [Wasmtime driver](../wasi-http-tests/test.py) records
-three differences and passes all 29 with those expectations. All five
+expectations. The [driver](../wasi-http-tests/test.py) records three
+differences for Wasmtime and six for Spin. Both pass all 29 with their
+host-specific expectations. All five
 hosts returned 413 while the client withheld the final upload chunk.
 Only the Wasmtime demo forced 1 KiB write permits.
 

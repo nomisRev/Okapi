@@ -102,12 +102,13 @@ generates stubs for `wasmWasi`. Its
 uses `wasm32-unknown-unknown`. Keep the WIT boundary for the
 `wasm32-wasip2` backend.
 
-### Cross-platform Wasmtime tests
+### Cross-platform WASI HTTP tests
 
 The [WASI workflow](../.github/workflows/wasi.yml) builds on Ubuntu and
 runs [both prebuilt components](../experiments/wasi-http/README.md#run-prebuilt-components)
-on Linux, macOS and Windows. The [driver](../experiments/wasi-http/wasmtime_host.py)
-uses a timer to bound the wait for Wasmtime's first line. On Windows,
+with Wasmtime on Linux, macOS and Windows and Spin on Linux and macOS.
+The [driver](../experiments/wasi-http/runtime_host.py)
+uses a timer to bound the wait for the host's listening address. On Windows,
 [Python selectors](https://docs.python.org/3/library/selectors.html) accept
 only sockets and cannot watch a subprocess pipe.
 
@@ -121,7 +122,7 @@ ships the x64 executable as `wac-cli-x86_64-pc-windows-gnu` without a suffix.
 ## WASI HTTP and authentication
 
 The [component experiment](../experiments/wasi-http/README.md) runs typed
-routes through Wasmtime's HTTP host. A dispatcher per request resumes
+routes through Wasmtime or Spin. A dispatcher per request resumes
 suspended handlers when a clock, stream or outgoing response becomes ready.
 The [client](../http-wasi/README.md) can read the response during an upload.
 The demo sets `maxBodyBytes` to 64 KiB for the two buffered calls. The duplex
@@ -132,8 +133,8 @@ separately from the Toolchain suite.
 `python3 experiments/wasi-http-tests/test.py -v` builds a second component
 without crypto. It uses [the dispatcher](../wasi-dispatcher/src/WasiLoop.kt)
 and [HTTP adapter](../http-wasi/src/WasiHandler.kt) with a different WIT world.
-Two Wasmtime processes run the matching client and server parts of selected
-shared contracts. A [per-case directory](../experiments/wasi-http-tests/README.md)
+Each shared contract runs its client and server in separate host processes.
+A [per-case directory](../experiments/wasi-http-tests/README.md)
 lets each peer signal when it has read an event or part of a file. The driver
 also sends the raw requests from `BytesContract`.
 See [the observed host differences](../docs/engines.md#81-servers).

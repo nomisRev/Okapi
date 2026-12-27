@@ -1,4 +1,4 @@
-# Shared HTTP contracts on Wasmtime
+# Shared HTTP contracts on Wasmtime and Spin
 
 From the repository root run `python3 experiments/wasi-http-tests/test.py -v`.
 The [component build](../wasi-http/README.md#build-the-components) runs
@@ -6,21 +6,22 @@ The [component build](../wasi-http/README.md#build-the-components) runs
 It uses the HTTP modules directly and omits the demo's crypto backend.
 To use an existing `build/wasi-http/tests.wasm` without invoking the build,
 run `python3 experiments/wasi-http-tests/test.py --prebuilt -v`.
+The default runtime is Wasmtime. Add `--runtime spin` to either command
+on Linux or macOS.
 See [running prebuilt components](../wasi-http/README.md#run-prebuilt-components)
 for the runtime requirements and CI jobs.
 
-Each selected case starts two Wasmtime hosts on ephemeral loopback ports.
+Each case starts two host processes on ephemeral loopback ports.
 One runs the original Kotlin assertions against `wasiClient`. The other
 serves the same case's handler through `wasiHandler`. The client allows
 8 MiB per body to cover a 4 MiB multipart file and its framing. A failed assertion, missing
 response or empty catalog fails the run.
 
-Wasmtime gives each request its own component instance. The
-[case list](src/Main.kt) selects tests from `EngineContract`,
+The [case list](src/Main.kt) selects tests from `EngineContract`,
 `SocketContract` and `EndpointsContract`. For streaming cases each pair
 of hosts gets a fresh temporary directory mounted at `/contract`. In the
 shared tests one peer marks progress and the other observes it. In memory
-this uses a coroutine state flow. In Wasmtime each step appends one byte
+this uses a coroutine state flow. In WASI each step appends one byte
 to a file, and the other peer checks its length. All payloads travel over HTTP.
 
 The second SSE event and second typed value wait for the client to read
@@ -37,8 +38,20 @@ Cases that require a shared coroutine job, an exception handler or multiple
 servers remain outside this fixture. The [demo tests](../wasi-http/test.py)
 exercise live streaming and SSE independently.
 
-Python also sends every wire request from `BytesContract` to the server
-and checks the handler's observation or the host's HTTP rejection.
-The [driver](test.py) records Wasmtime's three differences. It removes the
-fragment from `/a#b` and rejects a raw quote and braces in the request
-target and a percent-escaped host.
+## Raw HTTP
+
+The [driver](test.py) sends every request from `BytesContract`. It prints
+differences from the shared expectations and checks the exact observations
+recorded for [Wasmtime](../wasi-http/wasmtime_host.py) or
+[Spin](../wasi-http/spin_host.py). An unexpected change in either direction
+fails the run. A disconnect before the response is distinct from HTTP 400.
+
+To check the original expectations directly, run
+
+```sh
+python3 experiments/wasi-http-tests/test.py --runtime spin --prebuilt --strict-raw SharedContracts.test_raw_http -v
+```
+
+This diagnostic exits with a failure for each known difference, six on
+Spin 4.4.0 and three on Wasmtime 52.0.1. See the
+[wire comparison](../wasi-http/runtimes.md#what-differed-on-the-wire).

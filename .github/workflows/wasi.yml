@@ -121,6 +121,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15, windows-2025]
+        runtime: [wasmtime, spin]
+        exclude:
+          - os: windows-2025
+            runtime: spin
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -137,7 +141,9 @@ jobs:
           path: build/wasi-http
           digest-mismatch: error
       - run: python -B experiments/wasi-http/test_host.py -v
+      - if: matrix.runtime == 'spin'
+        run: python -B -m unittest discover -s experiments/wasi-http -p "test_spin*.py" -v
       - id: demo
-        run: python experiments/wasi-http/test.py --prebuilt -v
-      - run: python experiments/wasi-http-tests/test.py --prebuilt -v
+        run: python -B experiments/wasi-http/test.py --prebuilt --runtime ${{ matrix.runtime }} -v
+      - run: python -B experiments/wasi-http-tests/test.py --prebuilt --runtime ${{ matrix.runtime }} -v
         if: ${{ !cancelled() && steps.demo.outcome != 'skipped' }}
