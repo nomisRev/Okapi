@@ -143,8 +143,13 @@ every handler, at the cost of a dispatch for every request, so it is not the def
 starts at once on the thread that read its request, with no dispatch in between.
 
 **S8. A context that a middleware sets covers the call of the handler, and not the stream of the response.**
-`withContext(X) { next(request) }` has returned before the stream is collected (property 2 of the model). A
-middleware that wants `X` while the stream is produced says so on the flow: `chunks.flowOn(X)`.
+`withContext(X) { next(request) }` has returned before the stream is collected (property 2 of the model).
+For ordinary coroutine metadata, `chunks.flowOn(X)` sets `X` on the producer. Leave the job out of `X`.
+
+On the JVM, take care with thread locals. With kotlinx.coroutines 1.11.0 a suspended producer using
+`flowOn` on the same dispatcher [left OpenTelemetry or ThreadLocal state on a Netty event loop](../upstream-issues/kotlinx-coroutines/1-flowon-context/ISSUE.md#check-on-typed-http).
+Where the handler and writer need the same context, keep it on the exchange from the start. Check the
+thread again after completion, even when the producer saw the right value.
 
 ### 3.4 One exchange, step by step
 
