@@ -1,0 +1,8 @@
+product: jvm/amper-plugin
+
+pluginInfo:
+  settingsClass: wasi.http.ComponentSettings
+
+settings:
+  kotlin:
+    version: 2.5.0

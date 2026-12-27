@@ -52,9 +52,21 @@ fun assemble(
 }
 
 @TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
-fun verifyConsumer(@Input script: Path, @Input http: Path, @Output output: Path) {
-    runScript(script, "consumer", output, http, emptyList())
+fun bundle(@Input script: Path, @Input http: Path, @Output output: Path) {
+    runScript(script, "plugin", output, http, emptyList())
+    check(output.isRegularFile()) { "Missing plugin at $output" }
+}
+
+@TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
+fun verifyConsumer(@Input script: Path, @Input http: Path, @Input plugin: Path, @Output output: Path) {
+    runScript(script, "consumer", output, http, listOf(plugin))
     check(output.isRegularFile()) { "Missing consumer component at $output" }
+}
+
+@TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
+fun exportConsumer(@Input script: Path, @Input http: Path, @Input plugin: Path, @Output output: Path) {
+    runScript(script, "export", output, http, listOf(plugin))
+    check(output.isRegularFile()) { "Missing example project at $output" }
 }
 
 private fun runScript(script: Path, component: String, output: Path, input: Path, libraries: List<Path>) {

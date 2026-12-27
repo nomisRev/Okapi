@@ -1,2 +1,6 @@
 modules:
   - app
+  - wasi-component
+
+plugins:
+  - ./wasi-component

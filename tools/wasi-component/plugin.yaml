@@ -53,11 +53,25 @@ tasks:
       wit: ${tasks.resolveTests.action.wit}
       output: ${project.rootDir}/build/wasi-http/tests.wasm
 
+  bundle:
+    action: !wasi.component.bundle
+      script: ${project.rootDir}/tools/wasi-package/bundle.py
+      http: ${tasks.generateHttp.action.output}
+      output: ${project.rootDir}/build/wasi-http/wasi-component.zip
+
   testConsumer:
     action: !wasi.component.verifyConsumer
       script: ${project.rootDir}/tools/wasi-package/consumer.py
       http: ${tasks.generateHttp.action.output}
+      plugin: ${tasks.bundle.action.output}
       output: ${project.rootDir}/build/wasi-http/consumer.wasm
+
+  exportConsumer:
+    action: !wasi.component.exportConsumer
+      script: ${project.rootDir}/tools/wasi-package/export.py
+      http: ${tasks.generateHttp.action.output}
+      plugin: ${tasks.bundle.action.output}
+      output: ${project.rootDir}/build/wasi-http/wasi-example.zip
 
 commands:
   - name: generateWit
@@ -68,5 +82,9 @@ commands:
     performedBy: packageServer
   - name: packageWasiTests
     performedBy: packageTests
+  - name: packageWasiPlugin
+    performedBy: bundle
   - name: testWasiConsumer
     performedBy: testConsumer
+  - name: exportWasi
+    performedBy: exportConsumer

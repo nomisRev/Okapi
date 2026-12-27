@@ -1,0 +1,10 @@
+tasks:
+  package:
+    action: !wasi.http.assemble
+      name: ${module.name}
+      script: ${project.rootDir}/wasi-component/component.py
+      output: ${project.rootDir}/build/wasi-http/${module.name}.wasm
+
+commands:
+  - name: packageWasi
+    performedBy: package

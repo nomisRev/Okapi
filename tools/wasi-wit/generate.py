@@ -38,6 +38,9 @@ def http_world(wit: Path, cache: Path):
         "349358837367d85ebfd600c1556202ef57168ce7929de6970789f6a32fa50191",
     )
     unpack(sample, f"sample-wasi-http-kotlin-{SAMPLE}/wit/deps/", wit / "deps")
+    with tarfile.open(sample) as archive:
+        with archive.extractfile(f"sample-wasi-http-kotlin-{SAMPLE}/LICENSE") as license:
+            (wit.parent / "sample-LICENSE").write_bytes(license.read())
     shutil.copyfile(ROOT / "wasi-bindings/world.wit", wit / "world.wit")
 
 

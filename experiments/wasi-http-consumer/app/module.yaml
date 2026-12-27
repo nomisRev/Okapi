@@ -1,5 +1,8 @@
 product: wasm-wasi/app
 
+plugins:
+  wasi-component: enabled
+
 repositories:
   - url: mavenLocal
 

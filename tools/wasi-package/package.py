@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 
-from releases import install
+from component import compile_app, wrap
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -48,38 +48,18 @@ def stage(project, modules, bindings, publish=False):
     )
 
 
-def compile_app(project, module, build, env=None):
-    subprocess.run([KOTLIN, "build", "--project-dir", project,
-                    "--build-dir", build, "-m", module], cwd=ROOT, check=True, env=env)
-    artifact = build / "artifacts/CompiledWebArtifact" / f"{module}wasmWasidebug"
-    return artifact / "kotlin-output" / f"{module}.wasm"
-
-
-def wrap(core, wit, project, work, demo=False):
-    wasm = work / ("wasm-tools.exe" if os.name == "nt" else "wasm-tools")
-    reactor = install(work, demo)
-    embedded = project / "embedded.wasm"
-    http = project / "http.wasm"
-    subprocess.run([wasm, "component", "embed", wit, core, "-o", embedded], check=True)
-    subprocess.run([wasm, "component", "new", embedded, "--adapt",
-                    f"wasi_snapshot_preview1={reactor}", "-o", http], check=True)
-    result = http
-    if demo:
-        cargo = ROOT / "experiments/wasi-crypto/backend/Cargo.toml"
-        rust = work / "rust"
-        home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
-        flags = [f"--remap-path-prefix={home}=/cargo", f"--remap-path-prefix={ROOT}=/typed-http"]
-        subprocess.run(["cargo", "build", "--locked", "--release", "--target", "wasm32-wasip2",
-                        "--target-dir", rust, "--manifest-path", cargo], check=True,
-                       env={**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)})
-        result = project / "server.wasm"
-        wac = work / ("wac.exe" if os.name == "nt" else "wac")
-        subprocess.run([wac, "plug", http, "--plug", rust / "wasm32-wasip2/release/crypto.wasm",
-                        "-o", result], check=True)
-    subprocess.run([wasm, "validate", result], check=True)
-    world = subprocess.check_output([wasm, "component", "wit", result], encoding="utf-8")
-    if "export wasi:http/incoming-handler@0.2.9;" not in world or "import typed-http:crypto/" in world:
-        sys.exit(f"Unexpected component interface for {core}")
+def plug_crypto(http, project, work):
+    cargo = ROOT / "experiments/wasi-crypto/backend/Cargo.toml"
+    rust = work / "rust"
+    home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
+    flags = [f"--remap-path-prefix={home}=/cargo", f"--remap-path-prefix={ROOT}=/typed-http"]
+    subprocess.run(["cargo", "build", "--locked", "--release", "--target", "wasm32-wasip2",
+                    "--target-dir", rust, "--manifest-path", cargo], check=True,
+                   env={**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)})
+    result = project / "server.wasm"
+    wac = work / ("wac.exe" if os.name == "nt" else "wac")
+    subprocess.run([wac, "plug", http, "--plug", rust / "wasm32-wasip2/release/crypto.wasm",
+                    "-o", result], check=True)
     return result
 
 
@@ -97,8 +77,8 @@ def package(component, bindings, wit, output):
         modules = [f"experiments/{module}", *HTTP_MODULES]
         modules.extend(["experiments/wasi-crypto", "kmp-jwt"] if demo else ["http-engine-tests"])
         stage(project, modules, bindings)
-        core = compile_app(project, module, project.parent / "toolchain")
-        wrap(core, wit, project, work, demo).replace(output)
+        core = compile_app(project, module, project.parent / "toolchain", KOTLIN)
+        wrap(core, wit, project, work, plug_crypto if demo else None).replace(output)
     finally:
         shutil.rmtree(project)
     print(output)
