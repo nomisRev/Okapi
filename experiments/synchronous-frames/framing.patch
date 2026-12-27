@@ -1,0 +1,187 @@
+--- a/http/src/Part.kt
++++ b/http/src/Part.kt
+@@ -146,4 +146,5 @@
+     /** Rules for each representation when a body offers more than one. */
+     val mediaConstraints: Map<MediaType, List<Constraint>> = emptyMap(),
++    val sequence: SequenceExample? = null,
+ )
+
+--- a/http/src/Stream.kt
++++ b/http/src/Stream.kt
+@@ -80,37 +80,5 @@
+ }
+
+-/** Counts logical values, whether an element spans several chunks or a chunk holds several elements. */
+-class FramedStream<A> internal constructor(
+-    mediaType: MediaType,
+-    encode: (Flow<A>) -> Flow<ByteString>,
+-    decode: (Flow<ByteString>) -> Flow<A>,
+-    schema: Schema,
+-    eventDataType: MediaType? = null,
+-    eventMetadata: Boolean = false,
+-) : Part<Flow<A>, Anywhere> by Streamed(mediaType, encode, decode, schema, eventDataType, eventMetadata) {
+-    /** Check the maximum and the predicate before forwarding each value. Only a normal end checks the minimum. */
+-    fun items(
+-        min: Int = 0,
+-        max: Int? = null,
+-        reason: String = "invalid item",
+-        accepts: ((A) -> Boolean)? = null,
+-    ): Part<Flow<A>, Anywhere> = validating(
+-        listOfNotNull(Constraint.Size(min, max), accepts?.let { Constraint.Custom(reason) }),
+-    ) { items, refused ->
+-        flow {
+-            fun fail(message: String): Nothing = throw refused([Problem(In.Body, "body", false, message)])
+-            var count = 0L
+-            items.collect { item ->
+-                count++
+-                if (max != null && count > max) fail("more than $max items")
+-                if (accepts != null && !accepts(item)) fail("item $count: $reason")
+-                emit(item)
+-            }
+-            if (count < min) fail("fewer than $min items")
+-        }
+-    }
+-}
+-
+-private fun <A> Part<Flow<A>, Anywhere>.validating(
++internal fun <A> Part<Flow<A>, Anywhere>.validating(
+     constraints: List<Constraint>,
+     check: (Flow<A>, (List<Problem>) -> Exception) -> Flow<A>,
+@@ -178,16 +146,13 @@
+     lines(text.serializersModule.serializer<A>(), mediaType)
+
+-fun <A> TextFormat.lines(serializer: KSerializer<A>, mediaType: MediaType = MediaType.Application.NdJson): FramedStream<A> = FramedStream(
+-    mediaType,
+-    { values ->
+-        values.map { value ->
++fun <A> TextFormat.lines(serializer: KSerializer<A>, mediaType: MediaType = MediaType.Application.NdJson): FramedStream<A> =
++    FramedStream(FrameCodec(mediaType, text.schema(serializer), null, false,
++        { value ->
+             val line = text.encodeToString(serializer, value)
+             check('\n' !in line) { "A value on a line cannot have a line break in it: this format prints one. Is it printing prettily?" }
+-            (line + "\n").encodeToByteString()
+-        }
+-    },
+-    { chunks -> chunks.splitLines().mapNotBlank { text.decodeFromString(serializer, it) } },
+-    text.schema(serializer),
+-)
++            line + "\n"
++        },
++        { line, _, _, _ -> text.decodeFromString(serializer, line) },
++    ))
+
+ /**
+@@ -197,15 +162,9 @@
+ inline fun <reified A> TextFormat.events(): FramedStream<A> = events(text.serializersModule.serializer<A>())
+
+-fun <A> TextFormat.events(serializer: KSerializer<A>): FramedStream<A> = FramedStream(
+-    MediaType.Text.EventStream,
+-    { values ->
+-        values.map { value ->
+-            (text.encodeToString(serializer, value).lineSequence().joinToString("") { "data: $it\n" } + "\n").encodeToByteString()
+-        }
+-    },
+-    { chunks -> chunks.splitEvents().map { text.decodeFromString(serializer, it) } },
+-    text.schema(serializer),
+-    eventDataType = codecs.single().mediaType,
+-)
++fun <A> TextFormat.events(serializer: KSerializer<A>): FramedStream<A> =
++    FramedStream(FrameCodec(MediaType.Text.EventStream, text.schema(serializer), codecs.single().mediaType, false,
++        { value -> eventText(text.encodeToString(serializer, value)) },
++        { data, _, _, _ -> text.decodeFromString(serializer, data) },
++    ))
+
+-private fun <A> Flow<String>.mapNotBlank(transform: (String) -> A): Flow<A> = flow { collect { if (it.isNotBlank()) emit(transform(it)) } }
++internal fun <A> Flow<String>.mapNotBlank(transform: (String) -> A): Flow<A> = flow { collect { if (it.isNotBlank()) emit(transform(it)) } }
+--- a/http/src/ServerSentEvent.kt
++++ b/http/src/ServerSentEvent.kt
+@@ -32,27 +32,18 @@
+     serverSentEvents(text.serializersModule.serializer<A>())
+
+-fun <A> TextFormat.serverSentEvents(serializer: KSerializer<A>): FramedStream<ServerSentEvent<A>> = FramedStream(
+-    MediaType.Text.EventStream,
+-    { values ->
+-        values.map { value ->
+-            buildString {
+-                value.event?.let { append("event: $it\n") }
+-                value.id?.let { append("id: $it\n") }
+-                value.retryMillis?.let { append("retry: $it\n") }
+-                for (line in text.encodeToString(serializer, value.data).lineSequence()) append("data: $line\n")
+-                append('\n')
+-            }.encodeToByteString()
+-        }
+-    },
+-    { chunks ->
+-        chunks.readEvents(Body.DEFAULT_LIMIT) { data, event, id, retry ->
+-            ServerSentEvent(text.decodeFromString(serializer, data), event, id, retry)
+-        }
+-    },
+-    text.schema(serializer),
+-    eventDataType = codecs.single().mediaType,
+-    eventMetadata = true,
+-)
++fun <A> TextFormat.serverSentEvents(serializer: KSerializer<A>): FramedStream<ServerSentEvent<A>> =
++    FramedStream(FrameCodec(MediaType.Text.EventStream, text.schema(serializer), codecs.single().mediaType, true,
++        { value -> eventText(text.encodeToString(serializer, value.data), value) },
++        { data, event, id, retry -> ServerSentEvent(text.decodeFromString(serializer, data), event, id, retry) },
++    ))
+
++internal fun eventText(payload: String, value: ServerSentEvent<*>? = null) = buildString {
++    value?.event?.let { append("event: $it\n") }
++    value?.id?.let { append("id: $it\n") }
++    value?.retryMillis?.let { append("retry: $it\n") }
++    for (line in payload.lineSequence()) append("data: $line\n")
++    append('\n')
++}
++
+ // HTML 9.2.5–6. A blank line commits a block. EOF discards an unfinished one.
+ internal fun <A> Flow<ByteString>.readEvents(
+@@ -60,4 +51,11 @@
+     decode: (String, String?, String?, Long?) -> A,
+ ): Flow<A> = flow {
++    val parser = EventParser(limit)
++    splitLines(limit, loneReturn = true).collect { raw ->
++        parser.line(raw)?.let { emit(decode(it.data, it.event, it.id, it.retryMillis)) }
++    }
++}
++
++internal class EventParser(private val limit: Long) {
+     var first = true
+     var event: String? = null
+@@ -66,12 +64,13 @@
+     val data = ArrayList<String>()
+     var size: Long = 0
+-    splitLines(limit, loneReturn = true).collect { raw ->
++    fun line(raw: String): ServerSentEvent<String>? {
+         val line = if (first) raw.removePrefix("\uFEFF") else raw
+         first = false
+         if (line.isEmpty()) {
+-            if (data.isNotEmpty()) emit(decode(data.joinToString("\n"), event, id, retry))
++            val result = if (data.isEmpty()) null else ServerSentEvent(data.joinToString("\n"), event, id, retry)
+             data.clear()
+             event = null
+             size = 0
++            return result
+         } else {
+             val value = line.substringAfter(':', "").removePrefix(" ")
+@@ -87,4 +86,5 @@
+             }
+         }
++        return null
+     }
+ }
+--- a/http-openapi/src/Content.kt
++++ b/http-openapi/src/Content.kt
+@@ -37,4 +37,12 @@
+             }
+         }
++        body.sequence?.let { sample ->
++            putJsonObject("examples") {
++                putJsonObject(sample.name) {
++                    put("dataValue", sample.values)
++                    put("serializedValue", sample.wire)
++                }
++            }
++        }
+         examples(messages, body = true) { message ->
+             if (message.mediaType != media) null
