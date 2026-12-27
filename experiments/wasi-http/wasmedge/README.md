@@ -7,7 +7,7 @@ have different capabilities. These probes are local experiments outside CI.
 ## What passed
 
 We rebuilt [PR 5170 at 0ea572b](https://github.com/WasmEdge/WasmEdge/commit/0ea572b7d750a3f554358d7c0de0e61e59e64d10)
-with Clang 19.1.7 on Debian trixie. Both full `-O2` runs passed all
+with Clang 19.1.7 on Debian trixie. The full `-O2` build passed all
 37 shared contracts, including the ten attempts at `limit`. The separate
 early refusal returned 413 while the upload was still open.
 
@@ -20,9 +20,8 @@ early refusal returned 413 while the upload was still open.
 | `/empty` times out after `/stream` | Run it on a fresh instance | Passed. This serial server can queue requests behind an incomplete upload |
 
 The original client passed 16 of 19 demo tests on the optimized host.
-A scratch run passed 19 of 19 with only the response reader in
-[`round_trip`](../test.py) changed as shown below. The components,
-assertions and timeouts stayed the same.
+With the corrected response reader in [`round_trip`](../test.py) all
+19 passed. The components, assertions and timeouts stayed the same.
 
 The [raw HTTP probe](../../../upstream-issues/wasmedge/1-raw-target/ISSUE.md)
 isolates the three differences in 29 requests. Wasmtime also rejects the
@@ -45,17 +44,9 @@ When [CPython reads that head](https://github.com/python/cpython/blob/v3.13.5/Li
 it gives the socket to the response. The next
 [`send`](https://github.com/python/cpython/blob/v3.13.5/Lib/http/client.py#L1035-L1037)
 opens another connection. The server still expects the rest of the POST
-on the first one. The diagnostic uses `http.client.HTTPResponse` directly
-after sending the first three bytes.
-
-```python
-with HTTPResponse(client.sock) as response:
-    response.begin()
-    self.assertEqual(response.status, 200)
-    self.assertEqual(response.read(3), transform(data[:3]))
-    client.send(data[3:])
-    self.assertEqual(response.read(), transform(data[3:]))
-```
+on the first one. The demo now uses `http.client.HTTPResponse` directly
+after sending the first three bytes. The [regression test](../test_host.py)
+checks that the whole POST uses one connection.
 
 ## Repeat the host measurements
 
@@ -74,8 +65,9 @@ export PATH="$PWD/out/tools/wasmedge:$PATH"
 ```
 
 From the typed-http root run the [existing suites on WasmEdge](suite.py).
-The demo uses Node to sign its tokens. Both commands retain the original
-expectations and exit nonzero for the differences above.
+The demo uses Node to sign its tokens and passes. The shared suite exits
+nonzero on the three raw HTTP differences above. It uses the original
+expectations throughout.
 
 ```sh
 dir=experiments/wasi-http/wasmedge
@@ -114,3 +106,12 @@ wasmedge instantiate --enable-component cli.wasm
 
 The last command reports unknown import `wasi:cli/environment@0.2.12`
 on 0.19.0. It succeeds on the proposed server revision.
+
+## CI decision
+
+Keep the [runtime matrix](../../../.github/workflows/wasi.yml) on released
+hosts. WasmEdge 0.19.0 has no `serve` command and [PR 5170](https://github.com/WasmEdge/WasmEdge/pull/5170)
+is still open. When a release includes the server, check its published
+binary with `cli.wat` and both suites above. Compare the raw responses
+before recording any host-specific expectations. The 500 on a malformed
+target remains an [upstream finding](../../../upstream-issues/wasmedge/1-raw-target/ISSUE.md).

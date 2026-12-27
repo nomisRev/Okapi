@@ -13,15 +13,11 @@ same three files. Node required an extra transpilation step.
 
 | Host | Platform | Demo (19) | Shared (37) | Raw HTTP (29) |
 | --- | --- | ---: | ---: | ---: |
-| Wasmtime 52.0.1 | macOS | 19 | 37 | 26 |
+| Wasmtime 52.0.1 | macOS and Linux | 19 | 37 | 26 |
 | Spin 4.4.0 | macOS and Linux | 19 | 37 | 23 |
 | wasmCloud `wash dev` 2.14.0 | macOS and Linux | 19 | 37 | 24 |
 | jco 1.44.0 on Node 22.22.2 and 24.20.0 | macOS | 17 | 32 | 26 |
-| WasmEdge [PR 5170](https://github.com/WasmEdge/WasmEdge/pull/5170) (`-O0`) | Linux | 14 | 33 | 26 |
-| WasmEdge [same revision](wasmedge/README.md) (full `-O2`) | Linux | 16 | 37 | 26 |
-
-Both WasmEdge rows use the original demo client. Keeping each upload on
-one socket in a separate diagnostic run gave **19/19** with full `-O2`.
+| WasmEdge [PR 5170](https://github.com/WasmEdge/WasmEdge/pull/5170) (full `-O2`) | Linux | 19 | 37 | 26 |
 
 The raw column counts exact matches against the original `BytesContract`
 expectations. The [driver](../wasi-http-tests/test.py) records three
@@ -46,8 +42,8 @@ sending an HTTP response.
 | Two `Host` lines | 400 | 400 | 200 with first host | 200 with first host |
 
 The Node shim returned 400 for raw UTF-8 in the path or query and
-accepted two `Host` lines. The WasmEdge build rejected the quote and
-braces and the escaped host with 400. A raw Latin-1 path returned 500.
+accepted two `Host` lines. WasmEdge returned 400 for the backtick in the
+punctuation case and for the escaped host. A raw Latin-1 path returned 500.
 
 On all three hosts that accepted two `Host` lines the handler saw the first
 authority. [RFC 9112, section 3.2](https://www.rfc-editor.org/rfc/rfc9112.html#section-3.2)
@@ -139,8 +135,9 @@ await new HTTPServer(incomingHandler).listen(8080, "127.0.0.1")
 
 Both Node versions failed the same cases with `preview2-shim` 0.32.4.
 The [isolated probes](jco/README.md) separate CLI support, HTTP parsing,
-method spelling, stream readiness and cancellation. The raw counts use
-the original expectations. The probes run separately from the CI hosts.
+method spelling, stream readiness and cancellation. With only the shim
+replaced by an [upstream source build](jco/README.md#upstream-review),
+the first-event SSE check also passed on both Node versions.
 
 ### Independent native engines
 
@@ -154,13 +151,12 @@ could serve them. That revision handles one connection at a time.
 wasmedge serve --enable-component --addr 127.0.0.1:8080 consumer.wasm
 ```
 
-Both builds used the interpreter without LLVM. With optimization disabled
-the shared contracts ran in batches with two startup retries. Four hit the
-30 second Kotlin timeout. Optimizing only the interpreter loop recovered
-some cases. [Rebuilding the entire host](wasmedge/README.md) recovered all
-four and the demo's relay, SHA-256 and response limit checks. Two duplex
-tests still split one upload across two sockets. A queued GET also timed
-out behind the first incomplete upload.
+The first unoptimized interpreter run passed 14 demo and 33 shared cases.
+[Rebuilding the entire host](wasmedge/README.md) with `-O2` recovered the
+four shared timeouts and the relay, SHA-256 and response limit checks.
+The demo client now finishes each upload on the original socket even when
+the host sends `Connection: close`. Both duplex tests and the queued GET
+pass with the same deadlines.
 
 Wasmer 7.6.0 reported that the component model was disabled. WAMR 2.4.6
 (`iwasm-gc-eh` under Rosetta) and wazero 1.12.0 rejected the binary
