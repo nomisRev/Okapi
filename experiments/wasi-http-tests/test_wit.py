@@ -11,10 +11,40 @@ ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "build/wasi-http"
 GENERATOR = ROOT / "tools/wasi-wit/generate.py"
 sys.path.insert(0, str(GENERATOR.parent))
+sys.path.insert(0, str(ROOT / "tools/wasi-package"))
+from entrypoint import generate as generate_entry
 from generate import EXPORT, adapt_handler, unpack
 
 
 class WitTest(unittest.TestCase):
+    def test_application_exports_exactly_the_handler_removed_from_the_bindings(self):
+        with TemporaryDirectory() as temp:
+            target = Path(temp)
+            path = generate_entry(target)
+            first = path.read_bytes()
+            self.assertEqual(first, generate_entry(target).read_bytes())
+            self.assertEqual(first.count(b"@kotlin.wasm.WasmExport("), 1)
+            self.assertIn(EXPORT.splitlines()[0].encode(), first)
+            self.assertIn(b"invokeHandle(request, response)", first)
+            self.assertEqual(generate_entry(target, "example.shop.service"), path)
+            self.assertNotEqual(path.read_bytes(), first)
+            self.assertEqual(list(target.iterdir()), [path])
+
+    def test_invalid_handler_names_cannot_inject_kotlin_or_replace_the_entry(self):
+        with TemporaryDirectory() as temp:
+            target = Path(temp)
+            path = generate_entry(target)
+            initial = path.read_bytes()
+            for name in ("", "impl.", ".app", "a..b", "impl._", "impl.1", "f()", "a`b", "a\nimport b"):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    generate_entry(target, name)
+                self.assertEqual(initial, path.read_bytes())
+            command = [sys.executable, "-B", ROOT / "tools/wasi-package/entrypoint.py", "--", target, "--help"]
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("handler property", result.stderr)
+            self.assertEqual(initial, path.read_bytes())
+
     def test_archive_links_become_regular_files(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)

@@ -1,7 +1,6 @@
 package impl
 
 import bindings.Environment
-import bindings.IncomingHandler
 import http.*
 import http.wasi.wasiClient
 import http.wasi.wasiHandler
@@ -81,6 +80,6 @@ private suspend fun serve(request: Request): Response {
     }
 }
 
-object IncomingHandlerImpl : IncomingHandler by wasiHandler(
+internal val handler = wasiHandler(
     ::serve, bufferRequest = { it.path != ["stream"] && it.path != ["duplex"] && it.path != ["empty"] },
 )

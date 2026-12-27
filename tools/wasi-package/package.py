@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from component import compile_app, wrap
+from entrypoint import generate
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -82,6 +83,10 @@ def package(component, bindings, wit, output):
         modules = [f"experiments/{module}", *HTTP_MODULES]
         modules.extend(["experiments/wasi-crypto", "kmp-jwt"] if demo else ["http-engine-tests"])
         stage(project, modules, bindings)
+        # Reserve a fresh directory so a staged source can never be overwritten.
+        generated = project / "experiments" / module / "src/generated-wasi-entry"
+        generated.mkdir()
+        generate(generated, "impl.handler" if demo else "impl.suite")
         core = compile_app(project, module, project.parent / "toolchain", KOTLIN)
         wrap(core, wit, project, work, plug_crypto if demo else None).replace(output)
     finally:

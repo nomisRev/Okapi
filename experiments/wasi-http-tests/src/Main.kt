@@ -1,14 +1,12 @@
 package impl
 
 import bindings.Environment
-import bindings.IncomingHandler
 import http.*
 import http.engine.BytesContract
 import http.engine.EndpointsContract
 import http.engine.HttpContract
 import http.engine.SocketContract
 import http.wasi.wasiClient
-import http.wasi.wasiHandler
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
@@ -120,7 +118,7 @@ private fun catalog(): String = buildJsonObject {
     })
 }.toString()
 
-private val suite: HttpHandler = { request ->
+internal val suite: HttpHandler = { request ->
     val environment = Environment.getEnvironment().toMap()
     val name = environment["CONTRACT"]
     val port = environment["SERVER_PORT"]?.toInt()
@@ -147,5 +145,3 @@ private val suite: HttpHandler = { request ->
         }
     }
 }
-
-object IncomingHandlerImpl : IncomingHandler by wasiHandler(suite)
