@@ -17,7 +17,8 @@ val invalid = UserApi.save.errorExample(ApiError.Invalid(["name is blank"]), nam
 
 These are ordinary extensions on `Endpoint<I, E, O>`. All four compile in the private
 build. The [probe](Examples.kt) returns a detached sample and adds it to the generated
-document with `openApi(info, [UserApi.save]).add(created)`. There is no library API yet.
+document with `openApi(info, [UserApi.save]).add(created)`. The [library API](../../docs/openapi.md#typed-examples)
+now returns an endpoint directly, so use `openApi(info, [created])` there.
 Separate names keep `requestExample("hello")` and `responseExample("hello")` unambiguous
 on an echo endpoint. Making every argument optional with `null` defaults would lose
 the distinction between an absent example and an explicit JSON null.
@@ -109,8 +110,9 @@ for the single `created` example, including a distinct request and response name
 
 A seventh run used Swagger UI's `wrapActions.updateJsonSpec` to translate just those
 Example Objects in memory. It sent the same path, header and JSON as Scalar using the
-original 3.2 document. This tests one operation only. A general adapter would have to
-handle references and avoid rewriting payload properties named `dataValue`.
+original 3.2 document. The [production adapter](../../http-openapi/src/SwaggerExamples.kt)
+also visits components and additional operations. The browser test now exercises
+the generated page and checks that schema examples and nested payload fields are untouched.
 
 ## Reproduce from the repository root
 

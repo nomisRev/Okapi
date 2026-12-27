@@ -94,8 +94,10 @@ fun Viewer.render(document: JsonObject, directory: String = ".", assets: String?
             <script src="$files/swagger-ui-bundle.js"></script>
             <script>
               const config = document.getElementById("app").dataset
+              $swaggerExamples
               const ui = SwaggerUIBundle({
                 dom_id: "#app", url: config.url, validatorUrl: null,
+                plugins: [examplePlugin],
                 oauth2RedirectUrl: new URL(config.redirect, document.baseURI).href,
                 supportedSubmitMethods: config.methods.split(" ")
               })

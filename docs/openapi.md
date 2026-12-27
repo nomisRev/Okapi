@@ -24,6 +24,42 @@ val document = openApiJson(
 Use `openApi` for a `JsonObject`. The [example document](../example/testResources/openapi.json)
 shows the routes in the [example server](../example/src/Server.kt).
 
+## Typed examples
+
+Give an endpoint the values its client sends and its handler returns or raises.
+Here `user` is the path `"users" / Path.int("id")` and `User` is the serializable
+class from [Getting started](start.md).
+
+```kotlin
+--8<-- "docs-samples/src/Concepts.kt:examples"
+```
+
+`example` gives the path parameter and the 200 body the same name. The two sides
+can also be supplied separately. The error case selects the 404 response and its
+text representation. Each call returns a new endpoint. Add examples before
+`secured` or `given` so they need only the ordinary input. They survive `documented`.
+
+The name defaults to `"default"`. Use a different name for each example on the same
+parameter, header or media type of a response or request. Viewers can select each
+example independently. A missing optional field or omitted default contributes no
+example. A JSON body containing `null` does.
+
+The Kotlin compiler checks the types. At run time, attaching an example writes it,
+checks the byte limit and reads it back through the same part. This can throw
+`Rejected` even if writing alone succeeds. The handler never runs. To check that a
+specific input actually produces that response, test the handler too.
+
+For a choice of representations, the first is used by default. Pass
+`accept = ["application/json"]` to `requestExample`, `responseExample` or
+`errorExample` to select JSON. Only the chosen representation gets the example.
+Use buffered JSON or text bodies. Streams, forms and binary bodies are unsupported.
+Cookies and authorization headers are omitted. Use fictitious data for all other
+fields, including custom headers, since it becomes part of the published document.
+
+The document uses OpenAPI 3.2 `examples` with `dataValue` on parameters, response
+headers and media types. Shared schemas stay unchanged. The Swagger UI page
+translates these objects to `value` in memory for the pinned viewer version.
+
 ## Interactive documentation
 
 Give `documentation` the routes you want to publish. With `import http.*` and
