@@ -22,6 +22,7 @@ See [DPoP at the WebSocket handshake](../issues/57-websocket-dpop-review.md) for
 | `elysia` | https://github.com/elysiajs/elysia.git | 80f63b9 | 2026-12-20 |
 | `endpoints4s` | https://github.com/endpoints4s/endpoints4s.git | b96923f | 2026-11-14 |
 | `fastapi` (link) | https://github.com/fastapi/fastapi.git | 48f3584 | 2026-12-19 |
+| `gobley` | https://github.com/gobley/gobley.git | 8f9108f | 2026-10-02 |
 | `helidon` (only: security/providers/jwt security/providers/oidc security/providers/oidc-common) | https://github.com/helidon-io/helidon.git | 33a39e0 | 2026-12-22 |
 | `hono-middleware` (only: packages/oauth-providers packages/oidc-auth) | https://github.com/honojs/middleware.git | b8db150 | 2026-12-24 |
 | `hono` (link) | https://github.com/honojs/hono.git | d21b2d8 | 2026-12-20 |

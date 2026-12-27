@@ -57,6 +57,41 @@ therefore calls the linker in a separate Toolchain project on every run.
 This keeps Rust out of ordinary builds and lets the inner build track
 changes to the HTTP sources. See the [commands and prerequisites](../experiments/wasi-http/README.md#build-the-components).
 
+### Can both apps share the HTTP bindings?
+
+In a scratch checkout of `e5db64c`, the demo passed all 19 live tests
+with the **unchanged** HTTP bindings generated for the contract suite.
+Generate a second package with `wit-bindgen kotlin --kotlin-package-name probe.crypto`
+for a world importing only `typed-http:crypto/operations@0.1.0`.
+Compile it in `experiments/wasi-crypto` and import `probe.crypto.Operations`
+in the demo. Embed the demo's **complete** WIT world and compose the same
+Rust component. The resulting `wasi-bindings`, `wasi-dispatcher` and
+`http-wasi` KLIBs each matched the contract build byte for byte on macOS
+arm64. Consuming published libraries from another project still needs
+a separate test.
+
+[Gobley's UniFFI plugin](https://gobley.dev/docs/gradle-plugins/uniffi/)
+generates stubs for `wasmWasi`. Its
+[Rust Wasm target](https://github.com/gobley/gobley/blob/8f9108f637f06a4564deff0b996de31691c9a361/build-logic/gobley-gradle/src/main/kotlin/rust/targets/RustWasmTarget.kt)
+uses `wasm32-unknown-unknown`. Keep the WIT boundary for the
+`wasm32-wasip2` backend.
+
+### Windows on GitHub Actions
+
+Test the runtime and build separately. First run the same components
+on a [Windows x64 runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+with Wasmtime. Both live drivers currently rebuild through `build.sh` and
+wait on a subprocess pipe with [Python selectors](https://docs.python.org/3/library/selectors.html),
+which accept only sockets on Windows. In a macOS scratch run both suites
+passed with prebuilt components and a `threading.Timer` limiting the wait
+for the first line. Windows itself remains untested.
+
+Then test native packaging with `kotlin.bat`, portable directory staging
+and a Windows Python launcher. The pinned [Wasmtime](https://github.com/bytecodealliance/wasmtime/releases/tag/v52.0.1)
+and [wasm-tools](https://github.com/bytecodealliance/wasm-tools/releases/tag/v1.264.0)
+releases include Windows x64 ZIPs. [WAC](https://github.com/bytecodealliance/wac/releases/tag/v0.12.1)
+ships the x64 executable as `wac-cli-x86_64-pc-windows-gnu` without a suffix.
+
 ## WASI HTTP and authentication
 
 The [component experiment](../experiments/wasi-http/README.md) runs typed
