@@ -8,7 +8,9 @@ is needed in this project.
 
 [package.py](package.py) runs `do packageWasi` with the bundled Maven
 repository and private caches in `.example-home`. The [application](app/src/Main.kt)
-uses a public P-256 JWK supplied by the host. Each run of
+uses a [public JWK supplied by the host](app/src/TrustedKey.kt). Use
+`node tokens.mjs RS256` in place of `node tokens.mjs` below for a 2048-bit
+RSA example. The default is ES256 with P-256. Each run of
 [tokens.mjs](tokens.mjs) generates a fresh key pair and signs tokens for this
 local example. The private key stays in the Node process. Only send these
 disposable credentials over loopback. Use TLS for deployed applications.

@@ -1,9 +1,6 @@
 package impl
 
 import arrow.core.raise.withError
-import bindings.Environment
-import dev.whyoleg.cryptography.algorithms.EC
-import dev.whyoleg.cryptography.algorithms.ECDSA
 import http.*
 import http.wasi.crypto.installWasiCrypto
 import io.github.nomisrev.jwt.*
@@ -24,23 +21,12 @@ private fun JsonObject.string(name: String) = (this[name] as? JsonPrimitive)?.ta
 private class Access(val subject: String, val scopes: Set<String>)
 
 val app: HttpHandler = run {
-    val provider = installWasiCrypto()
-    // The host chooses the issuer's public key. The token cannot supply a key.
-    val key = Environment.getEnvironment().toMap()["VERIFY_JWK"]?.let { jwk ->
-        try {
-            // Validate the configured point before classifying a caller's token.
-            val _ = provider.get(ECDSA).publicKeyDecoder(EC.Curve.P256)
-                .decodeFromByteArrayBlocking(EC.PublicKey.Format.JWK, jwk.encodeToByteArray())
-            Key.jwk(jwk)
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-    }
+    val key = trustedKey(installWasiCrypto())
     // RFC 9068, 4. Check the access token type as well as issuer and audience.
     val verifier = key?.let {
         Jwt.verifier<JsonObject>(
             it, issuers = ["https://issuer.example"], audiences = ["wasi-demo"],
-            algorithms = [Algorithm.ES256], type = "at+jwt",
+            algorithms = it.algorithms, type = "at+jwt",
         )
     }
     val auth = Authentication(

@@ -26,6 +26,7 @@ def export(http: Path, plugin: Path, output: Path, crypto=None, addon=None):
             for name in ("app/module.yaml", "app/src/Main.kt"):
                 add_file(bundle, fixture / name, name)
             if crypto:
+                add_file(bundle, ROOT / "experiments/wasi-http/src/TrustedKey.kt", "app/src/TrustedKey.kt")
                 add_file(bundle, ROOT / "experiments/wasi-http/tokens.mjs", "tokens.mjs")
                 for script in ("settings.gradle.kts", "build.gradle.kts"):
                     add_file(bundle, ROOT / "experiments/wasi-gradle-consumer" / script, script)

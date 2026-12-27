@@ -159,15 +159,16 @@ the WASI random source.
 On Wasmtime the [separate provider](../cryptography-provider-wasi/README.md)
 calls a RustCrypto component through WIT. The HTTP experiment uses the
 existing `kmp-jwt` verifier with a trusted public JWK. Tests compare SHA-256
-with Python and verify Node-signed ES256 tokens, including rejection of a
+with Python and verify Node-signed ES256 and RS256 tokens, including rejection of a
 wrong key, expired token and wrong audience.
 
 `kmp-jwt`, `http-jwt`, `http-oauth` and `http-oidc` now target `wasmWasi`.
 Only the other targets depend on `cryptography-provider-optimal`. The demo
-installs its provider once per instance. It runs the same [public ES256
-fixtures](../kmp-jwt/test/Es256.kt) as the JVM, including malformed JWKs
-and signature failures. The provider supports SHA-256 and ES256 verification
-only. The OAuth client and OIDC targets still need live component tests.
+installs its provider once per instance. It runs the same public
+[ES256](../kmp-jwt/test/Es256.kt) and [RS256](../kmp-jwt/test/Rs256.kt)
+fixtures as the JVM, including malformed JWKs and signature failures.
+The provider supports SHA-256 hashing, P-256 and RSA verification with
+2048–8192-bit RSA keys. The OAuth client and OIDC targets still need live component tests.
 
 The [protected route](../experiments/wasi-http/README.md#bearer-authentication)
 uses the same `Authentication` and `secured` APIs as other engines. The host
@@ -193,5 +194,5 @@ tracks WASI in the provider roadmap.
 
 ## Next
 
-Review the scope of RS256 verification and issuer key discovery for WASI.
+Review issuer key discovery and JWKS integration for WASI.
 Signing and private key handling are separate work.

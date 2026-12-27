@@ -21,7 +21,7 @@ standard library notices from the Rust installation and the license files
 of the locked target dependencies. Run `./kotlin do exportWasiCrypto` to produce
 `build/wasi-http/wasi-example-crypto.zip`. The [instructions](../../tools/wasi-package/example-crypto.md)
 use Node to sign short-lived example tokens. The [handler](../wasi-crypto-consumer/app/src/Main.kt)
-verifies them with a host-supplied public P-256 key and requires the `profile`
+verifies them with a host-supplied public P-256 or RSA key and requires the `profile`
 scope for `GET /me`. The consumer uses a prebuilt backend and needs no Cargo.
 
 In an existing Toolchain project, extract the output of
