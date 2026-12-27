@@ -8,6 +8,7 @@ export OPENAPI_CONFORMANCE_DIR
 echo "OpenAPI calls and schemas in $OPENAPI_CONFORMANCE_DIR"
 ./kotlin test -m http-json-schema -p jvm
 ./kotlin test -m http-openapi -p jvm
+./kotlin test -m example -p jvm --include-classes=example.OpenApiTest
 
 schema() {
     target="build/openapi-$1.json"

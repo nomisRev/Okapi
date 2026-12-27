@@ -55,13 +55,20 @@ on the capture, parameter, body or case before applying `optional`, `default` or
 | `json.events<T>()` | An `itemSchema` for each parsed event. Its required `data` string contains JSON with the schema of `T`. |
 | `json.serverSentEvents<T>()` | The same `data` field plus optional `event` and `id` strings and a non-negative integer `retry` in milliseconds. |
 
-A transform keeps the original wire type. A custom scalar defaults to a string and can supply
-a `Schema`. Numeric bounds, Unicode lengths, patterns and collection sizes become JSON Schema
-constraints. Arbitrary Kotlin predicates, byte ceilings and stream lifetimes remain runtime
-checks. A custom `Body` without a serializer has an unconstrained schema.
+A transform keeps the original wire type and the constraints declared before it.
+Rules added after a transform run on the mapped value, which can use different units.
+For example, a minimum of 101 after adding 100 on read permits 1 on the wire.
+The generator leaves those later rules to the runtime. Each body in `a or b` keeps
+its own wire constraints. If two codecs offer the same media type, the first wins.
+
+A custom scalar defaults to a string and can supply a `Schema`. Numeric bounds, Unicode
+lengths, patterns and collection sizes become JSON Schema constraints. Arbitrary Kotlin
+predicates, byte ceilings and stream lifetimes remain runtime checks. A custom `Body`
+without a serializer has an unconstrained schema.
 
 Classes and objects share named entries in `components.schemas`. References can point back to
-the enclosing type. A collision of short names gets a numeric suffix. Lists use `items`, maps
+the enclosing type. Different records get distinct names with numeric suffixes even if
+they share a full serial name. Lists use `items`, maps
 with simple keys use `additionalProperties`, enums use serialized names and inline classes use their underlying
 value. Inherited fields appear on the record that serializes them. `JsonElement` accepts
 any JSON value. The other JSON tree types describe their own shapes.
@@ -115,6 +122,13 @@ declares only the canonical name. The same rules apply inside nested records.
 | `decodeEnumsCaseInsensitive = true` | ASCII names and aliases use a pattern on input. Non-ASCII names use a string with `x-schema-warning` because Unicode case conversion depends on the decoder. Responses keep the declared enum names. |
 | `allowStructuredMapKeys = true` | A map keyed by records becomes a flat array such as `[{"id":1},"Sam"]`. The schema fixes the first key and value, then checks each remaining item against either type. A warning explains that the decoder checks alternation. Primitive and enum keys still produce objects. |
 
+With structured map keys disabled, the JSON codec rejects even an empty map keyed by
+records. The schema uses `not: {}` and a warning. A nullable map still allows null.
+
+JSON `Byte` and `Short` values carry their integer bounds. A `Char` occupies one UTF-16
+code unit. For maps, `propertyNames` checks enum spellings and the syntax of integer keys.
+The decoder still checks the numeric range and whether an exponent yields an integer.
+
 Properties with defaults stay optional. The descriptor does not expose the default value
 or every property-level override of `encodeDefaults`. Formatting, parser extensions such
 as comments and trailing commas, nesting limits and diagnostic settings are outside the
@@ -123,8 +137,9 @@ schema of a parsed JSON value. Special floating-point literals such as `NaN` are
 ### Polymorphic bodies
 
 Use the ordinary body, for example `json<Source>()`. The serializer supplies the alternatives
-for a sealed hierarchy. The format's module supplies static contextual and open polymorphic
-registrations. Components are shared when their serialization settings agree.
+for a sealed hierarchy. The format's module supplies static contextual and polymorphic
+registrations, including concrete children registered under a sealed base with an abstract
+branch. Components are shared when their layouts and serialization settings agree.
 
 | JSON representation | Generated schema |
 |---|---|
@@ -148,12 +163,16 @@ handler never returns.
 The generator includes 400 for unreadable inputs, 415 for unsupported body media types and
 413 for bodies with read limits. An unmatched capture misses the route. An unbounded byte
 stream has no implicit read ceiling. With `malformed`, the declared errors handle read failures.
-An explicit response takes priority over an automatic response with the same status.
+When both use the same status, the declared description stays and the content lists
+both media types. For example, a declared JSON 400 can also carry a plain text read error.
 
 Equivalent bearer, basic, API key and OAuth 2 schemes share a component. Each operation lists
 its own scopes. OAuth flows list the union requested by those operations. Optional credentials
 add an anonymous alternative. Required credentials add a 401 and schemes with a challenge
-describe the WWW-Authenticate header. An API key has no challenge.
+describe the WWW-Authenticate header. Operations with scopes also describe the 403
+challenge for insufficient scope. The challenge is optional if the handler can return
+its own 403. A cookie credential on an unsafe method adds a plain text 403 for a
+cross-site request. An API key has no challenge.
 
 The document describes the operations supplied to it. Middleware, a server's custom
 `unauthenticated` handler and routes supplied by the router such as implicit HEAD are outside

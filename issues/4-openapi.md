@@ -205,11 +205,15 @@ The first run downloads the four published OpenAPI schemas and the pinned Python
 The ordinary Kotlin tests stay offline. Each independent run prints a fresh directory
 under `build/` containing the generated document, requests, responses and rejected inputs.
 
-[The independent validator](../scripts/check-openapi.py) checks the example fixture and
+The [example test](../example/test/OpenApiTest.kt) compares the current routes to the
+stored fixture on each run. [The independent validator](../scripts/check-openapi.py) checks the fixture and
 the generated documents against the [OpenAPI 3.2 base schema](https://spec.openapis.org/oas/#schema-iterations).
 For server-sent events it parses the response in `feed.sse`, checks each event against
 `itemSchema` and validates the JSON from its combined data lines against `contentSchema`.
-It checks each JSON exchange against the embedded OpenAPI schemas and again against standalone
+[ExchangeTest](../http-openapi/test@jvm/ExchangeTest.kt) supplies an incoming event with
+aliases, its canonical reply, a transformed query and responses selected by content negotiation
+or a read failure. The validator checks the status and media type actually returned.
+It checks each JSON pair in `WireTest` against the embedded OpenAPI schemas and again against standalone
 Draft 2020-12 and Draft 7 schemas. Each standalone schema must pass its own meta-schema.
 All three runs cover accepted and rejected requests, real responses, invalid response
 examples and swapped payloads where the two directions differ.

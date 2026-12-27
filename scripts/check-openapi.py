@@ -56,6 +56,40 @@ def check_events(directory):
     print("OpenAPI validated 3 parsed events and their JSON payloads and rejected 7 invalid examples")
 
 
+def check_exchanges(directory):
+    examples = read(directory / "exchanges.json")
+    doc = examples["document"]
+    check_document(doc)
+    paths = doc["paths"]
+    echo = paths["/echo"]["post"]
+    for call in examples["calls"]:
+        media = call["media"]
+        value = json.loads(call["body"]) if media == "application/json" else call["body"]
+        content = echo["responses"][str(call["status"])]["content"]
+        Draft202012Validator(content[media]["schema"]).validate(value)
+        if call["status"] == 200:
+            request = Draft202012Validator(echo["requestBody"]["content"][media]["schema"])
+            request.validate(value)
+            assert not request.is_valid("too long" if media == "application/json" else "x")
+
+    parameter = paths["/n"]["get"]["parameters"][0]
+    query = Draft202012Validator(parameter["schema"])
+    query.validate(int(examples["target"].split("?n=")[1]))
+    assert not query.is_valid(-1)
+
+    events = paths["/events"]["post"]
+    item = events["requestBody"]["content"]["text/event-stream"]["itemSchema"]
+    Draft202012Validator(item).validate({"data": examples["eventData"]})
+    payload = item["properties"]["data"]["contentSchema"]
+    received = json.loads(examples["eventData"])
+    Draft202012Validator(dict(payload, components=doc["components"])).validate(received)
+    reply = events["responses"]["200"]["content"]["application/json"]["schema"]
+    encoder = Draft202012Validator(dict(reply, components=doc["components"]))
+    encoder.validate(examples["reply"])
+    assert not encoder.is_valid(received)
+    print("Validated negotiated and malformed responses, transformed query and incoming SSE aliases")
+
+
 def check(directory):
     doc, wire = read(directory / "openapi.json"), read(directory / "wire.json")
     requests = read(directory / "requests.json")
@@ -110,6 +144,15 @@ def check(directory):
         "implicit": [{"state": None}, {"state": "Unknown"}],
         "structured": [{}, [{"id": 1}, "Sam", False, "Lee"]],
         "enumKeys": [{"live": "Sam"}],
+        "nullableKeys": [{"bad": "Sam"}],
+        "simple": [{"hello": "Sam"}],
+        "nullableMap": [{"map": [{"id": 1}]}],
+        "disabledMap": [{"map": {}}, {"map": []}],
+        "narrow": [{"byte": -129, "letter": "a"}, {"byte": 0, "letter": ""}],
+        "first": [{"second": 2}],
+        "second": [{"first": 1}],
+        "registeredChild": [["child", {"text": "old"}]],
+        "legacy": [{"type": "legacy", "text": "old"}],
     }
     assert asymmetric | negative.keys() <= wire.keys()
     for name, validator, examples in [
@@ -141,3 +184,4 @@ if __name__ == "__main__":
     check_document(read(Path("example/testResources/openapi.json")))
     check(Path(sys.argv[1]))
     check_events(Path(sys.argv[1]))
+    check_exchanges(Path(sys.argv[1]))

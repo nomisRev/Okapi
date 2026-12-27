@@ -9,7 +9,8 @@ on:
       - http/**
       - http-json-schema/**
       - http-openapi/**
-      - example/testResources/openapi.json
+      - example/**
+      - http-ksp/**
       - kotlin
       - project.yaml
       - scripts/test-openapi.sh
