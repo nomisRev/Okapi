@@ -1,0 +1,115 @@
+--- a/http/src/Part.kt
++++ b/http/src/Part.kt
+@@ -186,4 +186,5 @@
+     val query: QueryParameters.Builder = QueryParameters.Builder()
+     val headers: Headers.Builder = Headers.Builder()
++    internal var form: Outgoing? = null
+     var body: Content = Content.Empty
+     internal var files: Map<String, List<Upload>> = emptyMap()
+--- a/http/src/Form.kt
++++ b/http/src/Form.kt
+@@ -53,4 +53,5 @@
+         val inner = Outgoing()
+         fields.write(value, inner)
++        message.form = inner
+         encode(inner, message, fieldDocs)
+     }
+--- a/http/src/Examples.kt
++++ b/http/src/Examples.kt
+@@ -13,4 +13,6 @@
+     val mediaType: MediaType?,
+     val body: JsonElement?,
++    val serialized: String? = null,
++    val external: String? = null,
+ ) {
+     /** The rendered values before URL escaping. An omitted parameter has no values. */
+@@ -42,5 +44,5 @@
+ ): Endpoint<I, E, O> = requestExample(input, name).responseExample(output, name)
+
+-private fun <I, E, O> Endpoint<I, E, O>.adding(sample: MessageExample): Endpoint<I, E, O> {
++internal fun <I, E, O> Endpoint<I, E, O>.adding(sample: MessageExample): Endpoint<I, E, O> {
+     val examples = documentation.examples
+     require(examples.none { it.overlaps(sample) }) {
+@@ -60,6 +62,6 @@
+     val parts = docs
+     val body = parts.firstOrNull { it.location == In.Body }
+-    require(body == null || !body.streamed && body.fields.isEmpty()) {
+-        "Example '$name' needs a buffered JSON or text body. Streams and forms are not supported."
++    require(body == null || !body.streamed) {
++        "Example '$name' cannot collect a stream."
+     }
+     val out = written(value, accept)
+@@ -90,4 +92,17 @@
+     }
+     if (bytes == null) return MessageExample(name, status, fields, null, null)
++    out.form?.let { inner ->
++        require(inner.files.values.all { it.isEmpty() }) { "A file needs a separate example." }
++        val media = requireNotNull(body).mediaTypes.single()
++        val values = inner.query.build()
++        val form = buildMap {
++            for (field in body.fields) {
++                val strings = values.all(field.name)
++                if (strings.isNotEmpty()) put(In.Field to field.name, strings)
++            }
++        }
++        val wire = if (media == MediaType.Application.FormUrlEncoded) bytes.decodeToString() else null
++        return MessageExample(name, status, fields + form, media, null, serialized = wire)
++    }
+     val media = requireNotNull(body?.mediaTypes?.firstOrNull { it.text == headers[CONTENT_TYPE] }) {
+         "Example '$name' needs a declared Content-Type."
+--- a/http/src/Stream.kt
++++ b/http/src/Stream.kt
+@@ -95,5 +95,5 @@
+         reason: String = "invalid item",
+         accepts: ((A) -> Boolean)? = null,
+-    ): Part<Flow<A>, Anywhere> = validating(
++    ): Part<Flow<A>, Anywhere> = CheckedFrames(validating(
+         listOfNotNull(Constraint.Size(min, max), accepts?.let { Constraint.Custom(reason) }),
+     ) { items, refused ->
+@@ -109,5 +109,5 @@
+             if (count < min) fail("fewer than $min items")
+         }
+-    }
++    })
+ }
+
+--- a/http-openapi/src/Parameters.kt
++++ b/http-openapi/src/Parameters.kt
+@@ -27,10 +27,14 @@
+
+ internal fun JsonObjectBuilder.examples(messages: List<MessageExample>, field: Doc) = examples(messages) { message ->
+-    val values = message.values(field)
+-    if (values.isEmpty()) return@examples null
++    message.literal(field)
++}
++
++internal fun MessageExample.literal(field: Doc): JsonElement? {
++    val values = values(field)
++    if (values.isEmpty()) return null
+     val array = field.schema as? Schema.Array
+     val item = array?.items ?: field.schema
+-    val literals = values.map { requireNotNull(item.literal(it)) { "Invalid example '${message.name}' for ${field.name}." } }
+-    if (array != null || field.occurrences != null) JsonArray(literals) else literals.single()
++    val literals = values.map { requireNotNull(item.literal(it)) { "Invalid example '$name' for ${field.name}." } }
++    return if (array != null || field.occurrences != null) JsonArray(literals) else literals.single()
+ }
+
+--- a/http-openapi/src/Content.kt
++++ b/http-openapi/src/Content.kt
+@@ -29,5 +29,15 @@
+             }
+         } else put("schema", schema)
+-        examples(messages) { if (it.mediaType == media) it.body else null }
++        val selected = messages.filter { it.mediaType == media }
++        if (selected.isNotEmpty()) putJsonObject("examples") {
++            for (sample in selected) putJsonObject(sample.name) {
++                if (body.fields.isNotEmpty()) putJsonObject("dataValue") {
++                    for (field in body.fields) sample.literal(field)?.let { put(field.name, it) }
++                }
++                sample.body?.let { put("dataValue", it) }
++                sample.serialized?.let { put("serializedValue", it) }
++                sample.external?.let { put("externalValue", it) }
++            }
++        }
+     }
+ }

@@ -10,6 +10,7 @@ See [DPoP at the WebSocket handshake](../issues/57-websocket-dpop-review.md) for
 See [OpenAPI derivation](../experiments/openapi-derivation/README.md) for unions, inherited fields and serializer metadata in six frameworks.
 See [OpenAPI viewers](../experiments/openapi-viewers/README.md) for rendering and sending requests with Scalar, Swagger UI and Redoc CE.
 See [Typed examples](../experiments/openapi-examples/README.md) for request and response examples in six frameworks and the endpoint encoder experiment.
+See [Forms, streams and binary examples](../experiments/openapi-body-examples/README.md) for field projection, finite stream fixtures and what three viewers send.
 
 | Folder | Origin | Commit | Date |
 |---|---|---|---|
