@@ -47,10 +47,15 @@ curl -i http://127.0.0.1:8080/me
 
 ## Bearer authentication
 
-[`GET /me`](src/Crypto.kt) returns the verified subject as plain text.
-The host sets `VERIFY_JWK` to a [trusted public JWK](src/TrustedKey.kt).
-P-256 selects ES256. RSA selects RS256 and accepts 2048–8192-bit keys.
-The route accepts access tokens from `https://issuer.example` for `wasi-demo` with an
+The [two protected routes](src/Crypto.kt) return the verified subject as plain text.
+Each uses its own key source. Neither falls back to the other.
+
+| Route | Host configuration | Verification |
+| --- | --- | --- |
+| `GET /me` | `VERIFY_JWK` | One [public JWK](src/TrustedKey.kt), P-256 for ES256 or RSA for RS256 |
+| `GET /me/jwks` | `JWKS_PORT` | ES256 and RS256 keys fetched from the controlled issuer on loopback |
+
+Both routes accept access tokens from `https://issuer.example` for `wasi-demo` with an
 expiry, a nonempty `sub` and the `profile` scope. The token must have
 `typ` of `at+jwt` or `application/at+jwt`. A key in the token cannot select
 the verifier. This example covers a subset of [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.html#section-2.1).
@@ -61,16 +66,39 @@ tokens. The private key stays in Node. Use only test tokens on loopback.
 Use TLS for deployed bearer authentication ([RFC 6750, 5.2](https://www.rfc-editor.org/rfc/rfc6750.html#section-5.2)).
 
 ```sh
-python3 -B experiments/wasi-http/test.py --prebuilt -v -k bearer -k rs256 -k crypto_contract
+python3 -B experiments/wasi-http/test.py --prebuilt -v -k bearer -k rs256 -k crypto_contract -k jwks
 ```
 
 | Request | Status | `WWW-Authenticate` |
 | --- | --- | --- |
 | No credentials or another scheme | 401 | `Bearer` |
 | Empty bearer credential | 400 | `Bearer error="invalid_request"` |
-| Token fails verification | 401 | `Bearer error="invalid_token"` |
+| Token fails verification, including an unknown `kid` after a successful fetch | 401 | `Bearer error="invalid_token"` |
 | Verified token lacks `profile` | 403 | `Bearer error="insufficient_scope", scope="profile"` |
-| Bearer token supplied but the host key is missing or invalid | 503 | None |
+| Bearer token supplied but the configured key source is unavailable | 503 | None |
+
+### Controlled issuer
+
+The [live test](test.py) serves a public key set at
+`http://127.0.0.1:<JWKS_PORT>/jwks.json`. The host configures the port.
+The issuer claim stays fixed at `https://issuer.example` and never supplies a URL.
+This HTTP fixture is for loopback tests only. It does not perform discovery.
+
+The component uses [`http.jwt.Jwks`](../../http-jwt/src/Jwks.kt) with
+[`wasiClient`](../../http-wasi/src/WasiClient.kt). The client requests
+`application/json` and `application/jwk-set+json` without forwarding the
+caller's credentials. The key set may be up to 256 KiB. A one-second lookup
+timeout leaves time to report a 503 within the demo's two-second request budget.
+The tests start a fresh host for each failing issuer response.
+
+To run just these cases after building `server.wasm`, use
+
+```sh
+python3 -B experiments/wasi-http/test.py --prebuilt -v -k jwks
+```
+
+[`jwks.mjs`](jwks.mjs) generates both key pairs and the signed test tokens.
+Only public keys and tokens leave Node.
 
 ## Run prebuilt components
 
@@ -148,7 +176,7 @@ compiled `wasi-bindings`, `wasi-dispatcher` and `http-wasi` libraries byte for b
 [Packaging](../../tools/wasi-package/package.py) links each app in its own
 Toolchain project. wasm-tools 1.264.0 checks the complete application
 world when embedding it. Generation alone checks each library's world.
-Of these two apps, only [the demo](world.wit) imports crypto. It builds `kmp-jwt` and
+Of these two apps, only [the demo](world.wit) imports crypto. It builds `http-jwt`, `kmp-jwt` and
 `cryptography-provider-wasi` from their module descriptors and uses
 [WAC](https://github.com/bytecodealliance/wac) 0.12.1 to plug in the
 [Rust component](../../cryptography-provider-wasi/README.md).
@@ -185,7 +213,8 @@ The plain HTTP plugin and its four libraries remain usable on their own.
 Run `python3 -B experiments/wasi-http-tests/test_reproducibility.py -v`.
 The [test](../wasi-http-tests/test_reproducibility.py) compares two clean
 builds under different absolute paths. It checks both components, the plugin
-and add-on ZIPs, the four HTTP KLIBs for each app and the demo's provider and JWT KLIBs. It copies pinned
+and add-on ZIPs, the four HTTP KLIBs for each app and the demo's
+`cryptography-provider-wasi`, `kmp-jwt` and `http-jwt` KLIBs. It copies pinned
 downloads between builds and recompiles the generator. Kotlin uses relative
 source paths in the libraries and Rust remaps Cargo and checkout paths.
 Release builds strip Rust symbols because LLVM can append a different
@@ -260,5 +289,6 @@ gives an early 413 time to reach the client before closing the request.
 * `POST /sha256` hashes binary data. `POST /verify` reads a compact JWT as
   `text/plain` and returns `valid` or `invalid`. Without a trusted public JWK
   from `--env VERIFY_JWK=...` it returns `unconfigured`. The issuer is
-  `https://issuer.example` and the audience is `wasi-demo`. Only [`GET /me`](#bearer-authentication)
-  requires bearer authentication. There is no signing or WebSocket engine.
+  `https://issuer.example` and the audience is `wasi-demo`.
+  [`GET /me` and `GET /me/jwks`](#bearer-authentication) require bearer authentication.
+  There is no signing or WebSocket engine.

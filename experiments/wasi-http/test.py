@@ -1,5 +1,5 @@
 """Run a local or prebuilt component on a host-assigned loopback port."""
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from http.client import HTTPConnection, HTTPResponse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -188,6 +188,96 @@ class HttpComponent(unittest.TestCase):
                                           authorization="Bearer " + self.tokens["access"]["valid"])
                 self.assertNotIn("WWW-Authenticate", headers)
                 self.assertEqual(body, b"")
+
+    @contextmanager
+    def jwks_host(self, status, document, media_type="application/jwk-set+json", *, local_key=False):
+        requests = []
+        finished = Event()
+
+        class Issuer(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append((self.path, "Authorization" in self.headers, self.headers.get_all("Accept", [])))
+                if self.path != "/jwks.json":
+                    self.send_error(404)
+                    return
+                if document is None:
+                    # Leave the response pending until the client has timed out.
+                    finished.wait(5)
+                    return
+                self.send_response(status)
+                self.send_header("Content-Type", media_type)
+                self.send_header("Content-Length", str(len(document)))
+                self.end_headers()
+                self.wfile.write(document)
+
+        # A fresh host per document keeps failures independent of previously fetched keys.
+        config = {"VERIFY_JWK": json.dumps(self.tokens["jwk"])} if local_key else {}
+        with ThreadingHTTPServer(("127.0.0.1", 0), Issuer) as issuer:
+            Thread(target=issuer.serve_forever, daemon=True).start()
+            try:
+                with host.serve(JWKS_PORT=issuer.server_port, **config) as port:
+                    yield port, requests
+            finally:
+                finished.set()
+                issuer.shutdown()
+        self.assertTrue(requests, "the component never contacted the issuer")
+        for path, authorized, accept in requests:
+            self.assertEqual(path, "/jwks.json")
+            self.assertFalse(authorized, "the caller's credentials reached the issuer")
+            self.assertEqual({value.strip() for header in accept for value in header.split(",")},
+                             {"application/json", "application/jwk-set+json"})
+
+    def test_jwks(self):
+        tokens = json.loads(subprocess.check_output(["node", HERE / "jwks.mjs"]))
+        self.assertCountEqual([key["kid"] for key in tokens["keys"]], ["ec", "rsa"])
+        document = json.dumps({"keys": tokens["keys"]}).encode()
+        with self.jwks_host(200, document, local_key=True) as (port, requests):
+            headers, _ = self.call("GET", "/me/jwks", 401, port=port)
+            self.assertEqual(headers.get_all("WWW-Authenticate"), ["Bearer"])
+            headers, _ = self.call("GET", "/me/jwks", 401, port=port,
+                                   authorization="Bearer " + self.tokens["access"]["otherAlgorithm"])
+            self.assertEqual(headers.get_all("WWW-Authenticate"), ['Bearer error="invalid_token"'])
+            self.assertFalse(requests, "the route fetched keys before accepting a token algorithm")
+            for case, subject in [("ES256", b"ada"), ("RS256", b"bob")]:
+                with self.subTest(case=case):
+                    headers, body = self.call("GET", "/me/jwks", 200, port=port, authorization="Bearer " + tokens[case])
+                    self.assertNotIn("WWW-Authenticate", headers)
+                    self.assertEqual(body, subject)
+            # A token valid for /me must not bypass the issuer's key set.
+            tokens["localKey"] = self.tokens["access"]["valid"]
+            for case in ["unknownKid", "wrongKid", "otherIssuer", "otherAudience", "localKey"]:
+                with self.subTest(case=case):
+                    headers, body = self.call("GET", "/me/jwks", 401, port=port, authorization="Bearer " + tokens[case])
+                    self.assertEqual(headers.get_all("WWW-Authenticate"), ['Bearer error="invalid_token"'])
+                    self.assertEqual(body, b"")
+            headers, body = self.call("GET", "/me/jwks", 403, port=port, authorization="Bearer " + tokens["otherScope"])
+            self.assertEqual(headers.get_all("WWW-Authenticate"), ['Bearer error="insufficient_scope", scope="profile"'])
+            self.assertEqual(body, b"")
+
+    def test_jwks_unavailable(self):
+        def unavailable(port):
+            headers, body = self.call("GET", "/me/jwks", 503, port=port,
+                                      authorization="Bearer " + self.tokens["access"]["valid"])
+            self.assertNotIn("WWW-Authenticate", headers)
+            self.assertEqual(body, b"")
+
+        unavailable(self.port)  # VERIFY_JWK is present but JWKS_PORT is absent.
+        for case, status, document in [("unavailable", 503, b""), ("malformed", 200, b'{"keys":'), ("timeout", 200, None)]:
+            with self.subTest(case=case), self.jwks_host(status, document, local_key=True) as (port, _):
+                unavailable(port)
+
+    def test_jwks_document_limit(self):
+        # Send valid JSON across the WASI streaming threshold on both sides of http-jwt's limit.
+        limit = 256 * 1024
+        document = json.dumps({"keys": [self.tokens["jwk"]]}).encode()
+        for size, status, expected in [(limit, 200, b"ada"), (limit + 1, 503, b"")]:
+            with self.subTest(size=size), self.jwks_host(200, document.ljust(size), "application/json") as (port, _):
+                credential = "Bearer " + self.tokens["access"]["valid"]
+                headers, body = self.call("GET", "/me/jwks", status, port=port, authorization=credential)
+                self.assertNotIn("WWW-Authenticate", headers)
+                self.assertEqual(body, expected)
+                # The issuer works independently of the direct-key route.
+                self.call("GET", "/me", 503, port=port, authorization=credential)
 
     def test_cancellation_releases_the_longer_timer(self):
         start = time.monotonic()

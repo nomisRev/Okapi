@@ -170,10 +170,12 @@ fixtures as the JVM, including malformed JWKs and signature failures.
 The provider supports SHA-256 hashing, P-256 and RSA verification with
 2048–8192-bit RSA keys. The OAuth client and OIDC targets still need live component tests.
 
-The [protected route](../experiments/wasi-http/README.md#bearer-authentication)
-uses the same `Authentication` and `secured` APIs as other engines. The host
-sets the public key. If it is unavailable the route returns 503 for a supplied
-bearer token, so a configuration failure does not invalidate the caller's token.
+The [protected routes](../experiments/wasi-http/README.md#bearer-authentication)
+use the same `Authentication` and `secured` APIs as other engines. The host
+supplies one public key for `/me` and a [controlled issuer](../experiments/wasi-http/README.md#controlled-issuer)
+port for `/me/jwks`. The latter reads ES256 and RS256 keys with the existing
+`http-jwt` client over WASI HTTP. A failed initial lookup gives 503 without
+a challenge. An unknown key after a successful fetch gives 401.
 The [live tests](../experiments/wasi-http/test.py) check the status, challenge
 and response body with disposable Node-signed tokens.
 
@@ -194,5 +196,5 @@ tracks WASI in the provider roadmap.
 
 ## Next
 
-Review issuer key discovery and JWKS integration for WASI.
+Check JWKS caching and key rotation across component instances before issuer discovery.
 Signing and private key handling are separate work.

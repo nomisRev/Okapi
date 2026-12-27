@@ -182,6 +182,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | Of a name that a header or claims have twice, the last one is read | RFC 7515, 4 | The parser of kotlinx.serialization: `parser` in `kmp-jwt/src/Keys.kt` |
 | A `kid` is a hint: a token without one is tried with every key of its algorithm, and so is a key without one | RFC 7515, 4.1.4 | `Key.signs` in `kmp-jwt/src/Keys.kt` |
 | A key of a JWKS that is of no use is left out | RFC 7517, 5 | `kmp-jwt/src/Keys.kt` |
+| The HTTP client accepts the registered JWK Set media type `application/jwk-set+json` and also accepts `application/json` | RFC 7517, 8.5.1 | `http-jwt/src/Jwks.kt` and `experiments/wasi-http/test.py` |
 | A verifier names the algorithms that it takes, and a token of another is refused before a key is looked for | RFC 8725, 3.1 | `algorithms` of `Jwt.verifier` in `kmp-jwt/src/Jwt.kt` |
 | A key is used with one algorithm: its `alg`, or what its curve says, and an RSA key without `alg` the one that is said for it, RS256 unless said | RFC 8725, 3.1 | `described` in `kmp-jwt/src/Keys.kt` |
 | A header or claims that are not UTF-8 are refused, and not read with U+FFFD | RFC 7519, 7.2, steps 4 and 10; RFC 8725, 3.7 | `jsonText` in `kmp-jwt/src/Jwt.kt` |
