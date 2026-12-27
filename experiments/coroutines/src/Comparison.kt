@@ -1,7 +1,6 @@
 package experiment
 
-import http.Connection
-import http.Port
+import http.*
 import io.opentelemetry.context.Context
 import io.opentelemetry.context.ContextKey
 import io.opentelemetry.extension.kotlin.asContextElement
@@ -26,6 +25,21 @@ private suspend fun readMarker(pause: Boolean): CallMarker? {
 
 private class Case(val name: String, val run: suspend () -> Unit)
 
+// Each isolated build changes only the boundary in HttpClient.exchange. The wire is in memory.
+internal fun compareExchanges() {
+    val trace = Context.root().with(ContextKey.named<String>("exchange"), "caller").asContextElement()
+    val request = Request(Method.GET, ["hello"])
+    val contexts: List<CoroutineContext> = [EmptyCoroutineContext, trace]
+    for (extra in contexts) runBlocking(extra) {
+        val direct = HttpClient { Response(Status.Ok, body = Content("ok")) }
+        val suspended = HttpClient { yield(); Response(Status.Ok, body = Content("ok")) }
+        report(if (extra === trace) "OTel" else "plain", [
+            measure("memory", 100_000) { observed = direct(request) },
+            measure("memory-yield", 50_000) { observed = suspended(request) },
+        ])
+    }
+}
+
 private suspend fun compare(title: String, pause: Boolean, reverse: Boolean, cases: List<Case>) {
     val runs = if (reverse) cases.reversed() else cases
     report(title, runs.map { measure(it.name, if (pause) 40_000 else 150_000, it.run) })
@@ -49,11 +63,14 @@ internal fun compareBuilders(reverse: Boolean) {
             check(job.isCompleted && !job.isCancelled && loop.size == 0)
         }
         try {
-            // The caller already has the trace for both lexical operations.
+            // The caller already has the trace for the lexical operations.
             runBlocking(extra) {
                 compare("Client $label", pause, reverse, [
                     Case("withContext") { observed = withContext(CallMarker()) { readMarker(pause) } },
                     Case("contextOnly") { observed = contextOnly(CallMarker()) { readMarker(pause) } },
+                    Case("framed") { observed = framed(CallMarker()) { readMarker(pause) } },
+                    Case("scopedFrame") { observed = scopedFrame(CallMarker()) { readMarker(pause) } },
+                    Case("guardedFrame") { observed = guardedFrame(CallMarker()) { readMarker(pause) } },
                 ])
             }
             // Enter as a callback without ambient state. ownedLaunch misses the trace on entry.
