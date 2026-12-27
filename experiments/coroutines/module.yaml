@@ -5,6 +5,9 @@ product: jvm/app
 dependencies:
   - ../../http-netty
 
+test-dependencies:
+  - io.opentelemetry:opentelemetry-extension-kotlin:1.68.0
+
 settings:
   kotlin:
     version: 2.5.0

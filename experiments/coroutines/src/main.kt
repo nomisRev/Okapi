@@ -17,12 +17,16 @@ import java.util.concurrent.Executors
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.intrinsics.startCoroutineUninterceptedOrReturn
+import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.flow
@@ -108,8 +112,53 @@ private class Marker : AbstractCoroutineContextElement(Marker) {
     companion object Key : CoroutineContext.Key<Marker>
 }
 
+// A control only. The caller has already established the context and owns all the work.
+private suspend fun raw(block: suspend () -> Unit): Unit =
+    suspendCoroutineUninterceptedOrReturn { block.startCoroutineUninterceptedOrReturn(it) }
+
+private fun contexts() = runBlocking {
+    val n = 300_000
+    val base = coroutineContext
+    val marker = Marker()
+    val peer = Connection("127.0.0.1", Port(54321))
+    val one = ThreadLocal<String>().asContextElement("one")
+    val two = one + ThreadLocal<String>().asContextElement("two")
+    val four = marker + peer + CoroutineName("call") + one
+    val wide = base + four
+    val replacement = Job()
+    val empty: suspend () -> Unit = {}
+    report("Context composition (prebuilt operands, volatile result)", [
+        measure("store base", n) { sink = base },
+        measure("base + empty", n) { sink = base + EmptyCoroutineContext },
+        measure("base + marker", n) { sink = base + marker },
+        measure("base + four", n) { sink = base + four },
+        measure("wide + replacement Job", n) { sink = wide + replacement },
+        measure("wide.minusKey(Job) + replacement Job", n) { sink = wide.minusKey(Job) + replacement },
+    ])
+    replacement.complete()
+    report("Same dispatcher, synchronous body", [
+        measure("direct", n) { empty() },
+        measure("raw, same continuation", n) { raw(empty) },
+        measure("coroutineScope", n) { coroutineScope {} },
+        measure("withContext(empty)", n) { withContext(EmptyCoroutineContext) {} },
+        measure("withContext(marker)", n) { withContext(marker) {} },
+        measure("withContext(marker + peer)", n) { withContext(marker + peer) {} },
+        measure("withContext(marker) { withContext(peer) }", n) { withContext(marker) { withContext(peer) {} } },
+    ])
+    // Same parent and dispatcher throughout each pair. The outer switch is outside the measurement.
+    val additions: List<CoroutineContext> = [EmptyCoroutineContext, one, two]
+    for (extra in additions) withContext(extra) {
+        val count = extra.fold(0) { n, _ -> n + 1 }
+        report("$count inherited ThreadLocal elements", [
+            measure("withContext(marker)", n) { withContext(marker) {} },
+            measure("launch(UNDISPATCHED)", n) { launch(start = CoroutineStart.UNDISPATCHED) {} },
+        ])
+    }
+}
+
 private fun bench(only: Set<String>) {
     fun wanted(group: String) = only.isEmpty() || group in only
+    if (wanted("context")) contexts()
     if (wanted("calls")) report("End to end, one call", runBlocking {
         scenarios.map { [name, scenario] ->
             var result: Measured? = null
