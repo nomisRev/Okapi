@@ -25,4 +25,10 @@ class ConceptsTest {
         assertContains(document, "\"operationId\": \"getUsersId\"")
         assertContains(document, "\"/users\"")
     }
+
+    @Test
+    fun `each standalone schema includes its own definitions`() {
+        assertContains(userInput, "\$defs")
+        assertContains(userOutput, "definitions")
+    }
 }

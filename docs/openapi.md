@@ -64,6 +64,27 @@ with simple keys use `additionalProperties`, enums use serialized names and inli
 value. Inherited fields appear on the record that serializes them. `JsonElement` accepts
 any JSON value. The other JSON tree types describe their own shapes.
 
+### A schema without an OpenAPI document
+
+Add `http-json-schema` and import `http.jsonschema.*` to describe a single value.
+Given the [User from the first example](start.md), these two calls return self-contained
+schemas as `JsonObject` values.
+
+```kotlin
+--8<-- "docs-samples/src/Concepts.kt:schema"
+```
+
+`Direction.Decode` describes what a reader accepts and `Direction.Encode` describes
+what a writer emits. Pass the same `Json` instance as the application, or pass a
+`Doc` from the body to keep its format and validation rules. For a framed stream
+the schema describes one payload. Draft 2020-12 uses `$defs` and Draft 7 uses `definitions`.
+
+For several payloads in one document, create one `JsonSchemas`. Call `describe` for
+each value and `describeFields` for a record such as message headers. Then embed
+the result of `definitions()` at the location used by `referenceTo`. The
+[OpenAPI renderer](../http-openapi/src/OpenApi.kt) chooses `#/components/schemas/…`
+and adds the discriminator mapping. The shared code checks the tag in each branch.
+
 ### JSON requests and responses
 
 The request describes what the server reads and the response what it writes. For example,

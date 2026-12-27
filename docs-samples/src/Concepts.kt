@@ -2,6 +2,9 @@ package samples.concepts
 
 import http.*
 import http.Method.*
+import http.jsonschema.Direction
+import http.jsonschema.Draft
+import http.jsonschema.jsonSchema
 import http.openapi.ApiInfo
 import http.openapi.openApiJson
 import kotlinx.serialization.Serializable
@@ -44,3 +47,8 @@ val request: Request = search.encode(Search("ada", page = 2))
 // --8<-- [start:openapi]
 val document: String = openApiJson(ApiInfo("Users", "1.0"), [get, delete, search, rename])
 // --8<-- [end:openapi]
+
+// --8<-- [start:schema]
+val userInput = jsonSchema(User.serializer(), Direction.Decode)
+val userOutput = jsonSchema(User.serializer(), Direction.Encode, draft = Draft.Draft07)
+// --8<-- [end:schema]

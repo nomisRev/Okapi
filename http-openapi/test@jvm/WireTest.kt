@@ -4,6 +4,9 @@ package http.openapi
 
 import http.*
 import http.Method.POST
+import http.jsonschema.Direction
+import http.jsonschema.Draft
+import http.jsonschema.jsonSchema
 import http.openapi.JsonConfigurationTest.*
 import http.openapi.JsonConfigurationTest.User as Account
 import kotlinx.coroutines.test.runTest
@@ -46,9 +49,11 @@ class WireTest {
         val requests = mutableMapOf<String, JsonElement>()
         val data = mutableMapOf<String, JsonElement>()
         val rejected = mutableMapOf<String, JsonElement>()
+        val payloads = mutableMapOf<String, Doc>()
         suspend fun <T> exchange(key: String, body: Body<T>, request: Request, invalid: List<String> = []) {
             val endpoint = Endpoint(POST, key, ok(body)) { body }
             operations += endpoint
+            payloads[key] = body.docs.single()
             requests[key] = Json.parseToJsonElement(request.body.decodeToString())
             val server = routes(endpoint.server { it })
             val response = server(request)
@@ -128,6 +133,15 @@ class WireTest {
             File(dir, "requests.json").writeText(JsonObject(requests).toString())
             File(dir, "wire.json").writeText(JsonObject(data).toString())
             File(dir, "rejected.json").writeText(JsonObject(rejected).toString())
+            for (draft in Draft.entries) {
+                val schemas = buildJsonObject {
+                    for ([key, doc] in payloads) putJsonObject(key) {
+                        put("request", jsonSchema(doc, Direction.Decode, draft = draft))
+                        put("response", jsonSchema(doc, Direction.Encode, draft = draft))
+                    }
+                }
+                File(dir, "$draft.json").writeText(schemas.toString())
+            }
         }
     }
 }

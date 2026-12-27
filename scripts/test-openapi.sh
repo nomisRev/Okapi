@@ -6,6 +6,7 @@ mkdir -p build
 OPENAPI_CONFORMANCE_DIR=$(mktemp -d "$PWD/build/openapi-run.XXXXXX")
 export OPENAPI_CONFORMANCE_DIR
 echo "OpenAPI calls and schemas in $OPENAPI_CONFORMANCE_DIR"
+./kotlin test -m http-json-schema -p jvm
 ./kotlin test -m http-openapi -p jvm
 
 schema() {

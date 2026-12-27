@@ -57,8 +57,9 @@ For Kotlin, see `kotlinx.serialization/core/commonMain/src/kotlinx/serialization
 Run `sh scripts/test-openapi.sh` from the repository root with `curl` and `uv`. The maintained
 [wire test](../../http-openapi/test@jvm/WireTest.kt) sends requests to in-memory handlers.
 For asymmetric discriminator modes the client sends the representation the server can read.
-[The independent validator](../../scripts/check-openapi.py) checks the two documents, both
-sides of each exchange and negative examples. See [issue 4](../../issues/4-openapi.md#independent-check-when-the-fixture-changes).
+[The independent validator](../../scripts/check-openapi.py) checks the two OpenAPI documents,
+then tests both sides of each exchange and negative examples against OpenAPI and standalone
+Draft 2020-12 and Draft 7 schemas. See [issue 4](../../issues/4-openapi.md#independent-check-when-the-fixture-changes).
 
 For the additional descriptor evidence, run `sh experiments/openapi-derivation/run.sh` after
 the conformance check has cached the official schemas. It adds [DerivationTest](DerivationTest.kt)

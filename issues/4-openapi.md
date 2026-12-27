@@ -5,7 +5,11 @@ See the [example document](../example/testResources/openapi.json) and [verificat
 The original proposal below records the design. The implementation uses serialization descriptors
 directly for maps and nullable types, and keeps the public scheme types alongside `OAuth2`.
 Forms and multipart use their existing field descriptions. Event streams describe parsed events,
-with the encoded payload in the data field.
+with the encoded payload in the data field. The [shared JSON Schema module](../http-json-schema/src)
+owns value and serializer derivation, constraints, references and definitions. OpenAPI supplies
+the reference location and discriminator mapping. A document generator can select Draft 7,
+the basis of the [AsyncAPI Schema Object](https://www.asyncapi.com/docs/reference/specification/v3.1.0#schemaObject),
+without depending on `http-openapi`.
 
 ## Problem
 
@@ -186,6 +190,8 @@ Run `tack test http-openapi` and `tack test example OpenApiTest` while editing. 
   send requests through the in-memory server to verify automatic statuses and challenges.
 - [DocumentationTest](../http-openapi/test/DocumentationTest.kt) checks IDs across operations
   and metadata before and after applying security or shared parameters.
+- [JsonSchemaTest](../http-json-schema/test/JsonSchemaTest.kt) checks recursive references,
+  name reuse, both drafts, field descriptions and stream payloads without an OpenAPI document.
 - [JsonConfigurationTest](../http-openapi/test/JsonConfigurationTest.kt) compares serializer
   behaviour and the schemas for aliases, coercion, implicit nulls, enum lookup and map keys.
   [WireTest](../http-openapi/test@jvm/WireTest.kt) sends the examples through in-memory
@@ -201,8 +207,10 @@ under `build/` containing the generated document, requests, responses and reject
 
 [The independent validator](../scripts/check-openapi.py) checks the example fixture and
 the generated document against the [OpenAPI 3.2 base schema](https://spec.openapis.org/oas/#schema-iterations).
-It uses JSON Schema Draft 2020-12 to check accepted and rejected requests, real responses,
-invalid response examples and swapped payloads where the two directions differ.
+It checks each exchange against the embedded OpenAPI schemas and again against standalone
+Draft 2020-12 and Draft 7 schemas. Each standalone schema must pass its own meta-schema.
+All three runs cover accepted and rejected requests, real responses, invalid response
+examples and swapped payloads where the two directions differ.
 Add a call in `WireTest` to cover a new representation. Include an invalid input that the
 server rejects or an invalid response in the Python checks so an unconstrained schema
 cannot pass unnoticed.

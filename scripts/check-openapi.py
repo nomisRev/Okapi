@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import sys
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft7Validator, Draft202012Validator
 from referencing import Registry, Resource
 
 
@@ -28,22 +28,14 @@ def check(directory):
     assert set(doc["paths"]) == {"/" + name for name in wire}
     asymmetric = {"untagged", "untaggedBank", "allDirect"}
     schemas = {}
-    for key, value in wire.items():
+    embedded = {}
+    for key in wire:
         operation = doc["paths"]["/" + key]["post"]
         request = operation["requestBody"]["content"]["application/json"]["schema"]
-        decoder = Draft202012Validator(dict(request, components=doc["components"]))
-        decoder.validate(requests[key])
-        for bad in rejected.get(key, []):
-            assert not decoder.is_valid(bad), (key, "request schema accepted rejected input", bad)
         content = operation["responses"]["200"]["content"]
         schemas[key] = content["application/json"]["schema"]
-        validator = Draft202012Validator(dict(schemas[key], components=doc["components"]))
-        validator.validate(value)
-        if key in asymmetric:
-            assert not decoder.is_valid(value), (key, "request accepted response")
-            assert not validator.is_valid(requests[key]), (key, "response accepted request")
-    assert asymmetric <= wire.keys()
-    print(f"Both OpenAPI documents and {len(wire)} request and response pairs passed")
+        embedded[key] = {"request": dict(request, components=doc["components"]),
+                         "response": dict(schemas[key], components=doc["components"])}
 
     def component(key):
         return doc["components"]["schemas"][schemas[key]["$ref"].split("/")[-1]]
@@ -82,12 +74,30 @@ def check(directory):
         "structured": [{}, [{"id": 1}, "Sam", False, "Lee"]],
         "enumKeys": [{"live": "Sam"}],
     }
-    for key, values in negative.items():
-        validator = Draft202012Validator(dict(schemas[key], components=doc["components"]))
-        for value in values:
-            assert not validator.is_valid(value), (key, value)
-    print(f"Rejected {sum(map(len, rejected.values()))} invalid requests, "
-          f"{sum(map(len, negative.values()))} invalid responses and {2 * len(asymmetric)} swapped payloads")
+    assert asymmetric | negative.keys() <= wire.keys()
+    for name, validator, examples in [
+        ("OpenAPI", Draft202012Validator, embedded),
+        ("Draft 2020-12", Draft202012Validator, read(directory / "Draft202012.json")),
+        ("Draft 7", Draft7Validator, read(directory / "Draft07.json")),
+    ]:
+        assert examples.keys() == wire.keys()
+        for key, pair in examples.items():
+            if name != "OpenAPI":
+                for schema in pair.values():
+                    assert schema["$schema"].rstrip("#") == validator.META_SCHEMA["$id"].rstrip("#")
+                    validator.check_schema(schema)
+            decoder, encoder = validator(pair["request"]), validator(pair["response"])
+            decoder.validate(requests[key])
+            encoder.validate(wire[key])
+            for bad in rejected.get(key, []):
+                assert not decoder.is_valid(bad), (name, key, "accepted invalid request", bad)
+            for bad in negative.get(key, []):
+                assert not encoder.is_valid(bad), (name, key, "accepted invalid response", bad)
+            if key in asymmetric:
+                assert not decoder.is_valid(wire[key]), (name, key, "request accepted response")
+                assert not encoder.is_valid(requests[key]), (name, key, "response accepted request")
+        print(f"{name} validated {len(wire)} pairs and rejected {sum(map(len, rejected.values()))} invalid requests, "
+              f"{sum(map(len, negative.values()))} invalid responses and {2 * len(asymmetric)} swapped payloads")
 
 
 if __name__ == "__main__":
