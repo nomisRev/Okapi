@@ -10,13 +10,15 @@ import kotlin.io.encoding.Base64
 import kotlinx.serialization.json.*
 
 /**
- * SHA-256 and ES256 verification with a public P-256 JWK and raw JWS signatures.
- * The application supplies the three WIT imports. Hashing and verification buffer messages up to 64 KiB.
+ * SHA-256 and ES256 or RS256 verification with public JWKs and raw JWS signatures.
+ * The application supplies the WIT imports. Hashing and verification buffer messages up to 64 KiB.
  */
 class WasiCrypto(
     private val hash: (List<UByte>) -> List<UByte>,
     private val validPoint: (List<UByte>) -> Boolean,
-    private val verify: (List<UByte>, List<UByte>, List<UByte>) -> Boolean,
+    private val verifyEs256: (List<UByte>, List<UByte>, List<UByte>) -> Boolean,
+    validRsaKey: (List<UByte>, List<UByte>) -> Boolean,
+    verifyRs256: (List<UByte>, List<UByte>, List<UByte>, List<UByte>) -> Boolean,
 ) : CryptographyProvider() {
     override val name = "WASI RustCrypto"
 
@@ -27,8 +29,11 @@ class WasiCrypto(
     override fun <A : CryptographyAlgorithm> getOrNull(identifier: CryptographyAlgorithmId<A>): A? = when (identifier) {
         SHA256 -> sha256 as A
         ECDSA -> ecdsa as A
+        RSA.PKCS1 -> rsa as A
         else -> null
     }
+
+    private val rsa = Rs256(validRsaKey, verifyRs256)
 
     private val sha256 = object : Digest, Hasher {
         override val id = SHA256
@@ -61,15 +66,7 @@ class WasiCrypto(
             val jwk = Json.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
             require(jwk["kty"] == JsonPrimitive("EC") && jwk["crv"] == JsonPrimitive("P-256") && "d" !in jwk)
             // RFC 7518, 6.2.1.2–3. Each P-256 coordinate occupies exactly 32 octets.
-            fun coordinate(name: String): ByteArray {
-                val text = requireNotNull(jwk[name]) { "Missing P-256 coordinate $name" }.jsonPrimitive
-                require(text.isString && text.content.length == 43)
-                val encoding = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
-                val decoded = encoding.decode(text.content)
-                require(decoded.size == 32 && encoding.encode(decoded) == text.content)
-                return decoded
-            }
-            val point = (byteArrayOf(4) + coordinate("x") + coordinate("y")).map { it.toUByte() }
+            val point = (byteArrayOf(4) + jwk.octets("x", 32..32) + jwk.octets("y", 32..32)).map { it.toUByte() }
             require(validPoint(point)) { "Invalid P-256 public key" }
             return Public(point, bytes.copyOf())
         }
@@ -86,24 +83,37 @@ class WasiCrypto(
             format: ECDSA.SignatureFormat,
         ): SignatureVerifier {
             require(digest == SHA256 && format == ECDSA.SignatureFormat.RAW)
-            return object : SignatureVerifier {
-                override fun createVerifyFunction(): VerifyFunction = object : Input(), VerifyFunction {
-                    override fun verify(signature: ByteArray, startIndex: Int, endIndex: Int) {
-                        require(tryVerify(signature, startIndex, endIndex)) { "Invalid ES256 signature" }
-                    }
-
-                    override fun tryVerify(signature: ByteArray, startIndex: Int, endIndex: Int): Boolean {
-                        require(startIndex in 0..endIndex && endIndex <= signature.size)
-                        // RFC 7518, 3.4. The JWS signature is R followed by S.
-                        val message = take()
-                        if (endIndex - startIndex != 64) return false
-                        return this@WasiCrypto.verify(point, message, List(64) { signature[startIndex + it].toUByte() })
-                    }
-                }
-            }
+            // RFC 7518, 3.4. The JWS signature is R followed by S.
+            return verifier(64) { message, signature -> verifyEs256(point, message, signature) }
         }
     }
 }
+
+// RFC 7515, 2. Bound the unpadded base64url text before decoding it.
+internal fun JsonObject.octets(name: String, size: IntRange): ByteArray {
+    val text = requireNotNull(this[name]) { "Missing JWK member $name" }.jsonPrimitive
+    require(text.isString && text.content.length <= (size.last * 8 + 5) / 6)
+    val encoding = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+    val decoded = encoding.decode(text.content)
+    require(decoded.size in size && encoding.encode(decoded) == text.content)
+    return decoded
+}
+
+internal fun verifier(size: Int, checkSignature: (List<UByte>, List<UByte>) -> Boolean): SignatureVerifier =
+    object : SignatureVerifier {
+        override fun createVerifyFunction(): VerifyFunction = object : Input(), VerifyFunction {
+            override fun verify(signature: ByteArray, startIndex: Int, endIndex: Int) {
+                require(tryVerify(signature, startIndex, endIndex)) { "Invalid signature" }
+            }
+
+            override fun tryVerify(signature: ByteArray, startIndex: Int, endIndex: Int): Boolean {
+                require(startIndex in 0..endIndex && endIndex <= signature.size)
+                val message = take()
+                if (endIndex - startIndex != size) return false
+                return checkSignature(message, List(size) { signature[startIndex + it].toUByte() })
+            }
+        }
+    }
 
 // WIT calls take complete buffers. Bound incremental callers too.
 private abstract class Input : UpdateFunction {

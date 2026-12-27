@@ -85,7 +85,8 @@ class WitTest(unittest.TestCase):
 
             operations = self.generate("crypto", crypto, WORK / "cache")
             self.assertIn(b"package bindings.crypto", operations["bindings/Client.kt"])
-            self.assertIn(b"typed-http:crypto/", operations["bindings/InternalClient.kt"])
+            self.assertIn(b"typed-http:crypto/operations@0.2.0", operations["bindings/InternalClient.kt"])
+            self.assertIn(b"verifyRs256", operations["bindings/Client.kt"])
             self.assertNotIn(b"wasi:http/", b"".join(operations.values()))
             server = self.generate("server", wit, demo, http, crypto)
             self.assertIn("deps/crypto/crypto.wit", server)

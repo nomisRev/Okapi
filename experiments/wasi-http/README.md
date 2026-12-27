@@ -11,7 +11,7 @@ Spin, wasmCloud, Node and WasmEdge.
 
 Use the repository's Kotlin Toolchain wrapper, Python 3.9 or later, Cargo and
 curl. The demo also needs the Rust WASI target. Its live tests use Node to
-sign ES256 tokens. To build both components from the repository root run
+sign ES256 and RS256 tokens. To build both components from the repository root run
 
 ```sh
 rustup target add wasm32-wasip2
@@ -48,8 +48,9 @@ curl -i http://127.0.0.1:8080/me
 ## Bearer authentication
 
 [`GET /me`](src/Crypto.kt) returns the verified subject as plain text.
-The host sets `VERIFY_JWK` to a trusted public P-256 JWK. The route accepts
-ES256 access tokens from `https://issuer.example` for `wasi-demo` with an
+The host sets `VERIFY_JWK` to a [trusted public JWK](src/TrustedKey.kt).
+P-256 selects ES256. RSA selects RS256 and accepts 2048–8192-bit keys.
+The route accepts access tokens from `https://issuer.example` for `wasi-demo` with an
 expiry, a nonempty `sub` and the `profile` scope. The token must have
 `typ` of `at+jwt` or `application/at+jwt`. A key in the token cannot select
 the verifier. This example covers a subset of [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.html#section-2.1).
@@ -60,7 +61,7 @@ tokens. The private key stays in Node. Use only test tokens on loopback.
 Use TLS for deployed bearer authentication ([RFC 6750, 5.2](https://www.rfc-editor.org/rfc/rfc6750.html#section-5.2)).
 
 ```sh
-python3 -B experiments/wasi-http/test.py --prebuilt -v -k bearer
+python3 -B experiments/wasi-http/test.py --prebuilt -v -k bearer -k rs256 -k crypto_contract
 ```
 
 | Request | Status | `WWW-Authenticate` |
@@ -187,6 +188,8 @@ builds under different absolute paths. It checks both components, the plugin
 and add-on ZIPs, the four HTTP KLIBs for each app and the demo's provider and JWT KLIBs. It copies pinned
 downloads between builds and recompiles the generator. Kotlin uses relative
 source paths in the libraries and Rust remaps Cargo and checkout paths.
+Release builds strip Rust symbols because LLVM can append a different
+numeric suffix to an internal function name under another checkout path.
 
 To compare against an existing build, first set `JAVA_HOME` to a JDK 25
 installation. A fresh Toolchain project can otherwise request the JDK
@@ -251,7 +254,8 @@ gives an early 413 time to reach the client before closing the request.
   ASCII letters. The test sends `AbC` and waits for `aBc` before sending
   another 128 KiB. The second route reads one event from `/events` and
   releases the upstream connection while the feed is still open.
-* `GET /check-crypto` runs the [shared ES256 tests](../../kmp-jwt/test/Es256.kt)
+* `GET /check-crypto` runs the shared [ES256](../../kmp-jwt/test/Es256.kt)
+  and [RS256](../../kmp-jwt/test/Rs256.kt) tests
   and [provider checks](src/ProviderChecks.kt) against the composed backend.
 * `POST /sha256` hashes binary data. `POST /verify` reads a compact JWT as
   `text/plain` and returns `valid` or `invalid`. Without a trusted public JWK

@@ -91,7 +91,8 @@ def package(component, bindings, wit, output):
         if demo:
             # Only the demo depends on the crypto ABI and the shared public test vectors.
             shutil.copytree(bindings["crypto"], sources / "generated-crypto")
-            shutil.copyfile(ROOT / "kmp-jwt/test/Es256.kt", sources / "generated-crypto/Es256.kt")
+            for fixture in ("Es256.kt", "Rs256.kt"):
+                shutil.copyfile(ROOT / "kmp-jwt/test" / fixture, sources / "generated-crypto" / fixture)
         # Reserve a fresh directory so a staged source can never be overwritten.
         generated = sources / "generated-wasi-entry"
         generated.mkdir()

@@ -1,9 +1,11 @@
-package typed-http:crypto@0.1.0;
+package typed-http:crypto@0.2.0;
 
 interface operations {
     sha256: func(data: list<u8>) -> list<u8>;
     valid-p256-key: func(point: list<u8>) -> bool;
     verify-es256: func(point: list<u8>, message: list<u8>, signature: list<u8>) -> bool;
+    valid-rsa-key: func(n: list<u8>, e: list<u8>) -> bool;
+    verify-rs256: func(n: list<u8>, e: list<u8>, message: list<u8>, signature: list<u8>) -> bool;
 }
 
 world backend {

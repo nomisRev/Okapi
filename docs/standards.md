@@ -16,7 +16,6 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | The WASI client watches for a response during upload and treats replies to `HEAD`, 204, 205 and 304 as bodiless | RFC 9112, 9.5 and RFC 9110, 9.3.2, 15.3.5, 15.3.6 and 15.4.5 | `http-wasi/src/WasiClient.kt` |
 | After an early response the WASI handler drains a bounded amount of the upload to reduce the risk of a reset | RFC 9112, 9.6 | `http-wasi/src/WasiHandler.kt` |
 | The WASI dispatcher waits for readiness and the HTTP adapter checks each write permit | `wasi:io/poll@0.2.9`, `poll` and `wasi:io/streams@0.2.9`, `output-stream.check-write` | `wasi-dispatcher/src/WasiLoop.kt` and `http-wasi/src/Streams.kt` |
-| The WASI provider reads fixed-width P-256 JWK coordinates and raw ES256 signatures | RFC 7518, 6.2.1.2, 6.2.1.3 and 3.4 | `cryptography-provider-wasi/src/WasiCrypto.kt` |
 | A status is any number from 100 to 599 | RFC 9110, 15 | `http/src/Status.kt` |
 | 1xx, 204 and 304 have no body | RFC 9110, 6.4.1 | `Status.bodiless` |
 | A 304 says no `Content-Length`: it could say only the length of the 200 that it stands for | RFC 9110, 8.6 and 15.4.5 | B5 in `docs/engines.md`; `http-netty/src/Server.kt`, `http-fetch/src/Fetch.kt` |
@@ -173,7 +172,9 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | A verifier that names a `type` refuses a token of another `typ`: `type = "at+jwt"` for an access token | RFC 9068, 4 | `type` of `Jwt.verifier` in `kmp-jwt/src/Jwt.kt` |
 | A `kid` that the keys of an issuer do not have reads its document again | OpenID Connect Core, 10.1.1 | `Jwks` in `kmp-jwt/src/Jwks.kt` |
 | The algorithms, and the least sizes of HMAC secrets and RSA keys | RFC 7518, 3.2 and 3.3; RFC 8037 | `kmp-jwt/src/Keys.kt` |
-| An RSA key has 16384 bits at most | RFC 7518, 8.6 | `RSA_MAX_BITS` in `kmp-jwt/src/Keys.kt` |
+| The shared JWT parser accepts RSA keys up to 16384 bits | RFC 7518, 8.6 | `RSA_MAX_BITS` in `kmp-jwt/src/Keys.kt` |
+| The WASI provider reads fixed-width P-256 JWK coordinates and raw ES256 signatures | RFC 7518, 6.2.1.2, 6.2.1.3 and 3.4 | `cryptography-provider-wasi/src/WasiCrypto.kt` |
+| The WASI provider verifies RS256 with a public JWK, minimal unsigned `n` and `e`, a 2048–8192-bit modulus and a signature of the modulus length in octets | RFC 7518, 2, 3.3, 6.3.1 and 8.6, RFC 8017, 8.2.2 | `cryptography-provider-wasi/src/Rs256.kt` and `cryptography-provider-wasi/backend/src/lib.rs` |
 | An HMAC is compared in constant time | RFC 7518, 3.2 | `sameBytes` in `kmp-jwt/src/Keys.kt` |
 | An ECDSA signature has twice the bytes of a coordinate of its curve, and ES256 is P-256, ES384 is P-384 and ES512 is P-521 | RFC 7518, 3.4 | `Verifying.accepts` and `curves` in `kmp-jwt/src/Keys.kt` |
 | A coordinate of an EC key has the full size of its curve | RFC 7518, 6.2.1.2 | `described` in `kmp-jwt/src/Keys.kt` |

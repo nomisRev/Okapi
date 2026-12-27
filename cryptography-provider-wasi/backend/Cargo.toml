@@ -1,6 +1,6 @@
 [package]
 name = "wasi-crypto-backend"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 publish = false
 
@@ -8,7 +8,12 @@ publish = false
 name = "crypto"
 crate-type = ["cdylib"]
 
+# LLVM can suffix internal symbol names with a checkout-dependent number.
+[profile.release]
+strip = "symbols"
+
 [dependencies]
 wit-bindgen = "0.49"
 p256 = { version = "0.13.2", default-features = false, features = ["ecdsa"] }
-sha2 = { version = "0.10", default-features = false }
+rsa = { version = "0.10.0", default-features = false, features = ["pkcs1v15"] }
+sha2 = { version = "0.11", default-features = false }

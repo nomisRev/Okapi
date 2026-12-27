@@ -29,7 +29,7 @@ class CryptoPackage(unittest.TestCase):
         notices = self.addon / "notices"
         self.assertTrue((notices / "rust/COPYRIGHT-library.html").stat().st_size)
         crates = (notices / "crates.txt").read_text().splitlines()
-        for name in ("generic-array", "subtle", "p256", "sha2", "wit-bindgen"):
+        for name in ("generic-array", "subtle", "p256", "rsa", "sha2", "wit-bindgen"):
             self.assertTrue(any(crate.startswith(name + "-") for crate in crates), name)
         for crate in crates:
             directory = notices / crate.split(":")[0]

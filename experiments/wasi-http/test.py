@@ -128,6 +128,21 @@ class HttpComponent(unittest.TestCase):
                 result = self.call("POST", "/verify", 200, self.tokens[case].encode(), "text/plain")[1]
                 self.assertEqual(result, b"valid" if case == "valid" else b"invalid")
 
+    def test_rs256(self):
+        tokens = json.loads(subprocess.check_output(["node", HERE / "tokens.mjs", "RS256", "3072"]))
+        with host.serve(VERIFY_JWK=json.dumps(dict(tokens["jwk"], alg="RS256"))) as port:
+            for case in ["valid", "otherKey", "changedPayload", "otherAudience", "expired"]:
+                with self.subTest(case=case):
+                    result = self.call("POST", "/verify", 200, tokens[case].encode(), "text/plain", port=port)[1]
+                    self.assertEqual(result, b"valid" if case == "valid" else b"invalid")
+            for case, status in [("valid", 200), ("otherScope", 403), ("embeddedKey", 401), ("otherAlgorithm", 401)]:
+                with self.subTest(case=case):
+                    _, body = self.call("GET", "/me", status, port=port, authorization="Bearer " + tokens["access"][case])
+                    self.assertEqual(body, b"ada" if status == 200 else b"")
+            # Each host has exactly one configured algorithm.
+            self.call("GET", "/me", 401, port=port, authorization="Bearer " + self.tokens["access"]["valid"])
+            self.call("GET", "/me", 401, authorization="Bearer " + tokens["access"]["valid"])
+
     def test_bearer_subject(self):
         for case, scheme, subject in [("valid", "Bearer", b"ada"), ("anotherSubject", "bearer", b"bob")]:
             with self.subTest(case=case):

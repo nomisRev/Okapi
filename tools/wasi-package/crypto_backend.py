@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from component import wrap
 
-ABI = "typed-http:crypto/operations@0.1.0"
+ABI = "typed-http:crypto/operations@0.2.0"
 VERSION = "0.0.1"
 
 
