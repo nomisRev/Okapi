@@ -43,8 +43,9 @@ def run():
         shutil.copytree(HERE.parent / "wasi-http-consumer/app/src", project / "src/wasmWasiMain/kotlin")
         for script in ("settings.gradle.kts", "build.gradle.kts"):
             shutil.copyfile(HERE / script, project / script)
+        shutil.copyfile(ROOT / "tools/wasi-package/entrypoint.py", project / "entrypoint.py")
         command = [gradle(base), "--no-daemon", "--no-build-cache", "--gradle-user-home", base / "gradle",
-                   f"-Prepository={repository}"]
+                   f"-Prepository={repository}", f"-Ppython={sys.executable}"]
         tasks = ["checkWasiVariants", "compileDevelopmentExecutableKotlinWasmWasi"]
         subprocess.run(command + tasks, cwd=project, check=True)
         # A warm Gradle cache must not mask a missing KLIB from the exclusive file repository.

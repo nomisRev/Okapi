@@ -9,16 +9,28 @@ import java.nio.file.Path
 import kotlin.io.path.isRegularFile
 
 @Configurable
-interface ComponentSettings
+interface ComponentSettings {
+    val handler: String get() = "impl.app"
+}
+
+@TaskAction
+fun generate(handler: String, @Input script: Path, @Output sources: Path) {
+    runScript(script, "--", sources.toString(), handler)
+    check(sources.resolve("WasiHttpEntry.kt").isRegularFile()) { "Missing generated WASI entry for $handler" }
+}
 
 // Toolchain 0.15 exposes no reference to a linked Wasm app. Let its inner
 // build track the module sources and dependencies on every invocation.
 @TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
 fun assemble(name: String, @Input script: Path, @Output output: Path) {
+    runScript(script, name, output.toString())
+    check(output.isRegularFile()) { "Missing WASI component at $output" }
+}
+
+private fun runScript(script: Path, vararg args: String) {
     val python = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
-    val process = ProcessBuilder(python, "-B", script.toString(), name, output.toString())
+    val process = ProcessBuilder(python, "-B", script.toString(), *args)
         .directory(script.parent.parent.toFile()).inheritIO()
     val status = process.start().waitFor()
-    check(status == 0) { "Packaging $name exited with status $status" }
-    check(output.isRegularFile()) { "Missing WASI component at $output" }
+    check(status == 0) { "$script exited with status $status" }
 }

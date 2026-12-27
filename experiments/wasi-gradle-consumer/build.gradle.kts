@@ -10,6 +10,14 @@ repositories {
     mavenCentral()
 }
 
+val generateWasiEntry = tasks.register<Exec>("generateWasiEntry") {
+    val script = layout.projectDirectory.file("entrypoint.py")
+    val sources = layout.buildDirectory.dir("generated/wasi-http")
+    inputs.file(script)
+    outputs.dir(sources)
+    commandLine(providers.gradleProperty("python").getOrElse("python3"), "-B", script.asFile, sources.get().asFile)
+}
+
 kotlin {
     compilerOptions.freeCompilerArgs.add("-XXLanguage:+CompanionBlocks")
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
@@ -18,8 +26,11 @@ kotlin {
         binaries.executable()
     }
     sourceSets {
-        wasmWasiMain.dependencies {
-            implementation("local.typedhttp:http-wasi:0.0.1")
+        wasmWasiMain {
+            kotlin.srcDir(generateWasiEntry)
+            dependencies {
+                implementation("local.typedhttp:http-wasi:0.0.1")
+            }
         }
     }
 }

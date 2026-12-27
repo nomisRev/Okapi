@@ -22,7 +22,7 @@ def bundle(http, output):
         with ZipFile(archive, "w", ZIP_DEFLATED) as plugin:
             for name in ("module.yaml", "plugin.yaml", "src/Component.kt"):
                 add_file(plugin, HERE / "plugin" / name, f"wasi-component/{name}")
-            for name in ("component.py", "releases.py", "releases.sha256", "download.py"):
+            for name in ("component.py", "entrypoint.py", "releases.py", "releases.sha256", "download.py"):
                 add_file(plugin, HERE / name, f"wasi-component/{name}")
             add_file(plugin, http / "sample-LICENSE", "wasi-component/sample-LICENSE")
             add_file(plugin, http / "wit/world.wit", "wasi-component/wit/world.wit")
