@@ -35,7 +35,7 @@ In the original generator this serializer caused an `ArrayIndexOutOfBoundsExcept
 
 **The module helps with open types.** A contextual `User` resolved to the registered record. For a polymorphic `Message`, the module listed `sms` and still decoded `email` through a default provider. Listing known subclasses as an exhaustive union would reject a real message. The generator reads static registrations and leaves the affected direction unconstrained when a dynamic provider is present.
 
-**Field names and omission depend on the codec.** Two classes with different default values exposed identical field names, types and optionality. With snake case and `explicitNulls = false`, an explicit null disappeared and a non-null default came back on read. We can derive the encoded spelling and avoid requiring an omitted nullable field. The descriptor alone cannot recover the actual default value. Custom transforms, aliases, collisions, unknown keys and decoder coercions need separate coverage.
+**Field names and omission depend on the codec.** Two classes with different default values exposed identical field names, types and optionality. With snake case and `explicitNulls = false`, an explicit null disappeared and a non-null default came back on read. We can derive the encoded spelling and avoid requiring an omitted nullable field. The descriptor alone cannot recover the actual default value. The [configuration tests](../../http-openapi/test/JsonConfigurationTest.kt) now exercise aliases and decoder coercions alongside naming and omission.
 
 ## How six frameworks do it
 
@@ -54,6 +54,12 @@ For Kotlin, see `kotlinx.serialization/core/commonMain/src/kotlinx/serialization
 
 ## Reproduce
 
-From the repository root, prepare the four official schema files as in [issue 4](../../issues/4-openapi.md#independent-check-when-the-fixture-changes). Run `sh experiments/openapi-derivation/run.sh`. The script copies the current `http` and `http-openapi` modules to a temporary directory, omits the documentation plugin and adds the two JVM probes to the test suite. It prints the directory containing the log, the generated document and both sets of bodies.
+Run `sh scripts/test-openapi.sh` from the repository root with `curl` and `uv`. The maintained
+[wire test](../../http-openapi/test@jvm/WireTest.kt) sends requests to in-memory handlers.
+For asymmetric discriminator modes the client sends the representation the server can read.
+[The independent validator](../../scripts/check-openapi.py) checks the two documents, both
+sides of each exchange and negative examples. See [issue 4](../../issues/4-openapi.md#independent-check-when-the-fixture-changes).
 
-[WireTest.kt](WireTest.kt) sends requests to in-memory handlers. For asymmetric discriminator modes the client sends the representation the server can read. [check.py](check.py) validates the example and probe documents against the OpenAPI 3.2 base schema, checks 27 request and response pairs, swaps both sides of three asymmetric pairs and rejects 17 more invalid responses. An unconstrained schema accepts any value, so the checks also inspect the generated components and warnings.
+For the additional descriptor evidence, run `sh experiments/openapi-derivation/run.sh` after
+the conformance check has cached the official schemas. It adds [DerivationTest](DerivationTest.kt)
+to a temporary copy of the modules and prints the directory containing the log and payloads.

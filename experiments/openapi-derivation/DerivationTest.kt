@@ -5,6 +5,7 @@ import http.Endpoint
 import http.Method.GET
 import http.ok
 import http.json
+import http.openapi.WireTest.*
 import kotlinx.serialization.*
 import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.json.*
@@ -13,34 +14,9 @@ import java.io.File
 import kotlin.test.*
 
 class DerivationTest {
-    @Serializable @JsonClassDiscriminator("via")
-    sealed interface Source {
-        @Serializable @SerialName("card") data class Card(val number: String) : Source
-        @Serializable @SerialName("bank") data class Bank(val iban: String) : Source
-    }
-    class Content(val exclusive: Boolean) : JsonContentPolymorphicSerializer<Source>(Source::class) {
-        override fun selectDeserializer(element: JsonElement): DeserializationStrategy<Source> {
-            val fields = element.jsonObject
-            if (exclusive && "iban" in fields && "number" in fields) throw SerializationException("ambiguous")
-            return if ("iban" in fields) Source.Bank.serializer() else Source.Card.serializer()
-        }
-    }
-
-    interface Identified { val id: Int }
-    interface Named { val name: String }
-    @Serializable data class User(override val id: Int, override val name: String) : Identified, Named
-    @Serializable data class Flat(val id: Int, val name: String)
-    @Serializable open class Entity(val id: Int)
-    @Serializable class Employee : Entity {
-        val name: String
-        constructor(id: Int, name: String) : super(id) { this.name = name }
-    }
-    @Serializable data class Defaults(val firstName: String, val second: String?, val last: String? = "value")
     @Serializable data class NullDefault(val firstName: String, val second: String?, val last: String? = null)
-    interface Message
-    @Serializable @SerialName("sms") data class Sms(val text: String): Message
-    @Serializable @SerialName("email") data class Email(val address: String): Message
-    @Serializable data class Envelope(@Polymorphic val message: Message, @Contextual val sender: User)
+    @Serializable @SerialName("email") data class Email(val address: String) : Message
+
     private fun fields(d: SerialDescriptor) = (0 until d.elementsCount).map { i ->
         val child = d.getElementDescriptor(i)
         "${d.getElementName(i)}=${child.serialName}${if (d.isElementOptional(i)) " default" else ""}"

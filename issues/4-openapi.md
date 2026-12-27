@@ -186,35 +186,26 @@ Run `tack test http-openapi` and `tack test example OpenApiTest` while editing. 
   send requests through the in-memory server to verify automatic statuses and challenges.
 - [DocumentationTest](../http-openapi/test/DocumentationTest.kt) checks IDs across operations
   and metadata before and after applying security or shared parameters.
+- [JsonConfigurationTest](../http-openapi/test/JsonConfigurationTest.kt) compares serializer
+  behaviour and the schemas for aliases, coercion, implicit nulls, enum lookup and map keys.
+  [WireTest](../http-openapi/test@jvm/WireTest.kt) sends the examples through in-memory
+  handlers in the JVM suite.
 
 ### Independent check when the fixture changes
 
-Run from the root with `uv` and `curl`. This keeps the ordinary test suite offline.
-The [published base schema](https://spec.openapis.org/oas/#schema-iterations) checks the
-document and the embedded Schema Objects. It cannot tell that a parameter named `other`
-does not match `/users/{id}`. That correspondence needs a separate test.
+Run `sh scripts/test-openapi.sh` from the root with `uv` and `curl`. The
+[OpenAPI conformance workflow](../.github/workflows/openapi.yml) runs the same command.
+The first run downloads the four published OpenAPI schemas and the pinned Python validator.
+The ordinary Kotlin tests stay offline. Each independent run prints a fresh directory
+under `build/` containing the generated document, requests, responses and rejected inputs.
 
-```sh
-mkdir -p build
-base=https://spec.openapis.org/oas/3.2
-curl -sSfL "$base/schema/2026-11-12" -o build/openapi-3.2-schema.json
-curl -sSfL "$base/schema-base/2026-11-12" -o build/openapi-base.json
-curl -sSfL "$base/dialect/2026-02-26" -o build/openapi-dialect.json
-curl -sSfL "$base/meta/2026-02-26" -o build/openapi-meta.json
-uv run --no-project --with jsonschema==4.25.1 python - <<'PY'
-import json
-from jsonschema import Draft202012Validator
-from referencing import Registry, Resource
+[The independent validator](../scripts/check-openapi.py) checks the example fixture and
+the generated document against the [OpenAPI 3.2 base schema](https://spec.openapis.org/oas/#schema-iterations).
+It uses JSON Schema Draft 2020-12 to check accepted and rejected requests, real responses,
+invalid response examples and swapped payloads where the two directions differ.
+Add a call in `WireTest` to cover a new representation. Include an invalid input that the
+server rejects or an invalid response in the Python checks so an unconstrained schema
+cannot pass unnoticed.
 
-def read(name):
-    with open("build/openapi-" + name + ".json") as f:
-        return json.load(f)
-
-registry = Registry()
-for name in ["3.2-schema", "dialect", "meta"]:
-    resource = read(name)
-    registry = registry.with_resource(resource["$id"], Resource.from_contents(resource))
-document = json.load(open("example/testResources/openapi.json"))
-Draft202012Validator(read("base"), registry=registry).validate(document)
-PY
-```
+The base schema cannot tell that a parameter named `other` does not match `/users/{id}`.
+That correspondence still needs a separate test.

@@ -15,9 +15,8 @@ cp -R kotlin http http-openapi "$work/"
     printf 'modules:\n  - http\n  - http-openapi\n' > project.yaml
     mkdir -p http-openapi/test@jvm
     sed "s|PROBE_OUTPUT|$work|g" "$here/DerivationTest.kt" > http-openapi/test@jvm/DerivationTest.kt
-    sed "s|PROBE_OUTPUT|$work|g" "$here/WireTest.kt" > http-openapi/test@jvm/WireTest.kt
-    ./kotlin test -m http-openapi -p jvm > test.log 2>&1 || { tail -60 test.log; exit 1; }
+    OPENAPI_CONFORMANCE_DIR="$work" ./kotlin test -m http-openapi -p jvm > test.log 2>&1 || { tail -60 test.log; exit 1; }
     cat evidence.txt
     tail -14 test.log
 )
-uv run --no-project --with jsonschema==4.25.1 python experiments/openapi-derivation/check.py "$work"
+uv run --no-project --with jsonschema==4.25.1 python scripts/check-openapi.py "$work"

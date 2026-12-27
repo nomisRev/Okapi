@@ -1,0 +1,133 @@
+@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+
+package http.openapi
+
+import http.*
+import http.Method.POST
+import http.openapi.JsonConfigurationTest.*
+import http.openapi.JsonConfigurationTest.User as Account
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.*
+import kotlinx.serialization.json.*
+import kotlinx.serialization.modules.*
+import java.io.File
+import kotlin.test.*
+
+class WireTest {
+    @Serializable @JsonClassDiscriminator("via")
+    sealed interface Source {
+        @Serializable @SerialName("card") data class Card(val number: String) : Source
+        @Serializable @SerialName("bank") data class Bank(val iban: String) : Source
+    }
+    class Content(val exclusive: Boolean) : JsonContentPolymorphicSerializer<Source>(Source::class) {
+        override fun selectDeserializer(element: JsonElement): DeserializationStrategy<Source> {
+            val fields = element.jsonObject
+            if (exclusive && "iban" in fields && "number" in fields) throw SerializationException("ambiguous")
+            return if ("iban" in fields) Source.Bank.serializer() else Source.Card.serializer()
+        }
+    }
+
+    interface Identified { val id: Int }
+    interface Named { val name: String }
+    @Serializable data class User(override val id: Int, override val name: String) : Identified, Named
+    @Serializable data class Flat(val id: Int, val name: String)
+    @Serializable open class Entity(val id: Int)
+    @Serializable class Employee : Entity {
+        val name: String
+        constructor(id: Int, name: String) : super(id) { this.name = name }
+    }
+    @Serializable data class Defaults(val firstName: String, val second: String?, val last: String? = "value")
+    interface Message
+    @Serializable @SerialName("sms") data class Sms(val text: String) : Message
+    @Serializable data class Envelope(@Polymorphic val message: Message, @Contextual val sender: User)
+
+    @Test fun `the server reads and writes the examples in the conformance document`() = runTest {
+        val operations = mutableListOf<Operation>()
+        val requests = mutableMapOf<String, JsonElement>()
+        val data = mutableMapOf<String, JsonElement>()
+        val rejected = mutableMapOf<String, JsonElement>()
+        suspend fun <T> exchange(key: String, body: Body<T>, request: Request, invalid: List<String> = []) {
+            val endpoint = Endpoint(POST, key, ok(body)) { body }
+            operations += endpoint
+            requests[key] = Json.parseToJsonElement(request.body.decodeToString())
+            val server = routes(endpoint.server { it })
+            val response = server(request)
+            assertEquals(Status.Ok, response.status, key)
+            data[key] = Json.parseToJsonElement(response.body.decodeToString())
+            for (bad in invalid) {
+                val failed = server(Request(POST, [key], body = http.Content(bad)))
+                assertEquals(Status.BadRequest, failed.status, "$key accepted $bad")
+            }
+            if (invalid.isNotEmpty()) rejected[key] = JsonArray(invalid.map(Json::parseToJsonElement))
+        }
+        suspend fun <T> sample(key: String, body: Body<T>, value: T, input: Body<T> = body) {
+            exchange(key, body, Endpoint(POST, key, noContent()) { input }.encode(value))
+        }
+        suspend fun <T> raw(key: String, body: Body<T>, input: String, invalid: List<String> = []) {
+            exchange(key, body, Request(POST, [key], body = http.Content(input)), invalid)
+        }
+        val card = Source.Card("42")
+        for ([key, codec] in mapOf(
+            "default" to Json,
+            "custom" to Json { classDiscriminator = "method" },
+            "array" to Json { useArrayPolymorphism = true },
+            "all" to Json { classDiscriminatorMode = ClassDiscriminatorMode.ALL_JSON_OBJECTS },
+            "untagged" to Json { classDiscriminatorMode = ClassDiscriminatorMode.NONE },
+        )) {
+            val format = Format(MediaType.Application.Json, codec)
+            // Discriminator mode affects encoding only. Send what the server's decoder reads.
+            val input = if (key == "array") format else json
+            sample(key, format<Source>(), card, input<Source>())
+            sample(key + "Direct", format<Source.Card>(), card, input<Source.Card>())
+            sample(key + "Bank", format<Source>(), Source.Bank("BE"), input<Source>())
+        }
+        sample("hierarchy", json<Employee>(), Employee(1, "Sam"))
+        sample("flat", json<Flat>(), Flat(1, "Sam"))
+        sample("mixins", json<User>(), User(1, "Sam"))
+        sample("opaque", json(Content(false)), card)
+        sample("element", json<JsonElement>(), JsonPrimitive(5))
+        sample("object", json<JsonObject>(), buildJsonObject { put("n", 2) })
+        sample("list", json<JsonArray>(), buildJsonArray { add(5); add(JsonNull) })
+        sample("primitive", json<JsonPrimitive>(), JsonPrimitive(5))
+        sample("null", json<JsonNull>(), JsonNull)
+        val snake = Format(MediaType.Application.Json, Json { namingStrategy = JsonNamingStrategy.SnakeCase; explicitNulls = false })
+        sample("snake", snake<Defaults>(), Defaults("Sam", null, null))
+        sample("plain", json<Defaults>(), Defaults("Sam", null, null))
+        val format = Format(MediaType.Application.Json, Json {
+            serializersModule = SerializersModule {
+                contextual(User.serializer())
+                polymorphic(Message::class) { subclass(Sms::class) }
+            }
+        })
+        sample("context", format<Envelope>(), Envelope(Sms("Hi"), User(1, "Sam")))
+        val alias = """{"name":"Sam","state":"live"}"""
+        raw("alias", json<Account>(), alias, ["""{"state":"live"}""", """{"name":"Sam","state":"bad"}"""])
+        val canonical = Format(MediaType.Application.Json, Json { useAlternativeNames = false })
+        raw("canonical", canonical<Account>(), """{"fullName":"Sam","state":"Active"}""", [alias])
+        val insensitive = Format(MediaType.Application.Json, Json { decodeEnumsCaseInsensitive = true })
+        raw("case", insensitive<State>(), "\"LiVe\"", ["\"miss\"", "\"Active!\""])
+        val coerce = Format(MediaType.Application.Json, Json { coerceInputValues = true })
+        raw("coerce", coerce<Task>(), """{"state":"Unknown","priority":null}""", ["""{"priority":{}}"""])
+        raw("required", coerce<Maybe>(), """{"state":null}""", ["""{"state":"Unknown"}""", "{}"])
+        val implicit = Format(MediaType.Application.Json, Json { coerceInputValues = true; explicitNulls = false })
+        raw("implicit", implicit<Maybe>(), """{"state":"Unknown"}""")
+        val defaults = Format(MediaType.Application.Json, Json { encodeDefaults = true; prettyPrint = true })
+        raw("defaults", defaults<Task>(), "{}")
+        val maps = Format(MediaType.Application.Json, Json { allowStructuredMapKeys = true })
+        raw("structured", maps<Map<Key, String>>(), """[{"id":1},"Sam",{"id":2},"Lee"]""",
+            ["{}", """[{"id":1}]""", """[{},"Sam"]""", """[{"id":1},{}]"""])
+        raw("empty", maps<Map<Key, String>>(), "[]")
+        raw("simple", maps<Map<Int, String>>(), """{"1":"Sam"}""", ["[]"])
+        raw("enumKeys", maps<Map<State, String>>(), """{"live":"Sam"}""", ["""{"bad":"Sam"}"""])
+
+        val document = openApi(ApiInfo("Serializer conformance", "1"), operations)
+        assertEquals(operations.size, document.at("paths").size)
+        // scripts/test-openapi.sh gives the independent validator a fresh directory.
+        System.getenv("OPENAPI_CONFORMANCE_DIR")?.let { dir ->
+            File(dir, "openapi.json").writeText(document.toString())
+            File(dir, "requests.json").writeText(JsonObject(requests).toString())
+            File(dir, "wire.json").writeText(JsonObject(data).toString())
+            File(dir, "rejected.json").writeText(JsonObject(rejected).toString())
+        }
+    }
+}
