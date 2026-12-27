@@ -14,12 +14,12 @@ import http.text
 import kotlinx.serialization.json.*
 
 // OpenAPI 3.2, 4.13–4.15. A stream of bytes is one representation, a framed stream has an item schema.
-internal fun JsonSchemas.content(body: Doc) = buildJsonObject {
+internal fun JsonSchemas.content(body: Doc, request: Boolean) = buildJsonObject {
     for (media in body.mediaTypes) putJsonObject(media.text) {
         val described = (body.mediaSchemas[media] ?: body.schema) as? Schema.Described
         val schema = when {
             body.fields.isNotEmpty() -> form(body.fields)
-            described != null -> describe(described)
+            described != null -> describe(described, request)
             else -> body.valueSchema()
         }
         if (body.streamed && described != null) {
@@ -84,7 +84,7 @@ private fun JsonSchemas.response(description: String, docs: List<Doc>, challenge
             put("schema", header.valueSchema())
         }
     }
-    docs.firstOrNull { it.location == In.Body }?.let { put("content", content(it)) }
+    docs.firstOrNull { it.location == In.Body }?.let { put("content", content(it, request = false)) }
 }
 
 internal fun JsonSchemas.responses(endpoint: Endpoint<*, *, *>, security: Security<*, *>?, inputs: List<Doc>, stepUp: StepUp? = null) = buildJsonObject {

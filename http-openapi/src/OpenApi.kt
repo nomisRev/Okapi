@@ -135,7 +135,7 @@ private fun Document.operation(operation: Operation): JsonObject = buildJsonObje
         putJsonObject("requestBody") {
             put("required", body.required)
             body.description?.let { put("description", it) }
-            put("content", schemas.content(body))
+            put("content", schemas.content(body, request = true))
         }
     }
     put("responses", schemas.responses(endpoint, secured?.security, inputs, secured?.stepUp))

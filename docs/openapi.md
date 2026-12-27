@@ -61,11 +61,31 @@ checks. A custom `Body` without a serializer has an unconstrained schema.
 Classes and objects share named entries in `components.schemas`. References can point back to
 the enclosing type. A collision of short names gets a numeric suffix. Lists use `items`, maps
 use `additionalProperties`, enums use serialized names and inline classes use their underlying
-value. A nullable property can carry JSON null. A property with a default may be absent.
-Sealed variants use `oneOf` with a discriminator and explicit mappings. Open polymorphism and
-contextual serializers have unconstrained schemas. The descriptor cannot express every custom
-encoding. Check the actual payload when using naming strategies, array polymorphism, custom
-serializers or formats that encode maps as pairs.
+value. Inherited fields appear on the record that serializes them. `JsonElement` accepts
+any JSON value. The other JSON tree types describe their own shapes.
+
+The JSON naming strategy determines property names. A property with a default may be absent,
+as may a nullable property when `explicitNulls = false`. Records reject unknown fields unless
+the codec or class allows them. Components are reused when the serialization settings agree.
+
+### Polymorphic bodies
+
+Use the ordinary body, for example `json<Source>()`. The serializer supplies the alternatives
+for a sealed hierarchy. The format's module supplies static contextual and open polymorphic
+registrations. The request describes what the server reads and the response what it writes.
+
+| JSON representation | Generated schema |
+|---|---|
+| Tagged object | `oneOf` with an explicit discriminator mapping. Each branch uses `allOf` to combine the record with a required, constant tag. A hierarchy's `@JsonClassDiscriminator` overrides the global name. |
+| Array polymorphism | `oneOf` of two-item arrays. `prefixItems` fixes the tag and payload for each case. |
+| `classDiscriminatorMode = NONE` | Untagged responses use `anyOf` because two cases can have identical fields. The polymorphic decoder still requires a tag, so it cannot read those responses back. |
+| `classDiscriminatorMode = ALL_JSON_OBJECTS` | A directly declared record also writes its own tag. Its ordinary decoder still expects just the record fields. |
+
+`x-schema-warning` marks the untagged response above. It also explains why a schema is
+unconstrained when alternatives are unknown, a contextual serializer is unresolved or a
+dynamic provider can supply other cases. Generation never calls those providers.
+Check the wire separately for custom encodings, aliases, decoder coercions and non-JSON
+formats. A descriptor cannot describe arbitrary decisions made by a serializer.
 
 ## Responses and credentials
 

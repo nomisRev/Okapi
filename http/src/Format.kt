@@ -191,7 +191,7 @@ fun <A : Any> Body<A>.optional(): Part<A?, Anywhere> =
 fun <A : Any> Body<A>.nullable(): Part<A?, Anywhere> = optional()
 
 internal fun SerialFormat.schema(serializer: KSerializer<*>): Schema.Described =
-    Schema.Described(serializer.descriptor, (this as? Json)?.configuration?.classDiscriminator ?: "type")
+    Schema.Described(serializer.descriptor, (this as? Json)?.configuration?.classDiscriminator ?: "type", this)
 
 @PublishedApi
 internal class Codec(val mediaType: MediaType, val format: SerialFormat) {

@@ -255,14 +255,16 @@
       "User": {
         "type": "object",
         "properties": {"id": {"type": "integer", "format": "int32"}, "name": {"type": "string"}},
-        "required": ["id", "name"]
+        "required": ["id", "name"],
+        "additionalProperties": false
       },
-      "NewUser": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
-      "NotFound": {"type": "object", "properties": {"what": {"type": "string"}}, "required": ["what"]},
+      "NewUser": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"], "additionalProperties": false},
+      "NotFound": {"type": "object", "properties": {"what": {"type": "string"}}, "required": ["what"], "additionalProperties": false},
       "Invalid": {
         "type": "object",
         "properties": {"problems": {"type": "array", "items": {"type": "string"}}},
-        "required": ["problems"]
+        "required": ["problems"],
+        "additionalProperties": false
       }
     },
     "securitySchemes": {
