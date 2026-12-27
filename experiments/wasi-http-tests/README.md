@@ -1,4 +1,4 @@
-# Shared HTTP contracts on Wasmtime and Spin
+# Shared HTTP contracts on Wasmtime, Spin and wasmCloud
 
 From the repository root run `python3 experiments/wasi-http-tests/test.py -v`.
 The [component build](../wasi-http/README.md#build-the-components) runs
@@ -6,8 +6,8 @@ The [component build](../wasi-http/README.md#build-the-components) runs
 It uses the HTTP modules directly and omits the demo's crypto backend.
 To use an existing `build/wasi-http/tests.wasm` without invoking the build,
 run `python3 experiments/wasi-http-tests/test.py --prebuilt -v`.
-The default runtime is Wasmtime. Add `--runtime spin` to either command
-on Linux or macOS.
+The default runtime is Wasmtime. On Linux and macOS add `--runtime spin`
+or `--runtime wash` to either command.
 See [running prebuilt components](../wasi-http/README.md#run-prebuilt-components)
 for the runtime requirements and CI jobs.
 
@@ -42,8 +42,9 @@ exercise live streaming and SSE independently.
 
 The [driver](test.py) sends every request from `BytesContract`. It prints
 differences from the shared expectations and checks the exact observations
-recorded for [Wasmtime](../wasi-http/wasmtime_host.py) or
-[Spin](../wasi-http/spin_host.py). An unexpected change in either direction
+recorded for [Wasmtime](../wasi-http/wasmtime_host.py),
+[Spin](../wasi-http/spin_host.py) or [wash](../wasi-http/wash_host.py).
+An unexpected change in either direction
 fails the run. A disconnect before the response is distinct from HTTP 400.
 
 To check the original expectations directly, run
@@ -53,5 +54,5 @@ python3 experiments/wasi-http-tests/test.py --runtime spin --prebuilt --strict-r
 ```
 
 This diagnostic exits with a failure for each known difference, six on
-Spin 4.4.0 and three on Wasmtime 52.0.1. See the
+Spin 4.4.0, five on wash 2.14.0 and three on Wasmtime 52.0.1. See the
 [wire comparison](../wasi-http/runtimes.md#what-differed-on-the-wire).

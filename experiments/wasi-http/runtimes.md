@@ -3,7 +3,7 @@
 These are local compatibility measurements for the components built at
 `5faf685`. The [automated runtime jobs](../../.github/workflows/wasi.yml)
 now run the [shared harness](README.md#run-prebuilt-components) with
-Wasmtime and Spin. The other hosts were tested separately on ARM64.
+Wasmtime, Spin and `wash dev`. The other hosts were tested separately on ARM64.
 
 The smallest check was to serve the [standalone app](../wasi-http-consumer/app/src/Main.kt)
 and get `Hello René` from its suspending handler. The other two inputs were
@@ -15,30 +15,35 @@ same three files. Node required an extra transpilation step.
 | --- | --- | ---: | ---: | ---: |
 | Wasmtime 52.0.1 | macOS | 19 | 37 | 26 |
 | Spin 4.4.0 | macOS and Linux | 19 | 37 | 23 |
-| wasmCloud `wash dev` 2.14.0 | macOS | 19 | 37 | 24 |
+| wasmCloud `wash dev` 2.14.0 | macOS and Linux | 19 | 37 | 24 |
 | jco 1.44.0 on Node 22.22.2 and 24.20.0 | macOS | 17 | 32 | 26 |
 | WasmEdge [PR 5170](https://github.com/WasmEdge/WasmEdge/pull/5170) (`-O0`) | Linux | 14 | 33 | 26 |
 
 The raw column counts exact matches against the original `BytesContract`
 expectations. The [driver](../wasi-http-tests/test.py) records three
-differences for Wasmtime and six for Spin. Both pass all 29 with their
-host-specific expectations. All five
-hosts returned 413 while the client withheld the final upload chunk.
+differences for Wasmtime, six for Spin and five for wash. All three pass
+all 29 with their host-specific expectations. All five hosts returned
+413 while the client withheld the final upload chunk.
 Only the Wasmtime demo forced 1 KiB write permits.
 
 ## What differed on the wire
 
-* Wasmtime removed a fragment and returned 400 for a target with a quote
-  and braces and for a percent-escaped host.
-* Spin also removed the fragment and rejected the quote and braces. It
-  closed the connection for an escaped host, a raw UTF-8 international
-  host name and a missing host. It accepted two `Host` lines.
-* `wash dev` matched Wasmtime except that a missing host returned 500
-  and two `Host` lines were accepted.
-* The Node shim returned 400 for raw UTF-8 in the path or query and
-  accepted two `Host` lines.
-* The WasmEdge build rejected the quote and braces and the escaped host
-  with 400. A raw Latin-1 path returned 500.
+These six requests account for every difference in the automated host
+matrix. A disconnect means that the host closed the connection before
+sending an HTTP response.
+
+| Request | Shared expectation | Wasmtime | Spin | `wash dev` |
+| --- | --- | --- | --- | --- |
+| Fragment in `/a#b` | 400 | 200 with `/a` | 200 with `/a` | 200 with `/a` |
+| Raw quote and braces in path | 200 | 400 | 400 | 400 |
+| UTF-8 international host name | 400 | 400 | Disconnect | 400 |
+| `Host: %78.example` | 200 with `x.example` | 400 | Disconnect | 400 |
+| Missing `Host` | 400 | 400 | Disconnect | 500 |
+| Two `Host` lines | 400 | 400 | 200 with first host | 200 with first host |
+
+The Node shim returned 400 for raw UTF-8 in the path or query and
+accepted two `Host` lines. The WasmEdge build rejected the quote and
+braces and the escaped host with 400. A raw Latin-1 path returned 500.
 
 On all three hosts that accepted two `Host` lines the handler saw the first
 authority. [RFC 9112, section 3.2](https://www.rfc-editor.org/rfc/rfc9112.html#section-3.2)
@@ -97,9 +102,12 @@ workload:
   allowedHosts: []
 ```
 
-The full tests used `workload.environment.config`, `workload.allowedHosts`
-and `dev.volumes` for variables, loopback access and the shared directory.
-This tests the local development host only.
+The [test adapter](wash_host.py) uses `workload.environment.config`,
+`workload.allowedHosts` and `dev.volumes` for variables, loopback access
+and the shared directory. It binds to `127.0.0.1:0`, reads the assigned port
+from `HTTP server listening` and waits for `listening for HTTP requests`
+before sending a request. The latter message reports the configured port
+zero. This tests the local development host only.
 
 ### Node
 

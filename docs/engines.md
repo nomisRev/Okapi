@@ -546,13 +546,14 @@ its documentation.
 `BytesContract` in `http-engine-tests` writes these bytes to each server and holds every row above that it can see: Netty
 in `NettyBytesTest`, Node, Bun and Deno in `http-fetch-live`, each with the differences of its column.
 
-The [WASI tests](../experiments/wasi-http-tests/README.md#raw-http) send the same bytes to Wasmtime 52.0.1
-and Spin 4.4.0. Both drop the fragment in `/a#b` and return 400 for a target with a raw quote and braces.
-Wasmtime returns 400 for `Host: %78.example`. Spin closes the connection for that request,
-a missing host or a raw UTF-8 international host name. With two `Host` lines Spin passes the first
-authority to the handler. RFC 9112, 3.2 requires 400 for a missing or duplicate `Host`.
-The host owns the listener
-and supplies the scheme and authority. The handler learns about a disconnect on the next
+The [WASI tests](../experiments/wasi-http-tests/README.md#raw-http) send the same bytes to Wasmtime 52.0.1,
+Spin 4.4.0 and `wash dev` 2.14.0. All three drop the fragment in `/a#b` and return 400 for a
+target with a raw quote and braces. Wasmtime and wash return 400 for `Host: %78.example`.
+Spin closes the connection for that request, a missing host or a raw UTF-8 international host name.
+If `Host` is missing, wash returns 500. If two `Host` lines arrive, both Spin and wash pass
+the first authority to the handler. RFC 9112, 3.2 requires 400 for a missing or duplicate `Host`.
+The host owns the listener and supplies the scheme and authority.
+The handler learns about a disconnect on the next
 failed I/O operation. A suspended producer waiting for a timer can therefore outlive its peer.
 
 ### 8.2 Clients
@@ -698,7 +699,7 @@ Tests are named as behaviours. `EC` is `EngineContract`, `SC` is `SocketContract
 `http-fetch/test/FetchEngineTest.kt`, `ET` is `http/test/EngineTest.kt`, `MT` is `http/test/MessageTest.kt`,
 `OT` is `http/test/OutputTest.kt`, `CT` is `http/test/ClientTest.kt`. The contract runs on Netty (JVM), in a browser against the function, and on
 Node, Bun and Deno through `http-fetch-live`. For WASI, [the selected cases](../experiments/wasi-http-tests/src/Main.kt)
-run with separate client and server processes on both Wasmtime and Spin. The
+run with separate client and server processes on Wasmtime, Spin and `wash dev`. The
 [test fixture](../experiments/wasi-http-tests/README.md) shares progress through a
 temporary directory so each peer can wait for the other to read a chunk. The bytes
 themselves travel over HTTP. The peers cannot share coroutine jobs or exceptions.

@@ -106,7 +106,8 @@ uses `wasm32-unknown-unknown`. Keep the WIT boundary for the
 
 The [WASI workflow](../.github/workflows/wasi.yml) builds on Ubuntu and
 runs [both prebuilt components](../experiments/wasi-http/README.md#run-prebuilt-components)
-with Wasmtime on Linux, macOS and Windows and Spin on Linux and macOS.
+with Wasmtime on Linux, macOS and Windows. Linux and macOS also run Spin
+and the local wasmCloud development host, [wash dev](../experiments/wasi-http/wash_host.py).
 The [driver](../experiments/wasi-http/runtime_host.py)
 uses a timer to bound the wait for the host's listening address. On Windows,
 [Python selectors](https://docs.python.org/3/library/selectors.html) accept
@@ -122,7 +123,7 @@ ships the x64 executable as `wac-cli-x86_64-pc-windows-gnu` without a suffix.
 ## WASI HTTP and authentication
 
 The [component experiment](../experiments/wasi-http/README.md) runs typed
-routes through Wasmtime or Spin. A dispatcher per request resumes
+routes through Wasmtime, Spin or `wash dev`. A dispatcher per request resumes
 suspended handlers when a clock, stream or outgoing response becomes ready.
 The [client](../http-wasi/README.md) can read the response during an upload.
 The demo sets `maxBodyBytes` to 64 KiB for the two buffered calls. The duplex
