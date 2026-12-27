@@ -18,6 +18,10 @@ same three files. Node required an extra transpilation step.
 | wasmCloud `wash dev` 2.14.0 | macOS and Linux | 19 | 37 | 24 |
 | jco 1.44.0 on Node 22.22.2 and 24.20.0 | macOS | 17 | 32 | 26 |
 | WasmEdge [PR 5170](https://github.com/WasmEdge/WasmEdge/pull/5170) (`-O0`) | Linux | 14 | 33 | 26 |
+| WasmEdge [same revision](wasmedge/README.md) (full `-O2`) | Linux | 16 | 37 | 26 |
+
+Both WasmEdge rows use the original demo client. Keeping each upload on
+one socket in a separate diagnostic run gave **19/19** with full `-O2`.
 
 The raw column counts exact matches against the original `BytesContract`
 expectations. The [driver](../wasi-http-tests/test.py) records three
@@ -150,21 +154,13 @@ could serve them. That revision handles one connection at a time.
 wasmedge serve --enable-component --addr 127.0.0.1:8080 consumer.wasm
 ```
 
-The interpreter was built without LLVM and with C++ optimization disabled.
-The shared contracts ran in batches with two host startup retries. Four
-hit the 30 second Kotlin timeout (`megabytes`, `multipart`, `upload` and
-`limit`). The demo returned 504 when relaying a body. The response limit, SHA-256
-and both two-way streaming tests hit timeouts. A separate socket check on
-`/stream` received three bytes before sending the rest of the upload and
-read the remaining 128 KiB on the same connection. The full transfer took
-23 seconds.
-
-Rebuilding just the interpreter loop with `-O2` brought that transfer
-down to about nine seconds. The `upload` contract, SHA-256 and response
-limit tests passed on this targeted rerun. `megabytes` and `multipart`
-still timed out and the relay still returned 504. The container expired
-before the `limit` rerun finished. The table keeps the original results.
-A timeout alone cannot identify the cause.
+Both builds used the interpreter without LLVM. With optimization disabled
+the shared contracts ran in batches with two startup retries. Four hit the
+30 second Kotlin timeout. Optimizing only the interpreter loop recovered
+some cases. [Rebuilding the entire host](wasmedge/README.md) recovered all
+four and the demo's relay, SHA-256 and response limit checks. Two duplex
+tests still split one upload across two sockets. A queued GET also timed
+out behind the first incomplete upload.
 
 Wasmer 7.6.0 reported that the component model was disabled. WAMR 2.4.6
 (`iwasm-gc-eh` under Rosetta) and wazero 1.12.0 rejected the binary

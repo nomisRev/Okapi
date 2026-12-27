@@ -562,6 +562,12 @@ Its shim lowercases extension methods, so a route for `QUERY` misses.
 An unbuffered request can arrive as a stream that yields no bytes if the host
 reports EOF after the first read.
 
+The [proposed WasmEdge server](../experiments/wasi-http/wasmedge/README.md)
+serves one connection at a time and sends `Connection: close`. A request and
+its response can still stream at the same time. The host rejects a backtick
+in the path and `Host: %78.example` with 400. Reading a path containing a
+raw Latin-1 `é` returns 500 when the host tries to supply a WASI string.
+
 ### 8.2 Clients
 
 The experimental WASI adapter leaves connections to the host. Its optional
