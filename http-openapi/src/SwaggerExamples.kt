@@ -18,7 +18,11 @@ function examplePlugin() {
     each(f?.content, media)
   }
   function media(m) {
-    each(m?.examples, example)
+    each(m?.examples, e => {
+      // Try it out sends the serialized sequence.
+      if (m.itemSchema && e?.serializedValue != null) e.dataValue = e.serializedValue
+      example(e)
+    })
     each(m?.encoding, encoding => each(encoding?.headers, field))
   }
   function message(m) {
@@ -31,10 +35,16 @@ function examplePlugin() {
     let {requestBody, requestBodyInclusionSetting: include} = props
     const content = requestBody.get("content")
     const type = props.contentType || content?.keySeq().first()
+    const media = content?.get(type)
+    if (media?.has("itemSchema")) {
+      // Swagger's JSON sampler would quote the entire stream a second time.
+      const fn = {...props.fn, getSampleSchema: (...args) =>
+        typeof args[3] === "string" ? args[3] : props.fn.getSampleSchema(...args)}
+      return React.createElement(Original, {...props, fn})
+    }
     if (type !== "application/x-www-form-urlencoded" && type !== "multipart/form-data") {
       return React.createElement(Original, props)
     }
-    const media = content.get(type)
     const examples = media?.get("examples")
     const values = (examples?.get("default") ?? examples?.first())?.get("value")?.toJS?.()
     if (!values || typeof values !== "object") return React.createElement(Original, props)

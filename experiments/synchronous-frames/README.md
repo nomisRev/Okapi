@@ -6,7 +6,8 @@ examples for AsyncAPI. Neither projection needs to collect a flow, call a
 handler or run a coroutine during endpoint construction.
 
 This is an isolated experiment. The [patch](framing.patch) and [codec](Frames.kt)
-run against `caabc55`. The library still rejects live streams in examples.
+run against `caabc55`. [Production stream examples](../../docs/openapi.md#stream-examples)
+use `exampleFlow` on the endpoint so headers and other fields participate in validation.
 
 ## What worked
 

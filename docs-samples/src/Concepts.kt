@@ -67,6 +67,13 @@ val upload = Endpoint(POST, "upload", noContent()) { multipart(orderFields) }
     .requestExample("Ada + tea" to [2, 7])
 // --8<-- [end:form-examples]
 
+// --8<-- [start:stream-examples]
+val users = exampleFlow([User(42, "Ada"), User(7, "Grace")])
+val sync = Endpoint(POST, "teams" / Path.int("team").min(1) / "users", ok(json.events<User>())) { team ->
+    Parts.Pair(team, json.lines<User>().items(min = 1) { it.name.isNotBlank() })
+}.example(3 to users, users, name = "import")
+// --8<-- [end:stream-examples]
+
 // --8<-- [start:viewers]
 val api = [get.server { id -> User(id, "Ada") }]
 val docs = documentation("docs", ApiInfo("Users", "1.0"), api)

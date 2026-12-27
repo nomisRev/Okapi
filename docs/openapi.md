@@ -52,7 +52,7 @@ specific input actually produces that response, test the handler too.
 For a choice of representations, the first is used by default. Pass
 `accept = ["application/json"]` to `requestExample`, `responseExample` or
 `errorExample` to select JSON. Only the chosen representation gets the example.
-Use buffered JSON, text, URL-encoded forms or text-only multipart examples.
+Use buffered JSON, text, URL-encoded forms, text-only multipart or framed JSON streams.
 Cookies and authorization headers are omitted. Use fictitious data for all other
 fields, including custom headers, since it becomes part of the published document.
 
@@ -70,11 +70,38 @@ Both examples describe an object with a string `title` and an integer array `cop
 The URL-encoded example also includes the exact `serializedValue`,
 `title=Ada+%2B+tea&copies=2&copies=7`. The multipart boundary changes on each
 write, so only the object is published. You can omit an optional file. Attaching
-an example with an actual file, a binary body or a stream fails at run time.
+an example with an actual file, a binary body or a multipart stream fails at run time.
 
 Swagger UI's form editor has no example selector. It opens with the example named
 `default` or the first available example. Repeated text values are separate fields.
 In Scalar, check which optional multipart fields are enabled before sending.
+
+### Stream examples
+
+Use `exampleFlow` wherever the endpoint takes a `Flow`, including a field of a
+record. Here one named example describes a team ID, an NDJSON request and an SSE
+response. Each side uses its own codec.
+
+```kotlin
+--8<-- "docs-samples/src/Concepts.kt:stream-examples"
+```
+
+`exampleFlow` copies the list. When you attach it with `example`, `requestExample`,
+`responseExample` or `errorExample`, the endpoint checks the surrounding fields and
+transforms, writes each record and reads it back. The same item predicates, counts
+and framing limits apply as on the network. A minimum applies to the whole sample.
+Keep samples small since the entire sequence becomes part of the document.
+
+The document includes both the parsed array in `dataValue` and the exact text in
+`serializedValue`. With `json.serverSentEvents<User>()`, use
+`exampleFlow([ServerSentEvent(User(42, "Ada"), event = "created", id = "17")])`.
+The parsed events inherit the latest ID and retry delay just as the client does.
+Swagger UI sends the serialized text when you try a framed request.
+
+The compiler checks the element type. At run time, the framed writer must receive
+the finite flow directly. Ordinary flows, including `flowOf` and the result of a
+`map` on a flow, are refused without collection. Transform the list before calling
+`exampleFlow`. Raw byte streams and non-JSON payload codecs are unsupported.
 
 ## Interactive documentation
 

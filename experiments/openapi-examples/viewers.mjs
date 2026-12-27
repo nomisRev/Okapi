@@ -13,12 +13,14 @@ const assets = {
 }
 const pages = ['scalar', 'swagger', 'redoc']
 if (process.argv.includes('--forms')) pages.push('order', 'multi')
+if (process.argv.includes('--streams')) pages.push('lines', 'events-in')
 const browser = await chromium.launch({ channel: 'chrome' })
 try {
   for (const viewer of pages) {
     const form = viewer === 'order' || viewer === 'multi'
-    const source = readFileSync(dir + '/' + (form ? viewer : 'created') + '.json', 'utf8')
-    if (!form) assert.equal(JSON.parse(source).paths['/users/{id}'].put.parameters[0].examples.created.dataValue, 42)
+    const stream = viewer === 'lines' || viewer === 'events-in'
+    const source = readFileSync(dir + '/' + (form || stream ? viewer : 'created') + '.json', 'utf8')
+    if (!form && !stream) assert.equal(JSON.parse(source).paths['/users/{id}'].put.parameters[0].examples.created.dataValue, 42)
     const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } })
     page.setDefaultTimeout(10000)
     let sent
@@ -36,7 +38,7 @@ try {
       if (url.pathname.startsWith('/assets/')) {
         return route.fulfill({ path: 'build/viewers/' + assets[url.pathname.split('/').pop()] })
       }
-      if (form && request.method() === 'POST' && url.pathname === '/' + viewer) return route.fulfill({ status: 204 })
+      if ((form || stream) && request.method() === 'POST' && url.pathname === '/' + viewer) return route.fulfill({ status: 204 })
       if (request.method() === 'PUT') {
         sent = [url.pathname, request.headers()['if-match'], request.postData()]
         return route.fulfill({ status: 201, json: { id: 42, name: 'Ada Stored' } })
@@ -46,13 +48,21 @@ try {
     await page.goto(origin)
     await page.waitForLoadState('networkidle')
     const button = name => page.getByRole('button', { name }).first()
-    if (form) {
+    if (form || stream) {
       await button(/POST .*\//).click()
       await button('Try it out').click()
       const submitted = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === '/' + viewer)
       await button('Execute').click()
       const request = await submitted
       const type = request.headers()['content-type']
+      if (stream) {
+        const content = JSON.parse(source).paths['/' + viewer].post.requestBody.content
+        const example = content[type.split(';')[0]].examples.default
+        assert.equal(request.postData(), example.serializedValue)
+        console.log('swagger', viewer, JSON.stringify(request.postData()))
+        await page.close()
+        continue
+      }
       assert.equal(type.split(';')[0], viewer === 'order' ? 'application/x-www-form-urlencoded' : 'multipart/form-data')
       const fields = await new Response(request.postDataBuffer(), { headers: { 'Content-Type': type } }).formData()
       assert.deepEqual(fields.getAll('title'), ['Ada + tea & 茶'])

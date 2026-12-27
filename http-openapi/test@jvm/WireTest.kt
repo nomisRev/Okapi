@@ -11,7 +11,7 @@ import http.jsonschema.jsonSchema
 import http.openapi.CompositionTest.*
 import http.openapi.JsonConfigurationTest.*
 import http.openapi.JsonConfigurationTest.User as Account
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.*
 import kotlinx.serialization.json.*
@@ -49,20 +49,21 @@ class WireTest {
 
     @Test fun `an event name is independent of the discriminator in multiline JSON data`() = runTest {
         val format = Format(MediaType.Application.Json, Json { prettyPrint = true })
+        val updates: List<ServerSentEvent<Source>> = [
+            ServerSentEvent(Source.Card("42"), event = "updated", id = "α", retryMillis = 0),
+            ServerSentEvent(Source.Bank("BE")),
+            ServerSentEvent(Source.Bank("NL"), event = "updated", id = ""),
+        ]
         val feed = Endpoint(GET, "feed", ok(format.serverSentEvents<Source>()))
-        val server = routes(feed.server {
-            flowOf(
-                ServerSentEvent(Source.Card("42"), event = "updated", id = "α", retryMillis = 0),
-                ServerSentEvent(Source.Bank("BE")),
-                ServerSentEvent(Source.Bank("NL"), event = "updated", id = ""),
-            )
-        })
+            .responseExample(exampleFlow(updates))
+        val server = routes(feed.server { updates.asFlow() })
         val response = server(Request(GET, ["feed"]))
         assertEquals(Status.Ok, response.status)
         val wire = response.body.decodeToString()
         assertContains(wire, "data: {\ndata: ")
         val document = openApi(ApiInfo("Events", "1"), [feed])
         val content = document.at("paths", "/feed", "get", "responses", "200", "content")
+        assertEquals(JsonPrimitive(wire), content.at("text/event-stream", "examples", "default")["serializedValue"])
         val item = content.at("text/event-stream", "itemSchema")
         assertFalse("oneOf" in item)
         val ref = item.at("properties", "data", "contentSchema").getValue("\$ref").jsonPrimitive.content

@@ -42,22 +42,48 @@ def check_examples(path, expected):
     print(f"{path.name} validated {count} typed example values")
 
 
+def check_stream_requests(directory):
+    for key in ("lines", "events-in"):
+        doc = read(directory / f"{key}.json")
+        check_document(doc)
+        content = doc["paths"][f"/{key}"]["post"]["requestBody"]["content"]
+        media = next(iter(content.values()))
+        example = media["examples"]["default"]
+        values = example["dataValue"]
+        item = Draft202012Validator(media["itemSchema"])
+        for value in values:
+            item.validate(value)
+        if key == "lines":
+            assert [json.loads(line) for line in example["serializedValue"].splitlines()] == values
+        else:
+            assert example["serializedValue"] == "".join(f'data: {event["data"]}\n\n' for event in values)
+            values = [json.loads(event["data"]) for event in values]
+        assert values == ["Ada + 茶", "second\nline"]
+    print("Validated the NDJSON and SSE request examples against their item schemas and wire text")
+
+
 def check_events(directory):
     doc = read(directory / "events.json")
     check_document(doc)
     content = doc["paths"]["/feed"]["get"]["responses"]["200"]["content"]
-    item = content["text/event-stream"]["itemSchema"]
+    media = content["text/event-stream"]
+    item = media["itemSchema"]
     envelope = Draft202012Validator(dict(item, components=doc["components"]))
     data = item["properties"]["data"]
     assert data["contentMediaType"] == "application/json"
     # OpenAPI 3.2, 4.14.4. contentSchema does not automatically validate the encoded JSON.
     payload = Draft202012Validator(dict(data["contentSchema"], components=doc["components"]))
     wire = (directory / "feed.sse").read_text(encoding="utf-8")
+    sample = media["examples"]["default"]
+    assert sample["serializedValue"] == wire
+    parsed = sample["dataValue"]
     blocks = wire.split("\n\n")
     expected = [("card", {"event": "updated", "id": "α", "retry": 0}),
                 ("bank", {}), ("bank", {"event": "updated", "id": ""})]
     assert len(blocks) == len(expected) + 1 and blocks[-1] == ""
-    for block, (tag, metadata) in zip(blocks[:-1], expected):
+    assert len(parsed) == len(expected)
+    state = {}
+    for block, (tag, metadata), example in zip(blocks[:-1], expected, parsed):
         # Parse the fields emitted by our writer, preserving the indentation on each data line.
         event, lines = {}, []
         for line in block.split("\n"):
@@ -68,6 +94,9 @@ def check_events(directory):
                 event[field] = int(value) if field == "retry" else value
         assert event == metadata
         event["data"] = "\n".join(lines)
+        state.update({key: event[key] for key in ("id", "retry") if key in event})
+        assert example == {**state, **event}
+        envelope.validate(example)
         envelope.validate(event)
         value = json.loads(event["data"])
         assert value["via"] == tag
@@ -211,5 +240,6 @@ if __name__ == "__main__":
     for form in ("order", "multi"):
         check_examples(Path(sys.argv[1]) / f"{form}.json", 2)
     check(Path(sys.argv[1]))
+    check_stream_requests(Path(sys.argv[1]))
     check_events(Path(sys.argv[1]))
     check_exchanges(Path(sys.argv[1]))

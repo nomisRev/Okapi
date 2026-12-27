@@ -10,6 +10,20 @@ import kotlin.test.*
 // The browser probe serves these exact responses under /team/api, as a proxy would.
 class ViewerBrowserTest {
     @Test
+    fun `Swagger UI can send the exact framed request text`() {
+        for ([key, body] in ["lines" to json.lines<String>(), "events-in" to json.events<String>()]) {
+            val save = Endpoint(Method.POST, key, noContent()) { body }
+                .requestExample(exampleFlow(["Ada + 茶", "second\nline"]))
+            val document = openApi(ApiInfo("Streams", "1"), [save])
+            val page = Viewer.SwaggerUI.render(document, assets = "./assets")
+            System.getenv("OPENAPI_CONFORMANCE_DIR")?.let { dir ->
+                File(dir, "$key.json").writeText(document.toString())
+                File(dir, "$key.html").writeText(page)
+            }
+        }
+    }
+
+    @Test
     fun `Swagger UI receives named examples for both form encodings`() {
         val fields = Parts.Triple(Field.string("title"), Field.int("copies").list(),
             Parts.Pair(Field.boolean("gift").default(true), Field.string("note").nullable()))
