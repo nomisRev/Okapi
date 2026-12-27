@@ -21,6 +21,7 @@ class Scalar<A> internal constructor(
     private val rules: List<Rule<A>> = [],
     original: Scalar<*>? = null,
     val schema: Schema = original?.schema ?: Schema.Primitive(Schema.Type.String),
+    private val wireConstraints: List<Constraint>? = null,
 ) : Validatable<A, Scalar<A>> {
     // Rules and transforms narrow the values, but the router still orders captures by their wire type.
     internal val original: Scalar<*> = original ?: this
@@ -29,7 +30,12 @@ class Scalar<A> internal constructor(
     internal val tryParse = if (rules.isEmpty()) fast else fast?.let { it.checkedParse(rules::check) }
     internal val constraints = prior + rules.constraints()
 
-    override fun validate(rule: Rule<A>): Scalar<A> = Scalar(type, parser, renderer, fast, prior, rules + rule, original)
+    internal fun doc(location: In, name: String, description: String? = null, limit: Long? = null) =
+        Doc(location, name, type, true, limit = limit, constraints = constraints, schema = schema,
+            description = description, wireConstraints = wireConstraints)
+
+    override fun validate(rule: Rule<A>): Scalar<A> =
+        Scalar(type, parser, renderer, fast, prior, rules + rule, original, wireConstraints = wireConstraints)
 
     constructor(type: String, schema: Schema, parse: (String) -> A, render: (A) -> String) :
         this(type, parse, render, null, schema = schema)
@@ -46,7 +52,7 @@ class Scalar<A> internal constructor(
         { to(parse(it)) },
         { render(from(it)) },
         tryParse?.checkedParse(to),
-        constraints, original = original,
+        constraints, original = original, wireConstraints = wireConstraints ?: constraints,
     )
 
     @Deprecated("A scalar is parsed and rendered, so $BOTH_DIRECTIONS", level = DeprecationLevel.ERROR)
@@ -135,6 +141,10 @@ data class Doc(
     val eventDataType: MediaType? = null,
     /** Whether the stream exposes the event name, ID and retry delay alongside the data. */
     val eventMetadata: Boolean = false,
+    /** Rules before the first transform. Null when all [constraints] apply on the wire. */
+    val wireConstraints: List<Constraint>? = null,
+    /** Rules for each representation when a body offers more than one. */
+    val mediaConstraints: Map<MediaType, List<Constraint>> = emptyMap(),
 )
 
 /**
@@ -302,9 +312,7 @@ class Parameter<A, out W : Place> internal constructor(
 
     fun description(text: String): Parameter<A, W> = Parameter(location, name, scalar, text)
 
-    override val docs: List<Doc> get() = [
-        Doc(location, name, scalar.type, true, constraints = scalar.constraints, schema = scalar.schema, description = description),
-    ]
+    override val docs: List<Doc> get() = [scalar.doc(location, name, description)]
 
     private fun values(message: Incoming): List<String> = when (location) {
         In.Header -> message.headers.all(name)

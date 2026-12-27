@@ -13,12 +13,14 @@ import kotlinx.serialization.json.*
  */
 fun JsonSchemas.describe(doc: Doc, direction: Direction, mediaType: MediaType? = null): JsonObject {
     if (doc.fields.isNotEmpty()) return describeFields(doc.fields, direction)
-    val schema = mediaType?.let { doc.mediaSchemas[it] } ?: doc.schema
+    val media = mediaType ?: doc.mediaTypes.firstOrNull()
+    val schema = doc.mediaSchemas[media] ?: doc.schema
+    val constraints = doc.mediaConstraints[media] ?: doc.wireConstraints ?: doc.constraints
     if (schema is Schema.Described && (doc.streamed ||
-            doc.constraints.isEmpty() && doc.default == null && doc.occurrences == null)) {
+            constraints.isEmpty() && doc.default == null && doc.occurrences == null)) {
         return describe(schema, direction)
     }
-    return value(schema, direction, doc.constraints, doc.default, doc.occurrences)
+    return value(schema, direction, constraints, doc.default, doc.occurrences)
 }
 
 /** Describe a record of named fields such as form parts or message headers. */

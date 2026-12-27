@@ -59,7 +59,8 @@ internal fun <A : Comparable<A>> least(a: A?, b: A?): A? = when {
 }
 
 /** The documentation keeps the tightest bounds. The checks still run in declaration order. */
-internal fun List<Rule<*>>.constraints(): List<Constraint> = buildList {
+internal fun List<Rule<*>>.constraints(prior: List<Constraint> = []): List<Constraint> = buildList {
+    addAll(prior)
     for (rule in this@constraints) {
         val next = rule.constraint
         val index = indexOfFirst { it::class == next::class }

@@ -35,7 +35,7 @@ class Capture<A>(val name: String, internal val scalar: Scalar<A>, private val d
     fun <B> map(to: (A) -> B): Capture<B> = throw UnsupportedOperationException()
 
     internal fun part(): Part<A, InRequest> = PartOf(
-        [Doc(In.Path, name, scalar.type, true, constraints = scalar.constraints, schema = scalar.schema, description = description)],
+        [scalar.doc(In.Path, name, description)],
         { message ->
             // A capture that a router matched was parsed then: its value is kept, and not parsed again.
             val captures = message.captures

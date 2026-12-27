@@ -33,7 +33,7 @@ data class Section(val name: String, val filename: String?, val mediaType: Media
         operator fun <A : Any> invoke(name: String, scalar: Scalar<A>, limit: Long = Body.DEFAULT_LIMIT): SingleSection<A> {
             require(limit > 0) { "A limit of $limit bytes leaves no text to read." }
             return object : SingleSection<A>(
-                Doc(In.Field, name, scalar.type, true, limit = limit, constraints = scalar.constraints, schema = scalar.schema),
+                scalar.doc(In.Field, name, limit = limit),
                 { section -> scalar.parse(In.Field, name, section.text(limit)) },
                 { value ->
                     val text = checked(In.Field, name) { scalar.render(value) }

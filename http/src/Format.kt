@@ -25,6 +25,8 @@ internal class Wire<A>(
     val decode: (said: MediaType?, ByteString) -> A,
     val reads: MediaType = mediaType,
     val schema: Schema = Schema.Any,
+    val constraints: List<Constraint> = [],
+    val transformed: Boolean = false,
 )
 
 /**
@@ -118,11 +120,18 @@ class Body<A> internal constructor(
     val mediaTypes: List<MediaType> = wires.map { it.mediaType.declared() }
 
     private val reads: List<MediaType> = wires.map { it.reads }
-    private val mediaSchemas = if (wires.size == 1) emptyMap() else wires.associate { it.mediaType to it.schema }
+    // Both accepting and preferred select the first matching wire.
+    private val alternatives = if (wires.size == 1) emptyList() else wires.distinctBy { it.mediaType }
+    private val mediaSchemas = alternatives.associate { it.mediaType to it.schema }
+    private val mediaConstraints = alternatives.associate { it.mediaType to wireConstraints(it) }
+
+    private fun wireConstraints(wire: Wire<A>): List<Constraint> =
+        if (wire.transformed) wire.constraints else rules.constraints(wire.constraints)
 
     override val docs: List<Doc> get() = [
         Doc(In.Body, "body", mediaTypes.joinToString(" | "), true, mediaTypes, limit,
-            constraints = constraints, schema = wires.first().schema, description = description, mediaSchemas = mediaSchemas),
+            constraints = constraints, schema = wires.first().schema, description = description, mediaSchemas = mediaSchemas,
+            wireConstraints = wires.first().takeIf { it.transformed }?.constraints, mediaConstraints = mediaConstraints),
     ]
 
     override fun read(message: Incoming): A {
@@ -163,9 +172,14 @@ class Body<A> internal constructor(
 
     /** The same body, seen as another type. It is still a body, so it can be [optional]. */
     fun <B> transform(to: (A) -> B, from: (B) -> A): Body<B> =
-        Body(wires.map { wire ->
-            Wire(wire.mediaType, { wire.encode(rules.check(from(it))) }, { said, bytes -> to(rules.check(wire.decode(said, bytes))) }, wire.reads, wire.schema)
-        }, limit, valueConstraints, payloadSize = payloadSize, description = description)
+        Body(mapped(to, from, true), limit, valueConstraints, payloadSize = payloadSize, description = description)
+
+    // Combining bodies also moves their checks into each codec, but preserves the units.
+    private fun <B> mapped(to: (A) -> B, from: (B) -> A, transform: Boolean): List<Wire<B>> = wires.map { wire ->
+        Wire(wire.mediaType, { wire.encode(rules.check(from(it))) },
+            { said, bytes -> to(rules.check(wire.decode(said, bytes))) }, wire.reads, wire.schema,
+            wireConstraints(wire), transform || wire.transformed)
+    }
 
     /**
      * This body, or [other] in a media type of its own: `text(MediaType("application/jwt")).transform(…) or json<Claims>().transform(…)`.
@@ -173,8 +187,8 @@ class Body<A> internal constructor(
      * The rules of each stay with it, and the [limit] and the description are the ones of this body.
      */
     infix fun or(other: Body<A>): Body<A> {
-        val mine = transform({ it }, { it })
-        return Body(mine.wires + other.transform({ it }, { it }).wires, limit, valueConstraints, payloadSize = payloadSize, description = description)
+        val combined = mapped({ it }, { it }, false) + other.mapped({ it }, { it }, false)
+        return Body(combined, limit, valueConstraints, payloadSize = payloadSize, description = description)
     }
 
     companion object {

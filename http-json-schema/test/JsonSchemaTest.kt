@@ -102,6 +102,26 @@ class JsonSchemaTest {
         }
     }
 
+    @Test fun `each alternative intersects its own length with rules on the combined body`() {
+        val doc = (text().length(5) or json<String>().length(max = 2)).length(1, 8).docs.single()
+        for (draft in Draft.entries) {
+            val plain = jsonSchema(doc, Decode, draft = draft)
+            val encoded = jsonSchema(doc, Encode, MediaType.Application.Json, draft)
+            assertEquals(JsonPrimitive(5), plain["minLength"])
+            assertEquals(JsonPrimitive(8), plain["maxLength"])
+            assertEquals(JsonPrimitive(1), encoded["minLength"])
+            assertEquals(JsonPrimitive(2), encoded["maxLength"])
+        }
+    }
+
+    @Test fun `a transformed query retains every pattern from before the transform`() {
+        val query = Query.string("x").pattern("^a").pattern("b$").transform({ it.length }, { "ab" }).min(2)
+        val schema = jsonSchema(query.docs.single(), Decode)
+        assertNull(schema["minimum"])
+        assertEquals([JsonPrimitive("^a"), JsonPrimitive("b$")],
+            schema.getValue("allOf").jsonArray.map { it.jsonObject["pattern"] })
+    }
+
     @Test fun `a stream item follows the active codec without its envelope`() {
         val codec = Json { useArrayPolymorphism = true }
         val format = Format(MediaType.Application.Json, codec)
