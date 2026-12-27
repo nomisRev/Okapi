@@ -60,19 +60,37 @@ checks. A custom `Body` without a serializer has an unconstrained schema.
 
 Classes and objects share named entries in `components.schemas`. References can point back to
 the enclosing type. A collision of short names gets a numeric suffix. Lists use `items`, maps
-use `additionalProperties`, enums use serialized names and inline classes use their underlying
+with simple keys use `additionalProperties`, enums use serialized names and inline classes use their underlying
 value. Inherited fields appear on the record that serializes them. `JsonElement` accepts
 any JSON value. The other JSON tree types describe their own shapes.
 
-The JSON naming strategy determines property names. A property with a default may be absent,
-as may a nullable property when `explicitNulls = false`. Records reject unknown fields unless
-the codec or class allows them. Components are reused when the serialization settings agree.
+### JSON requests and responses
+
+The request describes what the server reads and the response what it writes. For example,
+given `@JsonNames("name") val fullName: String`, the default decoder accepts
+`{"name":"Sam"}` or `{"fullName":"Sam"}`. The encoder writes `{"fullName":"Sam"}`.
+The request schema uses `anyOf` to require at least one spelling. The response schema
+declares only the canonical name. The same rules apply inside nested records.
+
+| Setting | Effect on the schema |
+|---|---|
+| `namingStrategy` and `useAlternativeNames` | The strategy transforms canonical property names. Aliases stay literal. Disabling alternative names normally removes them from requests. The serializer still consults its alias table for fields with a naming strategy and for case-insensitive enums. |
+| `ignoreUnknownKeys` or `@JsonIgnoreUnknownKeys` | Records accept additional properties. Other records are closed. |
+| `explicitNulls = false` | A nullable property may be absent. An explicit null is accepted on input and omitted on output. |
+| `coerceInputValues = true` | A property with a default can receive null. An unknown enum string can select the default or an implicit null. Required enum values without either fallback remain constrained. |
+| `decodeEnumsCaseInsensitive = true` | ASCII names and aliases use a pattern on input. Non-ASCII names use a string with `x-schema-warning` because Unicode case conversion depends on the decoder. Responses keep the declared enum names. |
+| `allowStructuredMapKeys = true` | A map keyed by records becomes a flat array such as `[{"id":1},"Sam"]`. The schema fixes the first key and value, then checks each remaining item against either type. A warning explains that the decoder checks alternation. Primitive and enum keys still produce objects. |
+
+Properties with defaults stay optional. The descriptor does not expose the default value
+or every property-level override of `encodeDefaults`. Formatting, parser extensions such
+as comments and trailing commas, nesting limits and diagnostic settings are outside the
+schema of a parsed JSON value. Special floating-point literals such as `NaN` are outside JSON.
 
 ### Polymorphic bodies
 
 Use the ordinary body, for example `json<Source>()`. The serializer supplies the alternatives
 for a sealed hierarchy. The format's module supplies static contextual and open polymorphic
-registrations. The request describes what the server reads and the response what it writes.
+registrations. Components are shared when their serialization settings agree.
 
 | JSON representation | Generated schema |
 |---|---|
@@ -84,8 +102,8 @@ registrations. The request describes what the server reads and the response what
 `x-schema-warning` marks the untagged response above. It also explains why a schema is
 unconstrained when alternatives are unknown, a contextual serializer is unresolved or a
 dynamic provider can supply other cases. Generation never calls those providers.
-Check the wire separately for custom encodings, aliases, decoder coercions and non-JSON
-formats. A descriptor cannot describe arbitrary decisions made by a serializer.
+Check the wire separately for custom encodings and non-JSON formats. A descriptor cannot
+describe arbitrary decisions made by a serializer.
 
 ## Responses and credentials
 

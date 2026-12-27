@@ -44,12 +44,9 @@ internal class JsonSchemas {
             PrimitiveKind.LONG -> primitive("integer", "int64")
             PrimitiveKind.FLOAT -> primitive("number", "float")
             PrimitiveKind.DOUBLE -> primitive("number", "double")
-            SerialKind.ENUM -> buildJsonObject {
-                put("type", "string")
-                putJsonArray("enum") { for (index in 0 until descriptor.elementsCount) add(descriptor.getElementName(index)) }
-            }
+            SerialKind.ENUM -> enumSchema(descriptor)
             StructureKind.LIST -> buildJsonObject { put("type", "array"); put("items", element(0)) }
-            StructureKind.MAP -> buildJsonObject { put("type", "object"); put("additionalProperties", element(1)) }
+            StructureKind.MAP -> mapSchema(descriptor)
             StructureKind.CLASS, StructureKind.OBJECT -> record(descriptor)
             PolymorphicKind.SEALED, PolymorphicKind.OPEN -> union(descriptor)
             SerialKind.CONTEXTUAL -> {
@@ -74,27 +71,18 @@ internal class JsonSchemas {
         return buildJsonObject { put("\$ref", "#/components/schemas/$name") }
     }
 
+    // Coercion treats a bad value as a missing property. It never applies to a
+    // top-level enum or to the individual elements of a list.
     context(encoding: Encoding)
-    internal fun record(descriptor: SerialDescriptor, variant: Boolean = false): JsonObject = reference(descriptor, variant) {
-        val fields = List(descriptor.elementsCount) { index -> encoding.field(descriptor, index) }
-        val tag = if (!variant && encoding.mode == ClassDiscriminatorMode.ALL_JSON_OBJECTS) encoding.tag(descriptor) else null
-        require(fields.distinct().size == fields.size && tag !in fields) { "Duplicate JSON property in ${descriptor.serialName}" }
-        val required = buildList {
-            if (tag != null) add(tag)
-            for ([index, field] in fields.withIndex()) {
-                val omittedNull = !encoding.explicitNulls && descriptor.getElementDescriptor(index).isNullable
-                if (!descriptor.isElementOptional(index) && !omittedNull) add(field)
-            }
+    internal fun property(descriptor: SerialDescriptor, optional: Boolean): JsonObject {
+        val implicitNull = descriptor.isNullable && !encoding.explicitNulls
+        if (implicitNull && encoding.decoding == null) return describe(descriptor.nonNullOriginal)
+        if (encoding.decoding?.coerce == true && (optional || implicitNull)) {
+            if (descriptor.kind == SerialKind.ENUM && descriptor.nonNullOriginal.serialName != "kotlinx.serialization.json.JsonNull")
+                return nullable(primitive("string"))
+            if (!descriptor.isNullable) return nullable(describe(descriptor))
         }
-        buildJsonObject {
-            put("type", "object")
-            putJsonObject("properties") {
-                if (tag != null) putJsonObject(tag) { put("const", descriptor.serialName) }
-                for ([index, field] in fields.withIndex()) put(field, describe(descriptor.getElementDescriptor(index)))
-            }
-            if (required.isNotEmpty()) put("required", JsonArray(required.map { JsonPrimitive(it) }))
-            if (!variant && encoding.closed(descriptor)) put("additionalProperties", false)
-        }
+        return describe(descriptor)
     }
 
     private fun primitive(type: String, format: String? = null) = buildJsonObject {
@@ -103,7 +91,7 @@ internal class JsonSchemas {
     }
 
     private fun nullable(schema: JsonObject): JsonObject {
-        if (schema.isEmpty() || "x-schema-warning" in schema) return schema
+        if (schema.isEmpty() || schema.size == 1 && "x-schema-warning" in schema) return schema
         val type = schema["type"]
         if (type == JsonPrimitive("null") || type is JsonArray && JsonPrimitive("null") in type) return schema
         return buildJsonObject {

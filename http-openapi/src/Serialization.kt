@@ -18,6 +18,8 @@ internal data class Encoding(
     val naming: JsonNamingStrategy?,
     val explicitNulls: Boolean,
     val ignoreUnknown: Boolean,
+    val structuredKeys: Boolean,
+    val decoding: Decoding?,
     val registrations: Registrations,
     val dynamic: Set<KClass<*>>,
 ) {
@@ -31,7 +33,18 @@ internal data class Encoding(
         val name = descriptor.getElementName(index)
         return naming?.serialNameForJson(descriptor, index, name) ?: name
     }
+
+    fun aliases(descriptor: SerialDescriptor, index: Int): List<String> {
+        if (decoding == null) return []
+        // kotlinx.serialization's naming strategy and case-insensitive lookup both use
+        // the deserialization names table, even when useAlternativeNames is disabled.
+        val lookup = if (descriptor.kind == SerialKind.ENUM) decoding.ignoreCase else naming != null
+        if (!decoding.alternatives && !lookup) return []
+        return descriptor.getElementAnnotations(index).filterIsInstance<JsonNames>().flatMap { it.names.toList() }
+    }
 }
+
+internal data class Decoding(val alternatives: Boolean, val coerce: Boolean, val ignoreCase: Boolean)
 
 internal class Encodings {
     private val modules = mutableMapOf<SerializersModule, Registrations>()
@@ -40,10 +53,14 @@ internal class Encodings {
         val config = (body.format as? Json)?.configuration ?: Json.configuration
         val module = body.format?.serializersModule ?: EmptySerializersModule()
         val registered = modules.getOrPut(module) { Registrations().also(module::dumpTo) }
+        val separate = request && (!config.explicitNulls || config.coerceInputValues || config.decodeEnumsCaseInsensitive ||
+            (config.useAlternativeNames || config.namingStrategy != null) && registered.hasAliases(body.descriptor))
         return Encoding(
             body.discriminator,
             if (request) ClassDiscriminatorMode.POLYMORPHIC else config.classDiscriminatorMode,
             config.useArrayPolymorphism, config.namingStrategy, config.explicitNulls, config.ignoreUnknownKeys,
+            config.allowStructuredMapKeys,
+            if (separate) Decoding(config.useAlternativeNames, config.coerceInputValues, config.decodeEnumsCaseInsensitive) else null,
             registered, if (request) registered.readDefaults else registered.writeDefaults,
         )
     }
@@ -56,6 +73,24 @@ internal class Registrations : SerializersModuleCollector {
     val subtypes = mutableMapOf<KClass<*>, MutableList<KSerializer<*>>>()
     val readDefaults = mutableSetOf<KClass<*>>()
     val writeDefaults = mutableSetOf<KClass<*>>()
+
+    // Keep a single component for ordinary records. An alias in a nested type also
+    // changes the references of its parents, including recursive ones.
+    fun hasAliases(root: SerialDescriptor): Boolean {
+        val seen = mutableSetOf<SerialDescriptor>()
+        fun visit(descriptor: SerialDescriptor): Boolean {
+            if (!seen.add(descriptor)) return false
+            if (descriptor.kind == PolymorphicKind.OPEN)
+                return subtypes[descriptor.capturedKClass].orEmpty().any { visit(it.descriptor) }
+            if (descriptor.kind == SerialKind.CONTEXTUAL)
+                contextual[descriptor.capturedKClass]?.let { return visit(it.descriptor) }
+            return (0 until descriptor.elementsCount).any { index ->
+                descriptor.getElementAnnotations(index).any { it is JsonNames } ||
+                    visit(descriptor.getElementDescriptor(index))
+            }
+        }
+        return visit(root)
+    }
 
     override fun <T : Any> contextual(kClass: KClass<T>, serializer: KSerializer<T>) {
         contextual[kClass] = serializer
