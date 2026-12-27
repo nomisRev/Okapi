@@ -8,6 +8,7 @@ See [Rich errors and Raise](../experiments/http-values/fluent/rich/README.md) fo
 See [Compression and WebSocket limits](../issues/56-streaming-limits.md) for the runtime probes and source comparisons.
 See [DPoP at the WebSocket handshake](../issues/57-websocket-dpop-review.md) for the five design phases and evidence from all 50 checkouts.
 See [OpenAPI derivation](../experiments/openapi-derivation/README.md) for unions, inherited fields and serializer metadata in six frameworks.
+See [OpenAPI viewers](../experiments/openapi-viewers/README.md) for rendering and sending requests with Scalar, Swagger UI and Redoc CE.
 
 | Folder | Origin | Commit | Date |
 |---|---|---|---|
@@ -52,14 +53,17 @@ See [OpenAPI derivation](../experiments/openapi-derivation/README.md) for unions
 | `orpc` | https://github.com/unnoq/orpc.git | 2b2e28c | 2026-10-27 |
 | `pydantic` (only: pydantic) | https://github.com/pydantic/pydantic.git | 99d50aa | 2026-12-26 |
 | `quarkus` (only: docs/src/main/asciidoc extensions/oidc extensions/oidc-client extensions/oidc-client-filter extensions/oidc-common extensions/oidc-token-propagation-common) | https://github.com/quarkusio/quarkus.git | e5a274a5 | 2026-12-24 |
+| `redoc` (redoc@3.4.2) | https://github.com/Redocly/redoc.git | e659591 | 2026-12-21 |
 | `rsocket-kotlin` | https://github.com/rsocket/rsocket-kotlin.git | 2047f4d | 2025-03-12 |
 | `runtime` (only: System.Text.Json schema exporter) | https://github.com/dotnet/runtime.git | 83d6db9 | 2026-12-26 |
+| `scalar` (API reference, client, schemas and supporting packages) | https://github.com/scalar/scalar.git | 63c27ef | 2026-12-21 |
 | `servant` | https://github.com/haskell-servant/servant.git | 854e7bf | 2026-12-23 |
 | `spring-framework` (link) | https://github.com/spring-projects/spring-framework.git | fd5db19 | 2026-12-18 |
 | `spring-security` | https://github.com/spring-projects/spring-security.git | c09e55a | 2026-12-22 |
 | `springdoc-openapi` (only: starter-common/src/main) | https://github.com/springdoc/springdoc-openapi.git | a279a35 | 2026-12-26 |
 | `sttp-oauth2` | https://github.com/ocadotechnology/sttp-oauth2.git | c40126f | 2026-07-15 |
 | `swagger-core` (only: modules/swagger-core/src/main) | https://github.com/swagger-api/swagger-core.git | 900fa56 | 2026-12-15 |
+| `swagger-ui` (v5.36.0) | https://github.com/swagger-api/swagger-ui.git | d157bfe | 2026-11-23 |
 | `swift-url-routing` | https://github.com/pointfreeco/swift-url-routing.git | e4be321 | 2026-12-14 |
 | `tapik` | https://github.com/makiftutuncu/tapik.git | faa2a13 | 2026-12-23 |
 | `tapir` (link) | git@github.com:softwaremill/tapir.git | fea785d5f | 2026-12-02 |
