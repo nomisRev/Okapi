@@ -32,7 +32,7 @@ def wrap(core, wit, project, work, plug=None):
 
 
 if __name__ == "__main__":
-    _, name, destination = sys.argv
+    _, name, destination, crypto = sys.argv
     plugin = Path(__file__).resolve().parent
     project = plugin.parent
     wrapper = project / ("kotlin.bat" if os.name == "nt" else "kotlin")
@@ -40,9 +40,17 @@ if __name__ == "__main__":
     output = Path(destination)
     if output.parent.resolve() != work or output.name != f"{name}.wasm":
         sys.exit("Expected a module output under build/wasi-http")
+    if crypto not in ("true", "false"):
+        sys.exit("Expected a boolean crypto setting")
+    backend = project / "wasi-crypto/tools/crypto_backend.py"
+    if crypto == "true" and not backend.is_file():
+        sys.exit(f"Extract the matching WASI crypto add-on beside project.yaml. Missing {backend}")
     work.mkdir(parents=True, exist_ok=True)
     # The outer 'do' command holds its own build directory lock.
     core = compile_app(project, name, work / "toolchain", wrapper)
-    with TemporaryDirectory(dir=work) as temp:
-        wrap(core, plugin / "wit", Path(temp), work).replace(output)
+    if crypto == "true":
+        subprocess.run([sys.executable, "-B", backend, core, output.resolve()], check=True)
+    else:
+        with TemporaryDirectory(dir=work) as temp:
+            wrap(core, plugin / "wit", Path(temp), work).replace(output)
     print(output)

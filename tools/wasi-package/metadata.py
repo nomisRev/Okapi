@@ -38,11 +38,14 @@ def module_link(path, ref, module):
     check(path, ref["url"], f"../../{module}/{VERSION}/{module}-{VERSION}.module")
 
 
-def validate(repository: Path):
-    for module, dependencies in EDGES.items():
+def validate(repository: Path, crypto=False):
+    graph = EDGES.copy()
+    if crypto:
+        graph.update({"wasi-crypto": ["cryptography-provider-wasi"], "cryptography-provider-wasi": [], "kmp-jwt": []})
+    for module, dependencies in graph.items():
         target = module + "-wasm-wasi"
         # The multiplatform http POM delegates to JVM. Gradle selects WASI via .module.
-        pom(repository, module, "pom", ["http-jvm"] if module == "http" else dependencies)
+        pom(repository, module, "pom", [module + "-jvm"] if module in ("http", "kmp-jwt") else dependencies)
         pom(repository, target, "klib", [d + "-wasm-wasi" for d in dependencies])
         for name in (module, target):
             path = artifact(repository, name, "module")
@@ -62,6 +65,10 @@ def validate(repository: Path):
                 if name == module:
                     module_link(path, variant["available-at"], target)
                     continue
+                for dep in variant.get("dependencies", []):
+                    if dep["group"] == "dev.whyoleg.cryptography":
+                        if module in EDGES or dep["module"].startswith("cryptography-provider-optimal"):
+                            raise ValueError(f"{path}: unexpected WASI dependency {dep['module']}")
                 edges = [(d["module"], d["version"]["requires"]) for d in variant.get("dependencies", [])
                          if d["group"] == GROUP]
                 check(path, sorted(edges), sorted((dep, VERSION) for dep in dependencies))

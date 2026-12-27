@@ -11,6 +11,7 @@ import kotlin.io.path.isRegularFile
 @Configurable
 interface ComponentSettings {
     val handler: String get() = "impl.app"
+    val crypto: Boolean get() = false
 }
 
 @TaskAction
@@ -22,8 +23,8 @@ fun generate(handler: String, @Input script: Path, @Output sources: Path) {
 // Toolchain 0.15 exposes no reference to a linked Wasm app. Let its inner
 // build track the module sources and dependencies on every invocation.
 @TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
-fun assemble(name: String, @Input script: Path, @Output output: Path) {
-    runScript(script, name, output.toString())
+fun assemble(name: String, crypto: Boolean, @Input script: Path, @Output output: Path) {
+    runScript(script, name, output.toString(), crypto.toString())
     check(output.isRegularFile()) { "Missing WASI component at $output" }
 }
 

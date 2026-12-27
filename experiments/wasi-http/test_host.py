@@ -67,7 +67,7 @@ class HostTest(unittest.TestCase):
 
         with TemporaryDirectory() as temp, patch.object(releases, "release", fixture):
             work = Path(temp)
-            adapter = releases.install(work, demo=True)
+            adapter = releases.install(work, crypto=True)
             self.assertEqual(adapter.name, "wasi_snapshot_preview1.reactor.wasm")
             for name in ("wasmtime", "wasm-tools", "wac"):
                 self.assertEqual((work / f"{name}.exe").read_bytes(), name.encode())

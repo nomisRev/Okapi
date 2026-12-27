@@ -62,11 +62,15 @@ def install_wasmtime(work):
     install_archive(work, "wasmtime", WASMTIME, "v")
 
 
-def install(work, demo):
+def install_wasm_tools(work):
+    install_archive(work, "wasm-tools", "1.264.0", "")
+
+
+def install(work, crypto):
     arch, system = host()
     install_wasmtime(work)
-    install_archive(work, "wasm-tools", "1.264.0", "")
-    if demo:
+    install_wasm_tools(work)
+    if crypto:
         target = {"macos": "apple-darwin", "linux": "unknown-linux-musl", "windows": "pc-windows-gnu"}[system]
         wac = release(work, "wac", "0.12.1", f"wac-cli-{arch}-{target}")
         with tempfile.TemporaryDirectory(dir=work) as tmp:

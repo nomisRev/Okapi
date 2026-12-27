@@ -1,0 +1,11 @@
+# Only component applications that opt into the WIT backend depend on these bindings.
+product:
+  type: kmp/lib
+  platforms: [wasmWasi]
+
+dependencies:
+  - ../cryptography-provider-wasi: exported
+
+settings:
+  kotlin:
+    version: 2.5.0

@@ -29,16 +29,21 @@ def stage(project, modules, bindings, publish=False):
         target = project / name
         target.mkdir(parents=True)
         descriptor = source / "module.yaml"
-        # The example repository contains every published http variant.
+        # The example repository contains every published variant. The JVM
+        # compiler doesn't accept the KLIB source path option.
         extra = ""
         if publish and name == "http":
             extra = "".join(klib.format(platform, flags) for platform in ("js", "wasmJs", "macosArm64"))
+        if publish and name == "kmp-jwt":
+            extra = "".join(klib.format(platform, flags) for platform in ("js", "wasmJs", "native"))
         (target / "module.yaml").write_text(descriptor.read_text(encoding="utf-8") + settings + extra, encoding="utf-8")
         if name == "wasi-bindings":
             shutil.copytree(bindings["http"], target / "src")
         else:
             for directory in source.glob("src*"):
                 shutil.copytree(directory, target / directory.name)
+            if name == "wasi-crypto":
+                shutil.copytree(bindings["crypto"], target / "src/generated")
     # Resolve documentation and non-WASI dependencies without requiring
     # directory symlinks or developer mode on Windows.
     extras = ["tools/dokka-analysis-patch", "tools/dokka-mkdocs"]
@@ -52,7 +57,7 @@ def stage(project, modules, bindings, publish=False):
     )
 
 
-def plug_crypto(http, project, work):
+def build_backend(work):
     cargo = ROOT / "cryptography-provider-wasi/backend/Cargo.toml"
     rust = work / "rust"
     home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
@@ -60,11 +65,12 @@ def plug_crypto(http, project, work):
     subprocess.run(["cargo", "build", "--locked", "--release", "--target", "wasm32-wasip2",
                     "--target-dir", rust, "--manifest-path", cargo], check=True,
                    env={**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)})
-    result = project / "server.wasm"
-    wac = work / ("wac.exe" if os.name == "nt" else "wac")
-    subprocess.run([wac, "plug", http, "--plug", rust / "wasm32-wasip2/release/crypto.wasm",
-                    "-o", result], check=True)
-    return result
+    return rust / "wasm32-wasip2/release/crypto.wasm"
+
+
+def plug_crypto(http, project, work):
+    from crypto_backend import plug
+    return plug(build_backend(work), http, project, work)
 
 
 def package(component, bindings, wit, output):
