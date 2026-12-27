@@ -31,7 +31,7 @@ def unpack(work, archive, directory, executable):
     # Extract only the expected binary. Never overwrite a running host in place.
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         binary = Path(tmp) / executable
-        member = f"{directory}/{executable}"
+        member = f"{directory}/{executable}" if directory else executable
         with binary.open("wb") as dst:
             if archive.suffix == ".zip":
                 with zipfile.ZipFile(archive) as source, source.open(member) as src:

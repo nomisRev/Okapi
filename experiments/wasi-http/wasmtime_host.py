@@ -1,55 +1,37 @@
 """Start the same Wasmtime release for local builds and prebuilt CI artifacts."""
-from pathlib import Path
-import re
-import subprocess
 import sys
-from threading import Timer
-import unittest
 
-HERE = Path(__file__).resolve().parent
-WORK = HERE.parents[1] / "build" / "wasi-http"
-RUNTIME = WORK / ("wasmtime.exe" if sys.platform == "win32" else "wasmtime")
-
-sys.path.insert(0, str(HERE.parents[1] / "tools/wasi-package"))
+from runtime_host import WORK, run_host, wait_for_port
 from releases import install_wasmtime
 
+RUNTIME = WORK / ("wasmtime.exe" if sys.platform == "win32" else "wasmtime")
+READY = r"Serving HTTP on http://127\.0\.0\.1:(\d+)"
 
-def run_tests():
-    unittest.main(argv=[arg for arg in sys.argv if arg != "--prebuilt"])
+# The HTTP parser strips fragments and rejects these inputs before the guest runs.
+RAW_DIFFERENCES = {
+    "a fragment": "[a] ? http://x.example",
+    "a quote and braces": "refused 400",
+    "an escaped host": "refused 400",
+}
 
 
-def prepare(component):
-    if "--prebuilt" in sys.argv:
-        artifact = WORK / f"{component}.wasm"
-        if not artifact.is_file() or not artifact.stat().st_size:
-            raise FileNotFoundError(f"Missing or empty prebuilt WASI component: {artifact}")
-        install_wasmtime(WORK)
-    else:
-        task = "packageWasiTests" if component == "tests" else "packageWasi"
-        wrapper = HERE.parents[1] / ("kotlin.bat" if sys.platform == "win32" else "kotlin")
-        subprocess.run([wrapper, "do", task], cwd=wrapper.parent, check=True)
+def prepare():
+    install_wasmtime(WORK)
 
 
 def serving_port(server, timeout=60):
-    # Windows selectors cannot wait on a subprocess pipe. Killing a stalled
-    # host releases readline even if it wrote only part of its first line.
-    expired = False
+    return wait_for_port(server, READY, timeout, server.kill)
 
-    def abort():
-        nonlocal expired
-        expired = True
-        server.kill()
 
-    deadline = Timer(timeout, abort)
-    deadline.start()
-    try:
-        line = server.stdout.readline()
-    finally:
-        deadline.cancel()
-        deadline.join()
-    if expired:
-        raise TimeoutError("Wasmtime did not start")
-    match = re.search(r"Serving HTTP on http://127\.0\.0\.1:(\d+)", line)
-    if not match:
-        raise RuntimeError(line or "Wasmtime exited before serving HTTP")
-    return int(match[1])
+def serve(component, directory=None, **variables):
+    demo = component.name == "server.wasm"
+    options = "cli"
+    if demo:
+        # Force writes to split at a host permit smaller than a flow chunk.
+        options += ",http-outgoing-body-chunk-size=1024,http-outgoing-body-buffer-chunks=1"
+    args = [RUNTIME, "serve", "--addr", "127.0.0.1:0", "-S", options, "-W", "gc,exceptions,function-references"]
+    if directory:
+        args.extend(["--dir", f"{directory}::/contract"])
+    for key, value in variables.items():
+        args.extend(["--env", f"{key}={value}"])
+    return run_host([*args, component], READY, timeout=30 if demo else 60)

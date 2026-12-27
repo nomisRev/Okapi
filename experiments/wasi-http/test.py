@@ -1,4 +1,5 @@
-"""Run a local or prebuilt component on a Wasmtime-assigned loopback port."""
+"""Run a local or prebuilt component on a host-assigned loopback port."""
+from contextlib import ExitStack
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -10,9 +11,10 @@ import subprocess
 import time
 import unittest
 
-from wasmtime_host import RUNTIME, WORK, prepare, run_tests, serving_port
+from runtime_host import Host
 
 HERE = Path(__file__).resolve().parent
+host = Host("server")
 
 
 class Upstream(BaseHTTPRequestHandler):
@@ -86,40 +88,18 @@ class Upstream(BaseHTTPRequestHandler):
 class HttpComponent(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        prepare("server")
+        host.prepare()
         upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
         cls.disconnected = upstream.disconnected = Event()
         Thread(target=upstream.serve_forever, daemon=True).start()
         cls.addClassCleanup(upstream.server_close)
         cls.addClassCleanup(upstream.shutdown)
         cls.tokens = json.loads(subprocess.check_output(["node", HERE / "tokens.mjs"]))
-        server = subprocess.Popen(
-            [RUNTIME, "serve", "--addr", "127.0.0.1:0",
-             "--env", f"UPSTREAM_PORT={upstream.server_port}",
-             "--env", "VERIFY_JWK=" + json.dumps(cls.tokens["jwk"]),
-             # Force the component to split writes at a host permit smaller than a flow chunk.
-             "-S", "cli,http-outgoing-body-chunk-size=1024,http-outgoing-body-buffer-chunks=1",
-             "-W", "gc,exceptions,function-references", WORK / "server.wasm"],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
-        )
-        cls.addClassCleanup(cls.stop, server)
-        cls.port = serving_port(server, timeout=30)
-
-    @staticmethod
-    def stop(server):
-        server.terminate()
-        try:
-            output, _ = server.communicate(timeout=10)
-        except subprocess.TimeoutExpired:
-            server.kill()
-            server.wait()
-            raise
-        if "worker failed" in output:
-            raise AssertionError(output)
-        if output.strip() == "error: hyper::Error(IncompleteMessage)":
-            print("Wasmtime reported the early SSE disconnect:", output.strip())
-        elif output:
-            print(output)
+        stack = ExitStack()
+        cls.addClassCleanup(stack.close)
+        cls.port = stack.enter_context(host.serve(
+            UPSTREAM_PORT=upstream.server_port, VERIFY_JWK=json.dumps(cls.tokens["jwk"])
+        ))
 
     def call(self, method, target, status, body=None, media_type="application/octet-stream"):
         client = HTTPConnection("127.0.0.1", self.port, timeout=10)
@@ -260,4 +240,4 @@ class HttpComponent(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    run_tests()
+    host.run_tests()
