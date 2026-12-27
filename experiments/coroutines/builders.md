@@ -3,6 +3,9 @@
 Kotlin 2.5.0, kotlinx.coroutines 1.11.0, OpenTelemetry Java extension 1.68.0. JVM only.
 The [implementation](src/Builders.kt) lives in this experiment. [Background and source audit](boundaries.md).
 
+The [frame follow-up](frames.md) fixes the observed trace leak in a variant of `contextOnly`
+and tests whether the real client can share its caller's job.
+
 | Candidate | Compared with | Decision |
 |---|---|---|
 | `contextOnly` | Client `withContext(exchange)` | **Reject.** A child can outlive the call, cancellation can reach the caller, and an outer trace can stay current after its scope exits. |

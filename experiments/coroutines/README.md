@@ -1,5 +1,8 @@
 # Experiment: the coroutines of a call
 
+See [Does a client exchange need its own job?](frames.md) for the `CoroutineStackFrame` fix,
+two counterexamples to sharing the caller's job and measurements of four in-memory client builds.
+
 See [Can we replace the builders?](builders.md) for the three prototypes, their cancellation and OpenTelemetry
 counterexamples, four JVM benchmark runs and an isolated Netty comparison. Run `compare` to repeat the measurements.
 
