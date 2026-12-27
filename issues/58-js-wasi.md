@@ -66,6 +66,14 @@ Each component embeds its complete world. After packaging both apps,
 [compare the KLIBs](../experiments/wasi-http-tests/test_shared_libraries.py)
 for `wasi-bindings`, `wasi-dispatcher` and `http-wasi` byte for byte.
 
+The [entry generator](../tools/wasi-package/entrypoint.py) connects a
+top-level handler to the exported `wasi:http/incoming-handler@0.2.9#handle`
+function. The Toolchain plugin contributes generated Kotlin sources and the
+Gradle fixture registers the same generator on `wasmWasiMain`. The two
+in-tree builds generate the entry in their disposable application projects.
+The demo keeps its custom buffering policy. The contracts and standalone
+app expose ordinary HTTP handlers.
+
 `./kotlin do testWasiConsumer` compares two independent exports of all
 four libraries and builds a
 [separate application](../experiments/wasi-http-consumer/README.md)

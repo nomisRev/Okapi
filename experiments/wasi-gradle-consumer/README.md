@@ -13,6 +13,11 @@ can supply the `local.typedhttp` group. The [build](build.gradle.kts) declares
 It checks that the compile and runtime classpaths both select the WASI
 variants of `http-wasi`, `http`, `wasi-dispatcher` and `wasi-bindings`.
 
+The application declares `val app` in package `impl`. Gradle's
+`generateWasiEntry` task runs the [shared generator](../../tools/wasi-package/entrypoint.py)
+before compilation and registers `build/generated/wasi-http` as a source
+directory for `wasmWasiMain`. A clean build regenerates the ABI entry point.
+
 Gradle first links the core Wasm module with a fresh Gradle user home.
 The driver then removes only the transitive `wasi-bindings` KLIB and
 requires an offline resolution failure naming that artifact. It restores

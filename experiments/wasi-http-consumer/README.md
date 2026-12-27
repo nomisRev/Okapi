@@ -21,7 +21,10 @@ Keep the directory name `wasi-component`. Register it in both `modules` and
 `plugins` as in [project.yaml](project.yaml). Enable it in the application's
 [module.yaml](app/module.yaml) and supply the matching HTTP libraries from
 Maven. The plugin archive contains the resolved HTTP WIT world, source and
-tool checksums. The application supplies the [component export](app/src/Main.kt).
+tool checksums. The [application](app/src/Main.kt) supplies only its routes.
+The plugin contributes a generated Kotlin source file to the build. Its
+default handler is `impl.app`. See [handler configuration](../../http-wasi/README.md#a-component)
+for other packages, property names and custom request buffering.
 
 Run `./kotlin do packageWasi` in the consumer project. The command builds
 `build/wasi-http/<module>.wasm` with the project's own Toolchain wrapper.
@@ -51,5 +54,8 @@ Those coordinates are private to the example.
 
 Wasmtime serves a request to
 `/hello?name=Ren%C3%A9` and the suspended handler must reply with `Hello René`.
+The test then changes only the plugin's `handler` setting and rebuilds
+without cleaning. The same request must reach the other handler and return
+`Shop`. Neither build may write to the application module.
 The temporary repository is removed and the validated component remains at
 `build/wasi-http/consumer.wasm`.

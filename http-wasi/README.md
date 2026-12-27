@@ -7,29 +7,46 @@ HTTP adapter. The demo adds its crypto bindings separately.
 
 ## A component
 
-Add `../../http-wasi` as a dependency of a `wasm-wasi/app` like the
-[test component](../experiments/wasi-http-tests/module.yaml). Supply an
-entry point in package `impl`.
+Enable the [WASI component plugin](../experiments/wasi-http-consumer/README.md#use-the-plugin-in-another-toolchain-project)
+in a `wasm-wasi/app` that depends on `http-wasi`. By default the plugin
+looks for the top-level property `impl.app`. A complete handler can be as
+small as this.
 
 ```kotlin
 package impl
 
-import bindings.IncomingHandler
 import http.*
-import http.wasi.wasiHandler
 
-private val greeting: HttpHandler = { Response(Status.Ok, body = Content("Hello")) }
-
-object IncomingHandlerImpl : IncomingHandler by wasiHandler(greeting)
+val app: HttpHandler = { Response(Status.Ok, body = Content("Hello")) }
 ```
+
+The [standalone example](../experiments/wasi-http-consumer/app/src/Main.kt)
+uses `val app = routes(...)`. The plugin adapts the handler with `wasiHandler`.
+To customize request buffering, expose the result of `wasiHandler(...)`
+directly as in the [demo](../experiments/wasi-http/src/Main.kt). Both forms
+work with `internal` or public visibility.
+
+To select another property, such as `internal val service` in package
+`example.shop`, set the fully qualified name in `module.yaml`.
+
+```yaml
+plugins:
+  wasi-component:
+    enabled: true
+    handler: example.shop.service
+```
+
+The [generator](../tools/wasi-package/entrypoint.py) writes a Kotlin source
+file in the build directory. Kotlin checks that it can access the property
+and that its type is supported. A private property is visible only in its
+own file, so compilation fails.
 
 Run `./kotlin do packageWasiTests` for the
 [component build](../experiments/wasi-http/README.md#build-the-components)
 without crypto. Toolchain generates `wasi-bindings` from the shared HTTP world.
-Kotlin's pinned generator expects the application's handler in the same
-module as the WIT imports. [Export.kt](../experiments/wasi-http-tests/src/Export.kt)
-passes the app's handler to the generated ABI adapter. This keeps private WIT
-resource constructors in the generated module. The dependency order is
+The generated entry passes the host's two handles to `bindings.invokeHandle`.
+This keeps private WIT resource constructors in the generated module.
+The dependency order is
 `wasi-bindings` → `wasi-dispatcher` → `http-wasi` → application.
 
 On macOS arm64 run `./kotlin do exportWasi` to get an editable
