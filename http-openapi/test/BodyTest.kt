@@ -109,6 +109,11 @@ class BodyTest {
         assertEquals(["application/json","application/cbor"], request.at("content").keys)
         assertEquals(request["content"], response["content"])
         assertEquals(request.at("content","application/json"), request.at("content","application/cbor"))
+
+        val map = operationOf(Endpoint(GET, "map", ok(wire<Map<Other, String>>())))
+            .at("responses", "200", "content")
+        assertContains(map.at("application/json", "schema"), "not")
+        assertFalse("not" in map.at("application/cbor", "schema"))
     }
 
     @Test

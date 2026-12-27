@@ -18,7 +18,7 @@ internal data class Encoding(
     val naming: JsonNamingStrategy?,
     val explicitNulls: Boolean,
     val ignoreUnknown: Boolean,
-    val structuredKeys: Boolean,
+    val structuredKeys: Boolean?, // Only Json specifies this encoding.
     val decoding: Decoding?,
     val registrations: Registrations,
     val dynamic: Set<KClass<*>>,
@@ -55,12 +55,24 @@ internal class Encodings {
         val registered = modules.getOrPut(module) { Registrations().also(module::dumpTo) }
         val decoding = direction == Direction.Decode
         val separate = decoding && (!config.explicitNulls || config.coerceInputValues || config.decodeEnumsCaseInsensitive ||
-            (config.useAlternativeNames || config.namingStrategy != null) && registered.hasAliases(body.descriptor))
+            (config.useAlternativeNames || config.namingStrategy != null) && registered.contains(body.descriptor) { descriptor ->
+                (0 until descriptor.elementsCount).any { index ->
+                    descriptor.getElementAnnotations(index).any { it is JsonNames }
+                }
+            })
+        // Other formats can share ordinary records with Json. A structured key is
+        // different because Json can refuse the entire map before visiting its entries.
+        val unknownKeys = body.format !is Json && registered.contains(body.descriptor) {
+            if (it.kind != StructureKind.MAP) false else {
+                val kind = it.getElementDescriptor(0).kind
+                kind !is PrimitiveKind && kind != SerialKind.ENUM
+            }
+        }
         return Encoding(
             body.discriminator,
             if (decoding) ClassDiscriminatorMode.POLYMORPHIC else config.classDiscriminatorMode,
             config.useArrayPolymorphism, config.namingStrategy, config.explicitNulls, config.ignoreUnknownKeys,
-            config.allowStructuredMapKeys,
+            if (unknownKeys) null else config.allowStructuredMapKeys,
             if (separate) Decoding(config.useAlternativeNames, config.coerceInputValues, config.decodeEnumsCaseInsensitive) else null,
             registered, if (decoding) registered.readDefaults else registered.writeDefaults,
         )
@@ -75,20 +87,31 @@ internal class Registrations : SerializersModuleCollector {
     val readDefaults = mutableSetOf<KClass<*>>()
     val writeDefaults = mutableSetOf<KClass<*>>()
 
-    // Keep a single component for ordinary records. An alias in a nested type also
-    // changes the references of its parents, including recursive ones.
-    fun hasAliases(root: SerialDescriptor): Boolean {
-        val seen = mutableSetOf<SerialDescriptor>()
+    // Only open descriptors capture a KClass. Match a sealed base using its generated
+    // descriptor, including when it is a field in a larger record. Never invoke providers.
+    @OptIn(InternalSerializationApi::class)
+    private val sealedBases by lazy {
+        (subtypes.keys + readDefaults + writeDefaults).mapNotNull { base ->
+            val descriptor = base.serializerOrNull()?.descriptor ?: return@mapNotNull null
+            if (descriptor.kind == PolymorphicKind.SEALED) Layout(descriptor) to base else null
+        }.toMap()
+    }
+
+    fun base(descriptor: SerialDescriptor): KClass<*>? =
+        if (descriptor.kind == PolymorphicKind.SEALED) sealedBases[Layout(descriptor.nonNullOriginal)]
+        else descriptor.capturedKClass
+
+    // A nested difference changes the references of its parents, including recursive ones.
+    fun contains(root: SerialDescriptor, matches: (SerialDescriptor) -> Boolean): Boolean {
+        val seen = mutableSetOf<Layout>()
         fun visit(descriptor: SerialDescriptor): Boolean {
-            if (!seen.add(descriptor)) return false
-            if (descriptor.kind == PolymorphicKind.OPEN)
-                return subtypes[descriptor.capturedKClass].orEmpty().any { visit(it.descriptor) }
+            if (!seen.add(Layout(descriptor))) return false
+            if (matches(descriptor)) return true
+            if (descriptor.kind is PolymorphicKind && subtypes[base(descriptor)].orEmpty().any { visit(it.descriptor) })
+                return true
             if (descriptor.kind == SerialKind.CONTEXTUAL)
                 contextual[descriptor.capturedKClass]?.let { return visit(it.descriptor) }
-            return (0 until descriptor.elementsCount).any { index ->
-                descriptor.getElementAnnotations(index).any { it is JsonNames } ||
-                    visit(descriptor.getElementDescriptor(index))
-            }
+            return (0 until descriptor.elementsCount).any { visit(descriptor.getElementDescriptor(it)) }
         }
         return visit(root)
     }

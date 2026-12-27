@@ -97,16 +97,31 @@ internal fun JsonSchemas.mapSchema(descriptor: SerialDescriptor): JsonObject {
     val value = descriptor.getElementDescriptor(1)
     if (kind is PrimitiveKind || kind == SerialKind.ENUM) return buildJsonObject {
         put("type", "object")
-        if (kind == SerialKind.ENUM && !key.isNullable) put("propertyNames", describe(key))
+        // JSON Schema Core 2020-12, 10.3.2.4. Object keys are always strings.
+        when (kind) {
+            SerialKind.ENUM -> put("propertyNames", describe(key.nonNullOriginal))
+            PrimitiveKind.BYTE, PrimitiveKind.SHORT, PrimitiveKind.INT, PrimitiveKind.LONG ->
+                putJsonObject("propertyNames") {
+                    // The decoder also accepts integer exponents. Range checks stay with the codec.
+                    put("pattern", "^-?[0-9]+([eE][+-]?[0-9]+)?$")
+                }
+            else -> Unit
+        }
         put("additionalProperties", describe(value))
     }
-    if (!encoding.structuredKeys) return opaque(descriptor, "structured keys require allowStructuredMapKeys")
+    // JSON Schema Core 2020-12, 10.2.1.4. Json rejects even empty maps in this mode.
+    // A nullable wrapper can still represent null, and an optional field can be omitted.
+    if (encoding.structuredKeys == false) return buildJsonObject {
+        putJsonObject("not") {}
+        put("x-schema-warning", "Structured JSON keys require allowStructuredMapKeys.")
+    }
+    if (encoding.structuredKeys == null) return opaque(descriptor, "unknown structured key encoding")
     val pair = JsonArray([describe(key), describe(value)])
     return buildJsonObject {
         put("type", "array")
         put(draft.prefix, pair)
         putJsonObject(draft.rest) { put("anyOf", pair) }
-        putJsonObject("not") { put("minItems", 1); put("maxItems", 1) }
+        putJsonObject("not") { put("type", "array"); put("minItems", 1); put("maxItems", 1) }
         put("x-schema-warning", "Keys and values alternate. Only the first pair has fixed positions in this schema.")
     }
 }

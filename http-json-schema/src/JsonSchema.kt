@@ -17,7 +17,7 @@ class JsonSchemas(
     internal val referenceTo: (String) -> String = { "#/${draft.definitions}/$it" },
     internal val discriminator: JsonObjectBuilder.(String, Map<String, String>) -> Unit = { _, _ -> },
 ) {
-    private data class Key(val descriptor: SerialDescriptor, val encoding: Encoding, val variant: Boolean)
+    private data class Key(val layout: Layout, val encoding: Encoding, val variant: Boolean)
 
     private val encodings = Encodings()
     private val names = mutableMapOf<Key, String>()
@@ -54,8 +54,17 @@ class JsonSchemas(
         // JSON Schema 2020-12, Core 10.3 and Validation 6.1.
         return when (descriptor.kind) {
             PrimitiveKind.BOOLEAN -> primitive("boolean")
-            PrimitiveKind.CHAR, PrimitiveKind.STRING -> primitive("string")
-            PrimitiveKind.BYTE, PrimitiveKind.SHORT, PrimitiveKind.INT -> primitive("integer", "int32")
+            PrimitiveKind.STRING -> primitive("string")
+            PrimitiveKind.CHAR -> buildJsonObject {
+                put("type", "string")
+                put("minLength", 1)
+                put("maxLength", 1)
+                // JSON Schema counts code points. A Kotlin Char is a single UTF-16 code unit.
+                put("pattern", "^[\\u0000-\\uFFFF]$")
+            }
+            PrimitiveKind.BYTE -> smallInteger(Byte.MIN_VALUE.toInt(), Byte.MAX_VALUE.toInt())
+            PrimitiveKind.SHORT -> smallInteger(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            PrimitiveKind.INT -> primitive("integer", "int32")
             PrimitiveKind.LONG -> primitive("integer", "int64")
             PrimitiveKind.FLOAT -> primitive("number", "float")
             PrimitiveKind.DOUBLE -> primitive("number", "double")
@@ -76,7 +85,7 @@ class JsonSchemas(
 
     context(encoding: Encoding)
     internal fun reference(descriptor: SerialDescriptor, variant: Boolean = false, schema: (String) -> JsonObject): JsonObject {
-        val key = Key(descriptor, encoding, variant)
+        val key = Key(Layout(descriptor), encoding, variant)
         val name = names[key] ?: run {
             // Reserve before visiting fields so a recursive field gets the same reference.
             val fresh = reserve(descriptor.serialName.substringAfterLast('.'))
@@ -99,6 +108,13 @@ class JsonSchemas(
             if (!descriptor.isNullable) return nullable(describe(descriptor))
         }
         return describe(descriptor)
+    }
+
+    private fun smallInteger(min: Int, max: Int) = buildJsonObject {
+        put("type", "integer")
+        put("format", "int32")
+        put("minimum", min)
+        put("maximum", max)
     }
 
     private fun primitive(type: String, format: String? = null) = buildJsonObject {

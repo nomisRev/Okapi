@@ -20,11 +20,15 @@ private fun SerialDescriptor.sealedCases(): List<SerialDescriptor> {
 
 context(encoding: Encoding)
 internal fun JsonSchemas.union(descriptor: SerialDescriptor): JsonObject {
-    val cases = if (descriptor.kind == PolymorphicKind.OPEN) {
-        val base = descriptor.capturedKClass
-        if (base in encoding.dynamic) return opaque(descriptor, "dynamic polymorphic provider")
-        encoding.registrations.subtypes[base].orEmpty().map { it.descriptor }.sortedBy { it.serialName }
-    } else descriptor.sealedCases()
+    val base = encoding.registrations.base(descriptor)
+    if (base in encoding.dynamic) return opaque(descriptor, "dynamic polymorphic provider")
+    val registered = encoding.registrations.subtypes[base].orEmpty().map { it.descriptor }.sortedBy { it.serialName }
+    val cases = if (descriptor.kind == PolymorphicKind.OPEN) registered else {
+        // An abstract branch is a placeholder for subclasses registered under the sealed base.
+        val declared = descriptor.sealedCases()
+        if (declared.isEmpty()) return opaque(descriptor, "no known alternatives")
+        (declared.filterNot { it.kind == PolymorphicKind.OPEN } + registered).distinctBy { it.serialName }
+    }
     if (cases.isEmpty()) return opaque(descriptor, "no known alternatives")
     val field = encoding.tag(descriptor)
     if (!encoding.array && encoding.mode != ClassDiscriminatorMode.NONE) {

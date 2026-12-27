@@ -8,6 +8,7 @@ import http.Method.POST
 import http.jsonschema.Direction
 import http.jsonschema.Draft
 import http.jsonschema.jsonSchema
+import http.openapi.CompositionTest.*
 import http.openapi.JsonConfigurationTest.*
 import http.openapi.JsonConfigurationTest.User as Account
 import kotlinx.coroutines.flow.flowOf
@@ -152,8 +153,20 @@ class WireTest {
         raw("structured", maps<Map<Key, String>>(), """[{"id":1},"Sam",{"id":2},"Lee"]""",
             ["{}", """[{"id":1}]""", """[{},"Sam"]""", """[{"id":1},{}]"""])
         raw("empty", maps<Map<Key, String>>(), "[]")
-        raw("simple", maps<Map<Int, String>>(), """{"1":"Sam"}""", ["[]"])
+        raw("simple", maps<Map<Int, String>>(), """{"1":"Sam"}""", ["[]", """{"hello":"Sam"}"""])
         raw("enumKeys", maps<Map<State, String>>(), """{"live":"Sam"}""", ["""{"bad":"Sam"}"""])
+        raw("nullableKeys", maps<Map<State?, String>>(), """{"Active":"Sam"}""",
+            ["""{"bad":"Sam"}""", """{"null":"Sam"}"""])
+        raw("nullableMap", maps<Wrapped>(), """{"map":null}""", ["""{"map":[{"id":1}]}"""])
+        raw("disabledMap", json<Wrapped>(), """{"map":null}""", ["""{"map":{}}""", """{"map":[]}"""])
+        raw("narrow", json<Narrow>(), """{"byte":-128,"letter":"α"}""",
+            ["""{"byte":1000,"letter":"a"}""", """{"byte":0,"letter":"ab"}""", """{"byte":0,"letter":"🍎"}"""])
+        sample("first", json<First>(), First(1))
+        sample("second", json<Second>(), Second(2))
+        val child = Json(CompositionTest.registered) { useArrayPolymorphism = true }
+        sample("registeredChild", Format(MediaType.Application.Json, child)<Root>(), Child(5))
+        val legacy = Format(MediaType.Application.Json, CompositionTest.fallback)
+        raw("legacy", legacy<Event>(), """{"type":"legacy","text":"old"}""")
 
         val document = openApi(ApiInfo("Serializer conformance", "1"), operations)
         assertEquals(operations.size, document.at("paths").size)

@@ -101,6 +101,17 @@ class JsonConfigurationTest {
         assertContains(city.bodySchema(), "enum")
     }
 
+    @Test fun `a structured map with no JSON representation rejects every non-null value`() = runTest {
+        val body = json<Map<Key, String>>()
+        for (input in ["{}", "[]", "null"]) assertEquals(Status.BadRequest, echo(body, input).status)
+        assertFailsWith<SerializationException> { Json.encodeToString<Map<Key, String>>(emptyMap()) }
+        val doc = document(body)
+        for (request in [true, false]) {
+            assertContains(doc.bodySchema(request), "x-schema-warning")
+            assertEquals(JsonObject(emptyMap()), doc.bodySchema(request)["not"])
+        }
+    }
+
     @Test fun `only maps with structured keys use alternating keys and values`() = runTest {
         val format = Format(MediaType.Application.Json, Json { allowStructuredMapKeys = true })
         val body = format<Map<Key, String>>()
@@ -112,6 +123,5 @@ class JsonConfigurationTest {
         val wire = """[{"id":1},"Sam",{"id":2},"Lee"]"""
         assertEquals(wire, echo(body, wire).body.decodeToString())
         assertEquals(JsonPrimitive("object"), document(format<Map<Int, String>>()).bodySchema()["type"])
-        assertContains(document(json<Map<Key, String>>()).bodySchema(), "x-schema-warning")
     }
 }
