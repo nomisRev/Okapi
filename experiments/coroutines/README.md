@@ -1,5 +1,8 @@
 # Experiment: the coroutines of a call
 
+See [Keep the exchange scope and skip finished work](paths.md) for two independent client patches,
+one that skips redundant stream cleanup and one that reduces allocations on byte responses.
+
 See [Does a client exchange need its own job?](frames.md) for the `CoroutineStackFrame` fix,
 two counterexamples to sharing the caller's job and measurements of four in-memory client builds.
 
