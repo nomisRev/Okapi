@@ -18,7 +18,8 @@ def stage(project, modules, bindings, publish=False):
     # Private declarations in the Wasm binary can include the source file's
     # absolute name. Set the base when compiling each klib, before linking.
     flags = json.dumps([f"-Xklib-relative-path-base={project}"])
-    settings = f"\nsettings@wasmWasi:\n  kotlin:\n    freeCompilerArgs: {flags}\n"
+    klib = "\nsettings@{}:\n  kotlin:\n    freeCompilerArgs: {}\n"
+    settings = klib.format("wasmWasi", flags)
     if publish:
         shutil.copyfile(HERE / "local.module-template.yaml", project / "local.module-template.yaml")
         settings += "\napply:\n  - ../local.module-template.yaml\n"
@@ -27,7 +28,11 @@ def stage(project, modules, bindings, publish=False):
         target = project / name
         target.mkdir(parents=True)
         descriptor = HERE / "jwt.yaml" if name == "kmp-jwt" else source / "module.yaml"
-        (target / "module.yaml").write_text(descriptor.read_text(encoding="utf-8") + settings, encoding="utf-8")
+        # The example repository contains every published http variant.
+        extra = ""
+        if publish and name == "http":
+            extra = "".join(klib.format(platform, flags) for platform in ("js", "wasmJs", "macosArm64"))
+        (target / "module.yaml").write_text(descriptor.read_text(encoding="utf-8") + settings + extra, encoding="utf-8")
         if name == "wasi-bindings":
             shutil.copytree(bindings["http"], target / "src")
         else:

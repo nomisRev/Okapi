@@ -8,6 +8,10 @@ On macOS arm64 run `./kotlin do exportWasi`. Extract
 contains the application, the Toolchain wrappers, a local Maven repository
 and the packaging plugin. The consumer needs Python 3.9+, curl and network
 access on first use. Only the producer needs Cargo to generate bindings.
+Run `python3 package.py` in the extracted directory (`python package.py` on
+Windows). The launcher selects the bundled Maven repository and gives the
+JVM, Gradle and Kotlin dependency resolver a private home for this example.
+Use a new directory for each export so fixed local versions cannot collide.
 
 ## Use the plugin in another Toolchain project
 
@@ -33,9 +37,15 @@ Use the [component build prerequisites](../wasi-http/README.md#run).
 Publishing the full `http` module also builds its macOS target.
 
 The [test](../../tools/wasi-package/consumer.py) publishes `http`, `wasi-bindings`,
-`wasi-dispatcher` and `http-wasi` into an empty temporary Maven repository.
-It deletes the producer project, extracts a temporary copy of the example
-ZIP outside the checkout and runs `./kotlin do packageWasi` there.
+`wasi-dispatcher` and `http-wasi` twice, each time with a fresh producer
+project and an empty Maven repository. It validates the POMs, Gradle module
+metadata, WASI dependencies and KLIB checksums, then compares the SHA-256
+digests of the two complete ZIPs. ZIP entries use fixed timestamps and modes.
+The pinned example omits Maven's timestamped local resolver bookkeeping.
+
+The test extracts the ZIP outside the checkout, removes the transitive
+`wasi-bindings` KLIB and requires a resolution failure naming that file.
+It restores the KLIB and runs the same `package.py` as the exported example.
 Its [module](app/module.yaml) declares just `local.typedhttp:http-wasi:0.0.1`.
 Those coordinates are private to the example.
 

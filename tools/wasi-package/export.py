@@ -4,6 +4,7 @@ import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from bundle import add_file
 from package import ROOT
 from publication import publish
 
@@ -15,18 +16,19 @@ def export(http: Path, plugin: Path, output: Path):
         repository = publish(http, base)
         archive = base / output.name
         with ZipFile(archive, "w", ZIP_DEFLATED) as bundle:
-            bundle.write(Path(__file__).with_name("example.md"), "README.md")
+            add_file(bundle, Path(__file__).with_name("example.md"), "README.md")
+            add_file(bundle, Path(__file__).with_name("local_maven.py"), "package.py")
             for name in ("project.yaml", "app/module.yaml", "app/src/Main.kt"):
-                bundle.write(fixture / name, name)
+                add_file(bundle, fixture / name, name)
             for name in ("kotlin", "kotlin.bat"):
-                bundle.write(ROOT / name, name)
+                add_file(bundle, ROOT / name, name)
             with ZipFile(plugin) as source:
                 for entry in source.infolist():
                     bundle.writestr(entry, source.read(entry))
-            # Only include our coordinates from the disposable repository.
+            # The pinned versions need no timestamped Maven resolver state.
             for path in sorted((repository / "local/typedhttp").rglob("*")):
-                if path.is_file():
-                    bundle.write(path, "repository/" + path.relative_to(repository).as_posix())
+                if path.is_file() and path.name not in ("_remote.repositories", "maven-metadata-local.xml"):
+                    add_file(bundle, path, "repository/" + path.relative_to(repository).as_posix())
         archive.replace(output)
 
 

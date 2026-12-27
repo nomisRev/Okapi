@@ -1,4 +1,5 @@
-"""Publish into an empty Maven repository and run a separate WASI application."""
+"""Compare two independent local publications and run a separate WASI application."""
+from hashlib import sha256
 from http.client import HTTPConnection
 from pathlib import Path
 import shutil
@@ -8,8 +9,9 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from export import export
+from local_maven import environment
 from package import KOTLIN, ROOT
-from publication import environment
+from publication import require_missing_bindings
 
 sys.path.insert(0, str(ROOT / "experiments/wasi-http"))
 from wasmtime_host import RUNTIME, serving_port
@@ -39,12 +41,24 @@ def test_consumer(http, plugin, output):
     with TemporaryDirectory(dir=output.parent) as tmp, TemporaryDirectory() as external:
         example = Path(tmp) / "wasi-example.zip"
         export(http, plugin, example)
+        first = sha256(example.read_bytes()).hexdigest()
+        # export() creates a new producer and an empty Maven repository each time.
+        export(http, plugin, example)
+        second = sha256(example.read_bytes()).hexdigest()
+        if first != second:
+            raise AssertionError(f"Example ZIP differs between publications: {first} vs {second}")
+        print(f"Identical example ZIPs: {first}")
         project = Path(external) / "example project"
         with ZipFile(example) as archive:
             archive.extractall(project)
         (project / "kotlin").chmod(0o755)
-        subprocess.run([project / KOTLIN.name, "do", "packageWasi"], cwd=project,
-                       env=environment(project / "repository", project), check=True)
+        repository = project / "repository"
+        env = environment(repository, project, isolate=True)
+        launcher = project / KOTLIN.name
+        # Resolve the incomplete repository before any build can cache the full graph.
+        require_missing_bindings(repository, [launcher, "build", "-m", "app", "--build-dir", project / "negative"],
+                                 "Unable to resolve dependencies", cwd=project, env=env)
+        subprocess.run([sys.executable, "-B", "package.py"], cwd=project, check=True)
         component = project / "build/wasi-http/app.wasm"
         exercise(component, component.parent / RUNTIME.name)
         shutil.copyfile(component, Path(tmp) / output.name).replace(output)

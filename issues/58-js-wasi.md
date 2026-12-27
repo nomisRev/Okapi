@@ -66,8 +66,8 @@ Each component embeds its complete world. After packaging both apps,
 [compare the KLIBs](../experiments/wasi-http-tests/test_shared_libraries.py)
 for `wasi-bindings`, `wasi-dispatcher` and `http-wasi` byte for byte.
 
-`./kotlin do testWasiConsumer` publishes all four libraries to a temporary
-Maven repository, removes the producer project and builds a
+`./kotlin do testWasiConsumer` compares two independent exports of all
+four libraries and builds a
 [separate application](../experiments/wasi-http-consumer/README.md)
 outside this checkout. Only `http-wasi` is a direct dependency.
 `./kotlin do exportWasi` keeps a copy of the project, wrappers, plugin and
@@ -78,6 +78,11 @@ with its matching WIT and packaging tools.
 The [Gradle test](../experiments/wasi-gradle-consumer/README.md) compiles
 the same source with Kotlin Multiplatform. It checks the WASI variants on
 both Gradle classpaths and exercises the linked application in Wasmtime.
+Both consumers must fail to resolve a missing transitive `wasi-bindings`
+KLIB before the restored project can pass. Gradle also links offline.
+The [Linux rebuild](../experiments/wasi-http/README.md#reproduce-the-build)
+checks both components, the plugin and the shared KLIBs without network access.
+
 CI runs the publication tests in sequence on macOS arm64 because publishing
 `http` includes its native target. On Linux arm64 Toolchain could not
 provision the Kotlin/Native compiler. Concurrent publications in separate
