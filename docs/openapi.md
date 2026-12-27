@@ -24,6 +24,67 @@ val document = openApiJson(
 Use `openApi` for a `JsonObject`. The [example document](../example/testResources/openapi.json)
 shows the routes in the [example server](../example/src/Server.kt).
 
+## Interactive documentation
+
+Give `documentation` the routes you want to publish. With `import http.*` and
+`import http.openapi.*`, a server with a Scalar page for the `get` endpoint from the
+[endpoint guide](endpoint-as-a-value.md) looks like this.
+
+```kotlin
+--8<-- "docs-samples/src/Concepts.kt:viewers"
+```
+
+Open `/docs` for the page and `/docs/openapi.json` for the OpenAPI document. The mount follows
+the same path rules as an endpoint. Use `"help/docs"` to nest it, or `""` for the root.
+The document describes only `api`. Building the server alone exposes neither route.
+
+To share an existing document across viewers, generate it once with `openApi`.
+
+```kotlin
+val spec = openApi(ApiInfo("Users", "1.0"), api.map { it.operation })
+val reference = documentation("reference", spec, Viewer.Redoc)
+val interactive = documentation("try", spec, Viewer.SwaggerUI)
+val server = routes(api + reference + interactive)
+```
+
+To restrict access, wrap the whole list with `docs.around { accessPolicy }`, where
+`accessPolicy` is your `Middleware`. This also covers Swagger UI's OAuth2 callback at
+`/docs/oauth2-redirect.html` when mounted at `docs`. The browser must have access to the
+document when it loads the page. A same-origin session cookie works. Authenticating an API
+call in the viewer is a separate step.
+
+### Behind a proxy
+
+Suppose the browser requests `/team/api/users/7` and the server receives `/users/7`.
+Pass `serverPrefix = "/team/api"` to `documentation("docs", info, api, ...)`,
+`openApi` or `openApiJson`. The browser loads the page at `/team/api/docs`, follows a
+relative link to the document and sends API calls under `/team/api`. Leave the prefix out
+when the route already includes it.
+
+The prefix is decoded path text, like an endpoint path. With no explicit origins the server
+URL is relative to the document's origin. With `servers = [Origin("https://example.com")]`
+the same prefix produces `https://example.com/team/api`. It applies to every origin in order.
+
+### Browser files and static export
+
+The default page loads a pinned release from jsDelivr. To serve the files yourself, pass
+`assets = "/assets"` or a relative URL such as `"./assets"` and serve the files there with
+`staticFiles` or your web server. Use a trusted directory. These scripts run on your origin.
+
+| Viewer | npm package | Files to copy into the asset directory |
+|---|---|---|
+| `Viewer.Scalar` (default) | `@scalar/api-reference@1.89.0` | `dist/browser/standalone.js` |
+| `Viewer.SwaggerUI` | `swagger-ui-dist@5.36.0` | `swagger-ui-bundle.js`, `swagger-ui.css`, `oauth2-redirect.js` |
+| `Viewer.Redoc` (read-only) | `redoc@3.4.2` | `bundles/redoc.standalone.js` |
+
+Keep the filenames and drop the package directories. Redoc CE also tries to fetch an
+attribution logo and continues if offline. See the [browser comparison](../experiments/openapi-viewers/README.md)
+for how the viewers render streams and polymorphic schemas.
+
+For static hosting, write `Viewer.Scalar.render(spec)` to `index.html` and `spec.toString()`
+to `openapi.json` beside it. With Swagger UI, write `Viewer.SwaggerUI.redirectPage()` to
+`oauth2-redirect.html` alongside them for OAuth2. Serve the directory over HTTP.
+
 ## Operations
 
 An operation ID defaults to the method and words of the path, such as `getUsersId`.

@@ -77,7 +77,7 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 - [x] **WebSocket [clients and servers](issues/55-websocket-clients.md)** over [HTTP/1.1](issues/47-websockets.md) and [HTTP/2](issues/53-http2-websockets.md) where supported. The optional RSocket transport remains open.
 - [x] **[Static files in common code](issues/54-multiplatform-files.md)** from a public directory on the [JVM](issues/48-static-files.md), macOS and Node, or embedded bytes on all targets.
 - [ ] **AsyncAPI.**
-- [ ] **Redoc and Swagger UI** on the OpenAPI document ([issue 37](issues/37-interactive-docs.md)).
+- [x] **[Scalar, Swagger UI and Redoc](docs/openapi.md#interactive-documentation)** on the OpenAPI document ([issue 37](issues/37-interactive-docs.md)). Serve the page and document as routes or export them for static hosting.
 - [ ] **A documentation site** on GitHub Pages ([issue 43](issues/43-documentation-site.md)): MkDocs, with samples that `./kotlin test` compiles. The guides are up; the API reference waits for a Dokka that reads Kotlin 2.5.
 
 ## Parked

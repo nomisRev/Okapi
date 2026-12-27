@@ -6,6 +6,7 @@ import http.jsonschema.Direction
 import http.jsonschema.Draft
 import http.jsonschema.jsonSchema
 import http.openapi.ApiInfo
+import http.openapi.documentation
 import http.openapi.openApiJson
 import kotlinx.serialization.Serializable
 import samples.start.User
@@ -47,6 +48,12 @@ val request: Request = search.encode(Search("ada", page = 2))
 // --8<-- [start:openapi]
 val document: String = openApiJson(ApiInfo("Users", "1.0"), [get, delete, search, rename])
 // --8<-- [end:openapi]
+
+// --8<-- [start:viewers]
+val api = [get.server { id -> User(id, "Ada") }]
+val docs = documentation("docs", ApiInfo("Users", "1.0"), api)
+val application = routes(api + docs)
+// --8<-- [end:viewers]
 
 // --8<-- [start:schema]
 val userInput = jsonSchema(User.serializer(), Direction.Decode)

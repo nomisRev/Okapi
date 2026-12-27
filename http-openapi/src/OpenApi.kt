@@ -7,7 +7,9 @@ import http.Method
 import http.Method.*
 import http.Operation
 import http.Origin
+import http.Request
 import http.Secured
+import http.target
 import http.jsonschema.Direction
 import http.jsonschema.JsonSchemas
 import kotlinx.serialization.json.Json
@@ -24,10 +26,17 @@ class ApiInfo(val title: String, val version: String, val description: String? =
 
 /**
  * Describe the parameters, bodies, responses and security of [operations] in OpenAPI 3.2.
+ * [serverPrefix] is the decoded public path stripped by a proxy, e.g. `/team/api`.
+ * It applies to every origin in [servers], or to the document's own origin when the list is empty.
  * Duplicate method/path pairs, equivalent templates with different capture names and duplicate
  * operation IDs are rejected when the document is built.
  */
-fun openApi(info: ApiInfo, operations: List<Operation>, servers: List<Origin> = []): JsonObject = buildJsonObject {
+fun openApi(
+    info: ApiInfo,
+    operations: List<Operation>,
+    servers: List<Origin> = [],
+    serverPrefix: String = "",
+): JsonObject = buildJsonObject {
     // OpenAPI 3.2, 4.1, 4.2 and 4.5.
     put("openapi", "3.2.0")
     putJsonObject("info") {
@@ -35,8 +44,12 @@ fun openApi(info: ApiInfo, operations: List<Operation>, servers: List<Origin> = 
         put("version", info.version)
         info.description?.let { put("description", it) }
     }
-    if (servers.isNotEmpty()) putJsonArray("servers") {
-        for (server in servers) addJsonObject { put("url", server.toString()) }
+    // OpenAPI 3.2, 4.5.1 and 4.8.2. Append the path template to the server URL.
+    val segments = pathWords(serverPrefix)
+    val prefix = if (segments.isEmpty()) "" else Request(GET, segments).target()
+    if (servers.isNotEmpty() || prefix.isNotEmpty()) putJsonArray("servers") {
+        if (servers.isEmpty()) addJsonObject { put("url", prefix) }
+        for (server in servers) addJsonObject { put("url", server.toString() + prefix) }
     }
     val document = Document()
     putJsonObject("paths") {
@@ -62,7 +75,13 @@ fun openApiJson(
     operations: List<Operation>,
     servers: List<Origin> = [],
     json: Json = Json { prettyPrint = true },
-): String = json.encodeToString(JsonObject.serializer(), openApi(info, operations, servers))
+    serverPrefix: String = "",
+): String = json.encodeToString(JsonObject.serializer(), openApi(info, operations, servers, serverPrefix))
+
+// Browsers remove dot segments when resolving a URL. They could send a request outside the mount.
+internal fun pathWords(path: String): List<String> = path.split('/').filter { it.isNotEmpty() }.also { words ->
+    require(words.none { it == "." || it == ".." }) { "A public path cannot contain a dot segment: $path" }
+}
 
 private val capture = Regex("""\{[^{}]+\}""")
 
@@ -74,7 +93,7 @@ private val Operation.endpoint: Endpoint<*, *, *>
     }
 
 // OpenAPI 3.2, 4.9.1. Additional methods keep their exact spelling, even "get" alongside GET.
-private val fixed: Set<Method> = [GET, PUT, POST, DELETE, OPTIONS, HEAD, PATCH, TRACE, QUERY]
+internal val fixed: Set<Method> = [GET, PUT, POST, DELETE, OPTIONS, HEAD, PATCH, TRACE, QUERY]
 
 private class Document {
     // OpenAPI 3.2, 4.7 and 4.25. Map each serialized tag to its named component.

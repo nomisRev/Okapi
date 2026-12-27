@@ -269,7 +269,7 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 
 | Behaviour | Standard | Where |
 |---|---|---|
-| An API has a title and version and may list server URLs | [OpenAPI 3.2, 4.1, 4.2 and 4.5](https://spec.openapis.org/oas/v3.2.0.html#openapi-object) | `http-openapi/src/OpenApi.kt` |
+| An API has a title and version. A server URL may be relative or include an origin. The public prefix belongs to the server URL and each operation path is appended to it | [OpenAPI 3.2, 4.1, 4.2, 4.5 and 4.8.2](https://spec.openapis.org/oas/v3.2.0.html#server-object) | `http-openapi/src/OpenApi.kt` |
 | Each path template is unique. Literal braces are escaped, a capture name is not empty and holds no brace, and captures are required path parameters | [OpenAPI 3.2, 4.8.2 and 4.12.2](https://spec.openapis.org/oas/v3.2.0.html#path-templating) | `http/src/Path.kt`, `http-openapi/src/OpenApi.kt` |
 | `QUERY` uses `query`. Methods without a fixed field keep their spelling under `additionalOperations` | [OpenAPI 3.2, 4.9.1](https://spec.openapis.org/oas/v3.2.0.html#path-item-object) | `http-openapi/src/OpenApi.kt` |
 | Each operation ID is unique and reserved request headers are omitted | [OpenAPI 3.2, 4.10.1 and 4.12.2](https://spec.openapis.org/oas/v3.2.0.html#operation-object) | `http-openapi/src/OpenApi.kt`, `Parameters.kt` |
