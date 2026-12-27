@@ -28,7 +28,7 @@ def stage(project, modules, bindings, publish=False):
         source = ROOT / name
         target = project / name
         target.mkdir(parents=True)
-        descriptor = HERE / "jwt.yaml" if name == "kmp-jwt" else source / "module.yaml"
+        descriptor = source / "module.yaml"
         # The example repository contains every published http variant.
         extra = ""
         if publish and name == "http":
@@ -39,8 +39,6 @@ def stage(project, modules, bindings, publish=False):
         else:
             for directory in source.glob("src*"):
                 shutil.copytree(directory, target / directory.name)
-            if name == "experiments/wasi-crypto":
-                shutil.copytree(bindings["crypto"], target / "src/generated")
     # Resolve documentation and non-WASI dependencies without requiring
     # directory symlinks or developer mode on Windows.
     extras = ["tools/dokka-analysis-patch", "tools/dokka-mkdocs"]
@@ -55,7 +53,7 @@ def stage(project, modules, bindings, publish=False):
 
 
 def plug_crypto(http, project, work):
-    cargo = ROOT / "experiments/wasi-crypto/backend/Cargo.toml"
+    cargo = ROOT / "cryptography-provider-wasi/backend/Cargo.toml"
     rust = work / "rust"
     home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
     flags = [f"--remap-path-prefix={home}=/cargo", f"--remap-path-prefix={ROOT}=/typed-http"]
@@ -81,10 +79,15 @@ def package(component, bindings, wit, output):
     try:
         module = "wasi-http" if demo else "wasi-http-tests"
         modules = [f"experiments/{module}", *HTTP_MODULES]
-        modules.extend(["experiments/wasi-crypto", "kmp-jwt"] if demo else ["http-engine-tests"])
+        modules.extend(["cryptography-provider-wasi", "kmp-jwt"] if demo else ["http-engine-tests"])
         stage(project, modules, bindings)
+        sources = project / "experiments" / module / "src"
+        if demo:
+            # Only the demo depends on the crypto ABI and the shared public test vectors.
+            shutil.copytree(bindings["crypto"], sources / "generated-crypto")
+            shutil.copyfile(ROOT / "kmp-jwt/test/Es256.kt", sources / "generated-crypto/Es256.kt")
         # Reserve a fresh directory so a staged source can never be overwritten.
-        generated = project / "experiments" / module / "src/generated-wasi-entry"
+        generated = sources / "generated-wasi-entry"
         generated.mkdir()
         generate(generated, "impl.handler" if demo else "impl.suite")
         core = compile_app(project, module, project.parent / "toolchain", KOTLIN)

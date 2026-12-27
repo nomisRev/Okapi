@@ -60,8 +60,8 @@ changes to the HTTP sources. See the [commands and prerequisites](../experiments
 ### Shared HTTP bindings
 
 Both apps use Kotlin generated from the [HTTP world](../wasi-bindings/world.wit).
-The demo also includes the [crypto world](../experiments/wasi-crypto/world.wit).
-Its imports compile in `experiments/wasi-crypto` under `bindings.crypto`.
+The demo also includes the [crypto world](../cryptography-provider-wasi/world.wit).
+Its imports compile in `experiments/wasi-http` under `bindings.crypto`.
 Each component embeds its complete world. After packaging both apps,
 [compare the KLIBs](../experiments/wasi-http-tests/test_shared_libraries.py)
 for `wasi-bindings`, `wasi-dispatcher` and `http-wasi` byte for byte.
@@ -154,11 +154,18 @@ function in `http-oauth/src/OAuthClient.kt` produced the expected PKCE
 challenge from RFC 7636, appendix B. The verifier generator also ran using
 the WASI random source.
 
-On Wasmtime the [separate provider](../experiments/wasi-crypto/README.md)
+On Wasmtime the [separate provider](../cryptography-provider-wasi/README.md)
 calls a RustCrypto component through WIT. The HTTP experiment uses the
 existing `kmp-jwt` verifier with a trusted public JWK. Tests compare SHA-256
 with Python and verify Node-signed ES256 tokens, including rejection of a
-wrong key, expired token and wrong audience. The published targets are unchanged.
+wrong key, expired token and wrong audience.
+
+`kmp-jwt`, `http-jwt`, `http-oauth` and `http-oidc` now target `wasmWasi`.
+Only the other targets depend on `cryptography-provider-optimal`. The demo
+installs its provider once per instance. It runs the same [public ES256
+fixtures](../kmp-jwt/test/Es256.kt) as the JVM, including malformed JWKs
+and signature failures. The provider supports SHA-256 and ES256 verification
+only. The OAuth and OIDC targets still need live component tests.
 
 In `research-frameworks/cryptography-kotlin` see
 [`CryptographyProvider.kt`](https://github.com/whyoleg/cryptography-kotlin/blob/0.6.0/cryptography-core/src/commonMain/kotlin/CryptographyProvider.kt)
@@ -171,5 +178,5 @@ tracks WASI in the provider roadmap.
 
 ## Next
 
-Share JWT fixtures with the JVM and test bad key material. Signing and
-private key handling are separate work.
+Exercise bearer authentication on a protected route with a trusted public JWK.
+Signing and private key handling are separate work.

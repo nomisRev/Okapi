@@ -10,9 +10,13 @@ on:
       - kotlin.bat
       - project.yaml
       - "**/module.yaml"
+      - cryptography-provider-wasi/**
       - experiments/wasi-*/**
       - http/**
       - http-engine-tests/**
+      - http-jwt/**
+      - http-oauth/**
+      - http-oidc/**
       - http-wasi/**
       - kmp-jwt/**
       - tools/**
@@ -92,6 +96,8 @@ jobs:
           python-version: "3.13"
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-wasip2
       - run: python3 -B experiments/wasi-http-tests/test_wit.py -v
+      # Compile the authentication modules independently of the demo's installed provider.
+      - run: ./kotlin build -p wasmWasi
       - run: ./kotlin do packageWasi
       - run: ./kotlin do packageWasiTests
       - run: ./kotlin do packageWasiPlugin

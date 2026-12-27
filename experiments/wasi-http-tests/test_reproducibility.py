@@ -1,4 +1,4 @@
-"""Rebuild both WASI components and their HTTP libraries in different directories."""
+"""Rebuild both WASI components and their HTTP and crypto libraries in different directories."""
 from argparse import ArgumentParser
 from hashlib import sha256
 import os
@@ -16,7 +16,10 @@ def artifacts():
     yield Path("wasi-component.zip")
     for app in ("server", "tests"):
         yield Path(f"{app}.wasm")
-        for module in ("http", "wasi-bindings", "wasi-dispatcher", "http-wasi"):
+        modules = ["http", "wasi-bindings", "wasi-dispatcher", "http-wasi"]
+        if app == "server":
+            modules.extend(["cryptography-provider-wasi", "kmp-jwt"])
+        for module in modules:
             yield Path(app, "toolchain/tasks", f"_{module}_compileWasmWasi", f"{module}.klib")
 
 
@@ -73,7 +76,7 @@ def compare(first, second, verbose):
             print(f"{digest}  {artifact}")
     if differences:
         raise SystemExit("\n".join(differences))
-    print("Both components, the plugin and the shared HTTP libraries are byte-identical.")
+    print("Both components, the plugin and the HTTP and cryptography libraries are byte-identical.")
 
 
 def main():

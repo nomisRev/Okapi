@@ -3,7 +3,8 @@ product: wasm-wasi/app
 dependencies:
   - ../../http-wasi
   - ../../kmp-jwt
-  - ../wasi-crypto
+  # Keep the original link order across incremental and clean Toolchain builds.
+  - ../../cryptography-provider-wasi
 
 settings:
   kotlin:

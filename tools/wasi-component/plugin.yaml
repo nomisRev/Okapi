@@ -14,8 +14,8 @@ tasks:
       generator: ${project.rootDir}/tools/wasi-wit
       inputs:
         - ${project.rootDir}/tools/wasi-package/download.py
-        - ${project.rootDir}/experiments/wasi-crypto/world.wit
-        - ${project.rootDir}/experiments/wasi-crypto/backend/wit/crypto.wit
+        - ${project.rootDir}/cryptography-provider-wasi/world.wit
+        - ${project.rootDir}/cryptography-provider-wasi/backend/wit/crypto.wit
       output: ${project.rootDir}/build/wasi-http/crypto
 
   resolveServer:

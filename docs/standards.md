@@ -16,7 +16,7 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 | The WASI client watches for a response during upload and treats replies to `HEAD`, 204, 205 and 304 as bodiless | RFC 9112, 9.5 and RFC 9110, 9.3.2, 15.3.5, 15.3.6 and 15.4.5 | `http-wasi/src/WasiClient.kt` |
 | After an early response the WASI handler drains a bounded amount of the upload to reduce the risk of a reset | RFC 9112, 9.6 | `http-wasi/src/WasiHandler.kt` |
 | The WASI dispatcher waits for readiness and the HTTP adapter checks each write permit | `wasi:io/poll@0.2.9`, `poll` and `wasi:io/streams@0.2.9`, `output-stream.check-write` | `wasi-dispatcher/src/WasiLoop.kt` and `http-wasi/src/Streams.kt` |
-| The WASI provider reads fixed-width P-256 JWK coordinates and raw ES256 signatures | RFC 7518, 6.2.1.2, 6.2.1.3 and 3.4 | `experiments/wasi-crypto/src/WasiCrypto.kt` |
+| The WASI provider reads fixed-width P-256 JWK coordinates and raw ES256 signatures | RFC 7518, 6.2.1.2, 6.2.1.3 and 3.4 | `cryptography-provider-wasi/src/WasiCrypto.kt` |
 | A status is any number from 100 to 599 | RFC 9110, 15 | `http/src/Status.kt` |
 | 1xx, 204 and 304 have no body | RFC 9110, 6.4.1 | `Status.bodiless` |
 | A 304 says no `Content-Length`: it could say only the length of the 200 that it stands for | RFC 9110, 8.6 and 15.4.5 | B5 in `docs/engines.md`; `http-netty/src/Server.kt`, `http-fetch/src/Fetch.kt` |

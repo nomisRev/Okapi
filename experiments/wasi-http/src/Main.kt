@@ -28,6 +28,7 @@ private val firstEvent = Endpoint(Method.GET, "first", ok(text()))
 private val app = routes(
     digestRoute,
     verifyRoute,
+    cryptoChecks,
     proxy.server { name -> hello.client(requireNotNull(upstream))(name) },
     relay.server { data -> echo.client(requireNotNull(upstream))(data) },
     firstEvent.server {

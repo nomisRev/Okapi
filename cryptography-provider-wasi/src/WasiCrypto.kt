@@ -9,13 +9,19 @@ import dev.whyoleg.cryptography.operations.*
 import kotlin.io.encoding.Base64
 import kotlinx.serialization.json.*
 
-/** The component supplies the WIT imports. No private key operations are available. */
+/**
+ * SHA-256 and ES256 verification with a public P-256 JWK and raw JWS signatures.
+ * The application supplies the three WIT imports. Hashing and verification buffer messages up to 64 KiB.
+ */
 class WasiCrypto(
     private val hash: (List<UByte>) -> List<UByte>,
     private val validPoint: (List<UByte>) -> Boolean,
     private val verify: (List<UByte>, List<UByte>, List<UByte>) -> Boolean,
 ) : CryptographyProvider() {
     override val name = "WASI RustCrypto"
+
+    /** Call once during component initialization, before the first use of [CryptographyProvider.Default]. */
+    fun install(): WasiCrypto = apply { CryptographySystem.setDefaultProvider(this) }
 
     @Suppress("UNCHECKED_CAST")
     override fun <A : CryptographyAlgorithm> getOrNull(identifier: CryptographyAlgorithmId<A>): A? = when (identifier) {
@@ -56,7 +62,7 @@ class WasiCrypto(
             require(jwk["kty"] == JsonPrimitive("EC") && jwk["crv"] == JsonPrimitive("P-256") && "d" !in jwk)
             // RFC 7518, 6.2.1.2–3. Each P-256 coordinate occupies exactly 32 octets.
             fun coordinate(name: String): ByteArray {
-                val text = jwk.getValue(name).jsonPrimitive
+                val text = requireNotNull(jwk[name]) { "Missing P-256 coordinate $name" }.jsonPrimitive
                 require(text.isString && text.content.length == 43)
                 val encoding = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
                 val decoded = encoding.decode(text.content)
@@ -87,6 +93,7 @@ class WasiCrypto(
                     }
 
                     override fun tryVerify(signature: ByteArray, startIndex: Int, endIndex: Int): Boolean {
+                        require(startIndex in 0..endIndex && endIndex <= signature.size)
                         // RFC 7518, 3.4. The JWS signature is R followed by S.
                         val message = take()
                         if (endIndex - startIndex != 64) return false

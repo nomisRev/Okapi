@@ -2,14 +2,13 @@
 # The cryptography is cryptography-kotlin's, and no type of it is in the API of this module.
 product:
   type: kmp/lib
-  # Every platform that cryptography-kotlin 0.6.0 has a provider for and that Kotlin Toolchain 0.15.0 can test or
-  # skip. Left out: tvOS and watchOS, which compile, and whose test programs the toolchain starts on the Mac itself
-  # (`upstream-issues/kotlin-toolchain`); `wasmWasi`, which has no provider; `android`, which uses what `jvm` builds.
-  # The tests run on the JVM, in Chrome, on macOS and in the iOS simulator. The other platforms are compiled.
+  # On tvOS and watchOS Toolchain 0.15.0 starts the tests on the Mac itself (upstream-issues/kotlin-toolchain).
+  # Android uses what the JVM builds.
   platforms:
     - jvm
     - js
     - wasmJs
+    - wasmWasi
     - macosArm64
     - iosArm64
     - iosSimulatorArm64
@@ -22,6 +21,11 @@ product:
     - androidNativeX64
     - androidNativeX86
 
+aliases:
+  # Toolchain aliases require leaf platforms. The WASI application supplies its provider.
+  - withOptimal: [jvm, js, wasmJs, macosArm64, iosArm64, iosSimulatorArm64, iosX64, linuxX64, linuxArm64,
+                  mingwX64, androidNativeArm32, androidNativeArm64, androidNativeX64, androidNativeX86]
+
 dependencies:
   # Why a token is refused is raised.
   - io.arrow-kt:arrow-core:2.3.0: exported
@@ -29,7 +33,8 @@ dependencies:
   - $kotlin.serialization.json: exported
   - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0
   - dev.whyoleg.cryptography:cryptography-core:0.6.0
-  # The provider of each platform: the JDK, WebCrypto, and CryptoKit or OpenSSL.
+
+dependencies@withOptimal:
   - dev.whyoleg.cryptography:cryptography-provider-optimal:0.6.0
 
 test-dependencies:

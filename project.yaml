@@ -1,5 +1,6 @@
 modules:
   - arena
+  - cryptography-provider-wasi
   - docs-samples
   - example
   - example-compose-html/server

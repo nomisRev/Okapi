@@ -45,7 +45,7 @@ def http_world(wit: Path, cache: Path):
 
 
 def crypto_world(wit: Path):
-    crypto = ROOT / "experiments/wasi-crypto"
+    crypto = ROOT / "cryptography-provider-wasi"
     (wit / "deps/crypto").mkdir(parents=True)
     shutil.copyfile(crypto / "world.wit", wit / "world.wit")
     shutil.copyfile(crypto / "backend/wit/crypto.wit", wit / "deps/crypto/crypto.wit")

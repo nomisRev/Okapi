@@ -3,7 +3,6 @@ package impl
 import arrow.core.raise.recover
 import bindings.Environment
 import bindings.crypto.Operations
-import dev.whyoleg.cryptography.CryptographySystem
 import dev.whyoleg.cryptography.algorithms.SHA256
 import http.*
 import http.wasi.crypto.WasiCrypto
@@ -13,8 +12,7 @@ import io.github.nomisrev.jwt.Key
 import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.json.JsonObject
 
-private val provider = WasiCrypto(Operations::sha256, Operations::validP256Key, Operations::verifyEs256)
-    .also { CryptographySystem.setDefaultProvider(it) }
+internal val provider = WasiCrypto(Operations::sha256, Operations::validP256Key, Operations::verifyEs256).install()
 
 internal val digestRoute = Endpoint(Method.POST, "sha256", ok(bytes())) { bytes().limit(LIMIT.toLong()) }
     .server { ByteString(provider.get(SHA256).hasher().hash(it.toByteArray())) }

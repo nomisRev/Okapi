@@ -207,7 +207,8 @@ the four additions; `algorithms` on the verifier. His answers, the same day:
 
 - **The package and the targets:** "io.github.nomisrev.jwt, and add whatever targets we can add." Built. `kmp-jwt` has the tokens, the
   keys and `Jwks { fetch }`. `http-jwt` keeps `Jwks(issuer: HttpClient)` in `http.jwt` and exports `kmp-jwt`. The platforms are in
-  `kmp-jwt/module.yaml`, with why tvOS, watchOS, `wasmWasi` and `android` are not among them.
+  `kmp-jwt/module.yaml`, with why tvOS, watchOS and `android` are not among them. On `wasmWasi` the application
+  supplies [the provider](../cryptography-provider-wasi/README.md).
 - **`algorithms` on the verifier:** "Yes, you said this is required by (RFC 8725, 3.1). We want to respect RFCs". Built:
   `Jwt.verifier<Claims>(keys, issuers = …, algorithms = setOf(Algorithm.ES256))`. Without it, the keys alone say. A token of another
   algorithm is refused before a key is looked for, so the keys of an issuer are not read for it. That the parameter comes after `type`

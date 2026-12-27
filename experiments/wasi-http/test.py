@@ -116,6 +116,9 @@ class HttpComponent(unittest.TestCase):
         data = bytes(range(256)) * 256
         self.assertEqual(self.call("POST", "/sha256", 200, data)[1], hashlib.sha256(data).digest())
 
+    def test_crypto_contract(self):
+        self.assertEqual(self.call("GET", "/check-crypto", 200)[1], b"ok")
+
     def test_jwt(self):
         for case in ["valid", "otherKey", "expired", "otherAudience", "otherIssuer", "changedPayload"]:
             with self.subTest(case=case):

@@ -1,7 +1,7 @@
 # What `kmp-jwt` needs of `http`: the keys of an issuer, read with the client of this library.
 product:
   type: kmp/lib
-  platforms: [jvm, macosArm64, js, wasmJs]
+  platforms: [jvm, macosArm64, js, wasmJs, wasmWasi]
 
 dependencies:
   - ../http: exported

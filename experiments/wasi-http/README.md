@@ -120,9 +120,10 @@ compiled `wasi-bindings`, `wasi-dispatcher` and `http-wasi` libraries byte for b
 [Packaging](../../tools/wasi-package/package.py) links each app in its own
 Toolchain project. wasm-tools 1.264.0 checks the complete application
 world when embedding it. Generation alone checks each library's world.
-Only [the demo](world.wit) imports crypto. It compiles the common `kmp-jwt`
-sources with the experimental provider and uses [WAC](https://github.com/bytecodealliance/wac)
-0.12.1 to plug in the [Rust component](../wasi-crypto/README.md).
+Only [the demo](world.wit) imports crypto. It builds `kmp-jwt` and
+`cryptography-provider-wasi` from their module descriptors and uses
+[WAC](https://github.com/bytecodealliance/wac) 0.12.1 to plug in the
+[Rust component](../../cryptography-provider-wasi/README.md).
 The [engine tests](../wasi-http-tests/world.wit) need only host Cargo for
 binding generation. Ordinary `./kotlin test` does not package either app.
 
@@ -138,7 +139,7 @@ Rust 1.92.0 on macOS and Linux arm64.
 Run `python3 -B experiments/wasi-http-tests/test_reproducibility.py -v`.
 The [test](../wasi-http-tests/test_reproducibility.py) compares two clean
 builds under different absolute paths. It checks both components, the plugin
-ZIP and the four HTTP KLIBs in each build of each app. It copies pinned
+ZIP, the four HTTP KLIBs for each app and the demo's provider and JWT KLIBs. It copies pinned
 downloads between builds and recompiles the generator. Kotlin uses relative
 source paths in the libraries and Rust remaps Cargo and checkout paths.
 
@@ -203,6 +204,8 @@ gives an early 413 time to reach the client before closing the request.
   ASCII letters. The test sends `AbC` and waits for `aBc` before sending
   another 128 KiB. The second route reads one event from `/events` and
   releases the upstream connection while the feed is still open.
+* `GET /check-crypto` runs the [shared ES256 tests](../../kmp-jwt/test/Es256.kt)
+  and [provider checks](src/ProviderChecks.kt) against the composed backend.
 * `POST /sha256` hashes binary data. `POST /verify` reads a compact JWT as
   `text/plain` and returns `valid` or `invalid`. Without a trusted public JWK
   from `--env VERIFY_JWK=...` it returns `unconfigured`. The issuer is

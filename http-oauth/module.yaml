@@ -2,7 +2,10 @@
 # Verifying a token is not here: a JWT is `kmp-jwt`'s, and its keys are read by `http-jwt`.
 product:
   type: kmp/lib
-  platforms: [jvm, macosArm64, js, wasmJs]
+  platforms: [jvm, macosArm64, js, wasmJs, wasmWasi]
+
+aliases:
+  - withOptimal: [jvm, macosArm64, js, wasmJs]
 
 dependencies:
   - ../http: exported
@@ -13,7 +16,9 @@ dependencies:
   # SHA-256 for the code challenge (RFC 7636, 4.2), and the random of the platform for `state` and the verifier.
   - dev.whyoleg.cryptography:cryptography-core:0.6.0
   - dev.whyoleg.cryptography:cryptography-random:0.6.0
-  # The provider of each platform: the JDK, WebCrypto, and CryptoKit or OpenSSL.
+
+# Like kmp-jwt, use the provider installed by the application on WASI.
+dependencies@withOptimal:
   - dev.whyoleg.cryptography:cryptography-provider-optimal:0.6.0
 
 test-dependencies:
