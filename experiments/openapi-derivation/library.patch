@@ -1,0 +1,143 @@
+--- a/http/src/Format.kt
++++ b/http/src/Format.kt
+@@ -191,7 +191,7 @@
+ fun <A : Any> Body<A>.nullable(): Part<A?, Anywhere> = optional()
+
+ internal fun SerialFormat.schema(serializer: KSerializer<*>): Schema.Described =
+-    Schema.Described(serializer.descriptor, (this as? Json)?.configuration?.classDiscriminator ?: "type")
++    Schema.Described(serializer.descriptor, (this as? Json)?.configuration?.classDiscriminator ?: "type", this as? Json)
+
+ @PublishedApi
+ internal class Codec(val mediaType: MediaType, val format: SerialFormat) {
+--- a/http/src/Schema.kt
++++ b/http/src/Schema.kt
+@@ -9,7 +9,7 @@
+     data class Primitive(val type: Type, val format: String? = null, val unsigned: Boolean = false) : Schema
+     data class Enumeration(val values: List<String>) : Schema
+     data class Array(val items: Schema, val unique: Boolean = false) : Schema
+-    data class Described(val descriptor: SerialDescriptor, val discriminator: String = "type") : Schema
++    data class Described(val descriptor: SerialDescriptor, val discriminator: String = "type", val codec: kotlinx.serialization.json.Json? = null) : Schema
+     data object Binary : Schema
+     data object Any : Schema
+ }
+--- a/http-openapi/src/JsonSchema.kt
++++ b/http-openapi/src/JsonSchema.kt
+@@ -13,10 +13,26 @@
+     private val used = mutableSetOf<String>()
+     val components = mutableMapOf<String, JsonObject>()
+
+-    fun describe(value: Schema.Described): JsonObject = describe(value.descriptor, value.discriminator)
++    fun describe(value: Schema.Described): JsonObject = with(value.codec ?: Json) { describe(value.descriptor, value.discriminator) }
+
++    context(codec: Json)
+     private fun describe(descriptor: SerialDescriptor, discriminator: String): JsonObject {
++        when (descriptor.serialName) {
++            "kotlinx.serialization.json.JsonElement" -> return buildJsonObject {}
++            "kotlinx.serialization.json.JsonNull" -> return primitive("null")
++            "kotlinx.serialization.json.JsonPrimitive" -> return buildJsonObject {
++                putJsonArray("type") { add("null"); add("boolean"); add("number"); add("string") }
++            }
++        }
+         if (descriptor.isNullable) return nullable(describe(descriptor.nonNullOriginal, discriminator))
++        if (descriptor.kind == PolymorphicKind.SEALED) {
++            if (descriptor.elementsCount != 2 || descriptor.getElementName(1) != "value" ||
++                descriptor.getElementDescriptor(1).elementsCount == 0) return buildJsonObject {}
++        }
++        if (descriptor.kind == SerialKind.CONTEXTUAL) {
++            val actual = codec.serializersModule.getContextualDescriptor(descriptor)
++            if (actual != null && actual.kind != SerialKind.CONTEXTUAL) return describe(actual, discriminator)
++        }
+         fun element(index: Int) = describe(descriptor.getElementDescriptor(index), discriminator)
+         if (descriptor.isInline) {
+             if (descriptor.serialName in unsigned) return buildJsonObject { put("type", "integer"); put("minimum", 0) }
+@@ -41,36 +57,77 @@
+         }
+     }
+
++    context(codec: Json)
+     private fun reference(descriptor: SerialDescriptor, discriminator: String): JsonObject {
+-        val key = Schema.Described(descriptor, discriminator)
++        val key = Schema.Described(descriptor, discriminator, codec)
+         val name = names[key] ?: run {
+             val base = componentName(descriptor.serialName.substringAfterLast('.'))
+             val fresh = uniqueName(base, used)
+             used += fresh
+             names[key] = fresh
+             components[fresh] = if (descriptor.kind == PolymorphicKind.SEALED) {
+-                sealedType(fresh, descriptor.getElementDescriptor(1), discriminator)
++                val tag = descriptor.tagName(discriminator)
++                val variants = descriptor.getElementDescriptor(1)
++                when {
++                    codec.configuration.useArrayPolymorphism -> arrayType(variants, discriminator)
++                    codec.configuration.classDiscriminatorMode == ClassDiscriminatorMode.NONE -> buildJsonObject {
++                        putJsonArray("anyOf") {
++                            for (i in 0 until variants.elementsCount) add(describe(variants.getElementDescriptor(i), discriminator))
++                        }
++                    }
++                    else -> sealedType(fresh, variants, tag)
++                }
+             } else record(descriptor, discriminator)
+             fresh
+         }
+         return buildJsonObject { put("\$ref", "#/components/schemas/$name") }
+     }
+
++    private fun SerialDescriptor.tagName(fallback: String) =
++        annotations.filterIsInstance<JsonClassDiscriminator>().firstOrNull()?.discriminator ?: fallback
++
++    context(codec: Json)
++    private fun arrayType(variants: SerialDescriptor, discriminator: String) = buildJsonObject {
++        putJsonArray("oneOf") {
++            for (i in 0 until variants.elementsCount) addJsonObject {
++                put("type", "array")
++                put("minItems", 2)
++                put("maxItems", 2)
++                putJsonArray("prefixItems") {
++                    addJsonObject { put("const", variants.getElementName(i)) }
++                    add(describe(variants.getElementDescriptor(i), discriminator))
++                }
++            }
++        }
++    }
++
++    context(codec: Json)
+     private fun record(descriptor: SerialDescriptor, discriminator: String) = buildJsonObject {
+         put("type", "object")
++        fun key(index: Int): String {
++            val original = descriptor.getElementName(index)
++            return codec.configuration.namingStrategy?.serialNameForJson(descriptor, index, original) ?: original
++        }
++        val tagged = codec.configuration.classDiscriminatorMode == ClassDiscriminatorMode.ALL_JSON_OBJECTS
+         putJsonObject("properties") {
++            if (tagged) putJsonObject(descriptor.tagName(discriminator)) { put("const", descriptor.serialName) }
+             for (index in 0 until descriptor.elementsCount) {
+-                put(descriptor.getElementName(index), describe(descriptor.getElementDescriptor(index), discriminator))
++                put(key(index), describe(descriptor.getElementDescriptor(index), discriminator))
+             }
+         }
+         val required = buildList {
+-            for (index in 0 until descriptor.elementsCount) if (!descriptor.isElementOptional(index)) add(descriptor.getElementName(index))
++            if (tagged) add(descriptor.tagName(discriminator))
++            for (index in 0 until descriptor.elementsCount) {
++                val mayOmitNull = !codec.configuration.explicitNulls && descriptor.getElementDescriptor(index).isNullable
++                if (!descriptor.isElementOptional(index) && !mayOmitNull) add(key(index))
++            }
+         }
+         if (required.isNotEmpty()) put("required", JsonArray(required.map { JsonPrimitive(it) }))
+     }
+
+     // OpenAPI 3.2, 4.25. Map each serialized tag to a named variant. A subclass serialized
+     // directly has no discriminator, so the const belongs only to its use in this union.
++    context(codec: Json)
+     private fun sealedType(name: String, variants: SerialDescriptor, discriminator: String) = buildJsonObject {
+         val mapping = mutableMapOf<String, String>()
+         put("type", "object")
+@@ -84,7 +141,7 @@
+                 mapping[tag] = ref
+                 components[variant] = buildJsonObject {
+                     putJsonArray("allOf") {
+-                        add(describe(variants.getElementDescriptor(index), discriminator))
++                        add(describe(variants.getElementDescriptor(index), codec.configuration.classDiscriminator))
+                         addJsonObject {
+                             putJsonObject("properties") {
+                                 putJsonObject(discriminator) { put("const", tag) }

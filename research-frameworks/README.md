@@ -7,10 +7,12 @@ See [HTTP as a value](../experiments/http-values/Research.md) for endpoint decla
 See [Rich errors and Raise](../experiments/http-values/fluent/rich/README.md) for the Kotlin compiler comparison.
 See [Compression and WebSocket limits](../issues/56-streaming-limits.md) for the runtime probes and source comparisons.
 See [DPoP at the WebSocket handshake](../issues/57-websocket-dpop-review.md) for the five design phases and evidence from all 50 checkouts.
+See [OpenAPI derivation](../experiments/openapi-derivation/README.md) for unions, inherited fields and serializer metadata in six frameworks.
 
 | Folder | Origin | Commit | Date |
 |---|---|---|---|
 | `arrow` (tag 2.3.0) | https://github.com/arrow-kt/arrow.git | 4c85819 | 2026-10-26 |
+| `aspnetcore` (only: src/OpenApi) | https://github.com/dotnet/aspnetcore.git | 62f6ef6 | 2026-12-25 |
 | `aspnetcore-security` (only: src/Security) | https://github.com/dotnet/aspnetcore.git | e37ba07 | 2026-12-23 |
 | `authlib` | https://github.com/authlib/authlib.git | fad2222 | 2026-12-21 |
 | `axum` (link) | https://github.com/tokio-rs/axum.git | b04b298 | 2026-12-17 |
@@ -48,18 +50,23 @@ See [DPoP at the WebSocket handshake](../issues/57-websocket-dpop-review.md) for
 | `openidconnect-rs` | https://github.com/ramosbugs/openidconnect-rs.git | 9edc936 | 2026-12-05 |
 | `openiddict-core` | https://github.com/openiddict/openiddict-core.git | 8293c42 | 2026-12-22 |
 | `orpc` | https://github.com/unnoq/orpc.git | 2b2e28c | 2026-10-27 |
+| `pydantic` (only: pydantic) | https://github.com/pydantic/pydantic.git | 99d50aa | 2026-12-26 |
 | `quarkus` (only: docs/src/main/asciidoc extensions/oidc extensions/oidc-client extensions/oidc-client-filter extensions/oidc-common extensions/oidc-token-propagation-common) | https://github.com/quarkusio/quarkus.git | e5a274a5 | 2026-12-24 |
 | `rsocket-kotlin` | https://github.com/rsocket/rsocket-kotlin.git | 2047f4d | 2025-03-12 |
+| `runtime` (only: System.Text.Json schema exporter) | https://github.com/dotnet/runtime.git | 83d6db9 | 2026-12-26 |
 | `servant` | https://github.com/haskell-servant/servant.git | 854e7bf | 2026-12-23 |
 | `spring-framework` (link) | https://github.com/spring-projects/spring-framework.git | fd5db19 | 2026-12-18 |
 | `spring-security` | https://github.com/spring-projects/spring-security.git | c09e55a | 2026-12-22 |
+| `springdoc-openapi` (only: starter-common/src/main) | https://github.com/springdoc/springdoc-openapi.git | a279a35 | 2026-12-26 |
 | `sttp-oauth2` | https://github.com/ocadotechnology/sttp-oauth2.git | c40126f | 2026-07-15 |
+| `swagger-core` (only: modules/swagger-core/src/main) | https://github.com/swagger-api/swagger-core.git | 900fa56 | 2026-12-15 |
 | `swift-url-routing` | https://github.com/pointfreeco/swift-url-routing.git | e4be321 | 2026-12-14 |
 | `tapik` | https://github.com/makiftutuncu/tapik.git | faa2a13 | 2026-12-23 |
 | `tapir` (link) | git@github.com:softwaremill/tapir.git | fea785d5f | 2026-12-02 |
 | `ts-rest` | https://github.com/ts-rest/ts-rest.git | 3d572e3 | 2026-10-26 |
 | `ws` (8.23.4) | https://github.com/websockets/ws.git | ad13b49 | 2026-12-18 |
 | `zio-http` | https://github.com/zio/zio-http.git | 6b9359c | 2026-12-23 |
+| `zio-schema` (only: zio-schema/shared/src/main) | https://github.com/zio/zio-schema.git | 95b92d6 | 2026-11-28 |
 | `zitadel-oidc` | https://github.com/zitadel/oidc.git | 29c41e0 | 2026-12-24 |
 | `zstd` (v1.6.0, lib headers) | https://github.com/facebook/zstd.git | 916e8e7 | 2026-11-23 |
 
