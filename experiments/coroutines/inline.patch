@@ -1,0 +1,31 @@
+--- a/http/src/Client.kt
++++ b/http/src/Client.kt
+@@ -68,0 +69,4 @@
++    awaitAllSent(waited)
++  }
++
++  private suspend fun awaitAllSent(waited: List<Deferred<Unit>>) {
+@@ -111 +115 @@
+-    if (body !is Content.Stream || mutex.withLock { opened.any { it.guarded === body } }) body else own(body)
++    if (body is Content.Stream) guard(body) else body
+@@ -112,0 +117,3 @@
++  private suspend fun guard(body: Content.Stream): Content.Stream =
++    if (mutex.withLock { opened.any { it.guarded === body } }) body else own(body)
++
+@@ -254 +261,3 @@
+-    exchange(request) { it.copy(body = it.body.whole(Long.MAX_VALUE)) }
++    runExchange({ it(request) }) { response ->
++      if (response.body is Content.Stream) response.copy(body = response.body.whole(Long.MAX_VALUE)) else response
++    }
+@@ -265 +274 @@
+-  suspend fun <A> exchange(request: Request, read: suspend (Response) -> A): A = exchange({ it(request) }, read)
++  suspend fun <A> exchange(request: Request, read: suspend (Response) -> A): A = runExchange({ it(request) }, read)
+@@ -268 +277,7 @@
+-  internal suspend fun <A> exchange(send: suspend (HttpHandler) -> Response, read: suspend (Response) -> A): A {
++  internal suspend fun <A> exchange(send: suspend (HttpHandler) -> Response, read: suspend (Response) -> A): A =
++    runExchange(send, read)
++
++  private suspend inline fun <A> runExchange(
++    crossinline send: suspend (HttpHandler) -> Response,
++    crossinline read: suspend (Response) -> A,
++  ): A {

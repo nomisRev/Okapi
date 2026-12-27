@@ -7,6 +7,8 @@ import io.opentelemetry.extension.kotlin.asContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.flow
+import kotlinx.io.bytestring.encodeToByteString
 
 // Each dispatch goes through a queue, including yield on the same thread.
 internal class Loop : CoroutineDispatcher() {
@@ -25,18 +27,29 @@ private suspend fun readMarker(pause: Boolean): CallMarker? {
 
 private class Case(val name: String, val run: suspend () -> Unit)
 
-// Each isolated build changes only the boundary in HttpClient.exchange. The wire is in memory.
-internal fun compareExchanges() {
+// The same in-memory wire and request in every isolated client build.
+internal fun compareExchanges(paths: Boolean) {
     val trace = Context.root().with(ContextKey.named<String>("exchange"), "caller").asContextElement()
     val request = Request(Method.GET, ["hello"])
     val contexts: List<CoroutineContext> = [EmptyCoroutineContext, trace]
     for (extra in contexts) runBlocking(extra) {
         val direct = HttpClient { Response(Status.Ok, body = Content("ok")) }
         val suspended = HttpClient { yield(); Response(Status.Ok, body = Content("ok")) }
-        report(if (extra === trace) "OTel" else "plain", [
+        val label = if (extra === trace) "OTel" else "plain"
+        report(label, [
             measure("memory", 100_000) { observed = direct(request) },
             measure("memory-yield", 50_000) { observed = suspended(request) },
         ])
+        if (paths) {
+            val stream = HttpClient { Response(Status.Ok, body = Content(flow { emit("ok".encodeToByteString()) })) }
+            val paused = HttpClient { Response(Status.Ok, body = Content(flow { yield(); emit("ok".encodeToByteString()) })) }
+            report("$label exchange paths", [
+                measure("block", 100_000) { observed = direct.exchange(request) { it } },
+                measure("read", 30_000) { observed = stream(request) },
+                measure("read-yield", 30_000) { observed = paused(request) },
+                measure("discard", 20_000) { observed = stream.exchange(request) { it.status } },
+            ])
+        }
     }
 }
 
