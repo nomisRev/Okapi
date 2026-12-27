@@ -1,7 +1,9 @@
 """Exercise the Toolchain generation tasks without building either app."""
+from io import BytesIO
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -9,10 +11,27 @@ ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "build/wasi-http"
 GENERATOR = ROOT / "tools/wasi-wit/generate.py"
 sys.path.insert(0, str(GENERATOR.parent))
-from generate import EXPORT, adapt_handler
+from generate import EXPORT, adapt_handler, unpack
 
 
 class WitTest(unittest.TestCase):
+    def test_archive_links_become_regular_files(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "source.tar.gz"
+            with tarfile.open(archive, "w:gz") as source:
+                data = tarfile.TarInfo("generator/LICENSE")
+                data.size = 4
+                source.addfile(data, BytesIO(b"text"))
+                link = tarfile.TarInfo("generator/crate/LICENSE")
+                link.type = tarfile.SYMTYPE
+                link.linkname = "../LICENSE"
+                source.addfile(link)
+            unpack(archive, "generator/", root / "source")
+            copy = root / "source/crate/LICENSE"
+            self.assertFalse(copy.is_symlink())
+            self.assertEqual(copy.read_bytes(), b"text")
+
     def generate(self, component: str, output: Path, source: Path, *libraries: Path):
         run = subprocess.run([
             sys.executable, "-B", GENERATOR, component, output, source, *libraries,

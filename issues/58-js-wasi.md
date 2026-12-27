@@ -65,7 +65,12 @@ Its imports compile in `experiments/wasi-crypto` under `bindings.crypto`.
 Each component embeds its complete world. After packaging both apps,
 [compare the KLIBs](../experiments/wasi-http-tests/test_shared_libraries.py)
 for `wasi-bindings`, `wasi-dispatcher` and `http-wasi` byte for byte.
-Consuming published libraries from another project still needs a separate test.
+
+`./kotlin do testWasiConsumer` publishes all four libraries to a temporary
+Maven repository, removes the producer project and builds a
+[separate application](../experiments/wasi-http-consumer/README.md).
+CI runs this on macOS arm64 because publishing `http` includes its native
+target. On Linux arm64 Toolchain could not provision the Kotlin/Native compiler.
 
 [Gobley's UniFFI plugin](https://gobley.dev/docs/gradle-plugins/uniffi/)
 generates stubs for `wasmWasi`. Its
@@ -82,8 +87,9 @@ uses a timer to bound the wait for Wasmtime's first line. On Windows,
 [Python selectors](https://docs.python.org/3/library/selectors.html) accept
 only sockets and cannot watch a subprocess pipe.
 
-Native Windows packaging still needs `kotlin.bat`, portable directory staging
-and a Windows Python launcher. The pinned [Wasmtime](https://github.com/bytecodealliance/wasmtime/releases/tag/v52.0.1)
+An independent Windows job packages and tests both components using
+`kotlin.bat` and `python`. Staging copies directories and resolves generator
+symlinks inside the source archive. The pinned [Wasmtime](https://github.com/bytecodealliance/wasmtime/releases/tag/v52.0.1)
 and [wasm-tools](https://github.com/bytecodealliance/wasm-tools/releases/tag/v1.264.0)
 releases include Windows x64 ZIPs. [WAC](https://github.com/bytecodealliance/wac/releases/tag/v0.12.1)
 ships the x64 executable as `wac-cli-x86_64-pc-windows-gnu` without a suffix.

@@ -2,7 +2,7 @@
 
 From the repository root run `python3 experiments/wasi-http-tests/test.py -v`.
 The [component build](../wasi-http/README.md#build-the-components) runs
-`./kotlin do packageWasiTests` through the `build.sh --tests` wrapper.
+`./kotlin do packageWasiTests` (`.\kotlin.bat do packageWasiTests` on Windows).
 It uses the HTTP modules directly and omits the demo's crypto backend.
 To use an existing `build/wasi-http/tests.wasm` without invoking the build,
 run `python3 experiments/wasi-http-tests/test.py --prebuilt -v`.

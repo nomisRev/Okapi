@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/wasi.yml
       - kotlin
+      - kotlin.bat
       - project.yaml
       - "**/module.yaml"
       - experiments/wasi-*/**
@@ -27,6 +28,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  consumer:
+    # Publishing the real http module also builds its macosArm64 target.
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: "1.92.0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: ./kotlin do testWasiConsumer
+
+  windows-build:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      RUSTUP_TOOLCHAIN: "1.92.0"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: rustup toolchain install "$env:RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-wasip2
+      - run: python -B experiments/wasi-http-tests/test_wit.py -v
+      - run: .\kotlin.bat do packageWasi
+      - run: .\kotlin.bat do packageWasiTests
+      - run: python -B experiments/wasi-http-tests/test_shared_libraries.py -v
+      - run: python experiments/wasi-http/test.py --prebuilt -v
+      - run: python experiments/wasi-http-tests/test.py --prebuilt -v
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

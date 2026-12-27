@@ -25,8 +25,9 @@ def prepare(component):
             raise FileNotFoundError(f"Missing or empty prebuilt WASI component: {artifact}")
         install_wasmtime(WORK)
     else:
-        flags = ["--tests"] if component == "tests" else []
-        subprocess.run([HERE / "build.sh", *flags], check=True)
+        task = "packageWasiTests" if component == "tests" else "packageWasi"
+        wrapper = HERE.parents[1] / ("kotlin.bat" if sys.platform == "win32" else "kotlin")
+        subprocess.run([wrapper, "do", task], cwd=wrapper.parent, check=True)
 
 
 def serving_port(server, timeout=60):

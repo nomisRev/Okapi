@@ -4,11 +4,35 @@ from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
 from unittest.mock import Mock, patch
+from zipfile import ZipFile
 
 import wasmtime_host as host
+import releases
 
 
 class HostTest(unittest.TestCase):
+    @patch("platform.system", return_value="Windows")
+    @patch("platform.machine", return_value="AMD64")
+    def test_windows_packaging_installs_only_the_pinned_executables(self, machine, system):
+        def fixture(work, repo, version, name):
+            self.assertIn(name, releases.DIGESTS)
+            path = work / name
+            if name.endswith(".zip"):
+                with ZipFile(path, "w") as archive:
+                    archive.writestr(f"{path.stem}/{repo}.exe", repo.encode())
+                    archive.writestr("unrelated", b"")
+            else:
+                path.write_bytes(repo.encode())
+            return path
+
+        with TemporaryDirectory() as temp, patch.object(releases, "release", fixture):
+            work = Path(temp)
+            adapter = releases.install(work, demo=True)
+            self.assertEqual(adapter.name, "wasi_snapshot_preview1.reactor.wasm")
+            for name in ("wasmtime", "wasm-tools", "wac"):
+                self.assertEqual((work / f"{name}.exe").read_bytes(), name.encode())
+            self.assertFalse((work / "unrelated").exists())
+
     def test_prebuilt_requires_a_nonempty_artifact_before_downloading_or_building(self):
         with TemporaryDirectory() as work, patch.object(host, "WORK", Path(work)), \
                 patch("sys.argv", ["test.py", "--prebuilt"]), \

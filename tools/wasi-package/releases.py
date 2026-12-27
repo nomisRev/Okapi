@@ -1,4 +1,4 @@
-"""Install the verified WASI runtime independently of the component build tools."""
+"""Install checksum-pinned WASI tools for the current host."""
 from pathlib import Path
 import platform
 import shutil
@@ -47,29 +47,31 @@ def unpack(work, archive, directory, executable):
         binary.replace(target)
 
 
-def install_wasmtime(work):
+def install_archive(work, tool, version, prefix):
     arch, system = host()
-    name = f"wasmtime-v{WASMTIME}-{arch}-{system}"
-    suffix, executable = (".zip", "wasmtime.exe") if system == "windows" else (".tar.xz", "wasmtime")
-    archive = release(work, "wasmtime", WASMTIME, name + suffix)
+    name = f"{tool}-{prefix}{version}-{arch}-{system}"
+    suffix = ".tar.xz" if tool == "wasmtime" else ".tar.gz"
+    executable = tool
+    if system == "windows":
+        suffix, executable = ".zip", tool + ".exe"
+    archive = release(work, tool, version, name + suffix)
     unpack(work, archive, name, executable)
+
+
+def install_wasmtime(work):
+    install_archive(work, "wasmtime", WASMTIME, "v")
 
 
 def install(work, demo):
     arch, system = host()
-    if system == "windows":
-        sys.exit("Windows supports prebuilt WASI components only")
     install_wasmtime(work)
-    version = "1.264.0"
-    name = f"wasm-tools-{version}-{arch}-{system}"
-    archive = release(work, "wasm-tools", version, name + ".tar.gz")
-    unpack(work, archive, name, "wasm-tools")
+    install_archive(work, "wasm-tools", "1.264.0", "")
     if demo:
-        target = "apple-darwin" if system == "macos" else "unknown-linux-musl"
+        target = {"macos": "apple-darwin", "linux": "unknown-linux-musl", "windows": "pc-windows-gnu"}[system]
         wac = release(work, "wac", "0.12.1", f"wac-cli-{arch}-{target}")
         with tempfile.TemporaryDirectory(dir=work) as tmp:
-            binary = Path(tmp) / "wac"
+            binary = Path(tmp) / ("wac.exe" if system == "windows" else "wac")
             shutil.copyfile(wac, binary)
             binary.chmod(0o755)
-            binary.replace(work / "wac")
+            binary.replace(work / binary.name)
     return release(work, "wasmtime", WASMTIME, "wasi_snapshot_preview1.reactor.wasm")

@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,6 +15,21 @@ BINDGEN = "2a4877c7a2c486700501b79b76fde0ad75aee4e2"
 SAMPLE = "9fa5b53c74046a27f3f3e15e743832d2ba57dfb3"
 
 
+def unpack(archive: Path, prefix: str, target: Path):
+    # The pinned generator includes symlinks. Read their contents inside
+    # the archive so Windows builds need no symlink privileges.
+    with tarfile.open(archive) as source:
+        for member in source:
+            if member.isdir() or not member.name.startswith(prefix):
+                continue
+            path = target / member.name[len(prefix):]
+            if not path.resolve().is_relative_to(target.resolve()):
+                raise ValueError(f"Invalid source archive path: {member.name}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with source.extractfile(member) as data, path.open("wb") as file:
+                shutil.copyfileobj(data, file)
+
+
 def http_world(wit: Path, cache: Path):
     # Keep the sample's complete, mutually compatible set of WASI 0.2.9 packages.
     sample = download(
@@ -21,9 +37,7 @@ def http_world(wit: Path, cache: Path):
         cache / f"sample-{SAMPLE}.tar.gz",
         "349358837367d85ebfd600c1556202ef57168ce7929de6970789f6a32fa50191",
     )
-    wit.mkdir()
-    subprocess.run(["tar", "-xf", sample, "--strip-components=2", "-C", wit,
-                    f"sample-wasi-http-kotlin-{SAMPLE}/wit/deps"], check=True)
+    unpack(sample, f"sample-wasi-http-kotlin-{SAMPLE}/wit/deps/", wit / "deps")
     shutil.copyfile(ROOT / "wasi-bindings/world.wit", wit / "world.wit")
 
 
@@ -83,8 +97,7 @@ def generate(library: str, stage: Path, cache: Path):
     # Extract clean sources each time. Cargo locks the shared target directory
     # when the two worlds build concurrently.
     source = stage.parent / "bindgen"
-    source.mkdir()
-    subprocess.run(["tar", "-xf", archive, "--strip-components=1", "-C", source], check=True)
+    unpack(archive, f"wit-bindgen-{BINDGEN}/", source)
     subprocess.run([
         "cargo", "run", "--locked", "--quiet", "--message-format=short",
         "--target-dir", cache / f"target-{BINDGEN}", "--no-default-features",

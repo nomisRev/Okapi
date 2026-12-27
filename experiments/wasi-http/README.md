@@ -7,8 +7,8 @@ The host owns the listener and outgoing sockets.
 
 ## Run
 
-Use the repository's Kotlin Toolchain wrapper, Python 3.9 or later, Cargo, curl and
-tar. The demo also needs the Rust WASI target. Its live tests use Node to
+Use the repository's Kotlin Toolchain wrapper, Python 3.9 or later, Cargo and
+curl. The demo also needs the Rust WASI target. Its live tests use Node to
 sign ES256 tokens. To build both components from the repository root run
 
 ```sh
@@ -26,8 +26,9 @@ python3 experiments/wasi-http/test.py -v
 python3 experiments/wasi-http-tests/test.py -v
 ```
 
-The live tests run the corresponding package command themselves through
-[build.sh](build.sh). To leave the server running after a build, use
+The live tests run the corresponding package command themselves. On Windows
+x64 use `python` and `.\kotlin.bat` in PowerShell in place of `python3` and
+`./kotlin`. To leave the server running after a build, use
 
 ```sh
 build/wasi-http/wasmtime serve --addr 127.0.0.1:8080 -S cli -W gc,exceptions,function-references build/wasi-http/server.wasm
@@ -45,7 +46,9 @@ curl -N http://127.0.0.1:8080/events
 
 The [WASI workflow](../../.github/workflows/wasi.yml) builds both components
 once on Linux. Each Linux, macOS and Windows job runs the same files
-with its own copy of Wasmtime 52.0.1. Windows runs the components only.
+with its own copy of Wasmtime 52.0.1. A separate Windows x64 job generates
+bindings, builds both apps, compares their shared libraries and runs the
+live tests on the Windows-built components.
 
 To reproduce a runtime job, put `server.wasm` and `tests.wasm` in
 `build/wasi-http/`. The jobs use Python 3.13, Node 22 and curl.
@@ -92,8 +95,8 @@ The [engine tests](../wasi-http-tests/world.wit) need only host Cargo for
 binding generation. Ordinary `./kotlin test` does not package either app.
 
 The [release checksums](../../tools/wasi-package/releases.sha256) cover
-macOS and Linux on arm64 and x86_64, including Wasmtime 52.0.1 and its
-Preview 1 reactor adapter, plus Wasmtime on Windows x64.
+macOS and Linux on arm64 and x86_64 and Windows on x86_64, including
+Wasmtime 52.0.1 and its Preview 1 reactor adapter.
 Downloads are cached under `build/wasi-http/cache`.
 If verification fails, remove the named cache file and retry. Tested with
 Rust 1.92.0 on macOS and Linux arm64.
