@@ -65,8 +65,9 @@ fun main(args: Array<String>) {
     when (args.firstOrNull()) {
         "trace" -> trace(args[1], args[2].toInt())
         "bench" -> bench(args.drop(1).toSet())
+        "compare" -> compareBuilders(reverse = args.getOrNull(1) == "reverse")
         "startup" -> startup()
-        else -> error("trace <${scenarios.keys.joinToString("|")}> <calls> | bench [names…] | startup")
+        else -> error("trace <${scenarios.keys.joinToString("|")}> <calls> | bench [names…] | compare [reverse] | startup")
     }
 }
 
@@ -85,9 +86,9 @@ private fun allocated(): Long = threads.totalThreadAllocatedBytes
 /** Where a result goes, so that the JIT does not drop the work that made it. */
 @Volatile private var sink: Any? = null
 
-private class Measured(val name: String, val nanos: Double, val bytes: Double)
+internal class Measured(val name: String, val nanos: Double, val bytes: Double)
 
-private suspend fun measure(name: String, iterations: Int, op: suspend () -> Unit): Measured {
+internal suspend fun measure(name: String, iterations: Int, op: suspend () -> Unit): Measured {
     repeat(iterations) { op() }
     val rounds = (1..7).map {
         val b0 = allocated()
@@ -100,7 +101,7 @@ private suspend fun measure(name: String, iterations: Int, op: suspend () -> Uni
     return Measured(name, rounds.map { it.nanos }.sorted()[3], rounds.map { it.bytes }.sorted()[3])
 }
 
-private fun report(title: String, results: List<Measured>) {
+internal fun report(title: String, results: List<Measured>) {
     println()
     println(title)
     println("%-58s %12s %12s".format("", "ns/op", "bytes/op"))
