@@ -11,6 +11,44 @@ class SecurityTest {
     private val info = ApiInfo("Test", "1")
 
     @Test
+    fun `a missing scope returns the documented forbidden challenge`() = runTest {
+        val oauth = Security.oauth2(clientCredentials("https://id/token"))
+        val read = Endpoint(GET, "notes", noContent()).secured(oauth, "read")
+        val server = routes(read.server(Authentication(oauth, granted = { emptySet<String>() }) { it }) { _ -> Unit })
+        val response = server(Request(GET, ["notes"], headers = ["Authorization" to "Bearer token"]))
+        assertEquals(Status.Forbidden, response.status)
+        assertContains(response.headers["WWW-Authenticate"]!!, "insufficient_scope")
+        val denied = operationOf(read).at("responses", "403")
+        assertEquals(JsonPrimitive(true), denied.at("headers", "WWW-Authenticate")["required"])
+        assertNull(denied["content"])
+        val unscoped = Endpoint(GET, "notes", noContent()).secured(oauth)
+        assertFalse("403" in operationOf(unscoped).at("responses"))
+    }
+
+    @Test
+    fun `only unsafe cookie operations document the cross-site refusal`() = runTest {
+        val session = Security.apiKey(Cookie.string("session"))
+        val write = Endpoint(POST, "save", noContent()).secured(session)
+        val server = routes(write.server(Authentication(session) { it }) { _ -> Unit })
+        val response = server(Request(POST, ["save"], headers = ["Sec-Fetch-Site" to "cross-site"]))
+        assertEquals(Status.Forbidden, response.status)
+        val denied = operationOf(write).at("responses", "403")
+        assertEquals(response.headers["Content-Type"], denied.at("content").keys.single())
+        assertNull(denied["headers"])
+        val read = Endpoint(GET, "read", noContent()).secured(session)
+        assertFalse("403" in operationOf(read).at("responses"))
+    }
+
+    @Test
+    fun `a declared forbidden response keeps its content and can also carry a scope challenge`() {
+        val oauth = Security.oauth2(clientCredentials("https://id/token"))
+        val read = Endpoint(GET, "notes", noContent(), case(Status.Forbidden, json<Int>())).secured(oauth, "read")
+        val denied = operationOf(read).at("responses", "403")
+        assertContains(denied.at("content"), "application/json")
+        assertEquals(JsonPrimitive(false), denied.at("headers", "WWW-Authenticate")["required"])
+    }
+
+    @Test
     fun `missing credentials on the server match the documented challenge`() = runTest {
         val basic = Security.basic("staff")
         val read = Endpoint(GET, "staff", noContent()).secured(basic)

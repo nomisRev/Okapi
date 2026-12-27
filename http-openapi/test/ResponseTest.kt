@@ -35,12 +35,21 @@ class ResponseTest {
     }
 
     @Test
-    fun `a declared status wins and a raw stream has no implicit read limit`() {
-        val save = Endpoint(POST, "save", noContent(), case(Status.BadRequest, json<Int>()).description("Invalid")) { stream() }
+    fun `a declared error keeps its description alongside automatic malformed content`() = runTest {
+        val save = Endpoint(POST, "save", noContent(), case(Status.BadRequest, json<Int>()).description("Invalid")) { json<Int>() }
+        val response = routes(save.server { _ -> Unit })(Request(POST, ["save"], body = Content("x")))
+        assertEquals(Status.BadRequest, response.status)
         val responses = operationOf(save).at("responses")
-        assertEquals(["204", "400", "415"], responses.keys)
         assertEquals(JsonPrimitive("Invalid"), responses.at("400")["description"])
-        assertEquals(["application/json"], responses.at("400","content").keys)
+        val content = responses.at("400", "content")
+        assertEquals(JsonPrimitive("integer"), content.at("application/json", "schema")["type"])
+        assertEquals(JsonPrimitive("string"), content.at(response.headers["Content-Type"]!!, "schema")["type"])
+    }
+
+    @Test
+    fun `a raw stream has no implicit read limit`() {
+        val save = Endpoint(POST, "save", noContent()) { stream() }
+        assertEquals(["204", "400", "415"], operationOf(save).at("responses").keys)
         val limited = Endpoint(POST, "save", noContent()) { stream().byteSize(max = 5) }
         assertContains(operationOf(limited).at("responses").keys, "413")
     }

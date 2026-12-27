@@ -1,5 +1,6 @@
 package http.openapi
 
+import http.ApiKey
 import http.ByteSize
 import http.Constraint
 import http.Doc
@@ -7,7 +8,7 @@ import http.Endpoint
 import http.In
 import http.MediaType
 import http.Schema
-import http.Security
+import http.Secured
 import http.Status
 import http.StepUp
 import http.jsonschema.*
@@ -51,13 +52,20 @@ private fun event(payload: JsonObject, dataType: MediaType, metadata: Boolean) =
 }
 
 // OpenAPI 3.2, 4.17 and 4.21. Content-Type is described by content itself.
-private fun JsonSchemas.response(description: String, docs: List<Doc>, challenge: Boolean = false, stepUp: StepUp? = null) = buildJsonObject {
+private fun JsonSchemas.response(
+    description: String,
+    docs: List<Doc>,
+    challenge: Boolean,
+    stepUp: StepUp?,
+    automaticText: Boolean,
+    sharedStatus: Boolean,
+) = buildJsonObject {
     put("description", description)
     val headers = docs.filter { it.location == In.Header && !it.name.equals("Content-Type", ignoreCase = true) }
     if (challenge || headers.isNotEmpty()) putJsonObject("headers") {
         if (challenge && headers.none { it.name.equals("WWW-Authenticate", ignoreCase = true) }) {
             putJsonObject("WWW-Authenticate") {
-                put("required", true)
+                put("required", !sharedStatus)
                 // What the endpoint asks of a login is nowhere else in OpenAPI: it is said where a client reads it (RFC 9470, 3).
                 if (stepUp != null) put(
                     "description",
@@ -69,37 +77,61 @@ private fun JsonSchemas.response(description: String, docs: List<Doc>, challenge
             }
         }
         for (header in headers) putJsonObject(header.name) {
-            put("required", header.required)
+            put("required", header.required && !sharedStatus)
             header.description?.let { put("description", it) }
             put("schema", describe(header, Direction.Encode))
         }
     }
-    docs.firstOrNull { it.location == In.Body }?.let { put("content", content(it, Direction.Encode)) }
+    val body = docs.firstOrNull { it.location == In.Body }
+    if (body != null || automaticText) putJsonObject("content") {
+        fun add(body: Doc) {
+            for ((key, value) in content(body, Direction.Encode)) put(key, value)
+        }
+        body?.let(::add)
+        if (automaticText) add(text().docs.single())
+    }
 }
 
-internal fun JsonSchemas.responses(endpoint: Endpoint<*, *, *>, security: Security<*, *>?, inputs: List<Doc>, stepUp: StepUp? = null) = buildJsonObject {
+internal fun JsonSchemas.responses(endpoint: Endpoint<*, *, *>, secured: Secured<*, *, *, *>?, inputs: List<Doc>) = buildJsonObject {
     // OpenAPI 3.2, 4.16 and 4.17. A Responses Object must contain at least one response code.
     val cases = endpoint.output.cases + endpoint.errors.cases
     require(cases.isNotEmpty()) { "OpenAPI needs at least one response for $endpoint." }
-    val body = inputs.firstOrNull { it.location == In.Body }
-    for (case in cases) {
-        val challenge = case.status == Status.Unauthorized && security?.hasChallenge == true
-        put(case.status.code.toString(), response(case.description ?: case.status.reason.orEmpty(), case.docs, challenge, stepUp))
-    }
-    if (security?.required == true && cases.none { it.status == Status.Unauthorized }) {
-        put("401", response("Unauthorized", [], security.hasChallenge, stepUp))
-    }
+    val security = secured?.security
+    val scoped = !secured?.scopes.isNullOrEmpty()
+    val cookie = (security?.scheme as? ApiKey<*>)?.key?.docs?.single()?.location == In.Cookie
     // Mirror Endpoint.answer and Part.receiver. A capture that cannot parse misses the route.
-    fun automatic(status: Status) {
-        if (cases.none { it.status == status }) put(status.code.toString(), response(status.reason.orEmpty(), text().docs))
-    }
-    if (!endpoint.errors.handlesMalformed) {
-        if (security != null || inputs.any { it.location != In.Path }) automatic(Status.BadRequest)
-        if (body != null) {
-            if (!body.streamed || body.limit != null || body.fields.isNotEmpty() ||
-                body.constraints.filterIsInstance<ByteSize>().any { it.max != null }
-            ) automatic(Status.ContentTooLarge)
-            automatic(Status.UnsupportedMediaType)
+    val automatic: Set<Status> = buildSet {
+        if (cookie && !endpoint.method.safe) add(Status.Forbidden)
+        if (!endpoint.errors.handlesMalformed) {
+            if (security != null || inputs.any { it.location != In.Path }) add(Status.BadRequest)
+            val body = inputs.firstOrNull { it.location == In.Body }
+            if (body != null) {
+                if (!body.streamed || body.limit != null || body.fields.isNotEmpty() ||
+                    body.constraints.filterIsInstance<ByteSize>().any { it.max != null }
+                ) add(Status.ContentTooLarge)
+                add(Status.UnsupportedMediaType)
+            }
         }
+    }
+    val declared = cases.associateBy { it.status }
+    val statuses: Set<Status> = buildSet {
+        addAll(declared.keys)
+        if (security?.required == true) add(Status.Unauthorized)
+        if (scoped) add(Status.Forbidden)
+        addAll(automatic)
+    }
+    for (status in statuses) {
+        val case = declared[status]
+        // RFC 6750, 3.1. A scope failure carries a challenge even when the handler
+        // can also return its own 403 without one.
+        val scopeFailure = scoped && status == Status.Forbidden
+        val unauthorized = status == Status.Unauthorized
+        put(status.code.toString(), response(
+            case?.description ?: status.reason.orEmpty(), case?.docs.orEmpty(),
+            challenge = scopeFailure || unauthorized && security?.hasChallenge == true,
+            stepUp = if (unauthorized) secured?.stepUp else null,
+            automaticText = status in automatic,
+            sharedStatus = case != null && (status in automatic || scopeFailure),
+        ))
     }
 }

@@ -146,5 +146,5 @@ private fun Document.operation(operation: Operation): JsonObject = buildJsonObje
             put("content", schemas.content(body, Direction.Decode))
         }
     }
-    put("responses", schemas.responses(endpoint, secured?.security, inputs, secured?.stepUp))
+    put("responses", schemas.responses(endpoint, secured, inputs))
 }
