@@ -22,6 +22,7 @@ modules:
   - http-fetch-live-js
   - http-fetch-live-wasm
   - http-java
+  - http-json-schema
   - http-jwt
   - http-ksp
   - http-netty

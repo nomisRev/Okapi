@@ -3,9 +3,9 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)))
-const js = ['http', 'http-engine-tests', 'http-fetch', 'http-openapi', 'kmp-jwt', 'http-jwt', 'http-oauth', 'http-oidc',
+const js = ['http', 'http-engine-tests', 'http-fetch', 'http-json-schema', 'http-openapi', 'kmp-jwt', 'http-jwt', 'http-oauth', 'http-oidc',
     'http-compression-brotli', 'http-compression-zstd']
-const wasi = ['http', 'http-engine-tests', 'http-openapi']
+const wasi = ['http', 'http-engine-tests', 'http-json-schema', 'http-openapi']
 const tasks = [...js.map(m => ':' + m + ':linkJsTest'), ...wasi.map(m => ':' + m + ':linkWasmWasiTestDebug')]
 const link = spawnSync('./kotlin', ['task', ...tasks], {stdio: 'inherit'})
 if (link.error) throw link.error

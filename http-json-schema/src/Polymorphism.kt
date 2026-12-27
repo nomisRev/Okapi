@@ -1,6 +1,6 @@
 @file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 
-package http.openapi
+package http.jsonschema
 
 import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.json.*
@@ -56,7 +56,7 @@ private fun JsonSchemas.tuples(cases: List<SerialDescriptor>) = buildJsonObject 
             put("type", "array")
             put("minItems", 2)
             put("maxItems", 2)
-            putJsonArray("prefixItems") {
+            putJsonArray(draft.prefix) {
                 addJsonObject { put("const", case.serialName) }
                 add(describe(case))
             }
@@ -64,9 +64,9 @@ private fun JsonSchemas.tuples(cases: List<SerialDescriptor>) = buildJsonObject 
     }
 }
 
-// OpenAPI 3.2, 4.25. A mapping is only a hint. Each branch independently requires its tag.
 // JSON Schema 2020-12, Core 11.3. Close the composed object after both parts have contributed
 // their properties. A closed record inside allOf would reject its own discriminator.
+// Draft 7 Validation 6.5.6 sees only sibling properties, so put the tag on the record itself.
 context(encoding: Encoding)
 private fun JsonSchemas.tagged(name: String, cases: List<SerialDescriptor>, field: String) = buildJsonObject {
     val mapping = mutableMapOf<String, String>()
@@ -76,9 +76,11 @@ private fun JsonSchemas.tagged(name: String, cases: List<SerialDescriptor>, fiel
         for (case in cases) {
             val tag = case.serialName
             val variant = reserve(name + "_" + componentName(tag.substringAfterLast('.')))
-            val ref = "#/components/schemas/$variant"
+            val ref = referenceTo(variant)
             mapping[tag] = ref
-            components[variant] = buildJsonObject {
+            components[variant] = if (draft == Draft.Draft07) {
+                fields(case, field, encoding.closed(case))
+            } else buildJsonObject {
                 putJsonArray("allOf") {
                     add(record(case, variant = true))
                     addJsonObject {
@@ -93,8 +95,5 @@ private fun JsonSchemas.tagged(name: String, cases: List<SerialDescriptor>, fiel
             addJsonObject { put("\$ref", ref) }
         }
     }
-    putJsonObject("discriminator") {
-        put("propertyName", field)
-        putJsonObject("mapping") { for ([tag, ref] in mapping) put(tag, ref) }
-    }
+    discriminator.invoke(this, field, mapping)
 }

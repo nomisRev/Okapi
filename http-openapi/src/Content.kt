@@ -10,28 +10,22 @@ import http.Schema
 import http.Security
 import http.Status
 import http.StepUp
+import http.jsonschema.*
 import http.text
 import kotlinx.serialization.json.*
 
 // OpenAPI 3.2, 4.13–4.15. A stream of bytes is one representation, a framed stream has an item schema.
-internal fun JsonSchemas.content(body: Doc, request: Boolean) = buildJsonObject {
+internal fun JsonSchemas.content(body: Doc, direction: Direction) = buildJsonObject {
     for (media in body.mediaTypes) putJsonObject(media.text) {
         val described = (body.mediaSchemas[media] ?: body.schema) as? Schema.Described
-        val schema = when {
-            body.fields.isNotEmpty() -> form(body.fields)
-            described != null -> describe(described, request)
-            else -> body.valueSchema()
-        }
+        val schema = describe(body, direction, media)
         if (body.streamed && described != null) {
             put("itemSchema", body.eventDataType?.let { event(schema, it) } ?: schema)
             if (body.constraints.any { it is Constraint.Size }) putJsonObject("schema") {
                 put("type", "array")
                 applyConstraints(body.constraints)
             }
-        } else putJsonObject("schema") {
-            for ((key, value) in schema) put(key, value)
-            if (described != null) applyConstraints(body.constraints)
-        }
+        } else put("schema", schema)
     }
 }
 
@@ -46,18 +40,6 @@ private fun event(payload: JsonObject, dataType: MediaType) = buildJsonObject {
             put("contentSchema", payload)
         }
     }
-}
-
-private fun form(fields: List<Doc>) = buildJsonObject {
-    put("type", "object")
-    putJsonObject("properties") {
-        for (field in fields) putJsonObject(field.name) {
-            for ((key, value) in field.valueSchema()) put(key, value)
-            field.description?.let { put("description", it) }
-        }
-    }
-    val required = fields.filter { it.required }
-    if (required.isNotEmpty()) putJsonArray("required") { for (field in required) add(field.name) }
 }
 
 // OpenAPI 3.2, 4.17 and 4.21. Content-Type is described by content itself.
@@ -81,10 +63,10 @@ private fun JsonSchemas.response(description: String, docs: List<Doc>, challenge
         for (header in headers) putJsonObject(header.name) {
             put("required", header.required)
             header.description?.let { put("description", it) }
-            put("schema", header.valueSchema())
+            put("schema", describe(header, Direction.Encode))
         }
     }
-    docs.firstOrNull { it.location == In.Body }?.let { put("content", content(it, request = false)) }
+    docs.firstOrNull { it.location == In.Body }?.let { put("content", content(it, Direction.Encode)) }
 }
 
 internal fun JsonSchemas.responses(endpoint: Endpoint<*, *, *>, security: Security<*, *>?, inputs: List<Doc>, stepUp: StepUp? = null) = buildJsonObject {

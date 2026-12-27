@@ -8,6 +8,8 @@ import http.Method.*
 import http.Operation
 import http.Origin
 import http.Secured
+import http.jsonschema.Direction
+import http.jsonschema.JsonSchemas
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -47,10 +49,10 @@ fun openApi(info: ApiInfo, operations: List<Operation>, servers: List<Origin> = 
             put(template, document.pathItem(template, endpoints))
         }
     }
-    val schemas = document.schemas.components
+    val schemas = document.schemas.definitions()
     val schemes = document.security.components()
     if (schemas.isNotEmpty() || schemes.isNotEmpty()) putJsonObject("components") {
-        if (schemas.isNotEmpty()) put("schemas", JsonObject(schemas))
+        if (schemas.isNotEmpty()) put("schemas", schemas)
         if (schemes.isNotEmpty()) put("securitySchemes", schemes)
     }
 }
@@ -75,7 +77,13 @@ private val Operation.endpoint: Endpoint<*, *, *>
 private val fixed: Set<Method> = [GET, PUT, POST, DELETE, OPTIONS, HEAD, PATCH, TRACE, QUERY]
 
 private class Document {
-    val schemas = JsonSchemas()
+    // OpenAPI 3.2, 4.7 and 4.25. Map each serialized tag to its named component.
+    val schemas = JsonSchemas(referenceTo = { "#/components/schemas/$it" }) { field, mapping ->
+        putJsonObject("discriminator") {
+            put("propertyName", field)
+            putJsonObject("mapping") { for ([tag, ref] in mapping) put(tag, ref) }
+        }
+    }
     val security = SecuritySchemes()
     val ids = mutableMapOf<String, Operation>()
 }
@@ -127,7 +135,7 @@ private fun Document.operation(operation: Operation): JsonObject = buildJsonObje
             if (doc.location == In.Path) require(name.isNotEmpty() && '{' !in name && '}' !in name) {
                 "Invalid OpenAPI path parameter '$name' in $endpoint."
             }
-            add(doc.parameter())
+            add(doc.parameter(schemas))
         }
     }
     val body = inputs.firstOrNull { it.location == In.Body }
@@ -135,7 +143,7 @@ private fun Document.operation(operation: Operation): JsonObject = buildJsonObje
         putJsonObject("requestBody") {
             put("required", body.required)
             body.description?.let { put("description", it) }
-            put("content", schemas.content(body, request = true))
+            put("content", schemas.content(body, Direction.Decode))
         }
     }
     put("responses", schemas.responses(endpoint, secured?.security, inputs, secured?.stepUp))

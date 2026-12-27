@@ -10,8 +10,8 @@ repo = here.parents[2]
 
 def project(root):
     shutil.copy2(repo / "kotlin", root)
-    (root / "project.yaml").write_text("modules:\n  - api\n  - consumer\n  - http\n  - http-ksp\n  - http-openapi\n")
-    for name in ("http", "http-openapi", "http-ksp"):
+    (root / "project.yaml").write_text("modules:\n  - api\n  - consumer\n  - http\n  - http-ksp\n  - http-json-schema\n  - http-openapi\n")
+    for name in ("http", "http-json-schema", "http-openapi", "http-ksp"):
         if name == "http-ksp":
             (root / name / "src").mkdir(parents=True)
         else:

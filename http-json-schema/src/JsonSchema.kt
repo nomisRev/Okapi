@@ -1,23 +1,38 @@
-package http.openapi
+package http.jsonschema
 
 import http.Schema
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.json.*
 
-// OpenAPI 3.2, 4.7 and 4.24. Names are local to one document. Reserve the name before
-// walking the properties so that a recursive property can already refer to its enclosing type.
+/**
+ * Collect the definitions of one document. [referenceTo] locates a definition by its reserved
+ * name. [discriminator] may add a document-specific hint to a tagged union. The branches
+ * validate their tags independently of that hint.
+ */
 @OptIn(ExperimentalSerializationApi::class)
-internal class JsonSchemas {
+class JsonSchemas(
+    internal val draft: Draft = Draft.Draft202012,
+    internal val referenceTo: (String) -> String = { "#/${draft.definitions}/$it" },
+    internal val discriminator: JsonObjectBuilder.(String, Map<String, String>) -> Unit = { _, _ -> },
+) {
     private data class Key(val descriptor: SerialDescriptor, val encoding: Encoding, val variant: Boolean)
 
     private val encodings = Encodings()
     private val names = mutableMapOf<Key, String>()
     private val used = mutableSetOf<String>()
-    val components = mutableMapOf<String, JsonObject>()
+    internal val components = mutableMapOf<String, JsonObject>()
 
-    fun describe(value: Schema.Described, request: Boolean): JsonObject =
-        with(encodings.forBody(value, request)) { describe(value.descriptor) }
+    /** A snapshot to embed at the location used by [referenceTo]. */
+    fun definitions(): JsonObject = JsonObject(components.toMap())
+
+    /** Describe the representation selected by [serializer] and [json]. */
+    fun describe(serializer: KSerializer<*>, direction: Direction, json: Json = Json): JsonObject =
+        describe(Schema.Described(serializer.descriptor, json.configuration.classDiscriminator, json), direction)
+
+    internal fun describe(value: Schema.Described, direction: Direction): JsonObject =
+        with(encodings.forValue(value, direction)) { describe(value.descriptor) }
 
     context(encoding: Encoding)
     internal fun describe(descriptor: SerialDescriptor): JsonObject {
@@ -57,18 +72,19 @@ internal class JsonSchemas {
         }
     }
 
-    internal fun reserve(base: String): String = uniqueName(base, used).also { used.add(it) }
+    internal fun reserve(base: String): String = componentName(base, used).also { used.add(it) }
 
     context(encoding: Encoding)
     internal fun reference(descriptor: SerialDescriptor, variant: Boolean = false, schema: (String) -> JsonObject): JsonObject {
         val key = Key(descriptor, encoding, variant)
         val name = names[key] ?: run {
-            val fresh = reserve(componentName(descriptor.serialName.substringAfterLast('.')))
+            // Reserve before visiting fields so a recursive field gets the same reference.
+            val fresh = reserve(descriptor.serialName.substringAfterLast('.'))
             names[key] = fresh
             components[fresh] = schema(fresh)
             fresh
         }
-        return buildJsonObject { put("\$ref", "#/components/schemas/$name") }
+        return buildJsonObject { put("\$ref", referenceTo(name)) }
     }
 
     // Coercion treats a bad value as a missing property. It never applies to a
@@ -109,9 +125,10 @@ internal fun opaque(descriptor: SerialDescriptor, reason: String) = buildJsonObj
 
 private val unsigned: Set<String> = ["kotlin.UByte", "kotlin.UShort", "kotlin.UInt", "kotlin.ULong"]
 private val invalidName = Regex("[^a-zA-Z0-9._-]")
-internal fun componentName(name: String): String = name.replace(invalidName, "_").ifEmpty { "_" }
 
-internal fun uniqueName(base: String, used: Collection<String>): String {
+/** A portable definition name, with a numeric suffix on collisions within one namespace. */
+fun componentName(name: String, used: Collection<String> = []): String {
+    val base = name.replace(invalidName, "_").ifEmpty { "_" }
     if (base !in used) return base
     var i = 2
     while ("$base$i" in used) i++

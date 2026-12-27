@@ -1,6 +1,6 @@
 @file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 
-package http.openapi
+package http.jsonschema
 
 import http.Schema
 import kotlinx.serialization.*
@@ -49,19 +49,20 @@ internal data class Decoding(val alternatives: Boolean, val coerce: Boolean, val
 internal class Encodings {
     private val modules = mutableMapOf<SerializersModule, Registrations>()
 
-    fun forBody(body: Schema.Described, request: Boolean): Encoding {
+    fun forValue(body: Schema.Described, direction: Direction): Encoding {
         val config = (body.format as? Json)?.configuration ?: Json.configuration
         val module = body.format?.serializersModule ?: EmptySerializersModule()
         val registered = modules.getOrPut(module) { Registrations().also(module::dumpTo) }
-        val separate = request && (!config.explicitNulls || config.coerceInputValues || config.decodeEnumsCaseInsensitive ||
+        val decoding = direction == Direction.Decode
+        val separate = decoding && (!config.explicitNulls || config.coerceInputValues || config.decodeEnumsCaseInsensitive ||
             (config.useAlternativeNames || config.namingStrategy != null) && registered.hasAliases(body.descriptor))
         return Encoding(
             body.discriminator,
-            if (request) ClassDiscriminatorMode.POLYMORPHIC else config.classDiscriminatorMode,
+            if (decoding) ClassDiscriminatorMode.POLYMORPHIC else config.classDiscriminatorMode,
             config.useArrayPolymorphism, config.namingStrategy, config.explicitNulls, config.ignoreUnknownKeys,
             config.allowStructuredMapKeys,
             if (separate) Decoding(config.useAlternativeNames, config.coerceInputValues, config.decodeEnumsCaseInsensitive) else null,
-            registered, if (request) registered.readDefaults else registered.writeDefaults,
+            registered, if (decoding) registered.readDefaults else registered.writeDefaults,
         )
     }
 }

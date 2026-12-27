@@ -1,6 +1,7 @@
 package http.openapi
 
 import http.*
+import http.jsonschema.componentName
 import kotlinx.serialization.json.*
 
 // OpenAPI 3.2, 4.27–4.30. A security with additional inputs or a transform still uses its
@@ -20,7 +21,7 @@ internal class SecuritySchemes {
                 is DPoP -> "dpop"
                 else -> error("Unknown security scheme $scheme")
             }
-            uniqueName(base, names.values)
+            componentName(base, names.values)
         }
         if (scheme is OAuth2 || scheme is DPoP) scopes.getOrPut(scheme) { mutableSetOf() }.addAll(operation.scopes)
         return buildJsonArray {

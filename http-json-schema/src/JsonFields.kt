@@ -1,6 +1,6 @@
 @file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 
-package http.openapi
+package http.jsonschema
 
 import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.json.*
@@ -9,8 +9,13 @@ import kotlinx.serialization.json.*
 // needs at least one spelling. The decoder accepts both spellings in the same object.
 context(encoding: Encoding)
 internal fun JsonSchemas.record(descriptor: SerialDescriptor, variant: Boolean = false): JsonObject = reference(descriptor, variant) {
-    val fields = List(descriptor.elementsCount) { index -> encoding.field(descriptor, index) }
     val tag = if (!variant && encoding.mode == ClassDiscriminatorMode.ALL_JSON_OBJECTS) encoding.tag(descriptor) else null
+    fields(descriptor, tag, closed = !variant && encoding.closed(descriptor))
+}
+
+context(encoding: Encoding)
+internal fun JsonSchemas.fields(descriptor: SerialDescriptor, tag: String?, closed: Boolean): JsonObject {
+    val fields = List(descriptor.elementsCount) { index -> encoding.field(descriptor, index) }
     require(fields.distinct().size == fields.size && tag !in fields) { "Duplicate JSON property in ${descriptor.serialName}" }
     val required = fields.indices.filter { index ->
         val implicitNull = !encoding.explicitNulls && descriptor.getElementDescriptor(index).isNullable
@@ -20,7 +25,7 @@ internal fun JsonSchemas.record(descriptor: SerialDescriptor, variant: Boolean =
         encoding.aliases(descriptor, index).filterNot { it in fields }
     }
     val [single, alternatives] = required.partition { aliases[it].isEmpty() }
-    buildJsonObject {
+    return buildJsonObject {
         put("type", "object")
         putJsonObject("properties") {
             if (tag != null) putJsonObject(tag) { put("const", descriptor.serialName) }
@@ -43,7 +48,7 @@ internal fun JsonSchemas.record(descriptor: SerialDescriptor, variant: Boolean =
                 }
             }
         }
-        if (!variant && encoding.closed(descriptor)) put("additionalProperties", false)
+        if (closed) put("additionalProperties", false)
     }
 }
 
@@ -99,8 +104,8 @@ internal fun JsonSchemas.mapSchema(descriptor: SerialDescriptor): JsonObject {
     val pair = JsonArray([describe(key), describe(value)])
     return buildJsonObject {
         put("type", "array")
-        put("prefixItems", pair)
-        putJsonObject("items") { put("anyOf", pair) }
+        put(draft.prefix, pair)
+        putJsonObject(draft.rest) { put("anyOf", pair) }
         putJsonObject("not") { put("minItems", 1); put("maxItems", 1) }
         put("x-schema-warning", "Keys and values alternate. Only the first pair has fixed positions in this schema.")
     }
