@@ -10,12 +10,25 @@ from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 import runtime_host as host
+import test as demo
 import wasmtime_host
 import releases
 from download import download
 
 
 class HostTest(unittest.TestCase):
+    def test_duplex_post_finishes_on_the_original_socket_when_the_response_says_close(self):
+        body = b"AbC" + bytes(range(256)) * 512
+        head = f"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {len(body)}\r\n\r\n"
+        with patch("socket.create_connection") as connect:
+            peer = connect.return_value
+            peer.makefile.return_value = BytesIO(head.encode() + body)
+            case = demo.HttpComponent()
+            case.port = 8080
+            case.round_trip("/stream", lambda data: data)
+            connect.assert_called_once()
+            peer.sendall.assert_called_with(body[3:])
+
     @patch.dict("os.environ", WASI_OFFLINE="1")
     def test_offline_downloads_require_a_verified_cache_hit(self):
         digest = sha256(b"pinned").hexdigest()

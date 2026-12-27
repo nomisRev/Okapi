@@ -1,6 +1,6 @@
 """Run a local or prebuilt component on a host-assigned loopback port."""
 from contextlib import ExitStack
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPResponse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Thread
@@ -170,11 +170,14 @@ class HttpComponent(unittest.TestCase):
             client.putheader("Content-Length", str(len(data)))
             client.endheaders()
             client.send(data[:3])
-            response = client.getresponse()
-            self.assertEqual(response.status, 200)
-            self.assertEqual(response.read(3), transform(data[:3]))
-            client.send(data[3:])
-            self.assertEqual(response.read(), transform(data[3:]))
+            # getresponse() detaches the socket on Connection: close. Keep it
+            # for the rest of this POST so send() cannot open a new connection.
+            with HTTPResponse(client.sock) as response:
+                response.begin()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.read(3), transform(data[:3]))
+                client.send(data[3:])
+                self.assertEqual(response.read(), transform(data[3:]))
         finally:
             client.close()
 
