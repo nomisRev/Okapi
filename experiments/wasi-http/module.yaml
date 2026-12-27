@@ -5,6 +5,7 @@ dependencies:
   - ../../kmp-jwt
   # Keep the original link order across incremental and clean Toolchain builds.
   - ../../cryptography-provider-wasi
+  - ../../http-jwt
 
 settings:
   kotlin:

@@ -43,16 +43,18 @@ class SpinHostTest(unittest.TestCase):
     @patch.object(spin, "run_host")
     def test_shared_contract_directory_and_only_the_required_loopback_ports(self, launch, install):
         with TemporaryDirectory() as shared:
-            with spin.serve(self.component, shared, SERVER_PORT=1111, CLOSED_PORT=2222, CONTRACT="duplex"):
+            with spin.serve(self.component, shared, SERVER_PORT=1111, CLOSED_PORT=2222, JWKS_PORT=3333, CONTRACT="duplex"):
                 args, options = launch.call_args
                 app = options["cwd"]
                 self.assertTrue((app / "shared").samefile(shared))
                 self.assertIn("--direct-mounts", args[0])
                 self.assertIn("--allow-transient-write", args[0])
                 self.assertIn("CONTRACT=duplex", args[0])
+                self.assertIn("JWKS_PORT=3333", args[0])
                 manifest = (app / "spin.toml").read_text()
                 self.assertIn('destination = "/contract"', manifest)
-                self.assertIn('allowed_outbound_hosts = ["http://127.0.0.1:1111", "http://127.0.0.1:2222"]', manifest)
+                self.assertIn('allowed_outbound_hosts = ["http://127.0.0.1:1111", "http://127.0.0.1:2222", '
+                              '"http://127.0.0.1:3333"]', manifest)
             self.assertTrue(Path(shared).is_dir())
             self.assertFalse(app.exists())
 

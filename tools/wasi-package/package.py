@@ -85,7 +85,7 @@ def package(component, bindings, wit, output):
     try:
         module = "wasi-http" if demo else "wasi-http-tests"
         modules = [f"experiments/{module}", *HTTP_MODULES]
-        modules.extend(["cryptography-provider-wasi", "kmp-jwt"] if demo else ["http-engine-tests"])
+        modules.extend(["cryptography-provider-wasi", "kmp-jwt", "http-jwt"] if demo else ["http-engine-tests"])
         stage(project, modules, bindings)
         sources = project / "experiments" / module / "src"
         if demo:

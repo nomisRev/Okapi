@@ -19,7 +19,7 @@ def artifacts():
         yield Path(f"{app}.wasm")
         modules = ["http", "wasi-bindings", "wasi-dispatcher", "http-wasi"]
         if app == "server":
-            modules.extend(["cryptography-provider-wasi", "kmp-jwt"])
+            modules.extend(["cryptography-provider-wasi", "kmp-jwt", "http-jwt"])
         for module in modules:
             yield Path(app, "toolchain/tasks", f"_{module}_compileWasmWasi", f"{module}.klib")
 

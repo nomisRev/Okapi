@@ -83,14 +83,14 @@ class WashHostTest(unittest.TestCase):
     @patch.object(wash, "ensure_wash", return_value=Path("/wash"))
     @patch.object(wash, "run_host")
     def test_guest_receives_only_the_case_directory_ports_and_variables(self, launch, install):
-        variables = dict(CONTRACT="duplex", SERVER_PORT=1111, CLOSED_PORT=2222, VERIFY_JWK='{"kty":"EC"}')
+        variables = dict(CONTRACT="duplex", SERVER_PORT=1111, CLOSED_PORT=2222, JWKS_PORT=3333, VERIFY_JWK='{"kty":"EC"}')
         with TemporaryDirectory() as shared, wash.serve(Path(__file__).resolve(), shared, **variables):
             project = launch.call_args.kwargs["cwd"]
             config = json.loads((project / ".wash/config.yaml").read_text())
             self.assertEqual(config["dev"]["volumes"],
                              [{"host_path": str(Path(shared).resolve()), "guest_path": "/contract"}])
             self.assertEqual(config["workload"]["allowedHosts"],
-                             ["http://127.0.0.1:1111", "http://127.0.0.1:2222"])
+                             ["http://127.0.0.1:1111", "http://127.0.0.1:2222", "http://127.0.0.1:3333"])
             self.assertEqual(config["workload"]["environment"]["config"],
                              {key: str(value) for key, value in variables.items()})
 

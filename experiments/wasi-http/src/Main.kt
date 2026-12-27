@@ -29,6 +29,7 @@ private val app = routes(
     digestRoute,
     verifyRoute,
     meRoute,
+    jwksRoute,
     cryptoChecks,
     proxy.server { name -> hello.client(requireNotNull(upstream))(name) },
     relay.server { data -> echo.client(requireNotNull(upstream))(data) },
@@ -61,11 +62,12 @@ private val app = routes(
     echo.server { it },
 )
 
-// Only this demo restricts its upstream to a host-configured loopback port.
-private val origin by lazy {
-    val port = Environment.getEnvironment().toMap()["UPSTREAM_PORT"]?.toIntOrNull()
-    if (port == null || port !in 1..65535) null else Origin("http://127.0.0.1:$port")
+// Only this demo restricts its upstreams to host-configured loopback ports.
+internal fun loopback(variable: String): Origin? {
+    val port = Environment.getEnvironment().toMap()[variable]?.toIntOrNull() ?: return null
+    return if (port in 1..65535) Origin("http://127.0.0.1:$port") else null
 }
+private val origin by lazy { loopback("UPSTREAM_PORT") }
 private val upstream by lazy { origin?.let { wasiClient(it, maxBodyBytes = LIMIT) } }
 private val streaming by lazy { origin?.let { wasiClient(it) } }
 private val remotePaths: Set<List<String>> = [["proxy"], ["relay"], ["duplex"], ["first"]]

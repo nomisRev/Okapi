@@ -67,7 +67,7 @@ class Host:
 
 def loopback_hosts(variables):
     return [f"http://127.0.0.1:{int(variables[key])}"
-            for key in ("SERVER_PORT", "UPSTREAM_PORT", "CLOSED_PORT") if key in variables]
+            for key in ("SERVER_PORT", "UPSTREAM_PORT", "CLOSED_PORT", "JWKS_PORT") if key in variables]
 
 
 def wait_for_port(server, ready, timeout, kill, *, listening=None):
