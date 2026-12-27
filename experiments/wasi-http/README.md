@@ -100,6 +100,10 @@ python3 -B experiments/wasi-http/test.py --prebuilt -v -k jwks
 [`jwks.mjs`](jwks.mjs) generates both key pairs and the signed test tokens.
 Only public keys and tokens leave Node.
 
+In the [cache and rotation measurements](jwks-lifetime.md), Wasmtime, Spin
+and `wash dev` each fetched keys for every valid request. The lookup budget
+and cached keys applied only within one component invocation on these hosts.
+
 ## Run prebuilt components
 
 The [WASI workflow](../../.github/workflows/wasi.yml) builds both components

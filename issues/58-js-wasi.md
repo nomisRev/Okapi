@@ -196,5 +196,8 @@ tracks WASI in the provider roadmap.
 
 ## Next
 
-Check JWKS caching and key rotation across component instances before issuer discovery.
+The [lifetime probes](../experiments/wasi-http/jwks-lifetime.md) found no
+cross-request key reuse on Wasmtime, Spin or `wash dev`. Decide whether
+to share issuer keys across requests and how to handle stale keys before
+issuer discovery.
 Signing and private key handling are separate work.
