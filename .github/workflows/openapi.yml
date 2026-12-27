@@ -9,6 +9,9 @@ on:
       - http/**
       - http-json-schema/**
       - http-openapi/**
+      - http-oidc-tests/**
+      - http-netty/**
+      - http-oauth/**
       - example/**
       - experiments/openapi-viewers/**
       - http-ksp/**

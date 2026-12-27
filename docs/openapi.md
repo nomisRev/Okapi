@@ -53,6 +53,23 @@ To restrict access, wrap the whole list with `docs.around { accessPolicy }`, whe
 document when it loads the page. A same-origin session cookie works. Authenticating an API
 call in the viewer is a separate step.
 
+### OAuth2 with Keycloak
+
+For an endpoint secured with `Security.oauth2(authorizationCode(...))`, register a public
+client in Keycloak. Enable the standard flow, require S256 PKCE and allow the page's origin
+under Web origins. For a page at `https://example.com/team/api/docs`, register the exact
+redirect URI for the viewer you serve.
+
+| Viewer | Valid redirect URI |
+|---|---|
+| Scalar | `https://example.com/team/api/docs` |
+| Swagger UI | `https://example.com/team/api/docs/oauth2-redirect.html` |
+
+Use the public client ID in the viewer, leave the client secret empty and select the scopes
+the operation needs. After sign-in, the viewer exchanges the code and sends the access token
+with the request. The [browser test](../experiments/openapi-viewers/grant.mjs) exercises both
+flows against a disposable Keycloak realm.
+
 ### Behind a proxy
 
 Suppose the browser requests `/team/api/users/7` and the server receives `/users/7`.

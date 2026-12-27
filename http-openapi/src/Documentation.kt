@@ -94,11 +94,13 @@ fun Viewer.render(document: JsonObject, directory: String = ".", assets: String?
             <script src="$files/swagger-ui-bundle.js"></script>
             <script>
               const config = document.getElementById("app").dataset
-              SwaggerUIBundle({
+              const ui = SwaggerUIBundle({
                 dom_id: "#app", url: config.url, validatorUrl: null,
                 oauth2RedirectUrl: new URL(config.redirect, document.baseURI).href,
                 supportedSubmitMethods: config.methods.split(" ")
               })
+              // RFC 9700, 2.1.1 and RFC 7636, 4.2. The browser is a public client.
+              ui.initOAuth({usePkceWithAuthorizationCodeGrant: true})
             </script>
         """
         Redoc -> """

@@ -6,6 +6,9 @@ test-dependencies:
   - ../http-oidc
   # A client with a network, to reach the container.
   - ../http-java
+  # Serve the generated documentation and a protected endpoint to a real browser.
+  - ../http-netty
+  - ../http-openapi
   # Keycloak runs in Docker.
   - org.testcontainers:testcontainers:2.0.5
 

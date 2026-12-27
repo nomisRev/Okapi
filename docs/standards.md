@@ -200,6 +200,7 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 | A token of another type than `Bearer` is not used; the type compares without case | RFC 6749, 7.1 and 5.1 | `token` in `http-oauth/src/OAuthClient.kt` |
 | A login asks for a code, with a new `state` for each | RFC 6749, 4.1.1 and 10.12 | `authorization` in `http-oauth/src/OAuthClient.kt` |
 | Every login has a code challenge, `S256`, of a verifier of 256 random bits | RFC 7636, 4.1, 4.2 and 7.1; RFC 9700, 2.1.1 | `authorization` and `challenge` in `http-oauth/src/OAuthClient.kt` |
+| Scalar and Swagger UI use S256 PKCE for the browser authorization code grant | RFC 9700, 2.1.1 and RFC 7636, 4.2 | `http-openapi/src/Documentation.kt`, `experiments/openapi-viewers/grant.mjs` |
 | The query of the authorization endpoint is kept, and it has no fragment | RFC 6749, 3.1 | `authorization` in `http-oauth/src/OAuthClient.kt` |
 | A redirect with another `state` is refused before anything of it is believed, an error as well | RFC 6749, 10.12 and 4.1.2.1 | `exchange` in `http-oauth/src/OAuthClient.kt` |
 | A redirect that names another issuer is refused | RFC 9207, 2.4 | `exchange` in `http-oauth/src/OAuthClient.kt` |

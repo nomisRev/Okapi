@@ -26,4 +26,6 @@ uv run --no-project --with jsonschema==4.25.1 python scripts/check-openapi.py "$
 
 if [ "${1:-}" = --viewers ]; then
     sh experiments/openapi-viewers/run.sh "$OPENAPI_CONFORMANCE_DIR/events.json"
+    OPENAPI_VIEWER_TEST="$PWD/experiments/openapi-viewers/grant.mjs" \
+        ./kotlin test -m http-oidc-tests -p jvm --include-classes=http.oidc.tests.ViewerGrantTest
 fi

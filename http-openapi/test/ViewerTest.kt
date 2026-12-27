@@ -91,6 +91,7 @@ class ViewerTest {
                     assertContains(page, "swagger-ui-bundle.js")
                     assertContains(page, "query PURGE")
                     assertContains(page, "./oauth2-redirect.html")
+                    assertContains(page, "usePkceWithAuthorizationCodeGrant: true")
                 }
             }
         }

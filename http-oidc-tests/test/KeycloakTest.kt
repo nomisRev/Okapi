@@ -166,24 +166,38 @@ class KeycloakTest {
         resourceScope { test(javaClient(), keycloak) }
     }
 
-    private companion object {
-        const val REDIRECT = "https://app.example.com/callback"
+    internal companion object {
+        private const val REDIRECT = "https://app.example.com/callback"
+
+        // Keycloak answers introspection requests from app for tokens with this audience.
+        private const val AUDIENCE = """
+          "protocolMappers": [{
+            "name": "audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+            "config": {"included.client.audience": "app", "access.token.claim": "true", "introspection.token.claim": "true"}
+          }]
+        """
+
+        private fun viewer(origin: String) = """
+          {
+            "clientId": "docs", "publicClient": true, "enabled": true, "standardFlowEnabled": true,
+            "redirectUris": ["$origin/team/api/scalar", "$origin/team/api/swagger/oauth2-redirect.html"],
+            "webOrigins": ["$origin"],
+            "attributes": {"pkce.code.challenge.method": "S256"},
+            $AUDIENCE
+          },
+        """
 
         /**
-         * A realm with one confidential client, which may log users in and ask for tokens of its own, and one user.
-         * The client is an audience of its tokens: Keycloak says of a token only to a client that the token is for.
+         * One user, a confidential client for the API and an optional public client for the viewers.
          */
-        const val REALM = """
+        private fun realm(browserOrigin: String?) = """
         {
           "realm": "test", "enabled": true,
-          "clients": [{
+          "clients": [${browserOrigin?.let(::viewer).orEmpty()}{
             "clientId": "app", "secret": "app-secret", "enabled": true, "publicClient": false,
             "standardFlowEnabled": true, "serviceAccountsEnabled": true, "directAccessGrantsEnabled": false,
             "redirectUris": ["https://app.example.com/callback"],
-            "protocolMappers": [{
-              "name": "audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
-              "config": {"included.client.audience": "app", "access.token.claim": "true", "introspection.token.claim": "true"}
-            }]
+            $AUDIENCE
           }],
           "users": [{
             "username": "alice", "enabled": true, "email": "alice@example.com", "emailVerified": true,
@@ -194,15 +208,17 @@ class KeycloakTest {
         """
 
         /** The issuer: started for the first test that asks, and stopped with the JVM. */
-        val keycloak: String by lazy {
+        val keycloak: String by lazy { startKeycloak() }
+
+        fun startKeycloak(browserOrigin: String? = null): String {
             check(DockerClientFactory.instance().isDockerAvailable) { "Keycloak runs in Docker, and Docker is not running: start it." }
             val container = Keycloak()
                 .withExposedPorts(8080)
-                .withCopyToContainer(Transferable.of(REALM), "/opt/keycloak/data/import/realm.json")
+                .withCopyToContainer(Transferable.of(realm(browserOrigin)), "/opt/keycloak/data/import/realm.json")
                 .withCommand("start-dev", "--import-realm")
                 .waitingFor(Wait.forHttp("/realms/test/.well-known/openid-configuration").forPort(8080).withStartupTimeout(Duration.ofMinutes(5)))
             container.start()
-            "http://localhost:${container.getMappedPort(8080)}/realms/test"
+            return "http://localhost:${container.getMappedPort(8080)}/realms/test"
         }
     }
 }

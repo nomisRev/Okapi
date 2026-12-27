@@ -66,8 +66,8 @@ without it. The download sizes exclude optional OAuth files and source maps.
 
 ## Repeat the comparison
 
-Use Node 22, npm, installed Google Chrome and the normal project test tools. From the repository
-root, run `sh scripts/test-openapi.sh --viewers`. To repeat just the browser run, pass
+Use Node 22, npm, installed Google Chrome, Docker and the normal project test tools. From the repository
+root, run `sh scripts/test-openapi.sh --viewers`. To repeat just the rendering comparison, pass
 the generated events file from the directory printed at the start of that run.
 
 ```sh
@@ -88,7 +88,28 @@ The script checks document access, initial rendering, page errors, request paths
 bearer headers and the final event. It reports early event visibility and blocked URLs.
 Inspect `build/viewers/{scalar,swagger,redoc}-*.txt` for the rendering comparisons above.
 These are accessibility snapshots. Samples and field visibility were reviewed by hand.
-The test did not complete an OAuth grant, run a Kotlin server or test other browsers.
+
+## Keycloak authorization code grant
+
+After the rendering comparison, the conformance job runs [ViewerGrantTest](../../http-oidc-tests/test/ViewerGrantTest.kt)
+with [grant.mjs](grant.mjs). Netty binds a loopback port before Keycloak starts so the public
+client can register the two exact callback URLs. Each viewer gets a fresh Chrome context.
+The browser uses the local copies of the pinned scripts. All OAuth traffic goes to the test realm
+and all API calls go to the Kotlin server.
+
+The test checks the `profile` scope, S256 challenge, callback, code exchange and bearer request.
+The API returns 401 without a token. With a token it checks Keycloak's introspection response
+for the issuer, client and audience, enforces the required scope and returns `alice`.
+Scalar uses the page as its callback. Swagger UI needs its redirect page and explicit
+`usePkceWithAuthorizationCodeGrant`. Without that option Keycloak rejects the login with
+`Missing parameter: code_challenge_method`.
+
+To repeat just the grants after the packages have been unpacked, run
+
+```sh
+OPENAPI_VIEWER_TEST="$PWD/experiments/openapi-viewers/grant.mjs" \
+    ./kotlin test -m http-oidc-tests -p jvm --include-classes=http.oidc.tests.ViewerGrantTest
+```
 
 ## Source checks
 
