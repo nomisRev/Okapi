@@ -133,10 +133,10 @@ const { incomingHandler } = await import("./out/consumer.js")
 await new HTTPServer(incomingHandler).listen(8080, "127.0.0.1")
 ```
 
-Both Node versions failed the same cases. An unframed GET returned 400
-and reading the first upstream SSE event left the connection open. The
-shim delivered `QUERY` as `query` in the `methods` and `query` contracts.
-`stop-events`, `stop-stream` and `upload-lifetime` timed out.
+Both Node versions failed the same cases with `preview2-shim` 0.32.4.
+The [isolated probes](jco/README.md) separate CLI support, HTTP parsing,
+method spelling, stream readiness and cancellation. The raw counts use
+the original expectations. The probes run separately from the CI hosts.
 
 ### Independent native engines
 

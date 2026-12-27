@@ -184,8 +184,9 @@ gives an early 413 time to reach the client before closing the request.
 * `POST /echo` requires a nonempty binary body. Buffered bodies have a
   64 KiB limit. One extra byte distinguishes an exact fit from an oversized
   upload even without a content length.
-* `GET /empty` checks the unbuffered path. A request with no body gives
-  `Content.Empty` and a 204. A request carrying data gives a 400.
+* `GET /empty` checks the unbuffered path. If the first read reports EOF,
+  the handler sees `Content.Empty` and returns 204. It returns 400 for a
+  stream, even if the host [reports EOF on a later read](jco/README.md#empty-get).
 * `POST /stream` echoes binary data before the upload finishes. It has no
   total size limit. Reads and writes use at most 16 KiB per call and obey
   the [host's write permits](https://github.com/WebAssembly/wasi-io/blob/main/wit/streams.wit).

@@ -556,12 +556,22 @@ The host owns the listener and supplies the scheme and authority.
 The handler learns about a disconnect on the next
 failed I/O operation. A suspended producer waiting for a timer can therefore outlive its peer.
 
+On Node 22 and 24, the [experimental jco host](../experiments/wasi-http/jco/README.md)
+passes the first of two `Host` lines and rejects raw UTF-8 in the path or query.
+Its shim lowercases extension methods, so a route for `QUERY` misses.
+An unbuffered request can arrive as a stream that yields no bytes if the host
+reports EOF after the first read.
+
 ### 8.2 Clients
 
 The experimental WASI adapter leaves connections to the host. Its optional
 `maxBodyBytes` limits each direction independently, including streams. The default has
 no total byte limit. Use `exchange` for incremental reads. Calling `client(request)`
 collects the entire body into memory.
+
+With [jco's Node shim](../experiments/wasi-http/jco/README.md), dropping a response
+after its first event can leave the upstream sending. Dropping an unfinished
+upload can leave the peer waiting for more bytes.
 
 | | Netty | `fetchClient` on Node and Deno | `fetchClient` in a browser |
 |---|---|---|---|
