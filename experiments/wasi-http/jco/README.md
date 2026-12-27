@@ -1,6 +1,7 @@
 # Isolating jco on Node
 
-These probes explain the [component results](../runtimes.md#node) on
+These probes explain the [component results](../runtimes.md#node) with
+`@bytecodealliance/preview2-shim` 0.32.4 on
 macOS arm64 with Node 22.22.2 and 24.20.0. They run without Kotlin.
 They exercise the WASI shim separately from the project's `http-fetch` engine.
 
@@ -17,6 +18,28 @@ scripts fail their final assertions on these versions. The response script
 prints observations. The time limits belong to the tests. [WASI HTTP](https://github.com/WebAssembly/WASI/blob/v0.2.9/proposals/http/wit/types.wit#L621-L628)
 recommends propagating an error on an unfinished upload and leaves the
 mechanism to the host. Calling `finish` would signal successful completion.
+
+## Upstream review
+
+We kept jco 1.44.0, its transpiled components and the two Node versions
+fixed and rebuilt only the shim from [c9ce440d](https://github.com/bytecodealliance/jco/commit/c9ce440d506442098c0b360d6fec70091e934771).
+The [client now closes an unfinished response](https://github.com/bytecodealliance/jco/commit/7e36dbf6da6d3561e68ca0e6cb8d74aa69ac6c0e).
+The SSE check passed, bringing the demo to 18 of 19. Only the empty GET
+differed. The jco row in the runtime table uses the published shim.
+
+The server writer still waited after disconnect, and the standalone
+method and upload probes still failed. In the shared suite
+`upload-lifetime` changed from a timeout to a protocol error. Both
+source-build runs also logged a worker error during response cleanup.
+The `fails-after` assertion passed before teardown, but the Node 24 run
+reported an additional host exit. The [isolated disposal probe](../../../upstream-issues/jco/4-response-disposal/ISSUE.md)
+reproduces that error on both the published and source builds.
+
+Keep the client case as a release check. The remaining reports concern
+method spelling, server disconnects, unfinished uploads and server
+response disposal. The older [jco issue 335](https://github.com/bytecodealliance/jco/issues/335)
+concerned a guest that omitted resource drops. These probes release the
+child streams explicitly.
 
 ## Running the other probes
 

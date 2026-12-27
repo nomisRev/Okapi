@@ -575,9 +575,10 @@ The experimental WASI adapter leaves connections to the host. Its optional
 no total byte limit. Use `exchange` for incremental reads. Calling `client(request)`
 collects the entire body into memory.
 
-With [jco's Node shim](../experiments/wasi-http/jco/README.md), dropping a response
-after its first event can leave the upstream sending. Dropping an unfinished
-upload can leave the peer waiting for more bytes.
+With [jco's Node shim 0.32.4](../experiments/wasi-http/jco/README.md#upstream-review),
+dropping a response after its first event can leave the upstream sending.
+The upstream source build closed that response. Dropping an unfinished
+upload can still leave the peer waiting for more bytes.
 
 | | Netty | `fetchClient` on Node and Deno | `fetchClient` in a browser |
 |---|---|---|---|
