@@ -35,7 +35,9 @@ See [Typed examples](../experiments/openapi-examples/README.md) for request and 
 | `keep` | https://github.com/Kotlin/KEEP.git | a421a82 | 2026-12-16 |
 | `keycloak` (only: docs/documentation/server_admin server-spi-private/src/main/java/org/keycloak/protocol/oidc services/src/main/java/org/keycloak/protocol/oidc) | https://github.com/keycloak/keycloak.git | ce60841 | 2026-12-23 |
 | `kompressor` | https://github.com/ensody/Kompressor.git | 4ed262a | 2026-03-02 |
+| `kotlin` (v2.5.0, stdlib coroutines) | https://github.com/JetBrains/kotlin.git | 9e595e8c | 2026-11-30 |
 | `kotlin-toolchain` | https://github.com/JetBrains/kotlin-toolchain.git | 246c49f | 2026-12-25 |
+| `kotlinx.coroutines` (link, read with `git show 1.11.0:…`) | https://github.com/Kotlin/kotlinx.coroutines.git | 8564f6576 | 2026-05-07 |
 | `kotlinx.serialization` | https://github.com/Kotlin/kotlinx.serialization.git | 99172ab | 2026-11-12 |
 | `ktor` (link) | git@github.com:ktorio/ktor.git | 5adf9f793 | 2026-11-20 |
 | `ktor-typed-endpoint` | https://github.com/HayatoYagi/ktor-typed-endpoint.git | 8c0a7c8 | 2026-08-20 |
@@ -51,6 +53,7 @@ See [Typed examples](../experiments/openapi-examples/README.md) for request and 
 | `openid-client` | https://github.com/panva/openid-client.git | 0aff2a7 | 2026-12-07 |
 | `openidconnect-rs` | https://github.com/ramosbugs/openidconnect-rs.git | 9edc936 | 2026-12-05 |
 | `openiddict-core` | https://github.com/openiddict/openiddict-core.git | 8293c42 | 2026-12-22 |
+| `opentelemetry-java` (v1.68.0, context and extensions/kotlin) | https://github.com/open-telemetry/opentelemetry-java.git | 6700a70 | 2026-11-06 |
 | `orpc` | https://github.com/unnoq/orpc.git | 2b2e28c | 2026-10-27 |
 | `pydantic` (only: pydantic) | https://github.com/pydantic/pydantic.git | 99d50aa | 2026-12-26 |
 | `quarkus` (only: docs/src/main/asciidoc extensions/oidc extensions/oidc-client extensions/oidc-client-filter extensions/oidc-common extensions/oidc-token-propagation-common) | https://github.com/quarkusio/quarkus.git | e5a274a5 | 2026-12-24 |

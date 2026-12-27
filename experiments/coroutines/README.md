@@ -1,5 +1,9 @@
 # Experiment: the coroutines of a call
 
+Read [Coroutine boundaries on the request path](boundaries.md) before changing an engine. It covers the current code,
+context costs, cancellation, dispatch and a reproducible OpenTelemetry restoration problem. The December 19 counts below
+describe an earlier client.
+
 Three questions: how many coroutines does one call make, what does each cost, and what does a start cost.
 `src/main.kt` has one mode for each. Scenarios: `handler` (the handler called directly, the floor), `memory`
 (`HttpClient(handler)`), `memory-stream` (the same with a streamed body), `netty` and `netty-stream` (a Netty client to a
@@ -10,7 +14,7 @@ Netty server over loopback).
 ```sh
 # Cost per call and per primitive. -ea is on under `kotlin run`, and it turns on the debug mode of kotlinx.coroutines:
 # turn that off, or the numbers measure Thread.setName.
-./kotlin run -m coroutines --jvm-args="-Dkotlinx.coroutines.debug=off" -- bench [calls|primitives|server]
+./kotlin run -m coroutines --jvm-args="-Dkotlinx.coroutines.debug=off" -- bench [calls|primitives|server|context]
 
 # Start: JVM start to the first response.
 ./kotlin run -m coroutines --jvm-args="-da" -- startup
