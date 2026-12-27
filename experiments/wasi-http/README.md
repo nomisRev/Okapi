@@ -4,6 +4,8 @@ Wasmtime accepts a connection and invokes the component's
 `wasi:http/incoming-handler@0.2.9`. [Main.kt](src/Main.kt) uses
 [http-wasi](../../http-wasi/README.md) to serve ordinary typed-http routes.
 The host owns the listener and outgoing sockets.
+See the [runtime comparison](runtimes.md) for the same components on
+Spin, wasmCloud, Node and WasmEdge.
 
 ## Run
 
