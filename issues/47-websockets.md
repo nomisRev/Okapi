@@ -24,7 +24,7 @@ against an independent peer and check the published transport API on our targets
 ```kotlin
 val app: HttpHandler = { request ->
     if (request.path == ["echo"]) webSocket {
-        while (true) send(receive() ?: break)
+        incoming.collect { send(it) }
     } else api(request)
 }
 ```

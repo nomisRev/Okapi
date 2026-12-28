@@ -425,6 +425,53 @@ the session starts. The browser cannot supply custom headers.
 The [WebSocket suite](../http-engine-tests/src@webSockets/WebSocketContract.kt) checks the
 handshake method, target, refusal, message delivery, byte limit and peer cleanup.
 
+### WebSocket lifetime
+
+A raw session reads and writes `WebSocketMessage`. The codecs in `.messages(...)`
+give the same session a type in each direction. Both blocks supply Arrow's
+`Raise<SocketEnd>`. For example, this echo handles a JSON null followed by a number.
+
+```kotlin
+val echo = WebSocketEndpoint("echo").messages(json<Int?>(), json<Int?>())
+val route = echo.server { incoming.collect { send(it) } }
+
+val result = echo.client(http) {
+    send(null)
+    send(42)
+    incoming.take(2).toList()
+}
+```
+
+A successful call returns `SocketResult.Value(listOf(null, 42))`. The block can
+also return a single nullable value. If the socket ends first, the caller gets
+a `SocketEnd`. In a surrounding `Raise<SocketEnd>`, use `result.bind()` to
+propagate the end.
+
+| Inside the block | On a message | On a peer Close | On a transport failure |
+|---|---|---|---|
+| `read()` | `SocketResult.Value(value)` | Returns `SocketEnd` | Returns `SocketEnd` |
+| `receive()` | The decoded value | Raises the end | Raises the end |
+| `incoming` | Emits the decoded value | Completes | Raises the end |
+
+One reader owns the connection during a pull or collection. After `take` or
+`first`, the next reader continues where the previous reader stopped. Concurrent
+readers are an error. Each `send` waits for the engine to accept the message.
+A write after closure raises the same end. Acceptance gives no delivery guarantee.
+
+Inspect `termination` inside the session, including in `finally`. The first
+observed end wins. `peer` preserves the received code and reason, including
+application codes. A Close with no status has a null code. A disconnect without
+a Close has a `failure` and no peer frame. `local` records a close requested by
+the engine when enforcing a limit or stopping, if known. Simultaneous closes
+can give the two peers different observations (RFC 6455, 7.1.5–6).
+
+The session lets a pending pull finish and interrupts suspended work and its
+children when it observes the end. A slow collector can be interrupted at a
+suspension. An engine that pauses reads may first need the application to consume
+buffered messages before it can see a Close. Cancellation by the caller, a
+`Rejected` message and exceptions from application code still propagate.
+A refused handshake fails before a session exists.
+
 **Preparing a method-bound credential.** A client engine that supports proofs
 implements the `WebSocketClient.connect` overload with a suspending `prepare`
 callback. It receives the destination without application headers. Proof-bound

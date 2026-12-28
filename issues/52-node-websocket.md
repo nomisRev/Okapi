@@ -19,7 +19,7 @@ Enable the listener on a TLS server to serve both versions on one port.
 ```kotlin
 val app: HttpHandler = { request ->
     if (request.path == ["echo"]) webSocket {
-        while (true) send(receive() ?: break)
+        incoming.collect { send(it) }
     } else api(request)
 }
 nodeServer(app, tls = certificate, webSockets = true)

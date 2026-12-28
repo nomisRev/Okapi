@@ -11,7 +11,11 @@ val answer = client.webSocket(Request(Method.GET, ["echo"])) {
 }
 ```
 
-`receive()` returns a complete text or binary message, or null on normal close.
+`receive()` returns a complete text or binary message. The session supplies
+`Raise<SocketEnd>`. The client receives `SocketResult.Value(message)` or the
+end of the connection. See [WebSocket lifetime](../docs/engines.md#websocket-lifetime)
+for `read()`, `incoming` and nullable messages.
+
 The default incoming limit is 65,536 bytes per message on each side. Set
 `maxMessageBytes` on the client call or on the server's `webSocket`. OkHttp and
 the Web API deliver whole messages, so the limit there applies after reassembly.

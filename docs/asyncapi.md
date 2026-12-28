@@ -23,8 +23,13 @@ Use `asyncApiJson(info, operations)` for a string. Given installed routes, pass
 ```
 
 Declare `receive` and `send` from the server's perspective. The client sees them
-in reverse. A normal close returns `null`, so both types must be non-null.
-For a nullable value, put it in a field of a serializable message.
+in reverse. Both types can be nullable. For example, `json<Update?>()` includes
+JSON null in the payload schema. A Close frame carries no application value.
+
+The session supplies `Raise<SocketEnd>` to both `send` and `receive`. The client
+gets `SocketResult.Value(update)` when the block returns and `SocketEnd` when
+the connection ends first. Use `read()` to branch on each result yourself, or
+collect `incoming` to process a [flow of messages](engines.md#websocket-lifetime).
 
 Each WebSocket message carries one complete value. Use `json<A>()`, `text()` or another
 string format for text messages. Byte bodies, binary formats and custom byte codecs
