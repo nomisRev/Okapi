@@ -2,12 +2,10 @@ package experiment
 
 import http.*
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.sync.Mutex
 
 class ExchangeRaceTest {
     private val request = Request(Method.GET, ["race"])
@@ -20,65 +18,98 @@ class ExchangeRaceTest {
         }
     }))
 
-    // Test only. Hold the actual mutex to put cancellation exactly between opening and registration.
-    // The eager baseline stores it directly. The prototype publishes a tracker on the first upload.
-    private suspend fun mutex(): Mutex {
-        val exchange = currentCoroutineContext().fold<Any?>(null) { found, element ->
-            if (element.javaClass.name == "http.Exchange") element else found
-        } ?: error("No client exchange")
-        val field = exchange.javaClass.declaredFields.singleOrNull { it.name == "state" }
-        val owner = if (field == null) exchange else {
-            field.isAccessible = true
-            checkNotNull((field.get(exchange) as AtomicReference<*>).get())
+    @Test
+    fun `cancellation just before both handoffs cannot strand a resource`() = runBlocking {
+        val early = CompletableDeferred<Unit>()
+        val late = CompletableDeferred<Unit>()
+        val released = AtomicInteger()
+        val client = HttpClient {
+            callWaitsFor(early)
+            currentCoroutineContext().job.cancel()
+            callWaitsFor(late)
+            unread(released)
         }
-        return owner.javaClass.getDeclaredField("mutex").apply { isAccessible = true }.get(owner) as Mutex
-    }
-
-    @Test
-    fun `cancellation while waiting to register cannot orphan either resource`() = runBlocking {
-        val first = CompletableDeferred<Unit>()
-        val queued = CompletableDeferred<Unit>()
-        val released = AtomicInteger()
-        lateinit var lock: Mutex
-        val pause: Middleware = { next -> { req ->
-            callWaitsFor(first)
-            lock = mutex()
-            check(lock.tryLock())
-            coroutineScope {
-                launch(start = CoroutineStart.UNDISPATCHED) { callWaitsFor(queued) }
-                launch(start = CoroutineStart.UNDISPATCHED) { next(req) }
-            }
-            Response(Status.Ok)
-        } }
-        val client = HttpClient { unread(released) }.with(pause)
-        val call = launch(start = CoroutineStart.UNDISPATCHED) { client(request) }
-        call.cancel()
-        lock.unlock()
-        withTimeout(5_000) { call.join() }
-        assertEquals(Triple(true, true, 1), Triple(first.isCancelled, queued.isCancelled, released.get()))
-    }
-
-    @Test
-    fun `a cancelled close waits for the mutex and drains earlier registrations`() = runBlocking {
-        val upload = CompletableDeferred<Unit>()
-        val released = AtomicInteger()
-        lateinit var lock: Mutex
-        val pause: Middleware = { next -> { req ->
-            callWaitsFor(upload)
-            next(req)
-            lock = mutex()
-            check(lock.tryLock())
-            Response(Status.Ok)
-        } }
-        val client = HttpClient { unread(released) }.with(pause)
-        val call = launch(start = CoroutineStart.UNDISPATCHED) { client(request) }
-        call.cancel()
-        val returned = call.isCompleted
-        lock.unlock()
-        withTimeout(5_000) { call.join() }
-        assertFalse(returned)
-        assertTrue(upload.isCancelled)
+        assertFailsWith<CancellationException> { client.exchange(request) { } }
+        assertTrue(early.isCancelled)
+        assertTrue(late.isCancelled)
         assertEquals(1, released.get())
+    }
+
+    @Test
+    fun `cancellation during discard still releases every stream and cancels uploads`() = runBlocking {
+        val upload = CompletableDeferred<Unit>()
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val order = mutableListOf<Int>()
+        var attempts = 0
+        val retry: Middleware = { next -> { req ->
+            callWaitsFor(upload)
+            repeat(3) { next(req) }
+            Response(Status.Ok)
+        } }
+        val client = HttpClient {
+            val attempt = ++attempts
+            Response(Status.Ok, body = Content(flow {
+                try {
+                    awaitCancellation()
+                } finally {
+                    withContext(NonCancellable) {
+                        entered.complete(Unit)
+                        resume.await()
+                        order += attempt
+                    }
+                }
+            }))
+        }.with(retry)
+        val call = launch(start = CoroutineStart.UNDISPATCHED) { client(request) }
+        try {
+            withTimeout(5_000) { entered.await() }
+            call.cancel()
+            assertFalse(call.isCompleted)
+        } finally {
+            resume.complete(Unit)
+        }
+        withTimeout(5_000) { call.join() }
+        assertEquals([1, 2, 3], order)
+        assertTrue(upload.isCancelled)
+    }
+
+    @Test
+    fun `the first failed upload wins and later work is cancelled`() = runBlocking {
+        val pending = CompletableDeferred<Unit>()
+        val client = HttpClient {
+            for (name in ["first", "second"]) {
+                callWaitsFor(CompletableDeferred<Unit>().apply { completeExceptionally(IllegalStateException(name)) })
+            }
+            callWaitsFor(pending)
+            Response(Status.Ok)
+        }
+        val error = assertFailsWith<IllegalStateException> { withTimeout(5_000) { client(request) } }
+        assertEquals("first", error.message)
+        assertTrue(pending.isCancelled)
+    }
+
+    @Test
+    fun `a racing collector either owns the stream or leaves it for close`() = runBlocking {
+        withTimeout(60_000) {
+            val readers = this
+            repeat(5_000) {
+                val released = AtomicInteger()
+                val client = HttpClient { unread(released) }
+                val start = CompletableDeferred<Unit>()
+                val reader = client.exchange(request) { response ->
+                    val task = readers.async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+                        start.await()
+                        runCatching { response.body.toByteString() }.exceptionOrNull()
+                    }
+                    start.complete(Unit)
+                    task
+                }
+                assertEquals(1, released.get())
+                assertIs<StreamOver>(reader.await())
+                assertEquals(1, released.get())
+            }
+        }
     }
 
     @Test

@@ -17,8 +17,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 // A server answers with a response, and its engine reads that response to its end: always, and nobody else does.
@@ -46,72 +44,68 @@ private const val OUTSIDE =
 private class Exchange : AbstractCoroutineContextElement(Exchange) {
   companion object Key : CoroutineContext.Key<Exchange>
 
-  private class Opened(val body: Content.Stream) {
-    var begun = false
-    var collecting: Job? = null
-    var guarded: Content.Stream? = null
-  }
-
   private sealed interface State
   private object Closed : State
-  private class Tracking : State {
-    val mutex = Mutex()
-    var opened: ArrayList<Opened>? = null
 
-    fun record(stream: Opened) {
-      (opened ?: ArrayList<Opened>(1).also { opened = it }) += stream
-    }
-
-    // Once the engine hands us a resource, cancellation must not strand it in the lock queue.
-    // The critical section never suspends. Only a contended registration needs a context change.
-    suspend inline fun <A> register(crossinline block: () -> A): A {
-      if (!mutex.tryLock()) return contended { block() }
-      try {
-        return block()
-      } finally {
-        mutex.unlock()
-      }
-    }
-
-    private suspend fun <A> contended(block: () -> A): A =
-      withContext(NonCancellable) { mutex.withLock { block() } }
+  // One entry per handoff. Only its publisher writes previous, and only until the CAS succeeds.
+  // A concurrent handed() can still be reading those links when end() drains the snapshot.
+  private sealed class Entry : State {
+    var previous: Entry? = null
   }
 
-  // null -> Tracking -> Closed, or null -> Closed on a call with nothing to release.
+  private class Upload(val rest: Deferred<Unit>) : Entry() {
+    var next: Upload? = null
+  }
+
+  private class Registered(val stream: Opened) : Entry() {
+    var next: Registered? = null
+  }
+
+  private class Started(val stream: Opened, val job: Job) : Entry()
+
+  // A guarded body can escape. Keep it separate from the list of other resources.
+  private class Opened(val body: Content.Stream) {
+    lateinit var guarded: Content.Stream
+    var collecting: Job? = null
+  }
+
   private val state = AtomicReference<State?>(null)
   private val over: Boolean get() = state.load() === Closed
 
-  private fun tracking(): Tracking? {
-    val current = state.load()
-    if (current != null) return current as? Tracking
-    val fresh = Tracking()
-    return if (state.compareAndSet(null, fresh)) fresh else state.load() as? Tracking
-  }
-
-  /** What the engine is still sending: see [callWaitsFor]. Most calls have none. */
-  private var rests: ArrayList<Deferred<Unit>>? = null
-
-  suspend fun add(rest: Deferred<Unit>) {
-    val tracking = tracking()
-    val late = tracking == null || tracking.register {
-      over.also { if (!it) (rests ?: ArrayList<Deferred<Unit>>(1).also { new -> rests = new }) += rest }
+  // No suspension between taking a resource from the engine and deciding who releases it.
+  private fun register(entry: Entry): Boolean {
+    while (true) {
+      val head = state.load()
+      if (head === Closed) return false
+      entry.previous = head as Entry?
+      if (state.compareAndSet(head, entry)) return true
     }
-    if (late) rest.cancel()
   }
 
-  /** After [end], when nothing is added any more: the block has its result, and the call has it when the requests are sent. */
-  suspend fun rest() {
-    val waited = rests ?: return
+  fun add(rest: Deferred<Unit>) {
+    if (!register(Upload(rest))) rest.cancel()
+  }
+
+  private suspend fun Upload.finish(failed: Boolean) {
+    if (failed) return giveUp()
+    var upload = this
     try {
-      waited.forEach { it.await() }
+      while (true) {
+        upload.rest.await()
+        upload = upload.next ?: return
+      }
     } catch (e: Throwable) {
       giveUp()
       throw e
     }
   }
 
-  fun giveUp() {
-    rests?.forEach { it.cancel() }
+  private fun Upload.giveUp() {
+    var upload = this
+    while (true) {
+      upload.rest.cancel()
+      upload = upload.next ?: return
+    }
   }
 
   /** [body] as the call hands it on: the same chunks, for as long as the call goes on. */
@@ -120,13 +114,7 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
     val guarded = Content.Stream(body.length, flow {
       try {
         coroutineScope {
-          val collecting = coroutineContext.job
-          val tracking = state.load() as? Tracking ?: throw StreamOver(OVER)
-          tracking.mutex.withLock {
-            if (over) throw StreamOver(OVER)
-            stream.begun = true
-            stream.collecting = collecting
-          }
+          if (!register(Started(stream, coroutineContext.job))) throw StreamOver(OVER)
           body.chunks.collect { emit(it) }
         }
       } catch (e: CancellationException) {
@@ -137,10 +125,7 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
       }
     })
     stream.guarded = guarded
-    val tracking = tracking()
-    val late = tracking == null || tracking.register { over.also { if (!it) tracking.record(stream) } }
-    // Opened after the call ended, by a coroutine that kept its context: nothing else would give it back.
-    if (late) withContext(NonCancellable) { body.discard() }
+    if (!register(Registered(stream))) withContext(NonCancellable) { body.discard() }
     return guarded
   }
 
@@ -156,32 +141,57 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
   /** What the block gets. A stream that a middleware made is over with the call too, like one that the engine opened. */
   suspend fun handed(body: Content): Content {
     if (body !is Content.Stream) return body
-    val tracking = state.load() as? Tracking
-    if (tracking != null && tracking.register { tracking.opened.orEmpty().any { it.guarded === body } }) return body
+    var entry = state.load() as? Entry
+    while (entry != null) {
+      if (entry is Registered && entry.stream.guarded === body) return body
+      entry = entry.previous
+    }
     return own(body)
   }
 
-  /**
-   * A collection that is still going on is ended, and that is how an engine learns that its stream is no longer wanted.
-   * A stream that nobody began to collect is begun and ended here, for the same reason.
-   */
-  suspend fun end() {
-    // Close before looking for work. If a registration saw the call open under the lock,
-    // take that same lock before reading its writes, including the uploads used by rest and giveUp.
-    val tracking = state.exchange(Closed) as? Tracking ?: return
-    if (!tracking.mutex.tryLock()) return tracking.ending(wait = true)
-    tracking.mutex.unlock()
-    if (tracking.opened.orEmpty().all { it.collecting?.isCompleted == true }) return
-    tracking.ending(wait = false)
+  suspend fun end(failed: Boolean) {
+    var entry = state.exchange(Closed) as? Entry ?: return
+    var uploads: Upload? = null
+    var streams: Registered? = null
+    var cleanup = false
+    // Only the closer writes next and collecting. A collector always registers after its stream,
+    // so we see its job first. Prepending restores the original order of discards and awaits.
+    while (true) {
+      when (entry) {
+        is Upload -> {
+          entry.next = uploads
+          uploads = entry
+        }
+        is Registered -> {
+          entry.next = streams
+          streams = entry
+          if (entry.stream.collecting?.isCompleted != true) cleanup = true
+        }
+        is Started -> entry.stream.collecting = entry.job
+      }
+      entry = entry.previous ?: break
+    }
+    if (cleanup) return ending(streams, uploads, failed)
+    uploads?.finish(failed)
   }
 
-  private suspend fun Tracking.ending(wait: Boolean) = withContext(NonCancellable) {
-    // Once Closed and past the last writer, neither registrations nor collectors can change these fields.
-    if (wait) mutex.withLock { }
-    for (stream in opened.orEmpty()) {
-      stream.collecting?.cancelAndJoin()
-      if (!stream.begun) stream.body.discard()
+  private suspend fun ending(first: Registered?, uploads: Upload?, failed: Boolean) {
+    try {
+      withContext(NonCancellable) {
+        var entry = first
+        while (entry != null) {
+          val stream = entry.stream
+          val job = stream.collecting
+          if (job == null) stream.body.discard() else job.cancelAndJoin()
+          entry = entry.next
+        }
+      }
+    } catch (e: Throwable) {
+      uploads?.giveUp()
+      throw e
     }
+    // Await uploads back in the caller's cancellable context.
+    uploads?.finish(failed)
   }
 }
 
@@ -324,12 +334,10 @@ class HttpClient private constructor(
     val result = try {
       withContext(exchange) { call(exchange) }
     } catch (e: Throwable) {
-      exchange.end()
-      exchange.giveUp()
+      exchange.end(failed = true)
       throw e
     }
-    exchange.end()
-    exchange.rest()
+    exchange.end(failed = false)
     return result
   }
 
