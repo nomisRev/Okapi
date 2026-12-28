@@ -1,0 +1,9 @@
+package typed-http:cache@0.1.0;
+
+interface coordinator {
+    exchange: func(command: string) -> string;
+}
+
+world client {
+    import coordinator;
+}
