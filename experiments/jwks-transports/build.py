@@ -17,6 +17,26 @@ stage = package.stage
 package.build_backend = lambda work: TOOLS / "rust/wasm32-wasip2/release/crypto.wasm"
 
 
+def secure(project, demo):
+    # Apply the sharing seam to the current HTTP sources in the disposable project only.
+    get = Path("http/src/RevalidatingGet.kt")
+    (project / get).write_text((ROOT / get).read_text().replace(
+        "class CacheMetadata internal", "@kotlinx.serialization.Serializable\nclass CacheMetadata internal"))
+    jwks = Path("http-jwt/src/Jwks.kt")
+    (project / "http-jwt/src/Revalidation.kt").unlink()
+    (project / jwks).write_text((ROOT / jwks).read_text().replace(
+        "): Jwks {", "    shared: io.github.nomisrev.jwt.JwksCache.Binding? = null,\n): Jwks {"
+    ).replace("retain = !single,", """retain = !single,
+            metadata = if (single) null else kotlinx.serialization.json.Json.encodeToString(fields),"""
+    ).replace("source = source(null),", """source = source(null),
+        sharing = shared?.let {
+            Jwks.Sharing(it, "$conditional/$path") { encoded ->
+                source(kotlinx.serialization.json.Json.decodeFromString<CacheMetadata>(encoded))
+            }
+        },"""))
+    shutil.copyfile(HERE / "Secure.kt", demo / "Experiment.kt")
+
+
 def build(variant):
     wit = OUT / "wit"
     client = OUT / "client"
@@ -39,9 +59,10 @@ def build(variant):
         (client / "world.wit").write_text("package typed-http:slot; world client { " + imports + " }")
         extra = '"native" -> coordinated(::exchange)'
     else:
-        assert variant == "http"
+        assert variant in ("http", "secure")
     world = wit / "world.wit"
-    world.write_text(world.read_text().replace("world server {", "world server { export probe: func() -> s32; " + imports))
+    if variant != "secure":
+        world.write_text(world.read_text().replace("world server {", "world server { export probe: func() -> s32; " + imports))
 
     def experiment(project, modules, bindings):
         stage(project, modules, bindings)
@@ -52,7 +73,10 @@ def build(variant):
                             "--out-dir", demo / "generated-slot", client], check=True)
         if variant == "native":
             shutil.copyfile(HERE / "Native.kt", demo / "Native.kt")
-        (demo / "Experiment.kt").write_text((HERE / "Experiment.kt").read_text().replace("// EXTRA_TRANSPORT", extra))
+        if variant == "secure":
+            secure(project, demo)
+        else:
+            (demo / "Experiment.kt").write_text((HERE / "Experiment.kt").read_text().replace("// EXTRA_TRANSPORT", extra))
         crypto = demo / "Crypto.kt"
         crypto.write_text(crypto.read_text().replace(
             "internal val jwksRoute =", "internal fun makeRoute(shared: io.github.nomisrev.jwt.JwksCache.Binding?) ="

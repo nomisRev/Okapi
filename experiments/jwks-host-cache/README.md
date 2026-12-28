@@ -111,12 +111,15 @@ writes its own component under `build/phase412`.
 
 ```sh
 ./kotlin do packageWasi
-python3 -B experiments/jwks-host-cache/build.py
+source_dir=$(mktemp -d)
+git archive 91385d7 | tar -xf - -C "$source_dir"
+python3 -B experiments/jwks-host-cache/build.py "$source_dir"
 python3 -B experiments/jwks-host-cache/probe.py
 python3 -B experiments/jwks-host-cache/peers.py
 ```
 
-The build accepts an optional path to an isolated checkout of the same revision.
+The archived checkout preserves the original HTTP adapter expected by the prototype patch.
+The [newer experiment](../jwks-transports/trust.md) uses the shared conditional GET.
 The probe accepts a list of hosts, for example `wasmtime spin`. The peer test needs
 both. The independent [storage tests](runtimes.md#reproduce) include jco and a
 [Spin concurrency test](spin/README.md#reproduce-from-the-repository-root).

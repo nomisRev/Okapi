@@ -23,7 +23,10 @@ class Reply(
 
 // One dedicated coordinator per configured fixture. No caller-supplied slot name.
 fun coordinated(call: suspend (Command) -> Reply): JwksCache.Binding =
-    JwksCache { RemoteSlot(call) }.forIssuer("https://issuer.example")
+    coordinated("https://issuer.example", call)
+
+fun coordinated(binding: String, call: suspend (Command) -> Reply): JwksCache.Binding =
+    JwksCache { RemoteSlot(call) }.forIssuer(binding)
 
 private class RemoteSlot(private val call: suspend (Command) -> Reply) : Slot {
     override suspend fun snapshot() = call(Command("read", 0, 0, 0, null)).snapshot()

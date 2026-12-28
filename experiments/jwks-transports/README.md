@@ -1,5 +1,8 @@
 # Sharing issuer keys across WASI component instances
 
+The [follow-up on trust and recovery](trust.md) tests mutual TLS and coordinator
+restarts on Spin with the reusable HTTP revalidation code.
+
 Keep the local verifier for applications that can reuse it. For disposable guests,
 the first candidate for an **opt-in** adapter is a trusted coordinator reached
 through WASI HTTP. It ran on all three stock hosts below. An application that
