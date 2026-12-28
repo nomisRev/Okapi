@@ -2,7 +2,8 @@ package http
 
 import arrow.core.raise.Raise
 import arrow.core.raise.recover
-import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.jvm.JvmName
@@ -41,6 +42,7 @@ private const val OUTSIDE =
  *
  * The call is in the coroutine, as a `Job` is, so a middleware stays a function of a handler and does not pass the call along.
  */
+@OptIn(ExperimentalAtomicApi::class)
 private class Exchange : AbstractCoroutineContextElement(Exchange) {
   companion object Key : CoroutineContext.Key<Exchange>
 
@@ -50,16 +52,50 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
     var guarded: Content.Stream? = null
   }
 
-  @Volatile
-  private var over = false
-  private val mutex = Mutex()
-  private val opened = ArrayList<Opened>()
+  private sealed interface State
+  private object Closed : State
+  private class Tracking : State {
+    val mutex = Mutex()
+    var opened: ArrayList<Opened>? = null
+
+    fun record(stream: Opened) {
+      (opened ?: ArrayList<Opened>(1).also { opened = it }) += stream
+    }
+
+    // Once the engine hands us a resource, cancellation must not strand it in the lock queue.
+    // The critical section never suspends. Only a contended registration needs a context change.
+    suspend inline fun <A> register(crossinline block: () -> A): A {
+      if (!mutex.tryLock()) return contended { block() }
+      try {
+        return block()
+      } finally {
+        mutex.unlock()
+      }
+    }
+
+    private suspend fun <A> contended(block: () -> A): A =
+      withContext(NonCancellable) { mutex.withLock { block() } }
+  }
+
+  // null -> Tracking -> Closed, or null -> Closed on a call with nothing to release.
+  private val state = AtomicReference<State?>(null)
+  private val over: Boolean get() = state.load() === Closed
+
+  private fun tracking(): Tracking? {
+    val current = state.load()
+    if (current != null) return current as? Tracking
+    val fresh = Tracking()
+    return if (state.compareAndSet(null, fresh)) fresh else state.load() as? Tracking
+  }
 
   /** What the engine is still sending: see [callWaitsFor]. Most calls have none. */
   private var rests: ArrayList<Deferred<Unit>>? = null
 
   suspend fun add(rest: Deferred<Unit>) {
-    val late = mutex.withLock { over.also { if (!it) (rests ?: ArrayList<Deferred<Unit>>(1).also { new -> rests = new }) += rest } }
+    val tracking = tracking()
+    val late = tracking == null || tracking.register {
+      over.also { if (!it) (rests ?: ArrayList<Deferred<Unit>>(1).also { new -> rests = new }) += rest }
+    }
     if (late) rest.cancel()
   }
 
@@ -85,7 +121,8 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
       try {
         coroutineScope {
           val collecting = coroutineContext.job
-          mutex.withLock {
+          val tracking = state.load() as? Tracking ?: throw StreamOver(OVER)
+          tracking.mutex.withLock {
             if (over) throw StreamOver(OVER)
             stream.begun = true
             stream.collecting = collecting
@@ -100,9 +137,10 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
       }
     })
     stream.guarded = guarded
-    val late = mutex.withLock { over.also { if (!it) opened += stream } }
+    val tracking = tracking()
+    val late = tracking == null || tracking.register { over.also { if (!it) tracking.record(stream) } }
     // Opened after the call ended, by a coroutine that kept its context: nothing else would give it back.
-    if (late) body.discard()
+    if (late) withContext(NonCancellable) { body.discard() }
     return guarded
   }
 
@@ -116,33 +154,33 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
     response.copy(body = handed(response.body).whole(Long.MAX_VALUE))
 
   /** What the block gets. A stream that a middleware made is over with the call too, like one that the engine opened. */
-  suspend fun handed(body: Content): Content =
-    if (body !is Content.Stream || mutex.withLock { opened.any { it.guarded === body } }) body else own(body)
+  suspend fun handed(body: Content): Content {
+    if (body !is Content.Stream) return body
+    val tracking = state.load() as? Tracking
+    if (tracking != null && tracking.register { tracking.opened.orEmpty().any { it.guarded === body } }) return body
+    return own(body)
+  }
 
   /**
    * A collection that is still going on is ended, and that is how an engine learns that its stream is no longer wanted.
    * A stream that nobody began to collect is begun and ended here, for the same reason.
    */
   suspend fun end() {
-    // Once every collector has finished there is nothing to cancel, join or discard.
-    // It is one step under the lock, so a stream that [own] registers comes before it and is ended below, or after it and is let go of there.
-    if (mutex.tryLock()) {
-      over = true
-      val finished = opened.isEmpty() || opened.all { it.collecting?.isCompleted == true }
-      mutex.unlock()
-      if (finished) return
-    }
-    ending()
+    // Close before looking for work. If a registration saw the call open under the lock,
+    // take that same lock before reading its writes, including the uploads used by rest and giveUp.
+    val tracking = state.exchange(Closed) as? Tracking ?: return
+    if (!tracking.mutex.tryLock()) return tracking.ending(wait = true)
+    tracking.mutex.unlock()
+    if (tracking.opened.orEmpty().all { it.collecting?.isCompleted == true }) return
+    tracking.ending(wait = false)
   }
 
-  private suspend fun ending() = withContext(NonCancellable) {
-    val streams = mutex.withLock {
-      over = true
-      opened.map { Triple(it.body, it.begun, it.collecting) }
-    }
-    for ([body, begun, collecting] in streams) {
-      collecting?.cancelAndJoin()
-      if (!begun) body.discard()
+  private suspend fun Tracking.ending(wait: Boolean) = withContext(NonCancellable) {
+    // Once Closed and past the last writer, neither registrations nor collectors can change these fields.
+    if (wait) mutex.withLock { }
+    for (stream in opened.orEmpty()) {
+      stream.collecting?.cancelAndJoin()
+      if (!stream.begun) stream.body.discard()
     }
   }
 }
