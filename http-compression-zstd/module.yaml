@@ -23,4 +23,6 @@ settings:
     freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
 
 plugins:
-  dokka-mkdocs: enabled
+  dokka-mkdocs:
+    enabled: true
+    commonOnly: true

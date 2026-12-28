@@ -4,6 +4,9 @@ import org.jetbrains.amper.plugins.Configurable
 
 @Configurable
 interface DokkaSettings {
+    /** Publish only src even when this module also has platform implementations. */
+    val commonOnly: Boolean get() = false
+
     /**
      * The documentation of other libraries, which pages link to: the root of each, where Dokka finds its `package-list`.
      * Those of kotlinx.coroutines, kotlinx-io, kotlinx.serialization, kotlinx-datetime, Arrow and Netty are linked to when they

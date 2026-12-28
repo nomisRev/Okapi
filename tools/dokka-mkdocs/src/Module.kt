@@ -55,7 +55,9 @@ fun documentModule(
     val analysisClasspath: List<Path>
     if (module.isMultiplatform) {
         val platformSources = module.platforms.map { module.directory / "src@$it" }.filter { it.exists() }
-        check(platformSources.isEmpty()) { "Dokka for MkDocs documents the common code of a kmp module, and not yet ${platformSources.map { it.name }}." }
+        check(platformSources.isEmpty() || settings.commonOnly) {
+            "Dokka cannot document ${platformSources.map { it.name }} yet. Set commonOnly to publish just src."
+        }
         platform = "common"
         sourceRoots = [module.directory / "src"]
         analysisClasspath = commonKlibs(jvmClasspath, work)

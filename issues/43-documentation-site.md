@@ -26,7 +26,8 @@ file outside `docs/` (`../http/src/Part.kt`) at GitHub, so the same Markdown rea
       for `wasm`, with the klibs of its libraries.
 - [ ] The code of a `kmp` module for one platform (`src@jvm`): a source set per platform, with its klibs (the `.module` of each
       library names them) and the Kotlin/Native distribution for the native ones. Done by hand on `http` on 2026-12-23: it works,
-      and the pages show nothing more while all the code is common. `document` refuses such a folder until then.
+      and the pages show nothing more while all the code is common. Modules with platform sources opt into documenting
+      just `src` with `commonOnly: true` until the renderer supports those source sets.
 - [ ] Delete `tools/dokka-analysis-patch` when Dokka passes the language features of a module to its analysis
       (Kotlin/dokka#4644, #4665).
 - [ ] Material for MkDocs ends its life on 2027-05-05. Zensical, its successor, reads the same `mkdocs.yml`; move when

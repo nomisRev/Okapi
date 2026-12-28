@@ -39,4 +39,6 @@ settings:
 
 # The API reference on the documentation site: tools/dokka-mkdocs.
 plugins:
-  dokka-mkdocs: enabled
+  dokka-mkdocs:
+    enabled: true
+    commonOnly: true
