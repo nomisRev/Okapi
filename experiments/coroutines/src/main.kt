@@ -68,10 +68,11 @@ fun main(args: Array<String>) {
         "compare" -> compareBuilders(reverse = args.getOrNull(1) == "reverse")
         "exchange" -> compareExchanges(paths = args.getOrNull(1) == "paths")
         "series" -> series(args[1])
+        "allocations" -> allocations(args[1], args.getOrNull(2))
         "handlers" -> handlers(args[1])
         "fixed", "changed" -> caller(args[0] == "changed")
         "startup" -> startup()
-        else -> error("trace <${scenarios.keys.joinToString("|")}> <calls> | bench [names…] | compare [reverse] | exchange [paths] | series mixed|isolated|steady|typed | handlers <case> | fixed | changed | startup")
+        else -> error("trace <${scenarios.keys.joinToString("|")}> <calls> | bench [names…] | compare [reverse] | exchange [paths] | series mixed|isolated|steady|typed | handlers <case> | fixed | changed | allocations literal|query|path [trace|file.jfr] | startup")
     }
 }
 
