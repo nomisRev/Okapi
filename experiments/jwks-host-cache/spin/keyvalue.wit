@@ -1,0 +1,22 @@
+// Subset of https://github.com/spinframework/spin/tree/v4.4.0/wit/deps/keyvalue-2024-10-17
+package wasi:keyvalue@0.2.0-draft2;
+
+interface store {
+    variant error { no-such-store, access-denied, other(string) }
+    open: func(identifier: string) -> result<bucket, error>;
+    resource bucket {
+        get: func(key: string) -> result<option<list<u8>>, error>;
+        set: func(key: string, value: list<u8>) -> result<_, error>;
+    }
+}
+
+interface atomics {
+    use store.{bucket, error};
+    variant cas-error { store-error(error), cas-failed(cas) }
+    resource cas {
+        new: static func(bucket: borrow<bucket>, key: string) -> result<cas, error>;
+        current: func() -> result<option<list<u8>>, error>;
+    }
+    increment: func(bucket: borrow<bucket>, key: string, delta: s64) -> result<s64, error>;
+    swap: func(cas: cas, value: list<u8>) -> result<_, cas-error>;
+}
