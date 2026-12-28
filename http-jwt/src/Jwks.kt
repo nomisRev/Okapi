@@ -20,7 +20,13 @@ private const val DOCUMENT_LIMIT = 256L * 1024
  * `Jwks(google, "oauth2/v3/certs")`, where `google` is the HTTP client for the host of the issuer.
  * By default the first token after five minutes prompts a refresh. If the issuer cannot be reached,
  * known keys remain usable until fifteen minutes from the last successful read. Set [maxAge] equal to
- * [refresh] to require a successful refresh at that point. See [io.github.nomisrev.jwt.Jwks].
+ * [refresh] to require a successful refresh at that point.
+ *
+ * After a failed read, tokens cannot start another read for [failureRetry] (one second by default).
+ * This is independent of [retry], the time to restore one of the [attempts]. If either limit prevents
+ * checking an unfamiliar key and no cached key verifies the signature, verification reports
+ * [io.github.nomisrev.jwt.JwtProblem.KeysUnavailable].
+ * An explicit [Jwks.read] bypasses both limits.
  *
  * [conditional] enables HTTP revalidation on subsequent reads. Disable it for a browser issuer that does
  * not allow conditional request headers in CORS. Expose ETag, Date and Age for cross-origin revalidation.
@@ -43,6 +49,7 @@ fun Jwks(
     clock: Clock = Clock.System,
     maxAge: Duration = 15.minutes,
     conditional: Boolean = true,
+    failureRetry: Duration = 1.seconds,
 ): Jwks {
     // Issuers serve it as `application/json`, and the registered name is `application/jwk-set+json` (RFC 7517, 8.5.1).
     val keySet = json or Format(MediaType("application/jwk-set+json"), Json)
@@ -72,7 +79,10 @@ fun Jwks(
         val fields = headers.updated(if (replacement == null) previous else null, received)
         fields.update(replacement, sent, received, refresh, source(fields))
     }
-    return Jwks.revalidating(rsa, refresh, retry, attempts, timeout, clock, maxAge, source(null))
+    return Jwks.revalidating(
+        rsa = rsa, refresh = refresh, retry = retry, attempts = attempts, timeout = timeout,
+        clock = clock, maxAge = maxAge, failureRetry = failureRetry, source = source(null),
+    )
 }
 
 private val metadata = Parts.Tuple7(

@@ -55,7 +55,7 @@ Token validation still used real time.
 Within one invocation four concurrent checks followed by two sequential
 checks of the same token made one GET in total. The known, 12 unknown,
 known sequence made ten GETs. Both known checks succeeded and all unknown
-checks returned 401 in both runs.
+checks returned 401 at that revision.
 
 The [cache, lock and lookup budget](../../kmp-jwt/src/Jwks.kt) belong to
 one `Jwks` object. The defaults allow ten reads and restore one per minute.
@@ -69,6 +69,21 @@ three hosts. With the issuer offline, a known key worked at five and ten
 minutes. At exactly fifteen minutes four concurrent checks shared one
 failed refresh and all returned 503. A successful read at minute five
 moved that cutoff to minute twenty. ES256 and RS256 behaved alike.
+
+## Retry delay and exhausted reads
+
+We ran the same control on all three hosts after adding `failureRetry`.
+Within one invocation the first known token spent one read. Of twelve
+subsequent checks for an unfamiliar key ID, nine got 401 after an issuer read
+and three got 503 without a read. The known key still worked. Four
+concurrent lookups that shared a final 304 all got 401. A later miss got
+503. A newly published key worked at the one-minute refill.
+
+With the issuer offline at five minutes, twelve consecutive checks of
+the known key made one failed GET. An unfamiliar key got 503 through
+999 ms and worked after a successful read at one second. A failure half
+a second before expiry still stopped use of the keys at exactly fifteen
+minutes. The delay and budget belong to the same `Jwks` instance.
 
 For rotation use a new `kid` and publish overlapping keys, as described in
 [OpenID Connect Core §10.1.1](https://openid.net/specs/openid-connect-core-1_0.html#RotateSigKeys).

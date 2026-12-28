@@ -12,6 +12,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class JwksSourceTest {
@@ -33,6 +34,9 @@ class JwksSourceTest {
         }
         assertFailsWith<IllegalStateException> { keys.readOrThrow() }
         val verifier = Jwt.verifier<Joe>(keys, clock = clock)
+        assertIs<JwtProblem.KeysUnavailable>(verifier.read(token).leftOrNull())
+        assertEquals(1, calls)
+        clock.instant += 1.seconds
         assertEquals(Either.Right(joe), verifier.read(token))
         clock.instant += 15.minutes
         assertEquals(Either.Right(joe), verifier.read(token))

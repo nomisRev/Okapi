@@ -35,6 +35,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -65,8 +66,9 @@ class SecuredTest {
         val served = routes(Endpoint(GET, ".well-known/jwks.json", ok(json<JsonObject>())).server { jwkSet(*published.toTypedArray()) })
         val issuer: HttpHandler = { request -> requests++; if (down) Response(Status.ServiceUnavailable) else served(request) }
 
-        fun api(): HttpHandler {
-            val tokens = Jwt.verifier<Access>(Jwks(HttpClient(issuer), clock = clock), issuers = ["https://id.example.com"], audiences = ["api"], type = "at+jwt", clock = clock)
+        fun api(attempts: Int = 10): HttpHandler {
+            val keys = Jwks(HttpClient(issuer), clock = clock, attempts = attempts)
+            val tokens = Jwt.verifier<Access>(keys, issuers = ["https://id.example.com"], audiences = ["api"], type = "at+jwt", clock = clock)
             val authentication = Authentication(oauth, granted = { it.scopes }, unauthenticated = { Refusal.Unauthorized }, insufficient = { Refusal.Forbidden }) { token ->
                 // That the keys cannot be read says nothing about the caller.
                 withError({ problem: JwtProblem -> if (problem is JwtProblem.KeysUnavailable) Refusal.Unavailable else Refusal.Unauthorized }) {
@@ -116,5 +118,18 @@ class SecuredTest {
         assertEquals(Either.Left(Refusal.Unavailable), unavailable)
         // And the API that has the keys goes on with them.
         assertEquals(Either.Right("ada"), call(token("profile")))
+
+        // A successful lookup can confirm a missing key. An exhausted budget cannot rule out rotation.
+        down = false
+        val limited = api(attempts = 1)
+        val next = SigningKey.generate(Algorithm.ES256, kid = "2027-02")
+        val request = Request(GET, ["me"], headers = ["Authorization" to "Bearer ${token("profile", key = next)}"])
+        assertEquals(Status.Unauthorized, limited(request).status)
+        published = [signing, next]
+        val suppressed = limited(request)
+        assertEquals(Status.ServiceUnavailable, suppressed.status)
+        assertNull(suppressed.headers["WWW-Authenticate"])
+        clock.instant += 1.minutes
+        assertEquals(Status.Ok, limited(request).status)
     }
 }

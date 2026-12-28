@@ -15,6 +15,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class JwksAgeTest {
@@ -52,12 +53,14 @@ class JwksAgeTest {
         assertEquals(2, requests)
         clock.instant += 10.minutes - 1.nanoseconds
         assertEquals(Either.Right(joe), verifier.read(token))
+        // The retry delay outlasts the remaining grace. It cannot extend the key's lifetime.
         clock.instant += 1.nanoseconds
         assertEquals(Either.Left(JwtProblem.KeysUnavailable("connection refused")), verifier.read(token))
-        assertEquals(4, requests)
+        assertEquals(3, requests)
         down = false
+        clock.instant += 1.seconds - 1.nanoseconds
         repeat(2) { assertEquals(Either.Right(joe), verifier.read(token)) }
-        assertEquals(5, requests)
+        assertEquals(4, requests)
     }
 
     @Test

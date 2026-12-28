@@ -75,7 +75,7 @@ python3 -B experiments/wasi-http/test.py --prebuilt -v -k bearer -k rs256 -k cry
 | Empty bearer credential | 400 | `Bearer error="invalid_request"` |
 | Token fails verification, including an unknown `kid` after a successful fetch | 401 | `Bearer error="invalid_token"` |
 | Verified token lacks `profile` | 403 | `Bearer error="insufficient_scope", scope="profile"` |
-| Bearer token supplied but the configured key source is unavailable | 503 | None |
+| Required key lookup failed or was blocked by the retry delay or read budget | 503 | None |
 
 ### Controlled issuer
 

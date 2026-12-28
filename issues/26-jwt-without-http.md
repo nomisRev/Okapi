@@ -267,12 +267,12 @@ Simon asked how `JwkProvider` does this, and whether `axum-jwks` was reviewed. R
 | | Auth0 `JwkProvider`, as Ktor uses it | `axum-jwks` | Here |
 |---|---|---|---|
 | The first read | In the first request with a token: `JwkProviderBuilder(…).build()` does no I/O | In the constructor: `Jwks::from_oidc_url(…).await` | In the first request with a token: `Jwks(issuer)` reads nothing |
-| When it fails | That request: Ktor throws an `IOException` out of the authentication, a 500 unless the application handles it. Nothing is kept of it, so the next request tries again; each try takes one of the 10 of the bucket, which gets one back a minute | `Err(JwksError)`. The example ends the program with `.unwrap()` | That request, and those that waited for the same read, are refused with `KeysUnavailable`, which the application answers. The next request tries again |
+| When it fails | That request: Ktor throws an `IOException` out of the authentication, a 500 unless the application handles it. Nothing is kept of it, so the next request tries again; each try takes one of the 10 of the bucket, which gets one back a minute | `Err(JwksError)`. The example ends the program with `.unwrap()` | That request, and those that waited for the same read, are refused with `KeysUnavailable`, which the application answers. Tokens can try again after `failureRetry` if a read is available |
 | A later read | Only for a `kid` that is not in the document it has. The document itself never gets old; the cache of 5 keys for 10 hours is refilled from it | **None.** The keys are a `HashMap` that nothing writes to | After `refresh`, and for a `kid` that is new |
 | A rotated key | Found | Refused until the process starts again | Found |
 | A key that the issuer took out | Believed until a `kid` that is not known makes it read again, and then until its cache entry is 10 hours old | Believed until the process starts again | Accepted until the next successful read or `maxAge`, whichever comes first |
 | Callers of the same moment | They block. Guava's `cache.get(kid, loader)` loads a `kid` once and the others wait, by its contract, which was not read again; under it `UrlJwkProvider` reads inside `synchronized (this)`, without looking again at what the caller before it read. Ktor moves the call to `Dispatchers.IO` | Nothing to wait for: `validate_claims` is not `async` | The first reads, and those with a `kid` that is not known wait at a `Mutex` |
-| Made-up `kid`s | A bucket of 10 reads that refills with 1 a minute, and then `RateLimitReachedException`, which Ktor throws on as the same `IOException` | No read | One read every `retry`, and `UnknownKey` meanwhile |
+| Made-up `kid`s | A bucket of 10 reads that refills with 1 a minute, and then `RateLimitReachedException`, which Ktor throws on as the same `IOException` | No read | After the initial burst, one read every `retry` and `KeysUnavailable` for unchecked misses |
 | A read that hangs | No timeout unless `timeouts(connect, read)` is called | What `reqwest` does | `timeout`, 10 seconds |
 
 `axum-jwks` reads once and nothing else: it also takes RSA keys only, and a set with a key that has no `kid` fails as a whole.
@@ -288,20 +288,25 @@ first token that arrives reads the document, the callers of that moment wait for
 they are refused with `JwtProblem.KeysUnavailable`, which the application answers as it likes: 503 in `SecuredTest`.
 
 Simon, on what follows a first read that fails: "In Auth0 this happens on a new request, no? In our case all request fail for a
-minute?" Both yes. `retry` held every read back for a minute, also the one after a failure with no keys at all, so one refused
-connection at the start was a minute of refused tokens. Changed: while no document was ever read, the next token asks again.
-The callers that wait for a read get its answer, also when it is a failure, so one request is under way at a time and no caller
-waits for five of them. `retry` is left for a `kid` that is not known and for old keys that cannot be read again, where there
-are keys to go on with. Not in every case, as the review below found (5): a token of a key that was rotated in has no key to go on
-with, and when the read for it fails it is `UnknownKey` for the whole of `retry`.
+minute?" The first version held every read back for a minute, even after a single refused connection.
+Two independent limits now apply to reads started by tokens.
 
-Simon, on what holds a read back, after the review: "Bucket is good". So the reads are limited as `JwkProvider` limits them:
-`attempts` reads, 10, can follow each other, and one more is allowed every `retry`. Every read takes one, also the read of keys
-that are old. `retry` holds no read back by itself any more: a token of a key that was rotated in reads the document at once, and
-when that read fails the token is refused with `KeysUnavailable` and not with `UnknownKey`, since the keys could not be asked
-about it. When the bucket is empty the token cannot start a read. Without a usable document it gets `KeysUnavailable`.
-With usable keys, an unfamiliar `kid` gives `UnknownKey` if the last read succeeded and `KeysUnavailable` if it failed.
-The name `attempts` is mine.
+- Simon, after the review, said "Bucket is good". Each `Jwks` allows a burst of `attempts` reads (ten by default)
+  and restores one every `retry` (one minute). The first read, refreshes and unfamiliar key IDs share this budget.
+- For `failureRetry` after a failed read finishes (one second by default), tokens cannot start another read.
+  A caller gets an answer immediately. No coroutine sleeps and no attempt is spent during this interval.
+  Set `failureRetry = Duration.ZERO` to allow immediate retries within the budget. A successful read clears the delay.
+
+An unfamiliar key ID can signal rotation. When a successful read (including a matching 304) leaves no
+eligible key, the caller and anyone sharing that read get `UnknownKey`. A later caller gets
+`KeysUnavailable` if its lookup fails or either limit prevents it. The issuer could have published the key
+since the last check. The WASI demo answers these two cases with 401 and 503 respectively. The verifier
+leaves the HTTP response to the application.
+
+If no key has a `kid`, a token naming one still tries the unnamed keys without triggering a refresh.
+In a set with both named and unnamed keys, an unfamiliar `kid` triggers a read. If it fails or cannot
+start, an eligible unnamed key can still verify the signature until the document expires. Otherwise the
+caller gets `KeysUnavailable` because the issuer may have published a new key. Claim checks still apply.
 
 What is `JwkProvider`'s is the first read in a request, and one lock that the callers of a read wait at. What is not, and was here
 before this day:
@@ -310,9 +315,9 @@ before this day:
 |---|---|---|---|
 | The lock | Blocks a thread | Suspends. A caller whose key is known may continue during a refresh until `maxAge` | Coroutines |
 | The age of the document | None | `refresh` at five minutes and `maxAge` at fifteen minutes | A failed refresh cannot extend the lifetime of the keys |
-| Made-up `kid`s | 10 reads and one more each minute, then an exception that Ktor throws on | The same reads, then `UnknownKey` without a read | The answer stays a 401 |
+| Made-up `kid`s | 10 reads and one more each minute, then an exception that Ktor throws on | The same budget, then `KeysUnavailable` | A new key might have appeared since the last read |
 | A read that hangs | No timeout unless one is set | `timeout`, 10 seconds | The callers of that moment wait for it |
-| Reads while no document was ever read | 10, and one more each minute | The same, as `attempts` and `retry`, then `KeysUnavailable` with the failure of the last read | The bucket is `JwkProvider`'s |
+| Reads while no document was ever read | 10, and one more each minute | The same budget, with a pause of `failureRetry` after failure | Sequential failures can otherwise spend the entire budget in a burst |
 
 Gone with the revert: a way to read the keys at the start, and a start that fails while the issuer is down. `JwkProvider` has
 neither.
@@ -327,19 +332,22 @@ keys.read()          // raises JwtProblem.KeysUnavailable; keys.readOrThrow() th
 
 Before a server takes its first request, its first tokens do not wait for the issuer, and the application chooses whether a start
 without keys is a start. An application can also call `keys.read()` in its own coroutine before `refresh` to keep the
-keys current. Each call asks for the document regardless of its age. Only token lookups spend `attempts`. A request that
+keys current. An explicit read can start regardless of age, budget or failure delay. Only token lookups spend `attempts`. A request that
 is under way when it is called answers it too. The names `read` and `readOrThrow` are mine, and so are these three rules.
 
 ### What a later read does to the callers of that moment
 
-Every read happens in a request, since no coroutine of ours runs between requests:
+A token can start a read when the budget allows and any failure delay has elapsed.
+Callers can join an ongoing read even if it takes the last attempt.
 
-| The read | Who reads | The other callers of that moment |
+| State | When a read is underway | When a new read is blocked |
 |---|---|---|
-| The age has reached `refresh` but is below `maxAge` | The first caller that notices while the bucket has a read | Go on with the keys that are known, without waiting |
-| A `kid` that is not known, while the bucket has a read | The first caller that has it | Those with such a `kid` wait for that one read |
-| No document was ever read | The same | Wait, and get its answer. The next caller reads again |
-| The age has reached `maxAge` | One caller if the bucket allows | Wait for a read in progress. Without a fresh document all get `KeysUnavailable` |
+| A known key has reached `refresh` but is below the hard limit | Other callers can use it without waiting | Use it until the hard limit |
+| Unfamiliar key ID | Wait for that read and use its result | `KeysUnavailable` unless an eligible unnamed key verifies |
+| No document or expired document | Wait for that read and use its result | `KeysUnavailable` |
+
+A single-use result belongs only to its caller. Each waiting caller then needs its own read.
+A caller cancelled during a read leaves the previous keys, validation time and retry state intact.
 
 Age counts from the last successful validation, including any age reported by the source. A new document replaces the previous keys immediately, even when its
 key set is empty. A failed read leaves the age unchanged. Set `maxAge = refresh` to require a successful refresh

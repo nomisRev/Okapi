@@ -7,7 +7,10 @@ import io.github.nomisrev.jwt.Jwt
 import io.github.nomisrev.jwt.JwtProblem
 import io.github.nomisrev.jwt.SigningKey
 import io.github.nomisrev.jwt.jwkSet
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlin.test.*
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -50,6 +53,42 @@ class RevalidationTest {
     }
 
     @Test
+    fun `a 304 on the last attempt confirms a missing key only for callers waiting for that read`() = runTest {
+        val token = Jwt.sign(joe, SigningKey.generate(Algorithm.ES256, kid = "other"))
+        val shared = Jwks(HttpClient { seen += it.headers; yield(); answer }, attempts = 1, clock = clock)
+        val tokens = Jwt.verifier<Joe>(shared, clock = clock)
+        answer = Response(Status.Ok, ["ETag" to tag], Content(jwkSet().toString()))
+        shared.readOrThrow()
+        answer = Response(Status.NotModified, ["ETag" to tag])
+        val replies = List(4) { async { tokens.read(token) } }.awaitAll()
+        assertEquals(List(4) { Either.Left(JwtProblem.UnknownKey("other")) }, replies)
+        assertIs<JwtProblem.KeysUnavailable>(tokens.read(token).leftOrNull())
+        assertEquals([null, tag], seen.map { it["If-None-Match"] })
+    }
+
+    @Test
+    fun `the failure retry delay protects the remaining attempt and keeps the previous validator`() = runTest {
+        val first = SigningKey.generate(Algorithm.ES256, kid = "first")
+        val second = SigningKey.generate(Algorithm.ES256, kid = "second")
+        val old = Jwt.sign(joe, first)
+        val rotated = Jwt.sign(joe, second)
+        val limited = Jwks(issuer, clock = clock, attempts = 3, retry = 20.minutes, failureRetry = 2.seconds)
+        val tokens = Jwt.verifier<Joe>(limited, clock = clock)
+        answer = Response(Status.Ok, ["ETag" to tag], Content(jwkSet(first).toString()))
+        assertEquals(Either.Right(joe), tokens.read(old))
+        clock.instant += 5.minutes
+        answer = Response(Status.ServiceUnavailable)
+        repeat(12) { assertEquals(Either.Right(joe), tokens.read(old)) }
+        clock.instant += 1.seconds
+        answer = Response(Status.Ok, body = Content(jwkSet(first, second).toString()))
+        assertIs<JwtProblem.KeysUnavailable>(tokens.read(rotated).leftOrNull())
+        assertEquals(2, seen.size)
+        clock.instant += 1.seconds
+        assertEquals(Either.Right(joe), tokens.read(rotated))
+        assertEquals([null, tag, tag], seen.map { it["If-None-Match"] })
+    }
+
+    @Test
     fun `a failed replacement cannot publish its validator and a full response clears old validators`() = runTest {
         val key = SigningKey.generate(Algorithm.ES256, kid = "k")
         val token = Jwt.sign(joe, key)
@@ -83,6 +122,9 @@ class RevalidationTest {
         assertEquals(tag, seen[2]["If-None-Match"])
         assertNull(seen[3]["If-None-Match"])
         answer = Response(Status.NotModified, ["ETag" to tag])
+        assertIs<JwtProblem.KeysUnavailable>(verifier.read(token).leftOrNull())
+        assertEquals(4, seen.size)
+        clock.instant += 1.seconds
         assertEquals(Either.Right(joe), verifier.read(token))
     }
 

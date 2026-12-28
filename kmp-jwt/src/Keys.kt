@@ -290,7 +290,7 @@ class Key internal constructor(val kid: String?, internal val verifiers: Map<Alg
     internal fun signs(kid: String?): Boolean = kid == null || this.kid == null || this.kid == kid
 
     context(raise: Raise<JwtProblem>)
-    override suspend fun find(kid: String?): List<Key> = if (signs(kid)) [this] else []
+    override suspend fun find(kid: String?): KeyCandidates = KeyCandidates(if (signs(kid)) [this] else [])
 
     override fun toString(): String = "Key(kid=$kid, algorithms=$algorithms)"
 
@@ -325,6 +325,9 @@ class Key internal constructor(val kid: String?, internal val verifiers: Map<Alg
     }
 }
 
+/** An incomplete lookup may still have an unnamed key that verifies the signature (RFC 7515, 4.1.4). */
+internal class KeyCandidates(val keys: List<Key>, val unavailable: JwtProblem.KeysUnavailable? = null)
+
 /**
  * Where the keys of an issuer come from: a [Key], several with [KeySource], or the document that the issuer publishes with [Jwks].
  * Keys from anywhere else, such as a database, come in as that document: `Jwks { … }`.
@@ -332,12 +335,12 @@ class Key internal constructor(val kid: String?, internal val verifiers: Map<Alg
 sealed class KeySource {
     /** The keys that can have signed a token with this `kid`. A token without one can be signed by any of them, and so can a key without one. */
     context(raise: Raise<JwtProblem>)
-    internal abstract suspend fun find(kid: String?): List<Key>
+    internal abstract suspend fun find(kid: String?): KeyCandidates
 }
 
 private class Static(val keys: List<Key>) : KeySource() {
     context(raise: Raise<JwtProblem>)
-    override suspend fun find(kid: String?): List<Key> = keys.filter { it.signs(kid) }
+    override suspend fun find(kid: String?): KeyCandidates = KeyCandidates(keys.filter { it.signs(kid) })
 }
 
 fun KeySource(vararg keys: Key): KeySource = Static(keys.toList())

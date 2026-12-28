@@ -33,12 +33,13 @@ class KeyLifetimeTest {
                 val sent = if (requests.size == 1) headers else headers + directive
                 Response(Status.Ok, sent, Content(jwkSet(key).toString()))
             }
-            val keys = Jwks(issuer, clock = clock)
+            val keys = Jwks(issuer, clock = clock, attempts = 3)
             keys.readOrThrow()
             clock.instant += 15.minutes
             val verifier = Jwt.verifier<Joe>(keys, clock = clock)
-            val replies = List(3) { async { verifier.read(token) } }.awaitAll()
-            assertEquals(List(3) { Either.Right(joe) }, replies)
+            val replies = List(4) { async { verifier.read(token) } }.awaitAll()
+            assertEquals(3, replies.count { it == Either.Right(joe) })
+            assertEquals(1, replies.count { it.leftOrNull() is JwtProblem.KeysUnavailable })
             assertEquals([null, "\"old\"", null, null], requests.map { it["If-None-Match"] })
         }
     }

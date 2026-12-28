@@ -55,8 +55,8 @@ sealed interface JwtProblem {
     data class ClaimRefused(val claim: String) : JwtProblem
 
     /**
-     * The keys of the issuer cannot be read, and none are known from before. This says nothing about the token:
-     * an API answers it as a service that is not available, and not as a caller that is not let in.
+     * Verification needs a key lookup that failed or could not start. An API can report that the
+     * service is unavailable. A successful lookup with no matching key gives [UnknownKey] instead.
      */
     data class KeysUnavailable(val reason: String) : JwtProblem
 
@@ -99,11 +99,11 @@ private suspend fun Raise<JwtProblem>.signed(token: String, keys: KeySource, alg
     ensure(header["kid"].let { it == null || (it is JsonPrimitive && it.isString) }) { JwtProblem.Malformed }
     val kid = header.string("kid")
     val candidates = keys.find(kid)
-    ensure(candidates.isNotEmpty()) { JwtProblem.UnknownKey(kid) }
-    val verifiers = candidates.mapNotNull { it.verifiers[algorithm] }
-    ensure(verifiers.isNotEmpty()) { JwtProblem.AlgorithmNotAllowed(algorithm.name) }
+    ensure(candidates.keys.isNotEmpty()) { candidates.unavailable ?: JwtProblem.UnknownKey(kid) }
+    val verifiers = candidates.keys.mapNotNull { it.verifiers[algorithm] }
+    ensure(verifiers.isNotEmpty()) { candidates.unavailable ?: JwtProblem.AlgorithmNotAllowed(algorithm.name) }
     val bytes = "${parts[0]}.${parts[1]}".encodeToByteArray()
-    ensure(verifiers.any { it.accepts(bytes, signature) }) { JwtProblem.BadSignature }
+    ensure(verifiers.any { it.accepts(bytes, signature) }) { candidates.unavailable ?: JwtProblem.BadSignature }
     val payload = try {
         base64.decode(parts[1])
     } catch (_: IllegalArgumentException) {
