@@ -357,6 +357,8 @@ private fun contract(e: SocketContract, prefix: String): List<Pair<String, () ->
         "a response with awkward parts arrives as it was sent" to e::`a response with awkward parts arrives as it was sent`,
         "every method arrives and a response to HEAD has no body" to e::`every method arrives and a response to HEAD has no body`,
         "a body of megabytes arrives whole in both directions" to e::`a body of megabytes arrives whole in both directions`,
+        "stream integrity is independent of length and transport boundaries" to e::`stream integrity is independent of length and transport boundaries`,
+        "cancelling a partial response races the producer and releases the reader" to e::`cancelling a partial response races the producer and releases the reader`,
         "a stream arrives in its order in both directions" to e::`a stream arrives in its order in both directions`,
         "a body arrives whole however it is cut in both directions" to e::`a body arrives whole however it is cut in both directions`,
         "a stream is sent as it is produced" to e::`a stream is sent as it is produced`,

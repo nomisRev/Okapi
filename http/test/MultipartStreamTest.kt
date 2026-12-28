@@ -1,6 +1,7 @@
 package http
 
 import http.Method.POST
+import kotlin.random.Random
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.runTest
@@ -19,6 +20,62 @@ class MultipartStreamTest {
         Section(name, null, null, chunks.asFlow().map { it.encodeToByteString() })
 
     private fun input(vararg sections: Section) = raw.sent(Multipart(*sections)).arrives()
+
+    @Test fun `a cancelled or partial file reader never takes bytes from its neighbour`() = runTest {
+        repeat(64) { seed ->
+            val random = Random(seed)
+            val state = "seed $seed"
+            val file = ByteString(random.nextBytes(random.nextInt(512, 4096)))
+            val incoming = input(Section("file", "a.bin", null, flowOf(file)), section("tail", "done"))
+            val wire = incoming.body.toByteString().toByteArray()
+            var cleanups = 0
+            val body = Content(flow {
+                try {
+                    var start = 0
+                    while (start < wire.size) {
+                        val end = minOf(wire.size, start + random.nextInt(1, 128))
+                        emit(ByteString(wire.copyOfRange(start, end)))
+                        start = end
+                        if (random.nextBoolean()) yield()
+                    }
+                } finally {
+                    cleanups++
+                }
+            })
+            val parts = raw.read(Incoming(emptyMap(), [], incoming.headers, body))
+            val retained = mutableListOf<Section>()
+            val paused = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
+            val cancel = seed % 4 == 0
+            val reader = launch {
+                parts.forEachPart { part ->
+                    retained.add(part)
+                    if (part.name == "file") {
+                        val count = if (cancel) 1 else random.nextInt(0, 64)
+                        if (count > 0) {
+                            val prefix = Content(part.bytes.take(count).onEach {
+                                if (paused.complete(Unit)) resume.await()
+                            }).toByteString()
+                            assertEquals(file.substring(0, prefix.size), prefix, state)
+                        } else paused.complete(Unit)
+                    } else {
+                        assertFailsWith<IllegalStateException>(state) { retained.first().bytes.collect() }
+                        assertEquals("done", Content(part.bytes).decodeToString(), state)
+                    }
+                }
+            }
+            paused.await()
+            if (random.nextBoolean()) yield()
+            if (cancel) reader.cancel() else resume.complete(Unit)
+            reader.join()
+            assertEquals(cancel, reader.isCancelled, state)
+            val names: List<String> = if (cancel) ["file"] else ["file", "tail"]
+            assertEquals(names, retained.map { it.name }, state)
+            assertEquals(1, cleanups, state)
+            for (part in retained) assertFailsWith<IllegalStateException>(state) { part.bytes.collect() }
+            assertFailsWith<IllegalStateException>(state) { parts.forEachPart {} }
+        }
+    }
 
     @Test
     fun `raw bytes can be read once during the callback and returning skips the rest`() = runTest {

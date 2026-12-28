@@ -351,6 +351,20 @@ abstract class EngineContract : HttpContract() {
     }
 
     @Test
+    fun `stream integrity is independent of length and transport boundaries`() = live {
+        val transfer = StreamTransfer(256 * 1024L + 13)
+        served(transfer.handler) { transfer.exchange(it) }
+    }
+
+    @Test
+    fun `cancelling a partial response races the producer and releases the reader`() = live {
+        val races = List(8, ::StreamRace)
+        served({ request -> races[request.path.last().toInt()].handler(request) }) { client ->
+            for (race in races) race.exercise(client)
+        }
+    }
+
+    @Test
     fun `a stream arrives in its order in both directions`() = live {
         val chunks = List(200) { bytes(1000, seed = it) }
         val all = Content(chunks.asFlow()).toByteString()
