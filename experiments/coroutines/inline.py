@@ -66,8 +66,11 @@ def prepare(work, name, edit=None):
             println("JVM " + System.getProperty("java.home") + "/bin/java")
             println("CP " + System.getProperty("java.class.path"))
         }
-        "series" -> series(args[1])"""))
-    (code / "Series.kt").write_text((HERE / "src/Series.kt").read_text())
+        "series" -> series(args[1])
+        "handlers" -> handlers(args[1])
+        "fixed", "changed" -> caller(args[0] == "changed")"""))
+    for file in ("Series.kt", "Handlers.kt", "Caller.kt"):
+        (code / file).write_text((HERE / "src" / file).read_text())
     with (tree / "compile.log").open("w") as log:
         sp.run(["./kotlin", "run", "-m", "coroutines", "--", "classpath"], cwd=tree,
                stdout=log, stderr=sp.STDOUT, check=True)
