@@ -1,5 +1,8 @@
 # When does an exchange need a mutex?
 
+This experiment describes the lazy tracker at `d507e24`. The [follow-up](resources.md)
+tests removing its mutex even on calls that register resources.
+
 A call that only returns bytes and never registers an upload can finish without a mutex.
 On this JVM that saved **240 bytes per call** on both immediate and suspending paths.
 Keep the cancellation fix even if the tracker stays eager. Treat lazy tracking as a
@@ -54,7 +57,7 @@ one hangs or throws. No callbacks, joins or discards run under the mutex.
 
 ### Checks and counterexamples
 
-- [ExchangeRaceTest](test/ExchangeRaceTest.kt) holds the real mutex by JVM reflection
+- `ExchangeRaceTest` at `d507e24` holds the real mutex by JVM reflection
   in two tests to force contention without sleeps. On the eager control, cancelling
   two queued registrations before unlock left the queued upload active and the stream
   release count at zero. The earlier upload was cancelled. The same test on compact
@@ -190,6 +193,7 @@ java experiments/coroutines/AllocationSites.java "$WORK/eager/profile.jfr" "$WOR
 `prepare` archives the control, adds the same harness to all builds, applies
 [the first prototype patch](mutex-first.patch) to the pinned compact client for
 `lazy`, and snapshots each build. Rebuilding reproduced the measured Exchange and
-HttpClient class files byte for byte. To repeat the negative control, copy the new
-test into a separate archive of `dfb2b04` under `experiments/coroutines/test/` and
+HttpClient class files byte for byte. To repeat the negative control, copy the test
+from `git show d507e24:experiments/coroutines/test/ExchangeRaceTest.kt` into a separate
+archive of `dfb2b04` under `experiments/coroutines/test/` and
 run `tack test coroutines ExchangeRaceTest -p jvm` there.

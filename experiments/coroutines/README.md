@@ -1,5 +1,8 @@
 # Experiment: the coroutines of a call
 
+See [Exchange registration without a mutex](resources.md) for per-resource allocation
+profiles, the atomic prototype, cleanup races and contention measurements.
+
 See [When does an exchange need a mutex?](mutex.md) for the cancellation race,
 lazy tracker, model and paired benchmarks with short and long warm-up.
 
