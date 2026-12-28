@@ -1,5 +1,8 @@
 # Experiment: the coroutines of a call
 
+See [Allocations in a typed GET](typed.md) for per-object Flight Recorder captures,
+six individual edits and their effects on literal, query and captured paths.
+
 See [What changes when a handler switches?](handlers.md) for controlled switches of engine,
 suspension and benchmark callback, plus mixed traffic through client middleware.
 
