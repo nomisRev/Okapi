@@ -44,7 +44,7 @@ writer supplied the right keys.
 | Coordinator held a read open | 503 before the two-second route deadline. The next request succeeded |
 | Connection closed after SQLite committed but before the reply | The original caller got 503. A new guest read the saved result and returned 200 without another issuer read |
 | Coordinator closed and reopened against the same SQLite file | The committed value and revision survived. The old ticket was rejected and a fresh guest reused the keys |
-| An unfamiliar key after restart | The [conditional GET](../../http/src/RevalidatingGet.kt) sent the saved ETag. A 304 advanced the revision and the guest returned 401 |
+| An unfamiliar key after restart | The [conditional GET](../../http/src/Conditional.kt) sent the saved ETag. A 304 advanced the revision and the guest returned 401 |
 
 The restart test reopens the listener and database in one Python process.
 It creates a pending claim directly through the slot to check the generation

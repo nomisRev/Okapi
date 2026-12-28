@@ -13,10 +13,10 @@ It [merges headers and updates the variant](https://github.com/ktorio/ktor/blob/
 Adopt the shared HTTP logic. Make unchanged content explicit so a verifier can
 keep the parsed keys and publish a new validation time only after a successful read.
 
-A transparent HTTP cache would need to select variants by URL and Vary,
-distinguish private and shared responses, enforce request directives, handle
-invalidation after writes and bound storage. It could reuse this exchange for
-a single selected representation. It cannot decide how long an issuer key is
+The [private client cache](65-client-cache.md) selects a variant by URL and Vary,
+handles invalidation after writes and bounds storage. The issuer client uses
+the same [endpoint parts](../http/src/Conditional.kt) and age calculation.
+It bypasses transparent storage on every read. A cache cannot decide how long an issuer key is
 trusted or coordinate publication across guests. [RFC 9111 §6](https://www.rfc-editor.org/rfc/rfc9111.html#section-6)
 distinguishes application reuse from HTTP caching. An unfamiliar key may require
 an immediate origin check even with a fresh response. The application can also

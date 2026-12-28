@@ -14,7 +14,7 @@ policy out of the default until there is an availability requirement that justif
 
 [Three JVM probes](RefreshProbe.kt) used signed ES256 tokens, an in-memory HTTP issuer
 and a controlled clock against [the verifier](../../kmp-jwt/src/Jwks.kt#L194) and
-[HTTP revalidation](../../http/src/RevalidatingGet.kt) (then `http-jwt/src/Revalidation.kt` at `f214c03`).
+[HTTP revalidation](../../http/src/CacheMetadata.kt) (then `http-jwt/src/Revalidation.kt` at `f214c03`).
 
 * A cold read installed A at second 0. An unrelated key X triggered nine conditional
   reads through second 9, each answered with 304. The issuer published A+B at 10.

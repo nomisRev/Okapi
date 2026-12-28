@@ -1,5 +1,7 @@
 package http
 
+import http.cache.*
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flow
@@ -87,6 +89,7 @@ internal fun serveFiles(
             add("Content-Type", mediaType(relative.last()).text)
             add("X-Content-Type-Options", "nosniff")
         }.build()
+        var tag: EntityTag? = null
         if (variants != null) {
             // RFC 9110, 8.4 and 12.5.5. Keep the original media type even when serving a sibling.
             val coding = acceptedCoding(request.headers.all("Accept-Encoding"), codings) { name ->
@@ -97,14 +100,15 @@ internal fun serveFiles(
             } ?: return@handle Response(Status.NotAcceptable, ["Vary" to "Accept-Encoding"])
             headers += "Vary" to "Accept-Encoding"
             if (coding != "identity") headers += "Content-Encoding" to coding
-            // RFC 9110, 8.8.3.3, 13.1.2 and 15.4.5. Compare the selected representation weakly.
-            val tag = variants.revision?.let { "\"$it-$coding\"" }
-            if (tag != null) headers += "ETag" to tag
-            if (request.headers.all("If-None-Match").any { field ->
-                members(field).any { it == "*" || tag != null && it.removePrefix("W/") == tag }
-            }) return@handle Response(Status.NotModified, headers)
+            // RFC 9110, 8.8.3.3. Compare the selected representation after negotiation.
+            tag = variants.revision?.let { EntityTag.strong("$it-$coding") }
+            if (tag != null) headers += "ETag" to tag.toString()
         }
-        Response(Status.Ok, headers, body)
+        when (Conditions.read(request.headers, Clock.System.now()).evaluate(Validators(tag))) {
+            Decision.NotModified -> Response(Status.NotModified, headers)
+            Decision.PreconditionFailed -> Response(Status.PreconditionFailed)
+            Decision.Proceed -> Response(Status.Ok, headers, body)
+        }
     }
 }
 

@@ -18,13 +18,16 @@ package.build_backend = lambda work: TOOLS / "rust/wasm32-wasip2/release/crypto.
 
 
 def secure(project, demo):
-    # Apply the sharing seam to the current HTTP sources in the disposable project only.
+    # This experiment serializes the 4.15 metadata layout. Keep both sides at that revision.
+    def original(path):
+        return subprocess.check_output(["git", "show", f"54fc65c:{path.as_posix()}"], cwd=ROOT, text=True)
+
     get = Path("http/src/RevalidatingGet.kt")
-    (project / get).write_text((ROOT / get).read_text().replace(
+    (project / get).write_text(original(get).replace(
         "class CacheMetadata internal", "@kotlinx.serialization.Serializable\nclass CacheMetadata internal"))
     jwks = Path("http-jwt/src/Jwks.kt")
     (project / "http-jwt/src/Revalidation.kt").unlink()
-    (project / jwks).write_text((ROOT / jwks).read_text().replace(
+    (project / jwks).write_text(original(jwks).replace(
         "): Jwks {", "    shared: io.github.nomisrev.jwt.JwksCache.Binding? = null,\n): Jwks {"
     ).replace("retain = !single,", """retain = !single,
             metadata = if (single) null else kotlinx.serialization.json.Json.encodeToString(fields),"""

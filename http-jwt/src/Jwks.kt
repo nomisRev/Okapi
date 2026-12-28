@@ -1,8 +1,7 @@
 package http.jwt
 
 import http.*
-import http.cache.CacheMetadata
-import http.cache.RevalidatingGet
+import http.cache.*
 import io.github.nomisrev.jwt.Algorithm
 import io.github.nomisrev.jwt.Jwks
 import kotlinx.serialization.json.Json
@@ -52,18 +51,36 @@ fun Jwks(
 ): Jwks {
     // Issuers serve it as `application/json`, and the registered name is `application/jwk-set+json` (RFC 7517, 8.5.1).
     val keySet = json or Format(MediaType("application/jwk-set+json"), Json)
-    val fetch = RevalidatingGet(issuer, path, keySet<JsonObject>().limit(DOCUMENT_LIMIT), clock)
+    val document = keySet<JsonObject>().limit(DOCUMENT_LIMIT)
+    val get = Endpoint(Method.GET, path, conditional(document, clock)) { conditions(clock) }.client(issuer)
+    // An explicit key refresh must reach the transport even when the caller installed cache().
+    suspend fun fetch(request: Conditions) = withoutCache { get(request) }
 
     fun source(previous: CacheMetadata?): Jwks.Source = Jwks.Source {
-        val result = fetch(if (conditional) previous else null)
-        val fields = result.metadata
-        val lifetime = result.freshness ?: refresh
+        val prior = if (conditional) previous else null
+        var sent = clock.now()
+        var result = fetch(if (prior == null) Conditions() else Conditions.revalidate(prior.validators))
+        val merged = if (result is Conditional.NotModified) prior?.refreshedBy(result.metadata) else null
+        if (result is Conditional.NotModified && merged == null) {
+            // Retry once only when a conditional request actually went out (RFC 9111, 4.3.4).
+            check(prior != null && prior.validators != Validators()) { "Unsolicited 304." }
+            sent = clock.now()
+            result = fetch(Conditions(control = CacheControl.NoCache))
+        }
+        val received = clock.now()
+        val fields = when (result) {
+            is Conditional.Found -> result.metadata
+            is Conditional.NotModified -> checkNotNull(merged) { "Unsolicited 304." }
+            Conditional.PreconditionFailed -> throw UnexpectedStatus(Status.PreconditionFailed)
+        }
+        val lifetime = fields.freshness(received) ?: refresh
         // RFC 9111, 5.2.2.2 and 6. Parsed keys have an application lifetime on no-cache.
         // Mandatory validation also closes the fallback path at expiry.
-        val strict = fields.mustRevalidate
+        val strict = fields.control.mustRevalidate
         val single = fields.singleUse || (strict && lifetime == Duration.ZERO)
         Jwks.Update(
-            result.replacement, next = source(if (single) null else fields), validatedAt = result.received - result.age,
+            (result as? Conditional.Found)?.value, next = source(if (single) null else fields),
+            validatedAt = received - fields.age(sent, received),
             refreshAfter = if (lifetime > Duration.ZERO) lifetime else refresh,
             validFor = if (strict && lifetime > Duration.ZERO) lifetime else Duration.INFINITE,
             retain = !single,

@@ -374,7 +374,7 @@ read in `next`. That read becomes available only when decoding succeeds. This
 keeps validators and keys together across a cancelled or malformed update. The text form `Jwks { text() }`
 continues to work for sources that always return a full document.
 
-The [reusable GET](../http/src/RevalidatingGet.kt) counts the response's corrected age on both 200 and 304.
+The [cache metadata](../http/src/CacheMetadata.kt) counts the response's corrected age on both 200 and 304.
 The [adapter](../http-jwt/src/Jwks.kt) applies the [key reuse policy separately](26-http-revalidation.md).
 An Age of 840 seconds leaves at most a minute with the default fifteen-minute limit. A shorter positive
 max-age advances the next check. Expires relative to Date is the fallback. Neither a longer HTTP lifetime
