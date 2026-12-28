@@ -341,7 +341,7 @@ Every read happens in a request, since no coroutine of ours runs between request
 | No document was ever read | The same | Wait, and get its answer. The next caller reads again |
 | The age has reached `maxAge` | One caller if the bucket allows | Wait for a read in progress. Without a fresh document all get `KeysUnavailable` |
 
-Age starts at the last successful read. A new document replaces the previous keys immediately, even when its
+Age counts from the last successful validation, including any age reported by the source. A new document replaces the previous keys immediately, even when its
 key set is empty. A failed read leaves the age unchanged. Set `maxAge = refresh` to require a successful refresh
 at that age, or `maxAge = Duration.INFINITE` to keep known keys available indefinitely during an outage.
 An application that sets `refresh` above fifteen minutes must also set `maxAge` at least as high.
@@ -351,6 +351,42 @@ The rows where callers wait cannot run on a Worker, where a request cannot wait 
 request to the issuer for each caller of that moment, at a rotation and for each made-up `kid` that the bucket lets through, where
 the lock makes it one. The lock stays, and for a Worker Simon asks to "think of something else": what there is to choose from is under the
 open questions of [issue 22](22-http-cloudflare.md), and nothing is built for it.
+
+### Conditional reads of issuer keys
+
+`Jwks(issuer)` sends the previous ETag and Last-Modified as conditions on the next read. This includes a read
+triggered by a new key id or by `keys.read()`. It asks intermediaries to validate with `Cache-Control: no-cache`.
+The initial request needs only Accept. A matching 304 confirms the existing parsed keys. An unrelated 304
+cannot confirm them. If we sent validators, we try one full read within the same timeout and lookup attempt.
+An unsolicited 304 fails. A 200 replaces the validators together with the keys, including when both are empty.
+
+For a custom [source](../kmp-jwt/src/Jwks.kt), use `Jwks.revalidating { … }`. Return `Jwks.Update(document)`
+to replace the keys or `Jwks.Update(null)` to confirm the previous document. An update can supply the next
+read in `next`. That read becomes available only when decoding succeeds. This
+keeps validators and keys together across a cancelled or malformed update. The text form `Jwks { text() }`
+continues to work for sources that always return a full document.
+
+The [HTTP adapter](../http-jwt/src/Revalidation.kt) counts the response's corrected age on both 200 and 304.
+An Age of 840 seconds leaves at most a minute with the default fifteen-minute limit. A shorter positive
+max-age advances the next check. Expires relative to Date is the fallback. Neither a longer HTTP lifetime
+nor stale-if-error can extend the application limit.
+
+These are application keys as described by [RFC 9111 §6](https://www.rfc-editor.org/rfc/rfc9111.html#section-6).
+The HTTP response is never served to another caller. The application keeps parsed keys for the configured
+interval on no-cache or zero freshness alone. Keycloak 26.8.4 in a local test sent no-cache without
+validators. A full HTTP request per token would exhaust the default ten reads within a burst.
+
+- With must-revalidate there is no fallback once freshness ends. Without an explicit lifetime the configured
+  refresh interval applies. With zero freshness the result is for one lookup.
+- With no-store or Vary star, the current lookup alone may use the keys. No validator or key survives.
+  Concurrent callers need separate reads. A warm-up cannot populate this cache. Set the lookup budget accordingly.
+- Use a separate `Jwks` for each issuer and representation. Configure a stable client and URL, including any
+  middleware that determines the remote host. The path alone need not identify the issuer.
+
+For cross-origin browser clients, expose ETag, Age and Date. Allow If-None-Match, If-Modified-Since and
+Cache-Control in the preflight. If only simple requests are possible, `Jwks(issuer, conditional = false)`
+omits these request headers. A transport that hides age or serves an old response as new cannot establish
+origin freshness. Use a transport that supplies the metadata or validates with the origin.
 
 ### The independent review
 

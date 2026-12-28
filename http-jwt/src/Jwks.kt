@@ -1,13 +1,8 @@
 package http.jwt
 
-import http.Endpoint
-import http.Format
-import http.HttpClient
-import http.MediaType
+import arrow.core.Tuple7
+import http.*
 import http.Method.GET
-import http.client
-import http.json
-import http.ok
 import io.github.nomisrev.jwt.Algorithm
 import io.github.nomisrev.jwt.Jwks
 import kotlinx.serialization.json.Json
@@ -27,10 +22,16 @@ private const val DOCUMENT_LIMIT = 256L * 1024
  * known keys remain usable until fifteen minutes from the last successful read. Set [maxAge] equal to
  * [refresh] to require a successful refresh at that point. See [io.github.nomisrev.jwt.Jwks].
  *
+ * [conditional] enables HTTP revalidation on subsequent reads. Disable it for a browser issuer that does
+ * not allow conditional request headers in CORS. Expose ETag, Date and Age for cross-origin revalidation.
+ * The application caches parsed keys for this issuer separately from the transport's HTTP cache (RFC 9111, 6).
+ * A response with no-cache still allows that key lifetime. A no-store result is used only by the caller.
+ *
  * The answer is a 200 with a document of 256 kB at most, as `application/json` or `application/jwk-set+json` when it says
  * what it is: an endpoint of this library reads what it declares. No standard asks that of a JWKS document. One that is
  * served as something else is read with a request of one's own: `Jwks { … }` of [io.github.nomisrev.jwt.Jwks].
  */
+@OptIn(GeneratedApi::class)
 fun Jwks(
     issuer: HttpClient,
     path: String = ".well-known/jwks.json",
@@ -41,10 +42,44 @@ fun Jwks(
     timeout: Duration = 10.seconds,
     clock: Clock = Clock.System,
     maxAge: Duration = 15.minutes,
+    conditional: Boolean = true,
 ): Jwks {
     // Issuers serve it as `application/json`, and the registered name is `application/jwk-set+json` (RFC 7517, 8.5.1).
     val keySet = json or Format(MediaType("application/jwk-set+json"), Json)
-    val fetch: suspend () -> JsonObject = Endpoint(GET, path, ok(keySet<JsonObject>().limit(DOCUMENT_LIMIT))).client(issuer)
-    // The client has read the document as JSON, with its limit. `Jwks` takes it as text, and reads it once more.
-    return Jwks(rsa, refresh, retry, attempts, timeout, clock, maxAge) { fetch().toString() }
+    val document = ok(Parts.Pair(metadata, keySet<JsonObject>().limit(DOCUMENT_LIMIT)))
+    // RFC 9110, 15.4.5. A 304 has no content, even when it carries Content-Length.
+    val unchanged = case(Status.NotModified, metadata).transform({ it to null }, { it.first })
+    val output = oneOf<Pair<Metadata, JsonObject?>>([document, unchanged]) { if (it.second == null) 1 else 0 }
+    val fetch = Endpoint(GET, path, output) {
+        Parts.Triple(Header.string("If-None-Match").optional(), Header.string("If-Modified-Since").optional(),
+            Header.string("Cache-Control").optional())
+    }.client(issuer)
+
+    fun source(previous: Metadata?): Jwks.Source = Jwks.Source {
+        val sent = clock.now()
+        val validate = previous != null && conditional
+        // RFC 9111, 4.3.1 and 5.2.1.4. Ask intermediaries to validate, including on an unfamiliar kid.
+        val conditions = if (validate) Triple(previous.tag, previous.modified, "no-cache") else Triple(null, null, null)
+        var response = fetch(conditions)
+        if (response.second == null && !(validate && previous.matches(response.first))) {
+            // A date-only 304 can omit Last-Modified. Without a match, get the full document once within the same timeout.
+            check(conditions.first != null || conditions.second != null) { "Unsolicited JWKS 304." }
+            response = fetch(Triple(null, null, "no-cache"))
+            checkNotNull(response.second) { "Unsolicited JWKS 304." }
+        }
+        val [headers, replacement] = response
+        val received = clock.now()
+        val fields = headers.updated(if (replacement == null) previous else null, received)
+        fields.update(replacement, sent, received, refresh, source(fields))
+    }
+    return Jwks.revalidating(rsa, refresh, retry, attempts, timeout, clock, maxAge, source(null))
 }
+
+private val metadata = Parts.Tuple7(
+    Header.string("ETag").optional(), Header.string("Last-Modified").optional(),
+    Header.string("Cache-Control").list(), Header.string("Expires").optional(),
+    Header.string("Date").optional(), Header.string("Age").list(), Header.string("Vary").list(),
+).transform(
+    { Metadata(it.first, it.second, it.third, it.fourth, it.fifth, it.sixth, it.seventh) },
+    { Tuple7(it.tag, it.modified, it.control, it.expires, it.date, it.age, it.vary) },
+)
