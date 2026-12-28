@@ -62,7 +62,7 @@
 -    private class State(val document: Document?, val failure: Failure?, val left: Int, val since: Instant?)
 +    internal class Failure(val reason: String, val at: Instant)
 +    internal class State(
-+        val document: Document?, val failure: Failure?, val left: Int, val since: Instant?, val revision: Long = 0L,
++        val document: Document?, val failure: Failure?, val left: Int, val since: Instant?, val version: Version? = null,
 +    )
 
      private val mutex = Mutex()

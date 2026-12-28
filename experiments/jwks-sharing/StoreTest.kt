@@ -18,13 +18,14 @@ class StoreTest {
         val slot = binding.open()
         val cold = slot.snapshot()
         assertNull(cold.value)
-        val published = slot.refresh(cold.revision, Mode.Refresh) { "first" }
-        val joined = slot.refresh(cold.revision, Mode.Refresh) { error("duplicate read") }
-        val exhausted = slot.refresh(published.revision, Mode.JoinOnly) { error("no credits") }
-        assertEquals("first", joined.value)
-        assertEquals(published.revision, exhausted.revision)
-        val unchanged = slot.refresh(published.revision, Mode.IfIdle) { "first" }
-        assertEquals(published.revision + 1, unchanged.revision)
+        val published = slot.refresh(cold.version, Mode.Refresh) { "first" }
+        val version = assertIs<RefreshResult.Committed>(published).version
+        val joined = slot.refresh(cold.version, Mode.Refresh) { error("duplicate read") }
+        val exhausted = slot.refresh(version, Mode.JoinOnly) { error("no credits") }
+        assertEquals("first", assertIs<RefreshResult.Current>(joined).snapshot.value)
+        assertEquals(version, assertIs<RefreshResult.Current>(exhausted).snapshot.version)
+        val unchanged = slot.refresh(version, Mode.IfIdle) { "first" }
+        assertEquals(version.next(), assertIs<RefreshResult.Committed>(unchanged).version)
     }
 
     @Test
@@ -40,7 +41,8 @@ class StoreTest {
         }
         keys(binding).readOrThrow()
         val broken = cache.forIssuer("broken")
-        broken.open().refresh(0L, Mode.Refresh) { "invalid" }
+        val slot = broken.open()
+        assertIs<RefreshResult.Committed>(slot.refresh(slot.snapshot().version, Mode.Refresh) { "invalid" })
         val misrouted = JwksCache { binding.open() }.forIssuer("issuer-b")
         val offline = JwksCache { error("offline") }.forIssuer("issuer-a")
         for (target in [broken, misrouted, offline]) {
@@ -77,7 +79,7 @@ class StoreTest {
         assertEquals(Either.Right(joe), verifier().read(token))
         assertEquals(2, calls)
         val stored = binding.open().snapshot()
-        assertEquals(2L, stored.revision)
+        assertEquals(2L, stored.version.revision)
         assertFalse("excluded-" in checkNotNull(stored.value))
     }
 }

@@ -51,11 +51,11 @@ internal class SharedState(
     private fun decode(snapshot: Snapshot): State {
         val value = snapshot.value
         if (value == null) {
-            require(snapshot.revision == 0L)
-            return State(null, null, policy.attempts, null)
+            require(snapshot.version.revision == 0L)
+            return State(null, null, policy.attempts, null, snapshot.version)
         }
         val record = Json.decodeFromString<Record>(value)
-        require(snapshot.revision > 0 && record.version == 1)
+        require(snapshot.version.revision > 0 && record.version == 1)
         require(record.issuer == sharing.binding.name && record.policy == policy)
         require(record.left in 0..policy.attempts && (record.since != null || record.left == policy.attempts))
         val document = record.document?.let {
@@ -65,7 +65,7 @@ internal class SharedState(
                 true, it.body, it.metadata)
         }
         val failure = record.failedAt?.let { Failure("Issuer unavailable", it) }
-        return State(document, failure, record.left, record.since, snapshot.revision)
+        return State(document, failure, record.left, record.since, snapshot.version)
     }
 
     context(raise: Raise<JwtProblem.KeysUnavailable>)
@@ -79,19 +79,30 @@ internal class SharedState(
         var before = observed
         do {
             var owner: State? = null
-            val after = slot.refresh(before.revision, mode(before)) {
+            val version = checkNotNull(before.version)
+            val admission = mode(before)
+            val result = slot.refresh(version, admission) {
+                check(owner == null && admission != Mode.JoinOnly)
                 val answer = load(before)
                 check(answer !== before)
                 owner = answer
                 encode(answer)
             }
-            check(after.revision >= before.revision)
-            if (owner != null) {
-                check(after.revision == before.revision + 1)
-                return@checked checkNotNull(owner)
+            currentCoroutineContext().ensureActive()
+            when (result) {
+                RefreshResult.Unconfirmed -> error("Refresh was not confirmed")
+                is RefreshResult.Committed -> {
+                    check(result.version == version.next())
+                    return@checked checkNotNull(owner)
+                }
+                is RefreshResult.Current -> {
+                    val after = result.snapshot
+                    check(owner == null && after.version.generation == version.generation)
+                    check(after.version.revision >= version.revision)
+                    if (after.version == version) return@checked before
+                    before = decode(after)
+                }
             }
-            if (after.revision == before.revision) return@checked before
-            before = decode(after)
             // A one-use response consumed a read. Only its owner received the keys.
         } while (before.document == null && before.failure == null)
         before
