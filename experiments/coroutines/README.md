@@ -1,5 +1,8 @@
 # Experiment: the coroutines of a call
 
+See [What changes when a handler switches?](handlers.md) for controlled switches of engine,
+suspension and benchmark callback, plus mixed traffic through client middleware.
+
 See [Small exchange blocks on HotSpot](hotspot.md) for whole and typed byte responses,
 the cost of switching handlers and a Netty check of the direct reader.
 
