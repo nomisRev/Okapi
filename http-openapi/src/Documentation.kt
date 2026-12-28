@@ -8,6 +8,7 @@ import http.Origin
 import http.Request
 import http.Route
 import http.bytes
+import http.docs.pathWords
 import http.html
 import http.ok
 import http.openapi.Viewer.Redoc

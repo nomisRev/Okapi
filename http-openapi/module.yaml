@@ -5,7 +5,7 @@ product:
 
 dependencies:
   - ../http: exported
-  - ../http-json-schema
+  - ../http-json-schema: exported
 
 test-dependencies:
   - $kotlin.serialization.cbor

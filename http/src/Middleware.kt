@@ -52,7 +52,8 @@ fun Route.around(middleware: (Operation) -> Middleware): Route {
     // The route is asked only for a request that it answers, so it has an answer. Why it matches the path again, and what
     // that costs: issues/15-around-parses-twice.md.
     val route: HttpHandler = { request -> handle(request) ?: Response(Status.NotFound) }
-    val wrapped = middleware(operation)(route)
+    // Both WebSocket handshakes expose the HTTP operation, including its security and scopes.
+    val wrapped = middleware((operation as? WebSocketOperation<*, *, *>)?.handshake ?: operation)(route)
     return Route(operation, connect?.around(middleware)) { request -> if (operation.answers(request)) wrapped(request) else null }
 }
 
