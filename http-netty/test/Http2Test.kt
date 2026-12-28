@@ -33,6 +33,7 @@ import java.net.http.HttpResponse.BodyHandlers
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
@@ -59,6 +60,7 @@ private const val DATA = 0
 private const val HEADERS = 1
 private const val RESET = 3
 private const val SETTINGS = 4
+private const val PING = 6
 private const val GOAWAY = 7
 private const val WINDOW = 8
 private const val END_STREAM = 1
@@ -74,7 +76,7 @@ private class Frame(val type: Int, val flags: Int, val stream: Int, val payload:
 }
 
 /** A client that speaks frames (RFC 9113, 4.1), without TLS. */
-private class Frames(port: Int, settings: List<Pair<Int, Int>> = []) : AutoCloseable {
+private class Frames(port: Int, settings: List<Pair<Int, Int>> = [], private val observe: (Frame) -> Unit = {}) : AutoCloseable {
     val socket = Socket("127.0.0.1", port).apply { soTimeout = 10_000 }
     private val input = DataInputStream(socket.getInputStream())
     private val encoder = DefaultHttp2HeadersEncoder()
@@ -105,7 +107,7 @@ private class Frames(port: Int, settings: List<Pair<Int, Int>> = []) : AutoClose
     }
 
     /** The next frame. Settings are acknowledged: until then the server holds the client to those of HTTP/2 (RFC 9113, 6.5.3). */
-    fun next(): Frame = read().also { if (it.type == SETTINGS && it.flags == 0) send(SETTINGS, 1, 0) }
+    fun next(): Frame = read().also(observe).also { if (it.type == SETTINGS && it.flags == 0) send(SETTINGS, 1, 0) }
 
     private fun read(): Frame {
         val length = (input.readUnsignedByte() shl 16) or input.readUnsignedShort()
@@ -466,6 +468,33 @@ class Http2Test {
     }
 
     @Test
+    fun `a reset frees a writer with no window while another stream makes progress`() {
+        val stopped = CompletableDeferred<Unit>()
+        val block = ByteString(ByteArray(16_384) { it.toByte() })
+        frames({ request ->
+            if (request.path != ["held"]) ok(request)
+            else Response(Status.Ok, body = Content(flow {
+                try { while (true) emit(block) } finally { stopped.complete(Unit) }
+            }))
+        }, settings = [4 to 31]) { client ->
+            // RFC 9113, 6.9. Only stream 1 runs out of credit. Its next bytes must
+            // follow the first 31 even after an entire response on another stream.
+            client.ask(1, "GET", "/held")
+            assertEquals("200", client.headers(client.next(1, HEADERS))[":status"])
+            assertContentEquals(ByteArray(31) { it.toByte() }, client.next(1, DATA).payload)
+            client.ask(3, "GET", "/other")
+            assertEquals("200" to "other", client.answer(3))
+            client.send(WINDOW, 0, 1, client.int(17))
+            assertContentEquals(ByteArray(17) { (it + 31).toByte() }, client.next(1, DATA).payload)
+            assertTrue(!stopped.isCompleted)
+            client.send(RESET, 0, 1, client.int(8))
+            stopped.await()
+            client.ask(5, "GET", "/after")
+            assertEquals("200" to "after", client.answer(5))
+        }
+    }
+
+    @Test
     fun `a client that stops reading a response loses its stream and keeps its connection`() {
         val ended = CompletableDeferred<Unit>()
         // SETTINGS_INITIAL_WINDOW_SIZE: 10 bytes of each response are asked for.
@@ -605,24 +634,41 @@ class Http2Test {
         val go = CompletableDeferred<Unit>()
         val began = TimeSource.Monotonic.markNow()
         lateinit var client: Frames
-        val told = CompletableDeferred<Frame>()
+        val handled = ConcurrentLinkedQueue<String>()
         val reading = async(start = kotlinx.coroutines.CoroutineStart.LAZY, context = Dispatchers.IO) {
-            told.complete(client.next(0, GOAWAY))
-            go.complete(Unit)
-            client.answer(1) to client.rest().none { it.stream == 3 }
+            client.use {
+                // RFC 9113, 6.8. Simulate a request crossing GOAWAY in flight.
+                // Keep stream 1 open until the peer has processed the bytes after stream 3.
+                val away = client.next(0, GOAWAY)
+                assertContentEquals(client.int(1) + client.int(0), away.payload.take(8).toByteArray())
+                client.ask(3, "GET", "/late")
+                val marker = client.int(3) + client.int(1)
+                client.send(PING, 0, 0, marker)
+                val ack = client.next(0, PING)
+                assertEquals(1, ack.flags)
+                assertContentEquals(marker, ack.payload)
+                go.complete(Unit)
+                assertEquals("200" to "last", client.answer(1))
+                client.rest()
+            }
         }
         resourceScope {
-            val server = nettyServer({ arrived.complete(Unit); go.await(); ok(it) }, host = "127.0.0.1", h2c = true, grace = 10.seconds)
-            client = Frames(server.port.number)
+            val server = nettyServer({
+                handled.add(it.path.single())
+                arrived.complete(Unit)
+                go.await()
+                ok(it)
+            }, host = "127.0.0.1", h2c = true, grace = 10.seconds)
+            client = Frames(server.port.number) { frame ->
+                if (frame.type == HEADERS || frame.type == DATA) assertEquals(1, frame.stream, "$frame")
+            }
             client.ask(1, "GET", "/last")
             arrived.await()
             reading.start()
         }
-        // RFC 9113, 6.8: the last stream that is answered, and NO_ERROR.
-        assertEquals(1, told.await().number)
-        assertEquals(("200" to "last") to true, reading.await())
+        reading.await()
+        assertEquals(["last"], handled.toList())
         assertTrue(began.elapsedNow() < 5.seconds, "It waited for grace: ${began.elapsedNow()}")
-        client.close()
     }
 
     @Test

@@ -58,7 +58,8 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | The client asks for no push | RFC 9113, 8.4 and 6.5.2 | `connect` in `http-netty/src/Client.kt` |
 | A `RST_STREAM` after a whole response ends the sending of the request, and the response stands | RFC 9113, 8.1 | `userEventTriggered` in `http-netty/src/Client.kt` |
 | After `GOAWAY` a connection takes no new request | RFC 9113, 6.8 | `Http2ClientConnection` in `http-netty/src/Client.kt` |
-| A request that the server did not process (`REFUSED_STREAM`, after the last stream of a `GOAWAY`) is sent once more | RFC 9113, 8.7 | `exchange` in `http-netty/src/Client.kt` |
+| An unprocessed request (`REFUSED_STREAM` or beyond the last stream in `GOAWAY`) is retried once unless a streamed upload has already begun | RFC 9113, 8.7 | `exchange` in `http-netty/src/Client.kt`, `http-netty/test/Http2ClientTest.kt` |
+| Exhausting one stream's window leaves other streams free to send. A reset releases its blocked writer | RFC 9113, 6.4 and 6.9 | `http-netty/test/Http2Test.kt` |
 | A server that stops sends `GOAWAY` with the last stream that it answers | RFC 9113, 6.8 | `closeWhenIdle` in `http-netty/src/Http2.kt` |
 | A stream that comes as the server stops is refused with `REFUSED_STREAM`, so the client can send it again | RFC 9113, 8.7 | `start` in `http-netty/src/Server.kt` |
 | Node: the pseudo-headers are not fields of the request, and a request has a body when its `HEADERS` do not end its stream | RFC 9113, 8.3 and 8.1 | `listen` in `http-fetch/src/Servers.kt` |

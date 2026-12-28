@@ -805,6 +805,24 @@ run with separate client and server processes on Wasmtime, Spin and `wash dev`. 
 temporary directory so each peer can wait for the other to read a chunk. The bytes
 themselves travel over HTTP. The peers cannot share coroutine jobs or exceptions.
 
+The [stream checks](../http-engine-tests/src/StreamChecks.kt) verify bytes by absolute
+offset on upload and download. A change of chunk boundaries is harmless. Duplicating
+or reordering whole pieces changes the expected bytes even past 4 GiB. Seeded tests
+pause a partially read response and vary the order of producer completion, reader
+resumption and cancellation. The HTTP/2 tests keep another stream on the same connection.
+
+The [long transfer test](../http-netty/test/LongStreamTest.kt) uses just over 1 MiB per
+body by default. To run the same workload as the independent uring-bench long checks,
+use the following command.
+
+```sh
+STREAM_GIB=5 ./kotlin test -m http-netty -p jvm --include-classes '*LongStreamTest'
+```
+
+This transfers 60 GiB over loopback. Each of HTTP/1.1, HTTP/1.1 over TLS and HTTP/2
+over TLS carries two uploads and two downloads on one connection, with and without
+a declared length. The test checks the negotiated protocol and lengths at the receiver.
+
 | Rule | Test |
 |---|---|
 | S1 | every test of the contract starts and stops a server |

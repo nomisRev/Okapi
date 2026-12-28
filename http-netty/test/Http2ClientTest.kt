@@ -5,6 +5,7 @@ import http.Content
 import http.HttpClient
 import http.HttpHandler
 import http.Method.GET
+import http.Method.POST
 import http.Port
 import http.Request
 import http.Response
@@ -13,6 +14,8 @@ import http.chunks
 import http.connection
 import http.decodeToString
 import http.engine.TestCertificates
+import http.engine.StreamRace
+import http.engine.StreamTransfer
 import io.netty.bootstrap.ServerBootstrap
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInboundHandlerAdapter
@@ -28,6 +31,7 @@ import io.netty.handler.codec.http2.Http2Error
 import io.netty.handler.codec.http2.Http2FrameCodec
 import io.netty.handler.codec.http2.Http2FrameCodecBuilder
 import io.netty.handler.codec.http2.Http2HeadersFrame
+import io.netty.handler.codec.http2.Http2FrameStream
 import io.netty.util.ReferenceCountUtil
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
@@ -44,6 +48,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.bytestring.encodeToByteString
@@ -144,6 +149,39 @@ class Http2ClientTest {
         assertEquals(1, ports.size)
     }
 
+    @Test
+    fun `a cancelled reader leaves window space for a sibling and the next request`() = live {
+        val ports: MutableSet<Port> = ConcurrentHashMap.newKeySet()
+        val races = List(16, ::StreamRace)
+        val transfer = StreamTransfer(512 * 1024L + 17)
+        resourceScope {
+            val server = nettyServer({ request ->
+                ports += checkNotNull(connection()).port
+                when (request.path.first()) {
+                    "race" -> races[request.path.last().toInt()].handler(request)
+                    "give" -> transfer.handler(request)
+                    else -> Response(Status.Ok, body = Content("after"))
+                }
+            }, host = "127.0.0.1", h2c = true)
+            val client = nettyClient("http://127.0.0.1:${server.port}", h2c = true,
+                http2 = { initialSettings().initialWindowSize(16_384) })
+            for ([seed, race] in races.withIndex()) {
+                race.exercise(client) {
+                    val started = CompletableDeferred<Unit>()
+                    launch {
+                        client.exchange(Request(GET, ["give"])) { response ->
+                            started.complete(Unit)
+                            transfer.verify(response.body, "sibling of seed $seed")
+                        }
+                    }
+                    started.await()
+                }
+                assertEquals("after", client(Request(GET, ["after"])).body.decodeToString())
+                assertEquals(1, ports.size, "seed $seed: $ports")
+            }
+        }
+    }
+
     /**
      * A server of h2c that does [first] with the first [times] requests it is sent, and answers the others with 200 and the number of their connection.
      * It counts the requests that reach it.
@@ -194,6 +232,65 @@ class Http2ClientTest {
                 assertEquals("2", response.headers["connection-number"])
             }
             assertEquals(2, seen.get())
+        }
+    }
+
+    @Test
+    fun `GOAWAY finishes the accepted sibling and retries only the unprocessed request`() = live {
+        // RFC 9113, 6.8 and 8.7. Neither response has begun when GOAWAY arrives.
+        val accepted = CompletableDeferred<Unit>()
+        var stream: Http2FrameStream? = null
+        odd({ ctx, frame, codec ->
+            val first = stream
+            if (first == null) {
+                stream = frame.stream()
+                accepted.complete(Unit)
+            } else {
+                codec.goAway(ctx, first.id(), Http2Error.NO_ERROR.code(), io.netty.buffer.Unpooled.EMPTY_BUFFER, ctx.newPromise())
+                ctx.writeAndFlush(DefaultHttp2HeadersFrame(DefaultHttp2Headers().status("204"), true).stream(first))
+            }
+        }, times = 2) { port, seen ->
+            resourceScope {
+                val client = nettyClient("http://127.0.0.1:$port", h2c = true)
+                val first = async { client(Request(GET, ["first"])) }
+                accepted.await()
+                val retry = client(Request(GET, ["retry"]))
+                assertEquals(Status.NoContent, first.await().status)
+                assertEquals("2", retry.headers["connection-number"])
+                assertEquals(3, seen.get())
+                assertEquals("2", client(Request(GET, ["next"])).headers["connection-number"])
+                assertEquals(4, seen.get())
+            }
+        }
+    }
+
+    @Test
+    fun `a refused stream cannot replay an upload that already started`() = live {
+        val subscribed = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        val body = Content(flow {
+            try {
+                emit("one".encodeToByteString())
+                check(subscribed.complete(Unit))
+                awaitCancellation()
+            } finally {
+                stopped.complete(Unit)
+            }
+        })
+        odd({ ctx, frame, _ ->
+            val stream = frame.stream()
+            subscribed.invokeOnCompletion {
+                ctx.writeAndFlush(DefaultHttp2ResetFrame(Http2Error.REFUSED_STREAM).stream(stream))
+            }
+        }) { port, seen ->
+            resourceScope {
+                val client = nettyClient("http://127.0.0.1:$port", h2c = true)
+                assertFailsWith<ConnectionFailed> { client(Request(POST, ["once"], body = body)) }
+                stopped.await()
+                assertEquals(1, seen.get())
+                assertEquals("1", client(Request(GET, ["after"])).headers["connection-number"])
+                assertEquals(2, seen.get())
+            }
         }
     }
 
