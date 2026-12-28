@@ -94,6 +94,7 @@ nav:
   - Guides:
       - Forms and file uploads: forms.md
       - Validation: validation.md
+      - Conditional reads and caching: caching.md
       - OpenAPI: openapi.md
       - AsyncAPI: asyncapi.md
       - HTML with Compose: compose-html.md
