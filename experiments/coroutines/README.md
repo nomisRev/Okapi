@@ -1,5 +1,8 @@
 # Experiment: the coroutines of a call
 
+See [When does an exchange need a mutex?](mutex.md) for the cancellation race,
+lazy tracker, model and paired benchmarks with short and long warm-up.
+
 See [Allocations in a typed GET](typed.md) for per-object Flight Recorder captures,
 six individual edits and their effects on literal, query and captured paths.
 
