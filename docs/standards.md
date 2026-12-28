@@ -9,6 +9,8 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 
 | Behaviour | Standard | Where |
 |---|---|---|
+| An origin can decline an unsupported major version with 505. Netty serves the h1spec HTTP/9.9 request | RFC 9110, 6.2 | `scripts/test-interop.py` |
+| A client can send the body after a bounded wait for 100 Continue | RFC 9110, 10.1.1 | `tools/interop/matrix_test.go` |
 | A method is any token, and the registry is open | RFC 9110, 9.1 and 5.6.2 | `http/src/Method.kt` |
 | Safe and idempotent methods; `QUERY` is safe | RFC 9110, 9.2.1 and 9.2.2; RFC 10008, 2 | `http/src/Method.kt` |
 | A `HEAD` is answered by the route of `GET` | RFC 9110, 9.1 | `http/src/Readings.kt` |

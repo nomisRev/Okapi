@@ -44,6 +44,7 @@ modules:
   - tools/dokka-analysis-patch
   - tools/dokka-mkdocs
   - tools/dokka-mkdocs-site
+  - tools/interop
   - tools/wasi-component
   - tools/wasi-package
 

@@ -805,6 +805,11 @@ run with separate client and server processes on Wasmtime, Spin and `wash dev`. 
 temporary directory so each peer can wait for the other to read a chunk. The bytes
 themselves travel over HTTP. The peers cannot share coroutine jobs or exceptions.
 
+Run `python3 scripts/test-interop.py` for the [Netty interoperability suite](../tools/interop/README.md).
+It runs h1spec and exercises the packaged server directly and through nginx, Envoy,
+HAProxy and Caddy. Each path checks the protocol on both legs, including during idle
+recovery and graceful shutdown. Add `--strict` to fail on the documented differences too.
+
 The [stream checks](../http-engine-tests/src/StreamChecks.kt) verify bytes by absolute
 offset on upload and download. A change of chunk boundaries is harmless. Duplicating
 or reordering whole pieces changes the expected bytes even past 4 GiB. Seeded tests
