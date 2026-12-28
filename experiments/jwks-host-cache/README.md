@@ -79,11 +79,13 @@ The probe projects the public JWK fields used by this verifier and exercises the
 
 ## What to build next
 
-Test the smallest optional Kotlin integration against the existing local
-[refresh policy](../jwks-refresh/README.md). A possible call site is
+The [Kotlin contract experiment](../jwks-sharing/README.md) tests an optional
+in-memory implementation against the existing local
+[refresh policy](../jwks-refresh/README.md). Its call site is
 
 ```kotlin
 val local = Jwks(issuer)
+val issuerSlot = JwksCache.inMemory().forIssuer("https://a.example")
 val shared = Jwks(issuer, shared = issuerSlot)
 ```
 
