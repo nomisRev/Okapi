@@ -69,11 +69,13 @@ fun main(args: Array<String>) {
         "exchange" -> compareExchanges(paths = args.getOrNull(1) == "paths")
         "series" -> series(args[1])
         "registrations" -> registrations()
+        "resources" -> resources(args.getOrNull(1))
+        "fanout" -> fanout()
         "allocations" -> allocations(args[1], args.getOrNull(2))
         "handlers" -> handlers(args[1])
         "fixed", "changed" -> caller(args[0] == "changed")
         "startup" -> startup()
-        else -> error("trace <${scenarios.keys.joinToString("|")}> <calls> | bench [names…] | compare [reverse] | exchange [paths] | series mixed|isolated|steady|typed | handlers <case> | fixed | changed | registrations | allocations literal|query|path [trace|file.jfr] | startup")
+        else -> error("trace <${scenarios.keys.joinToString("|")}> <calls> | bench [names…] | compare [reverse] | exchange [paths] | series mixed|isolated|steady|typed | handlers <case> | fixed | changed | registrations | resources [case] | fanout | allocations literal|query|path [trace|file.jfr] | startup")
     }
 }
 

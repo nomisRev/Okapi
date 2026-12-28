@@ -1,0 +1,35 @@
+--- a/http/src/Client.kt
++++ b/http/src/Client.kt
+@@ -92 +92,6 @@
+-  private var rests: ArrayList<Deferred<Unit>>? = null
++  private class Upload(val rest: Deferred<Unit>) {
++    var next: Upload? = null
++  }
++
++  private var rests: Upload? = null
++  private var tail: Upload? = null
+@@ -97 +102,7 @@
+-      over.also { if (!it) (rests ?: ArrayList<Deferred<Unit>>(1).also { new -> rests = new }) += rest }
++      if (over) true else {
++        val upload = Upload(rest)
++        val last = tail
++        if (last == null) rests = upload else last.next = upload
++        tail = upload
++        false
++      }
+@@ -104 +115 @@
+-    val waited = rests ?: return
++    var upload = rests ?: return
+@@ -106 +117,4 @@
+-      waited.forEach { it.await() }
++      while (true) {
++        upload.rest.await()
++        upload = upload.next ?: return
++      }
+@@ -114 +128,5 @@
+-    rests?.forEach { it.cancel() }
++    var upload = rests ?: return
++    while (true) {
++      upload.rest.cancel()
++      upload = upload.next ?: return
++    }

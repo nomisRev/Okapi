@@ -1,0 +1,68 @@
+--- a/http/src/Client.kt
++++ b/http/src/Client.kt
+@@ -84,0 +85,3 @@
++  /** What the engine is still sending: see [callWaitsFor]. Filled by [end] alone. */
++  private var rests: Upload? = null
++
+@@ -89,3 +92,2 @@
+-  private suspend fun Upload.finish(failed: Boolean) {
+-    if (failed) return giveUp()
+-    var upload = this
++  suspend fun rest() {
++    var upload = rests ?: return
+@@ -103,2 +105,2 @@
+-  private fun Upload.giveUp() {
+-    var upload = this
++  fun giveUp() {
++    var upload = rests ?: return
+@@ -152 +154 @@
+-  suspend fun end(failed: Boolean) {
++  suspend fun end() {
+@@ -154 +155,0 @@
+-    var uploads: Upload? = null
+@@ -162,2 +163,2 @@
+-          entry.next = uploads
+-          uploads = entry
++          entry.next = rests
++          rests = entry
+@@ -174,21 +175,11 @@
+-    if (cleanup) return ending(streams, uploads, failed)
+-    uploads?.finish(failed)
+-  }
+-
+-  private suspend fun ending(first: Registered?, uploads: Upload?, failed: Boolean) {
+-    try {
+-      withContext(NonCancellable) {
+-        var entry = first
+-        while (entry != null) {
+-          val stream = entry.stream
+-          val job = stream.collecting
+-          if (job == null) stream.body.discard() else job.cancelAndJoin()
+-          entry = entry.next
+-        }
+-      }
+-    } catch (e: Throwable) {
+-      uploads?.giveUp()
+-      throw e
+-    }
+-    // Await uploads back in the caller's cancellable context.
+-    uploads?.finish(failed)
++    if (cleanup) ending(streams)
++  }
++
++  private suspend fun ending(first: Registered?) = withContext(NonCancellable) {
++    var entry = first
++    while (entry != null) {
++      val stream = entry.stream
++      val job = stream.collecting
++      if (job == null) stream.body.discard() else job.cancelAndJoin()
++      entry = entry.next
++    }
+@@ -337 +328,2 @@
+-      exchange.end(failed = true)
++      exchange.end()
++      exchange.giveUp()
+@@ -340 +332,2 @@
+-    exchange.end(failed = false)
++    exchange.end()
++    exchange.rest()
