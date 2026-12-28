@@ -1,5 +1,8 @@
 # Experiment: the coroutines of a call
 
+See [Guarding response streams](guards.md) for what the checked flow and collection
+scope cost, how removing either fails, and the per-site allocation results.
+
 See [Exchange registration without a mutex](resources.md) for per-resource allocation
 profiles, the atomic prototype, cleanup races and contention measurements.
 
