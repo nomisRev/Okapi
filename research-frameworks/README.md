@@ -11,6 +11,7 @@ See [OpenAPI derivation](../experiments/openapi-derivation/README.md) for unions
 See [OpenAPI viewers](../experiments/openapi-viewers/README.md) for rendering and sending requests with Scalar, Swagger UI and Redoc CE.
 See [Typed examples](../experiments/openapi-examples/README.md) for request and response examples in six frameworks and the endpoint encoder experiment.
 See [Forms, streams and binary examples](../experiments/openapi-body-examples/README.md) for field projection, finite stream fixtures and what three viewers send.
+See [AsyncAPI derivation](../experiments/asyncapi/README.md) for HTTP streams, typed WebSockets and the source of each message contract.
 
 | Folder | Origin | Commit | Date |
 |---|---|---|---|
@@ -19,6 +20,7 @@ See [Forms, streams and binary examples](../experiments/openapi-body-examples/RE
 | `aspnetcore-security` (only: src/Security) | https://github.com/dotnet/aspnetcore.git | e37ba07 | 2026-12-23 |
 | `authlib` | https://github.com/authlib/authlib.git | fad2222 | 2026-12-21 |
 | `axum` (link) | https://github.com/tokio-rs/axum.git | b04b298 | 2026-12-17 |
+| `ballerina-asyncapi` | https://github.com/ballerina-platform/asyncapi-tools.git | 52142d3 | 2026-11-29 |
 | `brotli` (v1.2.1, c/include) | https://github.com/google/brotli.git | db24a98 | 2026-10-21 |
 | `cryptography-kotlin` (tag 0.6.0) | https://github.com/whyoleg/cryptography-kotlin.git | 25a3dc4 | 2026-04-01 |
 | `duende-foss` | https://github.com/DuendeSoftware/foss.git | f6cf6ce | 2026-12-16 |
@@ -27,6 +29,7 @@ See [Forms, streams and binary examples](../experiments/openapi-body-examples/RE
 | `elysia` | https://github.com/elysiajs/elysia.git | 80f63b9 | 2026-12-20 |
 | `endpoints4s` | https://github.com/endpoints4s/endpoints4s.git | b96923f | 2026-11-14 |
 | `fastapi` (link) | https://github.com/fastapi/fastapi.git | 48f3584 | 2026-12-19 |
+| `faststream` | https://github.com/airtai/faststream.git | 3045ce7 | 2026-12-27 |
 | `gobley` | https://github.com/gobley/gobley.git | 8f9108f | 2026-10-02 |
 | `helidon` (only: security/providers/jwt security/providers/oidc security/providers/oidc-common) | https://github.com/helidon-io/helidon.git | 33a39e0 | 2026-12-22 |
 | `hono-middleware` (only: packages/oauth-providers packages/oidc-auth) | https://github.com/honojs/middleware.git | b8db150 | 2026-12-24 |
@@ -66,6 +69,7 @@ See [Forms, streams and binary examples](../experiments/openapi-body-examples/RE
 | `spring-framework` (link) | https://github.com/spring-projects/spring-framework.git | fd5db19 | 2026-12-18 |
 | `spring-security` | https://github.com/spring-projects/spring-security.git | c09e55a | 2026-12-22 |
 | `springdoc-openapi` (only: starter-common/src/main) | https://github.com/springdoc/springdoc-openapi.git | a279a35 | 2026-12-26 |
+| `springwolf-core` | https://github.com/springwolf/springwolf-core.git | 3b4954d | 2026-12-26 |
 | `sttp-oauth2` | https://github.com/ocadotechnology/sttp-oauth2.git | c40126f | 2026-07-15 |
 | `swagger-core` (only: modules/swagger-core/src/main) | https://github.com/swagger-api/swagger-core.git | 900fa56 | 2026-12-15 |
 | `swagger-ui` (v5.36.0) | https://github.com/swagger-api/swagger-ui.git | d157bfe | 2026-11-23 |
