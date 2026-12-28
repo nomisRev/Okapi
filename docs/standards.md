@@ -148,6 +148,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | A client waits for the peer to enable extended CONNECT before sending the WebSocket protocol on an HTTP/2 stream | RFC 8441, 3–5 | `http-netty/src/Client.kt`, `http-netty/src/WebSocketClient.kt`, `http-fetch/src/NodeWebSocketClient.kt` |
 | Deno and Workers accept the upgrade with the runtime's socket after the handler approves the request | RFC 6455, 4.2 and 10.2 | `http-fetch/src/Fetch.kt` and `http-fetch/src/RuntimeWebSocket.kt` |
 | Reassemble fragments, answer ping and close, validate text as UTF-8 | RFC 6455, 5.4–6, 7.1 and 8.1 | `http-netty/src/WebSocket.kt` |
+| The JDK client can combine replies to pending Pings. The last Pong echoes the last Ping payload | RFC 6455, 5.5.3 | `tools/autobahn/check.py`, case 2.10 |
 | Distinguish an empty Close from transport loss and preserve the first peer status and reason | RFC 6455, 7.1.5–6 and 7.4.1 | `http/src/SocketSession.kt`, `http/test/SocketLifetimeTest.kt`, `http-engine-tests/src@webSockets/WebSocketContract.kt` |
 | Coordinate simultaneous close frames so that each peer sends its close only once | RFC 6455, 7.1.1–2 | `http-java/src/WebSocket.kt` and `http-netty/src/WebSocket.kt` |
 | A WebSocket over HTTP/2 uses extended CONNECT and a 200 on one stream. Only an explicit handshake opens the tunnel | RFC 8441, 3–5 and RFC 9110, 9.3.6 | `http-netty/src/Http2.kt`, `http-netty/src/WebSocketHttp2.kt`, `http/src/WebSocket.kt` |
@@ -353,6 +354,7 @@ What a standard allows and the library does not do. Each is pinned by a test, so
 
 | Behaviour | Standard | Why |
 |---|---|---|
+| The OkHttp WebSocket client can accept malformed UTF-8 in text messages and Close reasons | RFC 6455, 8.1 requires failure | OkHttp 5.5.1 delivers decoded strings. The original bytes are unavailable to the adapter. See [Autobahn results](../tools/autobahn/README.md). |
 | An unnamed bearer challenge without credentials is just `Bearer` | RFC 6750, 3 requires at least one authentication parameter | The shared scheme has no realm or resource metadata to advertise. RFC 9449, 7.2, figure 17 also shows a bare `Bearer` alongside a DPoP challenge. |
 | The built-in Fetch client on Bun refuses paths beginning with `//` | RFC 3986, 3.3 allows empty segments after the authority | Bun 1.5.0 sends only one leading slash, which can select a different route. See [the reproduction](../upstream-issues/bun/fetch-path.mjs). |
 | An empty multipart form may consist of just the closing delimiter. A matching prefix with an invalid delimiter suffix stays in the file | RFC 2046, 5.1.1 | Forms with all controls omitted can be empty. Preserving an incomplete delimiter avoids losing binary data. |

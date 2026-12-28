@@ -472,6 +472,38 @@ buffered messages before it can see a Close. Cancellation by the caller, a
 `Rejected` message and exceptions from application code still propagate.
 A refused handshake fails before a session exists.
 
+A coroutine already cancelled when it calls `send` or pulls a message leaves
+the socket untouched. Cancellation cannot recall a write the engine accepted.
+If cancellation races with a pending read, the message being handed off can
+be lost. The engine can still deliver subsequent messages to a new reader.
+
+To forward messages into a flow owned by the caller, use `channelFlow`. A
+session normally uses a serial view of the dispatcher to order a pending read
+and the close notification. Emitting directly into an enclosing `flow { }`
+can violate its context requirement.
+
+```kotlin
+val numbers = channelFlow<Int?> {
+    val output = this
+    val result = echo.client(http) {
+        send(null)
+        send(42)
+        incoming.take(2).collect { output.send(it) }
+    }
+    if (result is SocketEnd) result.failure?.let { throw it }
+}
+```
+
+Buffer outside the session when the downstream consumer should drain messages
+already forwarded. An inner `incoming.buffer()` runs a separate producer.
+When the peer closes, cancellation can interrupt handoff to the collector.
+Even with `channelFlow`, a suspended send to a full buffer can be interrupted.
+
+**WebSocket conformance.** Run [Autobahn](../tools/autobahn/README.md) to
+compare the Netty server and all three JVM clients over HTTP/1.1. OkHttp 5.5.1
+can deliver malformed UTF-8 as decoded text, including in a Close reason.
+Choose another engine if rejecting malformed text is essential.
+
 **Preparing a method-bound credential.** A client engine that supports proofs
 implements the `WebSocketClient.connect` overload with a suspending `prepare`
 callback. It receives the destination without application headers. Proof-bound

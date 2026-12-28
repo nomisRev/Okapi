@@ -40,6 +40,7 @@ modules:
   - kmp-config/vault
   - kmp-config/yaml
   - kmp-jwt
+  - tools/autobahn
   - tools/dokka-analysis-patch
   - tools/dokka-mkdocs
   - tools/dokka-mkdocs-site
