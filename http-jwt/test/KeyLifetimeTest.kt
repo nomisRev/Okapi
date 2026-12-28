@@ -110,8 +110,5 @@ class KeyLifetimeTest {
         clock.instant += 2.minutes
         assertEquals(Either.Right(joe), verifier.read(token))
         assertEquals(2, requests.size)
-        assertEquals(Instant.parse("1994-11-06T08:49:37Z"), httpDate("Sunday, 06-Nov-94 08:49:37 GMT", clock.instant))
-        assertEquals(clock.instant, httpDate("Sat, 19 Dec 2026 12:02:00 GMT", clock.instant))
-        assertNull(httpDate("invalid", clock.instant))
     }
 }

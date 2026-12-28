@@ -1,8 +1,8 @@
 package http.jwt
 
-import arrow.core.Tuple7
 import http.*
-import http.Method.GET
+import http.cache.CacheMetadata
+import http.cache.RevalidatingGet
 import io.github.nomisrev.jwt.Algorithm
 import io.github.nomisrev.jwt.Jwks
 import kotlinx.serialization.json.Json
@@ -37,7 +37,6 @@ private const val DOCUMENT_LIMIT = 256L * 1024
  * what it is: an endpoint of this library reads what it declares. No standard asks that of a JWKS document. One that is
  * served as something else is read with a request of one's own: `Jwks { … }` of [io.github.nomisrev.jwt.Jwks].
  */
-@OptIn(GeneratedApi::class)
 fun Jwks(
     issuer: HttpClient,
     path: String = ".well-known/jwks.json",
@@ -53,43 +52,25 @@ fun Jwks(
 ): Jwks {
     // Issuers serve it as `application/json`, and the registered name is `application/jwk-set+json` (RFC 7517, 8.5.1).
     val keySet = json or Format(MediaType("application/jwk-set+json"), Json)
-    val document = ok(Parts.Pair(metadata, keySet<JsonObject>().limit(DOCUMENT_LIMIT)))
-    // RFC 9110, 15.4.5. A 304 has no content, even when it carries Content-Length.
-    val unchanged = case(Status.NotModified, metadata).transform({ it to null }, { it.first })
-    val output = oneOf<Pair<Metadata, JsonObject?>>([document, unchanged]) { if (it.second == null) 1 else 0 }
-    val fetch = Endpoint(GET, path, output) {
-        Parts.Triple(Header.string("If-None-Match").optional(), Header.string("If-Modified-Since").optional(),
-            Header.string("Cache-Control").optional())
-    }.client(issuer)
+    val fetch = RevalidatingGet(issuer, path, keySet<JsonObject>().limit(DOCUMENT_LIMIT), clock)
 
-    fun source(previous: Metadata?): Jwks.Source = Jwks.Source {
-        val sent = clock.now()
-        val validate = previous != null && conditional
-        // RFC 9111, 4.3.1 and 5.2.1.4. Ask intermediaries to validate, including on an unfamiliar kid.
-        val conditions = if (validate) Triple(previous.tag, previous.modified, "no-cache") else Triple(null, null, null)
-        var response = fetch(conditions)
-        if (response.second == null && !(validate && previous.matches(response.first))) {
-            // A date-only 304 can omit Last-Modified. Without a match, get the full document once within the same timeout.
-            check(conditions.first != null || conditions.second != null) { "Unsolicited JWKS 304." }
-            response = fetch(Triple(null, null, "no-cache"))
-            checkNotNull(response.second) { "Unsolicited JWKS 304." }
-        }
-        val [headers, replacement] = response
-        val received = clock.now()
-        val fields = headers.updated(if (replacement == null) previous else null, received)
-        fields.update(replacement, sent, received, refresh, source(fields))
+    fun source(previous: CacheMetadata?): Jwks.Source = Jwks.Source {
+        val result = fetch(if (conditional) previous else null)
+        val fields = result.metadata
+        val lifetime = result.freshness ?: refresh
+        // RFC 9111, 5.2.2.2 and 6. Parsed keys have an application lifetime on no-cache.
+        // Mandatory validation also closes the fallback path at expiry.
+        val strict = fields.mustRevalidate
+        val single = fields.singleUse || (strict && lifetime == Duration.ZERO)
+        Jwks.Update(
+            result.replacement, next = source(if (single) null else fields), validatedAt = result.received - result.age,
+            refreshAfter = if (lifetime > Duration.ZERO) lifetime else refresh,
+            validFor = if (strict && lifetime > Duration.ZERO) lifetime else Duration.INFINITE,
+            retain = !single,
+        )
     }
     return Jwks.revalidating(
         rsa = rsa, refresh = refresh, retry = retry, attempts = attempts, timeout = timeout,
         clock = clock, maxAge = maxAge, failureRetry = failureRetry, source = source(null),
     )
 }
-
-private val metadata = Parts.Tuple7(
-    Header.string("ETag").optional(), Header.string("Last-Modified").optional(),
-    Header.string("Cache-Control").list(), Header.string("Expires").optional(),
-    Header.string("Date").optional(), Header.string("Age").list(), Header.string("Vary").list(),
-).transform(
-    { Metadata(it.first, it.second, it.third, it.fourth, it.fifth, it.sixth, it.seventh) },
-    { Tuple7(it.tag, it.modified, it.control, it.expires, it.date, it.age, it.vary) },
-)
