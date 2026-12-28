@@ -20,7 +20,13 @@ import kotlinx.serialization.json.*
 internal fun JsonSchemas.content(body: Doc, direction: Direction, messages: List<MessageExample>) = buildJsonObject {
     for (media in body.mediaTypes) putJsonObject(media.text) {
         val described = (body.mediaSchemas[media] ?: body.schema) as? Schema.Described
-        val schema = describe(body, direction, media)
+        val representation = bodySchema(body, direction, media)
+        representation.byteBounds(this)
+        representation.protobuf?.let { put("x-protobuf-schema", it) }
+        val schema = representation.schema ?: buildJsonObject {
+            put("format", "binary")
+            representation.warning?.let { put("x-schema-warning", it) }
+        }
         if (body.streamed && described != null) {
             put("itemSchema", body.eventDataType?.let { event(schema, it, body.eventMetadata) } ?: schema)
             if (body.constraints.any { it is Constraint.Size }) putJsonObject("schema") {

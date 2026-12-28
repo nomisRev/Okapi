@@ -4,6 +4,7 @@ Add `http-openapi` to the module that builds the document. It exports `http` and
 macOS and Wasm. Give it the operations you want to publish. If you have a list of routes, use
 `routes.map { it.operation }` as in the [example test](../example/test/OpenApiTest.kt).
 Building the document never calls a handler, checks a credential or reads a stream.
+The [binary schema guide](asyncapi.md#binary-messages) covers CBOR, Protobuf and byte bounds.
 
 ```kotlin
 import http.*

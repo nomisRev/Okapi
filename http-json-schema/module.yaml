@@ -5,6 +5,9 @@ product:
 
 dependencies:
   - ../http: exported
+  # Identify the configured format and use its own schema generator. The HTTP runtime stays independent.
+  - $kotlin.serialization.cbor
+  - $kotlin.serialization.protobuf
 
 settings:
   kotlin:

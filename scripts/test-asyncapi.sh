@@ -21,3 +21,7 @@ if [ ! -d "$tools/node_modules/@asyncapi/parser" ]; then
 fi
 node "scripts/parse-asyncapi.cjs" "$work"
 uv run --no-project --with jsonschema==4.25.1 python "scripts/check-asyncapi.py" "$work" "$tools/schema.json"
+if [ "$#" -eq 0 ]; then
+    uv run --no-project --python 3.13 --with jsonschema==4.25.1 --with cbor2==5.7.1 --with grpcio-tools==1.76.0 \
+        python scripts/check-binary.py "$work" "$tools/schema.json"
+fi

@@ -2,6 +2,7 @@ package http.jsonschema
 
 import http.Schema
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.json.*
@@ -31,12 +32,39 @@ class JsonSchemas(
     fun describe(serializer: KSerializer<*>, direction: Direction, json: Json = Json): JsonObject =
         describe(Schema.Described(serializer.descriptor, json.configuration.classDiscriminator, json), direction)
 
-    internal fun describe(value: Schema.Described, direction: Direction): JsonObject =
-        with(encodings.forValue(value, direction)) { describe(value.descriptor) }
+    internal fun describe(value: Schema.Described, direction: Direction): JsonObject {
+        when (val format = value.format) {
+            is Json, null -> Unit
+            is Cbor -> if (format.unsupported(value.descriptor, direction)) {
+                return opaque(value.descriptor, "CBOR representation outside the supported JSON subset")
+            }
+            else -> return opaque(value.descriptor, "the format has no derived JSON representation")
+        }
+        return with(encodings.forValue(value, direction)) {
+            // A top-level null has no enclosing CBOR element to select the empty-map encoding.
+            if (value.descriptor.isNullable && cborNulls == Direction.Encode) nullable(describe(value.descriptor.nonNullOriginal))
+            else describe(value.descriptor)
+        }
+    }
 
     context(encoding: Encoding)
     internal fun describe(descriptor: SerialDescriptor): JsonObject {
-        if (descriptor.isNullable) return nullable(describe(descriptor.nonNullOriginal))
+        if (descriptor.isNullable) {
+            val base = describe(descriptor.nonNullOriginal)
+            // kotlinx.serialization CborWriter.encodeNull writes an empty map for class elements.
+            // CborParser.isNull also accepts that encoding when decoding nullable values.
+            val read = encoding.cborNulls == Direction.Decode
+            if (read || encoding.cborNulls == Direction.Encode && descriptor.kind == StructureKind.CLASS) {
+                return buildJsonObject {
+                    putJsonArray("anyOf") {
+                        add(base)
+                        addJsonObject { put("type", "object"); put("maxProperties", 0) }
+                        if (read) add(primitive("null"))
+                    }
+                }
+            }
+            return nullable(base)
+        }
         // The JSON tree serializers have dedicated wire shapes. JsonElement is itself SEALED
         // and JsonNull is an empty ENUM. Neither is encoded as its descriptor kind suggests.
         when (descriptor.serialName) {

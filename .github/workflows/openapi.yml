@@ -22,6 +22,7 @@ on:
       - scripts/check-openapi.py
       - scripts/test-asyncapi.sh
       - scripts/check-asyncapi.py
+      - scripts/check-binary.py
       - scripts/parse-asyncapi.cjs
   workflow_dispatch:
 

@@ -281,6 +281,8 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 | The request method and query belong to an HTTP operation. The opening GET and handshake fields belong to the WebSocket channel | [HTTP binding 0.3.0](https://www.asyncapi.com/docs/reference/bindings/http), [WebSockets binding 0.1.0](https://www.asyncapi.com/docs/reference/bindings/websockets) | `http-asyncapi/src/Bindings.kt` |
 | Required scopes belong to the OAuth scheme and available scopes to its flows | [AsyncAPI 3.1, Security Scheme and OAuth Flow Objects](https://www.asyncapi.com/docs/reference/specification/v3.1.0#securitySchemeObject) | `http-asyncapi/src/SecuritySchemes.kt`, `http-json-schema/src/SecurityScheme.kt` |
 | A typed socket reads and writes complete UTF-8 text or binary messages | [RFC 6455, 5.6](https://www.rfc-editor.org/rfc/rfc6455#section-5.6) | `http/src/TypedWebSocket.kt`, `http-netty/test/TypedWebSocketTest.kt` |
+| A Protobuf schema is inline text with a schema format identifying proto2 | [AsyncAPI 3.1, Multi Format Schema Object](https://www.asyncapi.com/docs/reference/specification/v3.1.0#multiFormatSchemaObject) | `http-asyncapi/src/Messages.kt`, `scripts/check-binary.py` |
+| Only the JSON-compatible subset of decoded CBOR gets a JSON Schema. Byte strings and non-text map keys need separate handling | [RFC 8949, 3 and 6.1](https://www.rfc-editor.org/rfc/rfc8949#section-6.1) | `http-json-schema/src/Binary.kt`, `http-asyncapi/test/BinaryTest.kt` |
 
 ## OpenAPI
 

@@ -8,6 +8,8 @@ dependencies:
   - ../http-json-schema: exported
 
 test-dependencies:
+  - $kotlin.serialization.cbor
+  - $kotlin.serialization.protobuf
   - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
 
 settings:

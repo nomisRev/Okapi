@@ -4,6 +4,7 @@ package http.jsonschema
 
 import http.Schema
 import kotlinx.serialization.*
+import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.json.*
 import kotlinx.serialization.modules.*
@@ -22,6 +23,7 @@ internal data class Encoding(
     val decoding: Decoding?,
     val registrations: Registrations,
     val dynamic: Set<KClass<*>>,
+    val cborNulls: Direction?,
 ) {
     fun tag(descriptor: SerialDescriptor): String =
         descriptor.annotations.filterIsInstance<JsonClassDiscriminator>().firstOrNull()?.discriminator ?: discriminator
@@ -54,7 +56,8 @@ internal class Encodings {
         val module = body.format?.serializersModule ?: EmptySerializersModule()
         val registered = modules.getOrPut(module) { Registrations().also(module::dumpTo) }
         val decoding = direction == Direction.Decode
-        val separate = decoding && (!config.explicitNulls || config.coerceInputValues || config.decodeEnumsCaseInsensitive ||
+        val cbor = body.format as? Cbor
+        val separate = decoding && cbor == null && (!config.explicitNulls || config.coerceInputValues || config.decodeEnumsCaseInsensitive ||
             (config.useAlternativeNames || config.namingStrategy != null) && registered.contains(body.descriptor) { descriptor ->
                 (0 until descriptor.elementsCount).any { index ->
                     descriptor.getElementAnnotations(index).any { it is JsonNames }
@@ -71,10 +74,12 @@ internal class Encodings {
         return Encoding(
             body.discriminator,
             if (decoding) ClassDiscriminatorMode.POLYMORPHIC else config.classDiscriminatorMode,
-            config.useArrayPolymorphism, config.namingStrategy, config.explicitNulls, config.ignoreUnknownKeys,
+            config.useArrayPolymorphism, config.namingStrategy, config.explicitNulls,
+            if (cbor != null) decoding && cbor.configuration.ignoreUnknownKeys else config.ignoreUnknownKeys,
             if (unknownKeys) null else config.allowStructuredMapKeys,
             if (separate) Decoding(config.useAlternativeNames, config.coerceInputValues, config.decodeEnumsCaseInsensitive) else null,
             registered, if (decoding) registered.readDefaults else registered.writeDefaults,
+            if (cbor != null && registered.contains(body.descriptor) { it.isNullable }) direction else null,
         )
     }
 }

@@ -97,8 +97,8 @@ class BodyTest {
     @Test
     fun `multiple media types share schemas and response headers stay with the case`() {
         val wire = json or Format(MediaType.Application.Cbor, Cbor)
-        val created = created(Parts.Pair(Header.string("Location"), wire<Node>())).description("Saved")
-        val save = Endpoint(POST, "tree", created) { wire<Node>().description("Tree").limit(2048).optional() }
+        val created = created(Parts.Pair(Header.string("Location"), wire<Other>())).description("Saved")
+        val save = Endpoint(POST, "tree", created) { wire<Other>().description("Tree").limit(2048).optional() }
         val operation = operationOf(save)
         val request = operation.at("requestBody")
         assertEquals(JsonPrimitive(false), request["required"])
@@ -109,6 +109,14 @@ class BodyTest {
         assertEquals(["application/json","application/cbor"], request.at("content").keys)
         assertEquals(request["content"], response["content"])
         assertEquals(request.at("content","application/json"), request.at("content","application/cbor"))
+
+        // A null nested record is an empty map on the CBOR wire.
+        val tree = operationOf(Endpoint(POST, "tree", ok(wire<Node>())) { wire<Node>() })
+        val input = tree.at("requestBody", "content")
+        val output = tree.at("responses", "200", "content")
+        assertEquals(input["application/json"], output["application/json"])
+        assertNotEquals(input["application/cbor"], output["application/cbor"])
+        assertNotEquals(output["application/json"], output["application/cbor"])
 
         val map = operationOf(Endpoint(GET, "map", ok(wire<Map<Other, String>>())))
             .at("responses", "200", "content")

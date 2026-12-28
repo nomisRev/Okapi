@@ -48,8 +48,7 @@ describes the GET handshake.
 | Typed WebSocket | Both operations, with the socket's input and output codecs |
 | Buffered HTTP, raw bytes streamed over HTTP, multipart or a raw socket route | No channel |
 
-The payload schema describes a JSON value or a plain string. A binary or other opaque
-codec advertises its media type alone. A sealed JSON hierarchy stays one tagged union.
+A sealed JSON hierarchy stays one tagged union. Plain text uses a string schema.
 Stream length, SSE event names, IDs, retries, HTTP error responses and complete wire
 examples belong to the OpenAPI view. Kotlin predicates run in the codec and cannot be
 inferred as schema constraints.
@@ -68,9 +67,34 @@ goes on each address. Address parameters carry string examples. HTTP query field
 retain their schemas. Optional credentials appear in `x-optional-security` and
 deprecated operations carry `x-deprecated`.
 
+## Binary messages
+
+The configured serializer selects the representation. A media type alone cannot
+identify the codec. Both generators use the same description.
+
+| Codec | What appears in the document |
+|---|---|
+| kotlinx.serialization CBOR | A schema for the JSON-compatible decoded value, including ordinary records and maps with string keys |
+| kotlinx.serialization Protobuf | Inline proto2 source in an AsyncAPI Multi Format Schema Object or in the OpenAPI media type's `x-protobuf-schema` |
+| Raw bytes | The media type and explicit `byteSize` bounds in `x-minBytes` and `x-maxBytes` |
+
+CBOR has more data types than JSON. For example, a numeric map key differs from
+a string containing its digits. A CBOR byte string differs from an array of numbers.
+For unsupported representations the generator emits `x-schema-warning` and leaves
+the payload shape unspecified. A nullable nested record can be written as an empty
+map by kotlinx.serialization. The schema includes that representation.
+
+Protobuf generation uses kotlinx.serialization's experimental
+[`ProtoBufSchemaGenerator`](https://kotlinlang.org/api/kotlinx.serialization/kotlinx-serialization-protobuf/kotlinx.serialization.protobuf.schema/-proto-buf-schema-generator/).
+Its restrictions on defaults, polymorphism and contextual serializers also apply here.
+Use a message type at the root. The generator reports a warning if it cannot produce
+a native schema. The documentation modules depend on the CBOR and Protobuf libraries.
+
 ## Check the generated document
 
 Run `sh scripts/test-asyncapi.sh` with the Kotlin toolchain, Node, npm and uv.
 It generates a document, resolves its references with the AsyncAPI parser, validates
 it against the published schema and checks actual messages against their alternatives.
-The first run downloads the parser, schema and Python validator.
+The binary check independently decodes a CBOR request, compiles the advertised
+proto2 schema and uses it to read the WebSocket reply. The first run downloads
+the parser, schema and Python dependencies.

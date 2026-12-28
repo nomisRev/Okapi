@@ -16,6 +16,12 @@ async function check() {
     assert.equal(op.messages().all().length, 1)
   }
   console.log("AsyncAPI parser resolved five channels and eight operations")
+  const binary = process.argv[2] + "/binary.json"
+  if (fs.existsSync(binary)) {
+    const result = await new Parser().parse(fs.readFileSync(binary, "utf8"))
+    assert.deepEqual(result.diagnostics.filter(d => d.severity === 0), [])
+    assert.equal(result.document.operations().all().length, 4)
+  }
   const duplicate = JSON.parse(text)
   const messages = duplicate.channels.getEcho.messages
   messages.copy = Object.values(messages)[0]

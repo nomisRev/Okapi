@@ -23,7 +23,7 @@ internal fun DocumentOperation.sides(): List<Side> = buildList {
     }
 }
 
-internal data class Payload(val contentType: String, val schema: JsonObject?) {
+internal data class Payload(val contentType: String, val schema: JsonObject?, val extensions: JsonObject) {
     // Draft 7 puts a constrained reference inside allOf so that siblings still apply.
     val component: String? get() {
         val direct = schema?.get("\$ref")
@@ -35,15 +35,27 @@ internal data class Payload(val contentType: String, val schema: JsonObject?) {
 internal fun JsonSchemas.payload(side: Side): Payload {
     val doc = side.doc
     val media = if (doc.streamed) doc.eventDataType ?: MediaType.Application.Json else doc.mediaTypes.single()
-    val schema = doc.schema
-    // A non-JSON serializer's descriptor does not describe the bytes it writes.
-    val known = schema is Schema.Primitive || schema is Schema.Described && schema.format is Json
-    return Payload(media.text, if (known) describe(doc, side.direction) else null)
+    val representation = bodySchema(doc, side.direction)
+    val source = representation.protobuf
+    val schema = when {
+        // AsyncAPI 3.1, Multi Format Schema Object. Inline the native source as text.
+        source != null -> buildJsonObject {
+            put("schemaFormat", "application/vnd.google.protobuf;version=2")
+            put("schema", source)
+        }
+        doc.schema == Schema.Binary || doc.schema == Schema.Any || representation.warning != null -> null
+        else -> representation.schema
+    }
+    return Payload(media.text, schema, buildJsonObject {
+        representation.byteBounds(this)
+        representation.warning?.let { put("x-schema-warning", it) }
+    })
 }
 
 // AsyncAPI 3.1, Message and Message Example Objects. Each event supplies its data, without the SSE envelope.
 internal fun Payload.message(sides: List<Side>, metadata: Documentation) = buildJsonObject {
     put("contentType", contentType)
+    for ([key, value] in extensions) put(key, value)
     schema?.let { put("payload", it) }
     sides.mapNotNull { it.doc.description }.distinct().singleOrNull()?.let { put("description", it) }
     val examples = linkedMapOf<String, JsonElement>()
