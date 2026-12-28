@@ -42,7 +42,7 @@ import kotlin.time.Instant
  * An RSA key verifies its `alg`, and without one [rsa].
  */
 class Jwks internal constructor(
-    private val document: suspend () -> JsonObject,
+    private val source: Source,
     private val rsa: Algorithm,
     private val refresh: Duration,
     private val retry: Duration,
@@ -51,6 +51,41 @@ class Jwks internal constructor(
     private val clock: Clock,
     private val maxAge: Duration,
 ) : KeySource() {
+    companion object {
+        /** Read from a source that can revalidate keys without transmitting the document again. */
+        fun revalidating(
+            rsa: Algorithm = Algorithm.RS256,
+            refresh: Duration = 5.minutes,
+            retry: Duration = 1.minutes,
+            attempts: Int = 10,
+            timeout: Duration = 10.seconds,
+            clock: Clock = Clock.System,
+            maxAge: Duration = 15.minutes,
+            source: Source,
+        ): Jwks = Jwks(source, rsa, refresh, retry, attempts, timeout, clock, maxAge)
+    }
+
+    /** A source that can confirm an earlier document. For a source of text use `Jwks { text() }`. */
+    fun interface Source {
+        suspend fun load(): Update
+    }
+
+    /**
+     * A [replacement] document, or null when the previous document was successfully revalidated.
+     * [next] may capture a validator for the next read. It takes effect only after the document is accepted.
+     * If absent, the next request uses the original source again.
+     * [validatedAt] defaults to the time of this read. Both durations count from that instant and can only
+     * shorten the configured intervals. With [retain] false only the requesting caller gets the result.
+     */
+    class Update(
+        val replacement: JsonObject?,
+        val next: Source? = null,
+        val validatedAt: Instant? = null,
+        val refreshAfter: Duration = Duration.INFINITE,
+        val validFor: Duration = Duration.INFINITE,
+        val retain: Boolean = true,
+    )
+
     init {
         requireRsa(rsa)
         require(refresh >= Duration.ZERO) { "The refresh interval must be non-negative." }
@@ -58,19 +93,21 @@ class Jwks internal constructor(
         require(attempts > 0) { "With $attempts attempts the document is never read: one or more." }
     }
 
-    /**
-     * [read] is when the document last arrived, and [failure] why it did not the last time that it was asked for.
-     * The bucket had [left] reads at [since], and the time for the next one counts from there.
-     */
-    private class State(val keys: List<Key>, val read: Instant?, val failure: String?, val left: Int, val since: Instant?) {
+    private class Document(
+        val keys: List<Key>, val validatedAt: Instant, val refresh: Duration, val maxAge: Duration,
+        val next: Source?, val retain: Boolean,
+    ) {
         /** A `kid` can be new only to keys that have one: where no key has, it is no reason to read the document again. */
         fun knows(kid: String?): Boolean = if (kid == null || keys.none { it.kid != null }) keys.isNotEmpty() else keys.any { it.kid == kid }
+        fun expired(now: Instant): Boolean = now - validatedAt >= maxAge
     }
+
+    private class State(val document: Document?, val failure: String?, val left: Int, val since: Instant?)
 
     private val mutex = Mutex()
 
     @Volatile
-    private var state = State([], null, null, attempts, null)
+    private var state = State(null, null, attempts, null)
 
     /** The reads that the bucket has at [now]: one comes back every [retry], and it holds no more than [attempts]. */
     private fun State.reads(now: Instant): Int {
@@ -93,21 +130,40 @@ class Jwks internal constructor(
         return asked(had - 1, from)
     }
 
-    /** Only a successful read starts the age of the document over. */
+    /** Decode before publishing the validator. A failed or cancelled read cannot leave a new validator on old keys. */
     private suspend fun State.asked(left: Int, since: Instant?): State = try {
-        val arrived = if (timeout.isInfinite()) document() else withTimeoutOrNull(timeout) { document() }
-        if (arrived == null) State(keys, read, "The document did not arrive within $timeout.", left, since)
-        else State(Key.jwks(arrived, rsa), clock.now(), null, left, since)
+        val load = document?.next ?: source
+        val update = if (timeout.isInfinite()) load.load() else withTimeoutOrNull(timeout) { load.load() }
+        checkNotNull(update) { "The document did not arrive within $timeout." }
+        val keys = update.replacement?.let { Key.jwks(it, rsa) }
+            ?: checkNotNull(document) { "No JWKS document to revalidate." }.keys
+        currentCoroutineContext().ensureActive()
+        val now = clock.now()
+        val accepted = Document(
+            keys, minOf(update.validatedAt ?: now, now), minOf(refresh, update.refreshAfter),
+            minOf(maxAge, update.validFor), update.next, update.retain,
+        )
+        check(!accepted.expired(now)) { "The received JWKS document has expired." }
+        State(accepted, null, left, since)
     } catch (e: CancellationException) {
         // The cancellation of this caller ends the read. One that the request threw by itself, as a timeout of its own
         // does, is a read that failed: it is not the caller that was cancelled.
         currentCoroutineContext().ensureActive()
-        State(keys, read, e.message ?: e.toString(), left, since)
+        State(document, e.message ?: e.toString(), left, since)
     } catch (e: Error) {
         throw e
     } catch (e: Throwable) {
         // In a browser a request that fails can be a `JsException`, which is no `Exception`.
-        State(keys, read, e.message ?: e.toString(), left, since)
+        State(document, e.message ?: e.toString(), left, since)
+    }
+
+    // Called with the mutex held. A one-use answer never goes into shared state, even for waiting callers.
+    private suspend fun load(current: State, explicit: Boolean): State {
+        val latest = state
+        if (latest !== current && (latest.document != null || latest.failure != null)) return latest
+        val answer = if (explicit) latest.asked(latest.left, latest.since) else latest.again()
+        state = if (answer.document?.retain == false) State(null, null, answer.left, answer.since) else answer
+        return answer
     }
 
     /**
@@ -123,10 +179,7 @@ class Jwks internal constructor(
     context(raise: Raise<JwtProblem.KeysUnavailable>)
     suspend fun read() {
         val current = state
-        val answer = mutex.withLock {
-            if (state === current) state = current.asked(current.left, current.since)
-            state
-        }
+        val answer = mutex.withLock { load(current, explicit = true) }
         answer.failure?.let { raise.raise(JwtProblem.KeysUnavailable(it)) }
     }
 
@@ -140,26 +193,27 @@ class Jwks internal constructor(
     override suspend fun find(kid: String?): List<Key> {
         val current = state
         val now = clock.now()
-        if (current.read != null && current.knows(kid) && now - current.read < maxAge) {
+        val cached = current.document
+        if (cached != null && cached.knows(kid) && !cached.expired(now)) {
             // Only the first caller waits for a refresh while the keys are still usable.
-            if (now - current.read < refresh || current.reads(now) == 0 || !mutex.tryLock())
-                return current.keys.filter { it.signs(kid) }
+            if (now - cached.validatedAt < cached.refresh || current.reads(now) == 0 || !mutex.tryLock())
+                return cached.keys.filter { it.signs(kid) }
         } else {
             // Even an empty bucket can share a read already under way, including an application's read().
             mutex.lock()
         }
         val answer = try {
-            if (state === current) state = current.again()
-            state
+            load(current, explicit = false)
         } finally {
             mutex.unlock()
         }
         // A slow read may have failed after the previous document expired.
         val failure = answer.failure
-        if (answer.read == null || clock.now() - answer.read >= maxAge)
+        val document = answer.document
+        if (document == null || document.expired(clock.now()))
             raise.raise(JwtProblem.KeysUnavailable(failure ?: "The JWKS document has expired."))
-        if (failure != null && !answer.knows(kid)) raise.raise(JwtProblem.KeysUnavailable(failure))
-        return answer.keys.filter { it.signs(kid) }
+        if (failure != null && !document.knows(kid)) raise.raise(JwtProblem.KeysUnavailable(failure))
+        return document.keys.filter { it.signs(kid) }
     }
 }
 
@@ -173,4 +227,4 @@ fun Jwks(
     clock: Clock = Clock.System,
     maxAge: Duration = 15.minutes,
     fetch: suspend () -> String,
-): Jwks = Jwks({ parser.parseToJsonElement(fetch()).jsonObject }, rsa, refresh, retry, attempts, timeout, clock, maxAge)
+): Jwks = Jwks({ Jwks.Update(parser.parseToJsonElement(fetch()).jsonObject) }, rsa, refresh, retry, attempts, timeout, clock, maxAge)
