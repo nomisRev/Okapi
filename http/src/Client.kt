@@ -9,6 +9,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.jvm.JvmName
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
@@ -16,8 +17,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.AbstractFlow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.withContext
+import kotlinx.io.bytestring.ByteString
 
 // A server answers with a response, and its engine reads that response to its end: always, and nobody else does.
 // A client is the other side, and there the reader is the code that asked. A response of which the body is a stream is a connection,
@@ -64,9 +67,24 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
   private class Started(val stream: Opened, val job: Job) : Entry()
 
   // A guarded body can escape. Keep it separate from the list of other resources.
-  private class Opened(val body: Content.Stream) {
-    lateinit var guarded: Content.Stream
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private inner class Opened(val body: Content.Stream) : AbstractFlow<ByteString>() {
+    val guarded = Content.Stream(body.length, this)
     var collecting: Job? = null
+
+    override suspend fun collectSafely(collector: FlowCollector<ByteString>) {
+      try {
+        coroutineScope {
+          if (!register(Started(this@Opened, coroutineContext.job))) throw StreamOver(OVER)
+          body.chunks.collect(collector)
+        }
+      } catch (e: CancellationException) {
+        if (!over) throw e
+        // Closing the stream cancels the collection scope. Preserve cancellation of the reader itself.
+        currentCoroutineContext().ensureActive()
+        throw StreamOver(OVER)
+      }
+    }
   }
 
   private val state = AtomicReference<State?>(null)
@@ -111,22 +129,8 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
   /** [body] as the call hands it on: the same chunks, for as long as the call goes on. */
   suspend fun own(body: Content.Stream): Content.Stream {
     val stream = Opened(body)
-    val guarded = Content.Stream(body.length, flow {
-      try {
-        coroutineScope {
-          if (!register(Started(stream, coroutineContext.job))) throw StreamOver(OVER)
-          body.chunks.collect { emit(it) }
-        }
-      } catch (e: CancellationException) {
-        if (!over) throw e
-        // The call ended under a collector that is not a part of it. That collector was not cancelled: it made a mistake.
-        currentCoroutineContext().ensureActive()
-        throw StreamOver(OVER)
-      }
-    })
-    stream.guarded = guarded
     if (!register(Registered(stream))) withContext(NonCancellable) { body.discard() }
-    return guarded
+    return stream.guarded
   }
 
   suspend fun <A> read(response: Response, block: suspend (Response) -> A): A =
