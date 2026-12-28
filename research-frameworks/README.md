@@ -12,6 +12,7 @@ See [OpenAPI viewers](../experiments/openapi-viewers/README.md) for rendering an
 See [Typed examples](../experiments/openapi-examples/README.md) for request and response examples in six frameworks and the endpoint encoder experiment.
 See [Forms, streams and binary examples](../experiments/openapi-body-examples/README.md) for field projection, finite stream fixtures and what three viewers send.
 See [AsyncAPI derivation](../experiments/asyncapi/README.md) for HTTP streams, typed WebSockets and the source of each message contract.
+See [JWKS refresh fairness](../experiments/jwks-refresh/README.md) for rotation, read budgets and issuer outages.
 
 | Folder | Origin | Commit | Date |
 |---|---|---|---|
@@ -36,6 +37,8 @@ See [AsyncAPI derivation](../experiments/asyncapi/README.md) for HTTP streams, t
 | `hono` (link) | https://github.com/honojs/hono.git | d21b2d8 | 2026-12-20 |
 | `http4k` (link) | https://github.com/http4k/http4k.git | b301403 | 2026-12-18 |
 | `http4s` (link) | https://github.com/http4s/http4s.git | 473f5b7 | 2026-12-20 |
+| `identitymodel-dotnet` | https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet.git | 5441bd5 | 2026-12-18 |
+| `jwks-rsa-java` | https://github.com/auth0/jwks-rsa-java.git | bbd22a0 | 2026-12-17 |
 | `keep` | https://github.com/Kotlin/KEEP.git | a421a82 | 2026-12-16 |
 | `keycloak` (only: docs/documentation/server_admin server-spi-private/src/main/java/org/keycloak/protocol/oidc services/src/main/java/org/keycloak/protocol/oidc) | https://github.com/keycloak/keycloak.git | ce60841 | 2026-12-23 |
 | `kompressor` | https://github.com/ensody/Kompressor.git | 4ed262a | 2026-03-02 |
