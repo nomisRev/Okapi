@@ -37,6 +37,48 @@ class SocketLifetimeTest {
         assertEquals(SocketClose(1000, "done"), assertIs<SocketEnd>(result).peer)
     }
 
+    @Test fun `discarding unread data releases a blocked engine callback`() = runTest {
+        val inbox = WebSocketInbox(1)
+        val message = WebSocketMessage.Text("pending")
+        inbox.messages.send(message)
+        val blocked = launch(start = CoroutineStart.UNDISPATCHED) { inbox.messages.send(message) }
+        assertTrue(blocked.isActive)
+        inbox.discard()
+        blocked.join()
+        assertTrue(blocked.isCancelled)
+        assertTrue(inbox.messages.trySend(message).isClosed)
+    }
+
+    @Test fun `a cancelled child write failing with IO does not end its parent session`() = runTest {
+        val peer = Peer()
+        peer.write = {
+            currentCoroutineContext().cancel()
+            throw ConnectionFailed("cancelled write")
+        }
+        peer.offer("42")
+        val result = chat.client(peer.client) {
+            coroutineScope { launch { send(1) }.join() }
+            assertNull(termination)
+            receive()
+        }
+        assertEquals(SocketResult.Value(42), result)
+    }
+
+    @Test fun `a raw session preserves frames and exposes a peer end during cleanup`() = runTest {
+        val peer = Peer()
+        peer.offer("hello")
+        val hello = WebSocketMessage.Text("hello")
+        var observed: SocketEnd? = null
+        val result = peer.client.webSocket(Request(Method.GET, ["echo"])) {
+            send(receive())
+            peer.inbox.close(4001, "done")
+            try { receive() } finally { observed = termination }
+        }
+        assertEquals(hello, peer.sent.single())
+        assertSame(observed, assertIs<SocketEnd>(result))
+        assertEquals(SocketClose(4001, "done"), observed?.peer)
+    }
+
     @Test fun `a failed write and every later read or write see the same end`() = runTest {
         val peer = Peer()
         val failure = ConnectionFailed("lost")
@@ -156,5 +198,141 @@ class SocketLifetimeTest {
         peer.offer("bad")
         assertFailsWith<Rejected> { chat.client(peer.client) { incoming.toList() } }
         assertFailsWith<CancellationException> { chat.client(peer.client) { throw CancellationException("owner") } }
+    }
+
+    @Test fun `a cancelled writer stops before the next write even if the engine never suspends`() = runTest {
+        val peer = Peer()
+        val call = launch {
+            chat.client(peer.client) {
+                currentCoroutineContext().cancel()
+                send(42)
+            }
+        }
+        call.join()
+        assertTrue(call.isCancelled)
+        assertTrue(peer.sent.isEmpty(), "writes after cancellation ${peer.sent}")
+    }
+
+    @Test fun `a cancelled reader leaves its queued input for the next reader`() = runTest {
+        val peer = Peer()
+        peer.offer("42")
+        val result = chat.client(peer.client) {
+            coroutineScope {
+                launch {
+                    currentCoroutineContext().cancel()
+                    receive()
+                }.join()
+            }
+            peer.inbox.close(1000, "")
+            receive()
+        }
+        assertEquals(SocketResult.Value(42), result)
+    }
+
+    @Test fun `a collector cancelled during emit leaves the next queued message untouched`() = runTest {
+        val peer = Peer()
+        peer.offer("1")
+        peer.offer("42")
+        val result = chat.client(peer.client) {
+            coroutineScope {
+                launch {
+                    incoming.collect {
+                        assertEquals(1, it)
+                        currentCoroutineContext().cancel()
+                    }
+                }.join()
+            }
+            peer.inbox.close(1000, "")
+            receive()
+        }
+        assertEquals(SocketResult.Value(42), result)
+    }
+
+    @Test fun `cancellation during handoff returns demand to the engine exactly once`() = runTest {
+        var requests = 0
+        val inbox = WebSocketInbox(1) { requests++ }
+        val reader = launch(start = CoroutineStart.UNDISPATCHED) { inbox.next() }
+        inbox.messages.trySend(WebSocketMessage.Text("first")).getOrThrow()
+        reader.cancelAndJoin()
+        assertEquals(1, requests)
+        val second = WebSocketMessage.Text("second")
+        inbox.messages.trySend(second).getOrThrow()
+        assertEquals(second, inbox.next())
+        assertEquals(2, requests)
+    }
+
+    @Test fun `a cancelled sibling cannot disturb the active reader`() = runTest {
+        val peer = Peer()
+        val result = chat.client(peer.client) {
+            coroutineScope {
+                val reader = async(start = CoroutineStart.UNDISPATCHED) { receive() }
+                launch {
+                    currentCoroutineContext().cancel()
+                    receive()
+                }.join()
+                peer.offer("42")
+                reader.await()
+            }
+        }
+        assertEquals(SocketResult.Value(42), result)
+    }
+
+    @Test fun `a cancelled pending read releases ownership for another reader`() = runTest {
+        val peer = Peer()
+        val result = chat.client(peer.client) {
+            coroutineScope {
+                val reader = launch(start = CoroutineStart.UNDISPATCHED) { receive() }
+                assertFailsWith<IllegalStateException> { read() }
+                reader.cancelAndJoin()
+            }
+            peer.offer("42")
+            receive()
+        }
+        assertEquals(SocketResult.Value(42), result)
+    }
+
+    @Test fun `a collector exception takes precedence over concurrent peer close`() = runTest {
+        val peer = Peer()
+        val failure = IllegalStateException("application")
+        peer.offer("42")
+        val thrown = assertFailsWith<IllegalStateException> {
+            chat.client(peer.client) {
+                incoming.collect {
+                    peer.inbox.close(1000, "")
+                    throw failure
+                }
+            }
+        }
+        assertSame(failure, thrown)
+    }
+
+    @Test fun `a direct collector already waiting sees the last two messages`() = runTest {
+        val peer = Peer()
+        val started = CompletableDeferred<Unit>()
+        val result = async {
+            chat.client(peer.client) {
+                incoming.onStart { started.complete(Unit) }.toList()
+            }
+        }
+        started.await()
+        peer.offer("null")
+        peer.offer("42")
+        peer.inbox.close(1000, "done")
+        val expected: List<Int?> = [null, 42]
+        assertEquals(SocketResult.Value(expected), result.await())
+    }
+
+    @Test fun `channelFlow forwards nullable messages beyond the session`() = runTest {
+        val peer = Peer()
+        peer.offer("null")
+        peer.offer("42")
+        peer.inbox.close(1000, "done")
+        val numbers = channelFlow<Int?> {
+            val output = this
+            val result = chat.client(peer.client) { incoming.collect { output.send(it) } }
+            assertEquals(SocketResult.Value(Unit), result)
+        }
+        val expected: List<Int?> = [null, 42]
+        assertEquals(expected, numbers.buffer(2).toList())
     }
 }

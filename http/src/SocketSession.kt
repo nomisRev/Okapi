@@ -54,7 +54,9 @@ interface WebSocket {
 /** One bounded or demand-driven queue per connection. The engine requests more input in [consumed]. */
 @OptIn(ExperimentalAtomicApi::class)
 class WebSocketInbox(capacity: Int, private val consumed: () -> Unit = {}) {
-    private val queue = Channel<WebSocketMessage>(capacity)
+    // Prompt cancellation can lose a handoff before next() resumes. Release the
+    // engine's read credit in that case too, or the next reader can stall forever.
+    private val queue = Channel<WebSocketMessage>(capacity, onUndeliveredElement = { consumed() })
     val messages: SendChannel<WebSocketMessage> get() = queue
     private val terminal = AtomicReference<SocketEnd?>(null)
     internal val ended = CompletableDeferred<SocketEnd>()
@@ -105,12 +107,14 @@ class TypedWebSocket<R, S> internal constructor(
 
     private suspend inline fun <A> reading(block: () -> A): A {
         session.active()
+        currentCoroutineContext().ensureActive()
         check(session.reader.tryLock()) { "A WebSocket allows one reader at a time." }
         return try { block() } finally { session.reader.unlock() }
     }
 
     private suspend fun pull(): SocketResult<R> {
         val inbox = session.active().inbox
+        currentCoroutineContext().ensureActive()
         val message = session.pulling.withLock { inbox.next() } ?: return checkNotNull(inbox.end)
         return SocketResult.Value(decode(message))
     }
@@ -135,6 +139,7 @@ class TypedWebSocket<R, S> internal constructor(
     context(end: Raise<SocketEnd>)
     suspend fun send(value: S) {
         val socket = session.active()
+        currentCoroutineContext().ensureActive()
         socket.inbox.end?.let { end.raise(it) }
         val message = encode(value)
         try {

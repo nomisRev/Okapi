@@ -451,6 +451,7 @@ private class Sockets(private val http2: Boolean) : WebSocketContract() {
 
 private fun sockets(e: Sockets, prefix: String): List<Pair<String, () -> TestResult>> = listOf(
     *(if (nodeHttp2()) ["DPoP proof and nonce retry" to e::`a bound token signs each handshake and retries one nonce challenge`] else emptyArray()),
+    "a cancelled child cannot write to its still active session" to e::`a cancelled child cannot write to its still active session`,
     "headers reach the peer and redirects are refused" to e::headers,
     "a typed socket authenticates before accepting a room" to e::`a typed socket authenticates before accepting a room`,
     "cancelling during the handshake releases the peer" to e::cancelHandshake,

@@ -50,6 +50,26 @@ abstract class WebSocketContract {
     private val request = Request(Method.GET, ["chat", "a/b", "東京"], ["q" to "a+b & c"])
 
     @Test
+    fun `a cancelled child cannot write to its still active session`() = live {
+        served({ webSocket {
+            send(receive())
+            receive()
+        } }) { client ->
+            val result = client.webSocket(request) {
+                kotlinx.coroutines.coroutineScope {
+                    launch {
+                        currentCoroutineContext().job.cancel()
+                        send(Text("cancelled"))
+                    }.join()
+                }
+                send(Text("active"))
+                receive()
+            }
+            assertEquals(Value(Text("active")), result)
+        }
+    }
+
+    @Test
     fun `a bound token signs each handshake and retries one nonce challenge`() = live { proveSocket() }
 
     @Test
