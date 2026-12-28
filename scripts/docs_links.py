@@ -21,6 +21,8 @@ log = logging.getLogger("mkdocs.hooks.docs_links")
 def on_page_markdown(markdown, page, config, files):
     folder = posixpath.dirname(page.file.src_uri)
     if page.file.src_uri.startswith("api/"):
+        # Dokka generates these files locally. They have no edit target on GitHub.
+        page.edit_url = None
         markdown = unlink_missing(markdown, page, folder, files)
 
     def rewrite(match):

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<title>Okapi</title>
+<rect width="64" height="64" rx="14" fill="#FFF0D5"/>
+<g id="small-symbol">
+<path id="right-ear" fill="#FF591F" fill-rule="evenodd" d="M41 14 Q48 0 56 2 C63 5 57 21 47 21 Z"/>
+<path id="profile" fill="#291358" fill-rule="evenodd" d="M14 32 Q17 22 29 15 L31 10 Q28 5 33 5 Q36 5 35 9 L36 12 H38 L38 9 Q36 4 41 4 Q45 5 42 10 L42 13 Q46 14 49 19 C52 24 61 22 61 28 C61 32 57 34 52 33 L34 27 L36 34 Z"/>
+<path id="cheek" fill="#FFF0D5" fill-rule="evenodd" d="M28 18 C33 13 43 12 46 21 Q48 31 54 33.25 C45 33 39 30 34 29 Q27 27 28 18 Z"/>
+<path id="left-ear" fill="#FF591F" fill-rule="evenodd" d="M34 16 C26 -2 14 0 14 8 C14 17 20 24 32 20 Z"/>
+<circle id="eye" fill="#291358" cx="40" cy="22" r="3"/>
+<path id="O" fill="#291358" fill-rule="evenodd" d="M25 28 C53 28 53 63 25 63 C-3 63 -3 28 25 28 Z M25 38 C14 38 14 53 25 53 C36 53 36 38 25 38 Z"/>
+</g>
+</svg>

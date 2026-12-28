@@ -1,6 +1,6 @@
 # The documentation site: `scripts/docs.sh serve` to read it while writing, `scripts/docs.sh build` for what Pages publishes.
 # The Kotlin on a page is a region of a file in `docs-samples`, which `./kotlin test` compiles and tests.
-site_name: endpoint4k
+site_name: Okapi
 site_description: Endpoint as a value. An HTTP endpoint described once, for server and client, in Kotlin Multiplatform.
 site_url: https://nomisrev.github.io/endpoint4k/
 repo_url: https://github.com/nomisRev/endpoint4k
@@ -17,8 +17,13 @@ exclude_docs: |
 hooks:
   - scripts/docs_links.py
 
+extra_css:
+  - assets/okapi/theme.css
+
 theme:
   name: material
+  logo: assets/okapi/wordmark.svg
+  favicon: assets/okapi/favicon.svg
   icon:
     repo: fontawesome/brands/github
   palette:
@@ -28,15 +33,15 @@ theme:
         name: Switch to light mode
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: deep purple
-      accent: deep purple
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: deep purple
-      accent: deep purple
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: Switch to system preference
@@ -52,6 +57,7 @@ theme:
     - navigation.indexes
     - navigation.instant
     - navigation.sections
+    - navigation.tabs
     - navigation.top
     - search.highlight
     - search.suggest
@@ -91,8 +97,9 @@ nav:
       - OpenAPI: openapi.md
       - AsyncAPI: asyncapi.md
       - HTML with Compose: compose-html.md
-  - Reference:
+  - HTTP reference:
       - Engines: engines.md
+      - OAuth 2: oauth.md
       - Standards: standards.md
 # !!! EMBEDDED DOKKA START, DO NOT COMMIT !!! #
 # !!! EMBEDDED DOKKA END, DO NOT COMMIT !!! #

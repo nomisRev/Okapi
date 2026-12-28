@@ -1,0 +1,162 @@
+@font-face {
+  font-family: Fredoka;
+  src: url("fredoka.ttf") format("truetype");
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+:root {
+  --blackberry: #291358;
+  --persimmon: #ff591f;
+  --vanilla: #fff0d5;
+}
+
+/* Material uses the same primary color for the header and links by default. */
+body[data-md-color-scheme] {
+  --md-primary-fg-color: var(--blackberry);
+  --md-primary-fg-color--dark: #201043;
+  --md-primary-bg-color: var(--vanilla);
+  --md-footer-bg-color: var(--blackberry);
+  --md-footer-bg-color--dark: #1d103a;
+  --md-typeset-a-color: #6232a0;
+  --md-accent-fg-color: #ac3509;
+  --md-accent-fg-color--transparent: #ff591f16;
+  --md-default-fg-color: #2e263e;
+  --md-default-fg-color--light: #685e79;
+  --md-code-bg-color: #f6f4fb;
+  --md-code-fg-color: #372b53;
+  --md-code-hl-keyword-color: #6a35ae;
+  --md-code-hl-function-color: #ac3509;
+  --md-code-hl-string-color: #126557;
+  --heading: var(--blackberry);
+  --intro: var(--vanilla);
+}
+
+body[data-md-color-scheme="slate"] {
+  --md-default-bg-color: #18132a;
+  --md-default-fg-color: #eee9fa;
+  --md-default-fg-color--light: #bfb6d3;
+  --md-typeset-a-color: #c9adff;
+  --md-accent-fg-color: #ff946c;
+  --md-code-bg-color: #241d39;
+  --md-code-fg-color: #f3edff;
+  --md-code-hl-keyword-color: #cfacff;
+  --md-code-hl-function-color: #ffad86;
+  --md-code-hl-string-color: #8cdbc6;
+  --heading: var(--vanilla);
+  --intro: #30214e;
+}
+
+.md-header__button.md-logo {
+  display: block;
+  padding-block: 0;
+}
+
+.md-header__button.md-logo img {
+  height: 2rem;
+}
+
+/* The wordmark already names the site. Keep the page title on scroll. */
+.md-header__topic:first-child .md-ellipsis { display: none; }
+.md-tabs__link { font-weight: 600; opacity: .85; }
+.md-tabs__item--active { box-shadow: inset 0 -3px var(--persimmon); }
+.md-tabs__item--active .md-tabs__link { opacity: 1; }
+.md-nav__link.md-nav__link--active { color: var(--md-typeset-a-color); font-weight: 700; }
+.md-nav__link:is(:focus, :hover) { color: var(--md-accent-fg-color); }
+
+.md-typeset :is(h1, h2) {
+  font-family: Fredoka, var(--md-text-font-family);
+  color: var(--heading);
+  font-weight: 600;
+  letter-spacing: -.015em;
+  overflow-wrap: anywhere;
+}
+
+.md-typeset h1 { margin-bottom: .75em; }
+.md-typeset h2 { margin-top: 1.6em; }
+.md-typeset .highlight pre > code,
+.md-typeset .highlight > pre { border-radius: .5rem; }
+.md-typeset :not(pre) > code { border-radius: .2rem; }
+.md-typeset table:not([class]) th { background: var(--md-code-bg-color); }
+
+/* Keep Dokka's linked types and long signatures readable beside the copy button. */
+.md-typeset .highlight pre > code:has(a) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-inline-end: 2rem;
+}
+.md-typeset .highlight code a {
+  color: var(--md-typeset-a-color);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: .15em;
+}
+.md-typeset .highlight code a:hover { color: var(--md-accent-fg-color); }
+.md-typeset .dokka-symbol-block + .dokka-symbol-block {
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+  padding-top: .35rem;
+}
+
+.md-typeset .okapi-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: clamp(1.5rem, 4vw, 3rem) 6%;
+  background: var(--intro);
+  color: var(--heading);
+  border-radius: 1.2rem;
+}
+
+.okapi-intro > div { max-width: 33rem; }
+.okapi-intro > p { flex: 0 0 28%; margin: 0; }
+.okapi-intro img { display: block; width: 100%; height: auto; }
+[data-md-color-scheme="slate"] .okapi-intro > p {
+  background: var(--vanilla);
+  border-radius: 50%;
+}
+[data-md-color-scheme="slate"] .okapi-intro img { padding: 14%; }
+.md-typeset .okapi-intro h1 {
+  margin: 0;
+  font-size: clamp(2rem, 5vw, 3.3rem);
+  font-weight: 700;
+  line-height: 1.06;
+  text-wrap: balance;
+}
+.okapi-intro h1::after { content: "."; color: var(--persimmon); }
+.okapi-intro h1 .headerlink { display: none; }
+.okapi-intro p { font-size: 1rem; text-wrap: pretty; }
+.okapi-intro div p:last-child { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 0; }
+.md-typeset .okapi-intro .md-button {
+  color: var(--heading);
+  border-color: var(--heading);
+  font-size: .82rem;
+  border-radius: 2rem;
+  padding: .55em 1.25em;
+}
+.md-typeset .okapi-intro .md-button--primary {
+  background: var(--heading);
+  color: var(--intro);
+}
+.md-typeset .okapi-intro .md-button:is(:hover, :focus) {
+  background: var(--persimmon);
+  border-color: var(--persimmon);
+  color: var(--blackberry);
+}
+.okapi-example { max-width: 43rem; margin-inline: auto; }
+.md-content__inner:has(.okapi-intro) > .md-content__button { display: none; }
+
+.md-header__button[for="__drawer"] { order: -1; }
+.md-nav__title .md-logo img { content: url("favicon.svg"); }
+@media (min-width: 76.25em) {
+  .md-nav--primary .md-nav__link--active {
+    border-inline-start: 3px solid var(--persimmon);
+    padding-inline-start: .45rem;
+  }
+}
+@media (max-width: 44em) {
+  .md-typeset .okapi-intro { flex-direction: column-reverse; gap: .8rem; text-align: center; }
+  .okapi-intro > p { width: 7rem; }
+  .okapi-intro p { font-size: .85rem; }
+  .okapi-intro p:last-child { justify-content: center; }
+}

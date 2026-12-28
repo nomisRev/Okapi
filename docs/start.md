@@ -9,10 +9,10 @@ Every snippet on this page is compiled and tested as part of the build, in [`doc
 ## Setup
 
 !!! warning "Not published yet"
-    endpoint4k is not on Maven Central yet.
+    Okapi is not on Maven Central yet.
     Until it is, depend on the modules of this repository from a [Kotlin Toolchain](https://kotlin-toolchain.org) project.
 
-A module that uses endpoint4k needs Kotlin 2.5.0 with _companion blocks_ enabled, since that is how `import http.Method.*` brings `GET` into scope.
+A module that uses Okapi needs Kotlin 2.5.0 with _companion blocks_ enabled, since that is how `import http.Method.*` brings `GET` into scope.
 _Collection literals_ are optional, but all the docs use them to write a list as `[a, b]`.
 
 ```yaml title="module.yaml"

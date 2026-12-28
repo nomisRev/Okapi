@@ -1,6 +1,6 @@
 # Endpoint as a value
 
-endpoint4k is built around one idea: an HTTP endpoint is a _value_.
+In Okapi, an HTTP endpoint is a _value_.
 In this page we're going to look at what that means, and what it buys us.
 
 Every snippet on this page is compiled and tested as part of the build, in [`docs-samples`](../docs-samples/src/Concepts.kt).

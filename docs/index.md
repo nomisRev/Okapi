@@ -1,19 +1,33 @@
 ---
 hide:
   - navigation
+  - toc
 ---
+
+<div class="okapi-intro" markdown>
+<div markdown>
 
 # Endpoint as a value
 
-endpoint4k describes an HTTP endpoint _once_, as a plain Kotlin value.
-The server, the client and the OpenAPI document are all read from that same value, so they cannot drift apart.
+Okapi lets you describe an HTTP endpoint once in Kotlin Multiplatform.
+Your server, client and OpenAPI document all read that same value.
+
+[Get started](start.md){ .md-button .md-button--primary }
+[How it works](endpoint-as-a-value.md){ .md-button }
+
+</div>
+<img src="assets/okapi/mascot.svg" width="816" height="816" alt="">
+</div>
+
+<div class="okapi-example" markdown>
+
+## Describe an endpoint
 
 ```kotlin
 --8<-- "docs-samples/src/Start.kt:describe"
 ```
 
-`getUser` is not an annotation on a controller, and not a route hidden inside a DSL.
-It is a `val`, so we can pass it around, share it between modules, and put it in a library that both the server and the client depend on.
+`getUser` is a `val`, so we can pass it around, share it between modules, and put it in a library that both the server and the client depend on.
 
 ## One value, read in every direction
 
@@ -44,4 +58,5 @@ If we change the path or the type of the body, the compiler tells both sides at 
 - **[Getting started](start.md)**: describe an endpoint, serve it, and call it, in five minutes.
 - **[Endpoint as a value](endpoint-as-a-value.md)**: what it means that an endpoint is a value, and what that buys us.
 
+</div>
 </div>
