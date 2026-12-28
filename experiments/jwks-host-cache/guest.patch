@@ -1,0 +1,209 @@
+--- a/kmp-jwt/src/Jwks.kt
++++ b/kmp-jwt/src/Jwks.kt
+@@ -7,8 +7,8 @@
+ import kotlinx.coroutines.sync.Mutex
+ import kotlinx.coroutines.sync.withLock
+ import kotlinx.coroutines.withTimeoutOrNull
+-import kotlinx.serialization.json.JsonObject
+-import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.Serializable
++import kotlinx.serialization.json.*
+ import kotlin.concurrent.Volatile
+ import kotlin.time.Clock
+ import kotlin.time.Duration
+@@ -86,6 +86,7 @@
+         val refreshAfter: Duration = Duration.INFINITE,
+         val validFor: Duration = Duration.INFINITE,
+         val retain: Boolean = true,
++        val metadata: String? = null,
+     )
+
+     init {
+@@ -98,7 +99,7 @@
+
+     private class Document(
+         val keys: List<Key>, val validatedAt: Instant, val refresh: Duration, val maxAge: Duration,
+-        val next: Source?, val retain: Boolean,
++        val next: Source?, val retain: Boolean, val body: JsonObject, val metadata: String?,
+     ) {
+         /** A `kid` can be new only to keys that have one: where no key has, it is no reason to read the document again. */
+         fun knows(kid: String?): Boolean = if (kid == null || keys.none { it.kid != null }) keys.isNotEmpty() else keys.any { it.kid == kid }
+@@ -146,7 +147,7 @@
+         val now = clock.now()
+         val accepted = Document(
+             keys, minOf(update.validatedAt ?: now, now), minOf(refresh, update.refreshAfter),
+-            minOf(maxAge, update.validFor), update.next, update.retain,
++            minOf(maxAge, update.validFor), update.next, update.retain, update.replacement ?: checkNotNull(document).body, update.metadata,
+         )
+         check(!accepted.expired(now)) { "The received JWKS document has expired." }
+         State(accepted, null, left, since)
+@@ -159,12 +160,82 @@
+         State(document, Failure(e.message ?: e.toString(), clock.now()), left, since)
+     }
+
++    // Experiment only. One verifier per invocation. The host sees an opaque record.
++    interface Slot {
++        val initial: Snapshot?
++        suspend fun claim(mode: String): Grant
++        suspend fun finish(snapshot: Snapshot)
++    }
++
++    class Grant(val owner: Boolean, val joined: Snapshot? = null)
++
++    @Serializable
++    class Snapshot(
++        val left: Int, val since: Instant?, val failedAt: Instant?, val saved: Saved?,
++    )
++
++    @Serializable
++    class Saved(
++        val body: JsonObject, val at: Instant, val refresh: Duration, val limit: Duration, val metadata: String?,
++    )
++
++    private var slot: Slot? = null
++    private var resume: ((String) -> Source)? = null
++
++    fun attach(shared: Slot, restore: (String) -> Source) {
++        slot = shared
++        resume = restore
++        shared.initial?.let { state = it.restore() }
++    }
++
++    private fun Snapshot.restore(): State {
++        require(left in 0..attempts)
++        val document = saved?.let {
++            require(it.at <= clock.now() && it.limit > Duration.ZERO)
++            Document(Key.jwks(it.body, rsa), it.at, minOf(refresh, it.refresh), minOf(maxAge, it.limit),
++                it.metadata?.let(checkNotNull(resume)), true, it.body, it.metadata)
++        }
++        return State(document, failedAt?.let { Failure("Issuer unavailable", it) }, left, since)
++    }
++
++    private fun State.snapshot(): Snapshot {
++        val saved = document?.let {
++            // The fixture uses public JWKS only (OpenID Connect Discovery 1.0, 3).
++            // Do not export arbitrary issuer extensions or private JWK fields.
++            val allowed: Set<String> = ["kty", "alg", "kid", "use", "key_ops", "crv", "x", "y", "n", "e"]
++            val keys = it.body.getValue("keys").jsonArray.mapNotNull { item ->
++                (item as? JsonObject)?.let { key -> JsonObject(key.filterKeys { name -> name in allowed }) }
++            }
++            Saved(buildJsonObject { put("keys", JsonArray(keys)) }, it.validatedAt, it.refresh, it.maxAge, it.metadata)
++        }
++        return Snapshot(left, since, failure?.at, saved)
++    }
++
+     // Called with the mutex held. A one-use answer never goes into shared state, even for waiting callers.
+-    private suspend fun load(current: State, explicit: Boolean): State {
++    private suspend fun load(current: State, explicit: Boolean, usable: Boolean = false): State {
+         val latest = state
+         if (latest !== current && (latest.document != null || latest.failure != null)) return latest
+-        val answer = if (explicit) latest.asked(latest.left, latest.since) else latest.again()
++        val shared = slot
++        if (shared != null) {
++            var grant: Grant
++            do {
++                val mode = when {
++                    !explicit && state.reads(clock.now()) == 0 -> "join"
++                    usable && state === current -> "try"
++                    else -> "claim"
++                }
++                grant = shared.claim(mode)
++                val completed = grant.joined ?: break
++                state = completed.restore()
++                if (state.document != null || state.failure != null) return state
++                // A one-use answer consumed a credit. It cannot answer another lookup.
++                if (!explicit && state.reads(clock.now()) == 0) return state
++            } while (true)
++            if (!grant.owner) return state
++        }
++        val answer = if (explicit) state.asked(state.left, state.since) else state.again()
+         state = if (answer.document?.retain == false) State(null, null, answer.left, answer.since) else answer
++        shared?.finish(state.snapshot())
+         return answer
+     }
+
+@@ -205,7 +276,7 @@
+             mutex.lock()
+         }
+         val answer = try {
+-            load(current, explicit = false)
++            load(current, explicit = false, usable = cached != null && cached.knows(kid) && !cached.expired(now))
+         } finally {
+             mutex.unlock()
+         }
+--- a/http-jwt/src/Revalidation.kt
++++ b/http-jwt/src/Revalidation.kt
+@@ -7,6 +7,7 @@
+ import kotlin.time.Instant
+
+ /** Only metadata belonging to this issuer's last accepted representation is carried to the next request. */
++@kotlinx.serialization.Serializable
+ internal class Metadata(
+     val tag: String?, val modified: String?, val control: List<String>, val expires: String?,
+     val date: String?, val age: List<String>, val vary: List<String>,
+@@ -41,7 +42,7 @@
+             body, next = next, validatedAt = received - corrected,
+             refreshAfter = if (lifetime > Duration.ZERO) lifetime else refresh,
+             validFor = if (strict && lifetime > Duration.ZERO) lifetime else Duration.INFINITE,
+-            retain = !single,
++            retain = !single, metadata = kotlinx.serialization.json.Json.encodeToString(this),
+         )
+     }
+
+--- a/http-jwt/src/Jwks.kt
++++ b/http-jwt/src/Jwks.kt
+@@ -50,6 +50,7 @@
+     maxAge: Duration = 15.minutes,
+     conditional: Boolean = true,
+     failureRetry: Duration = 1.seconds,
++    shared: Jwks.Slot? = null,
+ ): Jwks {
+     // Issuers serve it as `application/json`, and the registered name is `application/jwk-set+json` (RFC 7517, 8.5.1).
+     val keySet = json or Format(MediaType("application/jwk-set+json"), Json)
+@@ -82,7 +83,9 @@
+     return Jwks.revalidating(
+         rsa = rsa, refresh = refresh, retry = retry, attempts = attempts, timeout = timeout,
+         clock = clock, maxAge = maxAge, failureRetry = failureRetry, source = source(null),
+-    )
++    ).also { keys ->
++        if (shared != null) keys.attach(shared) { source(Json.decodeFromString<Metadata>(it)) }
++    }
+ }
+
+ private val metadata = Parts.Tuple7(
+--- a/experiments/wasi-http/src/Crypto.kt
++++ b/experiments/wasi-http/src/Crypto.kt
+@@ -80,10 +80,10 @@
+
+ internal val meRoute = me("me") { configuredKey?.let { accessTokens(it, it.algorithms) } }
+
+-internal val jwksRoute = me("me/jwks") {
++internal fun secured(slot: HostSlot) = me("me/jwks") {
+     loopback("JWKS_PORT")?.let { issuer ->
+         // Let Jwks report an unavailable issuer before the demo's two-second request timeout.
+-        val keys = Jwks(wasiClient(issuer), path = "jwks.json", timeout = 1.seconds)
++        val keys = Jwks(wasiClient(issuer), path = "jwks.json", timeout = 1.seconds, shared = slot, clock = slot)
+         accessTokens(keys, [Algorithm.ES256, Algorithm.RS256])
+     }
+ }
+--- a/experiments/wasi-http/src/Main.kt
++++ b/experiments/wasi-http/src/Main.kt
+@@ -29,7 +29,6 @@
+     digestRoute,
+     verifyRoute,
+     meRoute,
+-    jwksRoute,
+     cryptoChecks,
+     proxy.server { name -> hello.client(requireNotNull(upstream))(name) },
+     relay.server { data -> echo.client(requireNotNull(upstream))(data) },
+@@ -78,7 +77,9 @@
+     if (request.path in remotePaths && origin == null)
+         return Response(Status.ServiceUnavailable)
+     return try {
+-        withTimeoutOrNull(2000) { app(request) } ?: Response(Status.GatewayTimeout)
++        withTimeoutOrNull(2000) {
++            if (request.path == ["me", "jwks"]) shared(request) else app(request)
++        } ?: Response(Status.GatewayTimeout)
+     } catch (e: ConnectionFailed) {
+         Response(Status.BadGateway)
+     }

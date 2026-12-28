@@ -87,5 +87,5 @@ minutes. The delay and budget belong to the same `Jwks` instance.
 
 For rotation use a new `kid` and publish overlapping keys, as described in
 [OpenID Connect Core §10.1.1](https://openid.net/specs/openid-connect-core-1_0.html#RotateSigKeys).
-Any future shared cache must preserve the age of the keys across requests.
-Measure issuer traffic separately from calls to any cache in front of it.
+The [shared cache experiment](../jwks-host-cache/README.md) preserves the
+age of keys across requests and counts issuer and coordinator calls separately.
