@@ -17,6 +17,7 @@ import http.engine.TestCertificates
 import http.engine.StreamRace
 import http.engine.StreamTransfer
 import io.netty.bootstrap.ServerBootstrap
+import io.netty.buffer.Unpooled
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInboundHandlerAdapter
 import io.netty.channel.ChannelInitializer
@@ -24,6 +25,7 @@ import io.netty.channel.MultiThreadIoEventLoopGroup
 import io.netty.channel.nio.NioIoHandler
 import io.netty.channel.socket.SocketChannel
 import io.netty.channel.socket.nio.NioServerSocketChannel
+import io.netty.handler.codec.http2.DefaultHttp2DataFrame
 import io.netty.handler.codec.http2.DefaultHttp2Headers
 import io.netty.handler.codec.http2.DefaultHttp2HeadersFrame
 import io.netty.handler.codec.http2.DefaultHttp2ResetFrame
@@ -209,6 +211,28 @@ class Http2ClientTest {
             return block((channel.localAddress() as InetSocketAddress).port, seen)
         } finally {
             group.shutdownGracefully(0, 0, java.util.concurrent.TimeUnit.SECONDS).sync()
+        }
+    }
+
+    @Test
+    fun `response trailers finish the stream and leave the connection open`() = live {
+        // RFC 9113, 8.1. Only the trailing HEADERS carry END_STREAM.
+        odd({ ctx, frame, _ ->
+            val stream = frame.stream()
+            ctx.write(DefaultHttp2HeadersFrame(DefaultHttp2Headers().status("200").add("trailer", "x-parts")).stream(stream))
+            ctx.write(DefaultHttp2DataFrame(Unpooled.wrappedBuffer("ok".toByteArray())).stream(stream))
+            ctx.writeAndFlush(DefaultHttp2HeadersFrame(DefaultHttp2Headers().add("x-parts", "1"), true).stream(stream))
+        }) { port, seen ->
+            resourceScope {
+                val http = nettyClient("http://127.0.0.1:$port", h2c = true)
+                val first = http(Request(GET, ["first"]))
+                assertEquals(Status.Ok to "ok", first.status to first.body.decodeToString())
+                assertEquals(null, first.headers["X-Parts"])
+                val next = http(Request(GET, ["next"]))
+                assertEquals("1", next.headers["connection-number"])
+                assertEquals(null, next.headers["X-Parts"])
+            }
+            assertEquals(2, seen.get())
         }
     }
 

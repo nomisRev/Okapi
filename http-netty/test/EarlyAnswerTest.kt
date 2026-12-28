@@ -93,6 +93,27 @@ class EarlyAnswerTest {
     }
 
     @Test
+    fun `a chunked response ends after the trailers and the next response starts cleanly`() {
+        // RFC 9112, 7.1.2. The trailer section follows the zero-sized chunk.
+        talking({ socket ->
+            socket.head()
+            socket.say("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-Parts\r\n\r\n" +
+                "2\r\nok\r\n0\r\nX-Parts: 1\r\n\r\n")
+            socket.head()
+            socket.say(taken)
+            socket.head()
+        }) { http, connections ->
+            val first = http(upload(Content.Empty))
+            assertEquals(Status.Ok to "ok", first.status to first.body.decodeToString())
+            assertEquals(null, first.headers["X-Parts"])
+            val next = http(upload(Content.Empty))
+            assertEquals(Status.Accepted to "ok", next.status to next.body.decodeToString())
+            assertEquals(null, next.headers["X-Parts"])
+            assertEquals(1, connections.get())
+        }
+    }
+
+    @Test
     fun `a block that feeds its own request has the whole response first and the call ends after the request`() {
         // In one piece, and with an end that comes after the head was handed over: then the response is a stream.
         for (cut in [taken.length, streamed.length - 5]) {

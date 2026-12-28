@@ -22,12 +22,17 @@ const body = randomBytes(1 << 20)
 function h1(module, agent, method, url, payload, { chunked = false, expect = false } = {}) {
   return new Promise((resolve) => {
     const headers = {}
+    if (url.endsWith('/stream')) {
+      headers.connection = 'keep-alive, TE'
+      headers.te = 'trailers'
+    }
     if (payload && !chunked) headers['content-length'] = payload.length
     if (expect) headers.expect = '100-continue'
     const req = module.request(url, { method, agent, headers }, (res) => {
       const parts = []
       res.on('data', (d) => parts.push(d))
-      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(parts), reused: req.reusedSocket }))
+      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(parts), reused: req.reusedSocket,
+        headers: res.headers, trailers: res.trailers }))
       res.on('error', (error) => resolve({ error }))
     })
     req.on('error', (error) => resolve({ error }))
@@ -45,18 +50,26 @@ function h1(module, agent, method, url, payload, { chunked = false, expect = fal
 
 function h2(session, method, path, payload) {
   return new Promise((resolve) => {
-    const req = session.request({ ':method': method, ':path': path })
-    let status = 0
+    const req = session.request({ ':method': method, ':path': path, ...(path === '/stream' && { te: 'trailers' }) })
+    let headers = {}
+    let trailers = {}
     const parts = []
-    req.on('response', (headers) => { status = headers[':status'] })
+    req.on('response', (fields) => { headers = fields })
+    req.on('trailers', (fields) => { trailers = fields })
     req.on('data', (d) => parts.push(d))
-    req.on('end', () => resolve({ status, body: Buffer.concat(parts) }))
+    req.on('end', () => resolve({ status: headers[':status'], body: Buffer.concat(parts), headers, trailers }))
     req.on('error', (error) => resolve({ error }))
     req.end(payload)
   })
 }
 
 const same = (r, want) => !r.error && r.status === 200 && r.body.equals(Buffer.from(want))
+function checkStream(name, r) {
+  check(`${name} streamed`, same(r, 'part\npart\npart\n'), show(r))
+  check(`${name} trailers`, !r.error && r.headers.trailer?.toLowerCase() === 'x-parts' &&
+    r.headers['x-parts'] === undefined && r.trailers['x-parts'] === '3',
+    r.error ?? JSON.stringify({ headers: r.headers, trailers: r.trailers }))
+}
 
 for (const [name, module, base] of [['HTTP/1.1', http, 'http://origin:8080'], ['HTTP/1.1 over TLS', https, 'https://origin:8443']]) {
   const agent = new module.Agent({ keepAlive: true, maxSockets: 50 })
@@ -73,7 +86,7 @@ for (const [name, module, base] of [['HTTP/1.1', http, 'http://origin:8080'], ['
   r = await h1(module, agent, 'POST', `${base}/echo`, Buffer.alloc(2 << 20))
   check(`${name} too large`, !r.error && r.status === 413, show(r))
   r = await h1(module, agent, 'GET', `${base}/stream`)
-  check(`${name} streamed`, same(r, 'part\npart\npart\n'), show(r))
+  checkStream(name, r)
   r = await h1(module, agent, 'GET', `${base}/large`)
   check(`${name} large`, same(r, large), show(r))
   // Twice 50 at once: the second 50 on the connections the first left.
@@ -95,7 +108,7 @@ for (const [name, base] of [['h2c', 'http://origin:8080'], ['HTTP/2 over TLS', '
   r = await h2(session, 'POST', '/echo', Buffer.alloc(2 << 20))
   check(`${name} too large`, !r.error && r.status === 413, show(r))
   r = await h2(session, 'GET', '/stream')
-  check(`${name} streamed`, same(r, 'part\npart\npart\n'), show(r))
+  checkStream(name, r)
   r = await h2(session, 'GET', '/large')
   check(`${name} large`, same(r, large), show(r))
   const all = await Promise.all(Array.from({ length: 100 }, () => h2(session, 'GET', '/sleep')))

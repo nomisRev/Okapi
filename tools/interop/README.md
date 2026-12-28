@@ -38,8 +38,20 @@ on every exchange. The Netty pipeline sets the header from the actual channel.
 The matrix covers GET, HEAD, reuse, a 1 MiB echo with and without a known
 length, Expect, a 2 MiB upload rejected with 413, a streamed response, 4.5 MiB
 of numbered lines and two batches of 50 concurrent requests. It compares
-the bytes across chunk boundaries. Response trailers are outside the current
-typed-http response model and this suite.
+the bytes across chunk boundaries.
+
+On `/stream`, the fixture announces `Trailer: X-Parts`. Its Netty pipeline
+counts complete lines as the body is written and sends the count at the end.
+Node checks the announcement and the trailer separately over HTTP/1.1 and
+HTTP/2. Go requires exactly one `X-Parts: 3` trailer on every path, then
+reuses the connection for `HEAD /stream` and `GET /plaintext`. Both must
+end without trailers. A value in the initial headers fails the check.
+The nginx config explicitly enables
+[`proxy_pass_trailers`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass_trailers).
+
+The public `Response` model has no trailer field. The regular Netty client tests
+check that trailers end the body, stay separate from the initial headers and
+leave the connection usable for the next request.
 
 All paths run together for two further checks. Clients make requests across
 two pauses longer than the origin's idle timeout. Then the runner waits until

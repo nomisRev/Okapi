@@ -6,7 +6,9 @@ import http.netty.nettyServer
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelOutboundHandlerAdapter
 import io.netty.channel.ChannelPromise
+import io.netty.handler.codec.http.HttpContent
 import io.netty.handler.codec.http.HttpResponse
+import io.netty.handler.codec.http.LastHttpContent
 import io.netty.handler.codec.http2.Http2StreamChannel
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -52,7 +54,7 @@ private val serve: HttpHandler = { request ->
         }
         ["plaintext"] -> ok("Hello, World!")
         ["sleep"] -> { delay(20); ok("slept") }
-        ["stream"] -> Response(Status.Ok, body = Content(flow {
+        ["stream"] -> Response(Status.Ok, headers = ["Trailer" to "X-Parts"], body = Content(flow {
             repeat(3) { emit("part\n".encodeToByteString()); delay(10) }
         }))
         ["large"] -> Response(Status.Ok, body = large())
@@ -68,8 +70,32 @@ private val serve: HttpHandler = { request ->
 
 // Measure the origin leg independently of the client's connection to the proxy.
 private class Protocol(private val name: String) : ChannelOutboundHandlerAdapter() {
+    private var counting = false
+    private var parts = 0
+
     override fun write(ctx: ChannelHandlerContext, msg: Any, promise: ChannelPromise) {
-        if (msg is HttpResponse) msg.headers().set("X-Origin-Protocol", name)
+        if (msg is HttpResponse) {
+            msg.headers().set("X-Origin-Protocol", name)
+            // HEAD already ends here, even when it announces the GET trailer (RFC 9112, 6.3).
+            counting = msg !is LastHttpContent && msg.headers().get("Trailer") == "X-Parts"
+            parts = 0
+        }
+        // RFC 9110, 6.5 and 6.6.2. Count complete lines independently of write boundaries.
+        // Netty encodes the final fields as chunked trailers or trailing HEADERS
+        // (RFC 9112, 7.1.2 and RFC 9113, 8.1). Never mutate the shared empty last content.
+        if (counting && msg is HttpContent) {
+            val bytes = msg.content()
+            for (i in bytes.readerIndex() until bytes.writerIndex()) {
+                if (bytes.getByte(i) == '\n'.code.toByte()) parts++
+            }
+            if (msg is LastHttpContent) {
+                counting = false
+                val last = msg.replace(bytes)
+                last.trailingHeaders().setInt("X-Parts", parts)
+                ctx.write(last, promise)
+                return
+            }
+        }
         ctx.write(msg, promise)
     }
 }

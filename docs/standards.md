@@ -11,6 +11,9 @@ A new behaviour that a standard decides gets its citation in the code and a row 
 |---|---|---|
 | An origin can decline an unsupported major version with 505. Netty serves the h1spec HTTP/9.9 request | RFC 9110, 6.2 | `scripts/test-interop.py` |
 | A client can send the body after a bounded wait for 100 Continue | RFC 9110, 10.1.1 | `tools/interop/matrix_test.go` |
+| The fixture announces trailers and sends them after the body. The Netty client keeps them out of the initial headers | RFC 9110, 6.5 and 6.6.2; RFC 9112, 7.1.2; RFC 9113, 8.1 | `tools/interop/src/Main.kt`, `http-netty/test/EarlyAnswerTest.kt`, `http-netty/test/Http2ClientTest.kt` |
+| A response to HEAD ends at the headers even when GET has trailers | RFC 9112, 6.3 | `tools/interop/src/Main.kt`, `tools/interop/matrix_test.go` |
+| A client offers `TE: trailers` with `Connection: TE` on HTTP/1.1 and without `Connection` on HTTP/2 | RFC 9110, 10.1.4; RFC 9113, 8.2.2 | `tools/interop/matrix_test.go`, `tools/interop/client.mjs` |
 | A method is any token, and the registry is open | RFC 9110, 9.1 and 5.6.2 | `http/src/Method.kt` |
 | Safe and idempotent methods; `QUERY` is safe | RFC 9110, 9.2.1 and 9.2.2; RFC 10008, 2 | `http/src/Method.kt` |
 | A `HEAD` is answered by the route of `GET` | RFC 9110, 9.1 | `http/src/Readings.kt` |

@@ -98,8 +98,8 @@ def matrix(run, origin, cert, strict):
                      "-v", f"{TOOL}/client.mjs:/client.mjs:ro", "node:24-alpine", "node", "/client.mjs")
     code, log = run.wait("node", node, 90)
     passed = len(re.findall(r"^ok   node ", log, re.M))
-    print(f"Node: {passed}/38 checks passed", flush=True)
-    node_ok = code == 0 and passed == 38
+    print(f"Node: {passed}/42 checks passed", flush=True)
+    node_ok = code == 0 and passed == 42
 
     go = run.start("go", "-v", trust, "-e", "SSL_CERT_FILE=/origin.pem", "-e", "GOMAXPROCS=4",
                    "-v", f"{TOOL}/matrix_test.go:/matrix_test.go:ro", "golang:1.26-alpine",
@@ -120,7 +120,7 @@ def matrix(run, origin, cert, strict):
         print(difference, flush=True)
         if strict:
             ok = False
-    for test in ("Matrix", "Idle", "Shutdown"):
+    for test in ("Matrix", "Trailers", "Idle", "Shutdown"):
         passed = len(re.findall(rf"--- PASS: Test{test}/", log))
         print(f"{test}: {passed}/26 paths passed", flush=True)
         ok &= passed == 26

@@ -72,6 +72,13 @@ func (p path) check(t *testing.T, c *http.Client, method, route string, body io.
 		t.Error(err)
 		return
 	}
+	if route == "/stream" {
+		// RFC 9110, 10.1.4 and RFC 9113, 8.2.2. Connection is HTTP/1.1 only.
+		req.Header.Set("TE", "trailers")
+		if p.major == 1 {
+			req.Header.Set("Connection", "TE")
+		}
+	}
 	if trace != nil {
 		if trace.Got100Continue != nil {
 			req.Header.Set("Expect", "100-continue")
@@ -85,6 +92,19 @@ func (p path) check(t *testing.T, c *http.Client, method, route string, body io.
 	}
 	defer resp.Body.Close()
 	got, err := io.ReadAll(io.LimitReader(resp.Body, int64(len(want))+1))
+	// Go populates trailer values at EOF. Never accept a promoted header or a
+	// value carried over to a subsequent response on the same connection.
+	if resp.Header.Values("X-Parts") != nil {
+		t.Errorf("%s: X-Parts in initial headers", route)
+	}
+	parts := resp.Trailer.Values("X-Parts")
+	if route == "/stream" && method == "GET" {
+		if len(parts) != 1 || parts[0] != "3" {
+			t.Errorf("want one X-Parts: 3 trailer, got %v", resp.Trailer)
+		}
+	} else if len(parts) != 0 {
+		t.Errorf("%s: unexpected trailers %v", route, resp.Trailer)
+	}
 	upstream := resp.Header.Get("X-Origin-Protocol")
 	if err != nil || resp.StatusCode != status || resp.ProtoMajor != p.major || upstream != p.upstream || !bytes.Equal(got, want) {
 		t.Errorf("%s %s: %s via %q, status %d, %d bytes (want %d and %d bytes), read error %v",
@@ -130,7 +150,6 @@ func TestMatrix(t *testing.T) {
 				}
 			}
 			p.check(t, c, "POST", "/echo", bytes.NewReader(make([]byte, 2<<20)), 413, nil, nil)
-			p.check(t, c, "GET", "/stream", nil, 200, []byte("part\npart\npart\n"), nil)
 			p.check(t, c, "GET", "/large", nil, 200, large.Bytes(), nil)
 			var mu sync.Mutex
 			conns := map[net.Conn]bool{}
@@ -149,6 +168,25 @@ func TestMatrix(t *testing.T) {
 			if len(conns) > 50 || (p.major == 2 && len(conns) != 1) {
 				t.Errorf("50 concurrent calls twice used %d connections", len(conns))
 			}
+		})
+	}
+}
+
+func TestTrailers(t *testing.T) {
+	for _, p := range paths(t) {
+		t.Run(p.name(), func(t *testing.T) {
+			c := p.client(t)
+			p.check(t, c, "GET", "/stream", nil, 200, []byte("part\npart\npart\n"), nil)
+			reuse := &httptrace.ClientTrace{
+				GotConn: func(info httptrace.GotConnInfo) {
+					if !info.Reused {
+						t.Error("connection was not reused after trailers")
+					}
+				},
+			}
+			// RFC 9112, 6.3. HEAD ends at the headers even on the streaming route.
+			p.check(t, c, "HEAD", "/stream", nil, 200, nil, reuse)
+			p.check(t, c, "GET", "/plaintext", nil, 200, []byte("Hello, World!"), reuse)
 		})
 	}
 }
