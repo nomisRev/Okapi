@@ -53,6 +53,8 @@ See [AsyncAPI derivation](../experiments/asyncapi/README.md) for HTTP streams, t
 | `nimbus-oauth-sdk` | https://bitbucket.org/connect2id/oauth-2.0-sdk-with-openid-connect-extensions.git | a15e993 | 2026-12-10 |
 | `oauth2-rs` | https://github.com/ramosbugs/oauth2-rs.git | 72ce744 | 2026-02-22 |
 | `oauth4webapi` | https://github.com/panva/oauth4webapi.git | e3d6890 | 2026-12-07 |
+| `okapi-go` | https://github.com/jkaninda/okapi.git | 2b772b0 | 2026-12-14 |
+| `okapi-haskell` | https://github.com/monadicsystems/okapi.git | dbbc210 | 2026-07-29 |
 | `okhttp` (parent-5.5.1, JVM/Android ws and connection) | https://github.com/square/okhttp.git | be5151a | 2026-10-22 |
 | `openid-client` | https://github.com/panva/openid-client.git | 0aff2a7 | 2026-12-07 |
 | `openidconnect-rs` | https://github.com/ramosbugs/openidconnect-rs.git | 9edc936 | 2026-12-05 |
