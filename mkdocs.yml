@@ -89,6 +89,7 @@ nav:
       - Forms and file uploads: forms.md
       - Validation: validation.md
       - OpenAPI: openapi.md
+      - AsyncAPI: asyncapi.md
       - HTML with Compose: compose-html.md
   - Reference:
       - Engines: engines.md

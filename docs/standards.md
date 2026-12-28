@@ -271,6 +271,17 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 | A logout token is taken once: its `jti` is remembered for as long as the token is read, and forgotten when the logout failed, so that it is told again | OpenID Connect Back-Channel Logout 1.0, 2.6 and 2.8 | `OpenIdClient.backChannelLogout` in `http-oidc/src/OpenIdClient.kt`; `SeenOnce` in `http-oauth/src/SeenOnce.kt` |
 | No implicit grant and no password grant | RFC 9700, 2.1.2 and 2.4 | `OAuthClient` in `http-oauth/src/OAuthClient.kt` |
 
+## AsyncAPI
+
+| Behaviour | Standard | Where |
+|---|---|---|
+| An HTTP origin supplies the host. The server protocol distinguishes HTTP from WebSockets and the public mount becomes its pathname | [AsyncAPI 3.1, Server Object](https://www.asyncapi.com/docs/reference/specification/v3.1.0#serverObject) | `http-asyncapi/src/AsyncApi.kt` |
+| Each channel message matches exactly one definition. Each operation references its channel and messages from the application's perspective | [AsyncAPI 3.1, Channel and Operation Objects](https://www.asyncapi.com/docs/reference/specification/v3.1.0#channelObject) | `http-asyncapi/src/Messages.kt`, `scripts/check-asyncapi.py` |
+| Address parameters have string examples. Payload examples describe individual values using Draft 7 schemas | [AsyncAPI 3.1, Parameter, Message Example and Schema Objects](https://www.asyncapi.com/docs/reference/specification/v3.1.0#messageExampleObject) | `http-asyncapi/src/Bindings.kt`, `http-asyncapi/src/Messages.kt` |
+| The request method and query belong to an HTTP operation. The opening GET and handshake fields belong to the WebSocket channel | [HTTP binding 0.3.0](https://www.asyncapi.com/docs/reference/bindings/http), [WebSockets binding 0.1.0](https://www.asyncapi.com/docs/reference/bindings/websockets) | `http-asyncapi/src/Bindings.kt` |
+| Required scopes belong to the OAuth scheme and available scopes to its flows | [AsyncAPI 3.1, Security Scheme and OAuth Flow Objects](https://www.asyncapi.com/docs/reference/specification/v3.1.0#securitySchemeObject) | `http-asyncapi/src/SecuritySchemes.kt`, `http-json-schema/src/SecurityScheme.kt` |
+| A typed socket reads and writes complete UTF-8 text or binary messages | [RFC 6455, 5.6](https://www.rfc-editor.org/rfc/rfc6455#section-5.6) | `http/src/TypedWebSocket.kt`, `http-netty/test/TypedWebSocketTest.kt` |
+
 ## OpenAPI
 
 | Behaviour | Standard | Where |
