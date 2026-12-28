@@ -44,7 +44,7 @@ def splice(src, patched, start, end):
     return src[:src.index(start)] + patched[patched.index(start):patched.index(end)] + src[src.index(end):]
 
 
-def prepare(work, name):
+def prepare(work, name, edit=None):
     tree = work / name
     tree.mkdir()
     with sp.Popen(["git", "archive", BASE], cwd=ROOT, stdout=sp.PIPE) as archive:
@@ -56,7 +56,7 @@ def prepare(work, name):
             HERE / "inline.patch"], cwd=ROOT, check=True)
     patched = source.read_text()
     assert variant(base, patched, PROFILES["all"]) == patched
-    source.write_text(variant(base, patched, PROFILES[name]))
+    source.write_text(edit(base) if edit else variant(base, patched, PROFILES[name]))
 
     # Capture the actual Toolchain classpath once. Each measurement gets a new JVM.
     code = tree / "experiments/coroutines/src"
@@ -170,6 +170,7 @@ def decisions(path):
     from xml.etree import ElementTree
     root = ElementTree.parse(path)
     bodies = {"http.HttpClient$exchange$result$1", "http.HttpClient$invoke$$inlined$runExchange$1"}
+    bodies.add("http.HttpClient$exchange$$inlined$runExchange$1")
     decisions = Counter()
     for task in root.iter("task"):
         if task.get("level", "4") != "4":
