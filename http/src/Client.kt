@@ -115,13 +115,13 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
    * A stream that nobody began to collect is begun and ended here, for the same reason.
    */
   suspend fun end() {
-    // Most calls open no stream. Ending one is then a flag, and it needs no coroutine: `tryLock` does not suspend.
+    // Once every collector has finished there is nothing to cancel, join or discard.
     // It is one step under the lock, so a stream that [own] registers comes before it and is ended below, or after it and is let go of there.
     if (mutex.tryLock()) {
       over = true
-      val none = opened.isEmpty()
+      val finished = opened.isEmpty() || opened.all { it.collecting?.isCompleted == true }
       mutex.unlock()
-      if (none) return
+      if (finished) return
     }
     ending()
   }

@@ -5,6 +5,8 @@ keep that call intact and change the work around it. The two patches are indepen
 same [client](../../http/src/Client.kt), including its entry cancellation check, job, dispatcher,
 context composition and thread element installation. Neither patch uses JVM internals.
 
+See the [worktree verification](#worktree-verification-on-2026-12-28) for a repeat with only the cleanup change.
+
 ## Skip cleanup only when every collector has finished
 
 [finished.patch](finished.patch) changes the existing `tryLock` branch in `Exchange.end`.
@@ -153,5 +155,59 @@ done
 for variant in stock cleanup cleanup stock; do
     echo "$variant"
     (cd "$work/$variant" && ./kotlin run -m coroutines --jvm-args="-Dkotlinx.coroutines.debug=off" -- bench calls)
+done
+```
+
+## Worktree verification on 2026-12-28
+
+The `experiment/exchange-cleanup` worktree applies only [finished.patch](finished.patch)
+to the client at `19db6a5`. The control was an archive of that commit. Both used the same
+[measurement harness](src/main.kt) and [in-memory cases](src/Comparison.kt) as above.
+The added [client test](../../http/test/ClientTest.kt) holds a cancelled collector in a
+suspending `finally` block. The call must wait for release. Testing `!isActive` would
+incorrectly treat that collector as finished.
+
+Four fresh JVMs per version for `exchange paths`, two per version for `bench calls`.
+Each cell gives the range of JVM medians in **ns/op / B/op**. Each JVM warmed up for one
+round and measured seven. The OpenTelemetry element was active only for the OTel rows.
+
+| Case | Control | Cleanup only |
+|---|---:|---:|
+| Bytes | 180–191 / 1120 | 179–189 / 1120 |
+| Bytes yielding | 208–232 / 1200 | 212–277 / 1200 |
+| Block | 133–144 / 1032–1096 | 135–137 / 1032–1096 |
+| Read | 514–628 / 2792–2928 | 368–377 / 2280 |
+| Read yielding | 634–683 / 2976–3032 | 479–485 / 2400 |
+| Discard | 778–843 / 2728–2784 | 717–795 / 2768 |
+| OTel bytes | 197–205 / 1304 | 187–194 / 1304 |
+| OTel bytes yielding | 402–422 / 1536 | 380–384 / 1536 |
+| OTel block | 185–201 / 1168 | 181–187 / 1168 |
+| OTel read | 689–717 / 3080 | 489–497 / 2376 |
+| OTel read yielding | 930–978 / 3280 | 741–759 / 2576 |
+| OTel discard | 983–1014 / 2920–2960 | 901–998 / 2904 |
+| Netty bytes | 39257–42533 / 7124–7268 | 34677–36855 / 7235–7292 |
+| Netty stream | 48317–61079 / 10319–11272 | 47665–49416 / 10495–10660 |
+
+Comparing the medians across the four JVMs, fully read streams took 20–35% less time in
+memory. Both traced reads saved 704 B/op in every run. The ordinary byte call allocated
+the same in both builds. The Netty stream ranges overlap for both time and allocation.
+Even the Netty byte control moved substantially, so these runs cannot establish an
+end-to-end improvement.
+
+To repeat this comparison, start at the root of the worktree containing the cleanup change.
+The first loop runs the in-memory cases. The second runs the loopback benchmark.
+
+```sh
+set -e
+mkdir -p build
+base=$(mktemp -d build/control.XXXXXX)
+git archive 19db6a5 | tar -x -C "$base"
+for tree in "$base" . . "$base" . "$base" "$base" .; do
+    echo "$tree"
+    (cd "$tree" && ./kotlin run -m coroutines --jvm-args="-Dkotlinx.coroutines.debug=off" -- exchange paths)
+done
+for tree in "$base" . . "$base"; do
+    echo "$tree"
+    (cd "$tree" && ./kotlin run -m coroutines --jvm-args="-Dkotlinx.coroutines.debug=off" -- bench calls)
 done
 ```

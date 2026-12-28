@@ -13,6 +13,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -186,6 +187,37 @@ class ClientTest {
         val failure = ended.await()
         assertIs<IllegalStateException>(failure)
         assertEquals(over, failure.message)
+    }
+
+    @Test
+    fun `a call waits for a cancelling collector to release its stream`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        var released = false
+        val client = HttpClient {
+            Response(Status.Ok, body = Content(flow {
+                try {
+                    awaitCancellation()
+                } finally {
+                    withContext(NonCancellable) {
+                        release.await()
+                        released = true
+                    }
+                }
+            }))
+        }
+        val call = async(start = CoroutineStart.UNDISPATCHED) {
+            client.exchange(Request(GET, ["x"])) { response ->
+                val reader = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    response.body.toByteString()
+                }
+                reader.cancel()
+            }
+            released
+        }
+        testScheduler.runCurrent()
+        val returned = call.isCompleted
+        release.complete(Unit)
+        assertEquals(false to true, returned to call.await())
     }
 
     @Test
