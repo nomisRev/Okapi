@@ -101,7 +101,8 @@ fun <I, E, O> Endpoint<I, E, O>.client(http: HttpClient): suspend Raise<E>.(I) -
 @JvmName("clientOfTotal")
 fun <I, O> Endpoint<I, Nothing, O>.client(http: HttpClient): suspend (I) -> O {
     requireWhole()
-    return { input -> http.exchange(encode(input)) { output.decode(it) } }
+    val read: suspend (Response) -> O = { output.decode(it) }
+    return { input -> http.exchange(encode(input), read) }
 }
 
 /** An endpoint without an input takes no argument. */
@@ -114,7 +115,8 @@ fun <E, O> Endpoint<Unit, E, O>.client(http: HttpClient): suspend Raise<E>.() ->
 @JvmName("clientOfTotalUnit")
 fun <O> Endpoint<Unit, Nothing, O>.client(http: HttpClient): suspend () -> O {
     requireWhole()
-    return { http.exchange(encode(Unit)) { output.decode(it) } }
+    val read: suspend (Response) -> O = { output.decode(it) }
+    return { http.exchange(encode(Unit), read) }
 }
 
 // A response that is a stream is read in a block, so its client is not a function of the input alone: it is a [Streaming].

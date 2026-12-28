@@ -124,8 +124,12 @@ sealed class Path<in F>(internal val segments: List<Any>) { // String | Capture<
         return true
     }
 
+    private val literal: List<String>? = if (names.isEmpty()) buildList {
+        for (word in words) add(checkNotNull(word))
+    } else null
+
     internal fun render(captured: Map<String, String>): List<String> =
-        segments.map { if (it is Capture<*>) captured.getValue(it.name) else it as String }
+        literal ?: segments.map { if (it is Capture<*>) captured.getValue(it.name) else it as String }
 
     /** Two paths of one shape answer the same requests. */
     internal fun shape(): List<String> = segments.map { if (it is Capture<*>) "{${it.scalar.type}}" else it as String }

@@ -33,6 +33,9 @@ sealed interface Endpoint<I, E, O> : Operation {
     override fun describe(): String
 }
 
+// Only the two overloads with no input writer. A user-supplied Part<Unit, *> can still write a request.
+private val noInput = constant(Unit)
+
 // `Endpoint` is an interface, so that `Endpoint(` is only ever one of the functions below:
 // a constructor, also one that cannot be called, is in the list the compiler prints for a call that fits none of them.
 private class Described<I, E, O>(
@@ -65,13 +68,17 @@ private class Described<I, E, O>(
     }
 
     /** What a client says that it reads: the media types of the bodies of every response, without their parameters. */
-    val accept: String? = (output.cases + errors.cases).flatMap { case -> case.docs.flatMap { it.mediaTypes } }
+    val defaults: Headers = (output.cases + errors.cases).flatMap { case -> case.docs.flatMap { it.mediaTypes } }
         .map { it.type + "/" + it.subtype }.distinct().joinToString(", ").ifEmpty { null }
+        ?.let { Headers.of("Accept" to it) } ?: Headers.Empty
 
     /** Whether no part of the response is a stream. Said once, so that a call does not look for it. */
     val whole: Boolean = output.cases.none { case -> case.docs.any { it.streamed } }
 
-    override fun encode(input: I): Request = request(this.input.written(input))
+    override fun encode(input: I): Request {
+        if (this.input !== noInput) return request(this.input.written(input))
+        return Request(method, path.render(emptyMap()), headers = defaults)
+    }
 
     override fun describe(): String = buildString {
         append(name)
@@ -118,8 +125,9 @@ internal fun Endpoint<*, *, *>.match(request: Request): Incoming? =
 /** The request of a client: what the input wrote, and an `Accept` for the responses, unless the input has one. */
 internal fun Endpoint<*, *, *>.request(message: Outgoing): Request {
     val headers = message.headers.build()
-    val accept = (this as Described).accept?.takeIf { "Accept" !in headers }
-    return Request(method, path.render(message.captures), message.query.build(), if (accept == null) headers else headers + ("Accept" to accept), message.body)
+    val defaults = (this as Described).defaults
+    val sent = if (defaults.isEmpty() || "Accept" in headers) headers else headers + defaults
+    return Request(method, path.render(message.captures), message.query.build(), sent, message.body)
 }
 
 internal inline fun <E, O> Endpoint<*, E, O>.encode(accept: List<String>, block: Raise<E>.() -> O): Response =
@@ -150,11 +158,11 @@ internal fun <I, E, O> Endpoint<I, E, O>.connect(): Endpoint<I, E, O> =
 
 /** No input, and no error. */
 fun <O> Endpoint(method: Method, path: String, output: Output<O>): Endpoint<Unit, Nothing, O> =
-    endpoint(method, literal(path), constant(Unit), output, Never)
+    endpoint(method, literal(path), noInput, output, Never)
 
 /** No input. */
 fun <E, O> Endpoint(method: Method, path: String, output: Output<O>, errors: Output<E>): Endpoint<Unit, E, O> =
-    endpoint(method, literal(path), constant(Unit), output, errors)
+    endpoint(method, literal(path), noInput, output, errors)
 
 /** No error. */
 fun <I, O> Endpoint(method: Method, path: String, output: Output<O>, input: () -> Part<I, InRequest>): Endpoint<I, Nothing, O> =
