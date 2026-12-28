@@ -1,0 +1,4 @@
+interface:
+  display_name: "HotSpot Performance"
+  short_description: "Benchmark Kotlin and diagnose JIT and allocation changes"
+  default_prompt: "Use $hotspot-performance to benchmark this JVM change and explain the evidence for any regression."

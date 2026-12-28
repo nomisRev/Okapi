@@ -1,0 +1,4 @@
+interface:
+  display_name: "Kotlin Flow Guards"
+  short_description: "Optimize checked flows and preserve stream ownership"
+  default_prompt: "Use $kotlin-flow-guards to review this stream wrapper for allocation, cancellation and context safety."

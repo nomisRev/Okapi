@@ -14,6 +14,27 @@ Check the thread after the coroutine unwinds. Tests of the span inside the handl
 
 [Measurements](#measurements) · [Code audit](#code-audit) · [Tracing](#tracing-and-streams) · [Refactoring order](#refactoring-order)
 
+## What the follow-up experiments changed
+
+The audit below describes `632b32d`. These later results include prototypes through `4474d2f`
+on `experiment/exchange-cleanup`. Check the client in your checkout before assuming an optimization landed.
+
+| Question | Evidence and decision |
+|---|---|
+| Can we remove the builder? | [Three replacements](builders.md) exposed stale thread state and premature completion. [Linking the JVM frame](frames.md) fixed the observed `contextOnly` trace leak. Children could still escape and self-cancellation could still reach the caller. Keep the lexical job created by `withContext(exchange)`. |
+| Where can byte responses save work? | [Skipping finished cleanup](paths.md) and specializing whole reads preserve ownership. The direct reader saved 216 B per plain byte call in a steady loop. The short handler-switch regression persisted. Measure a new receiver class and the first suspension independently. |
+| What can a typed endpoint share? | Precomputing default `Accept` saved 72 B per call in JVM medians. Preserve explicit headers. Reuse literal paths only without captures. Never share a reader bound to the caller's `Raise`. |
+| Can we defer the mutex? | Lazy tracking saved 240 B when nothing registered. A byte response with an upload still registers. Protect a contended handoff against cancellation. The later atomic stack accepts each entry before terminal close or leaves disposal to the late owner. |
+| Can the guard share a job or omit checks? | Borrowing the reader's job cancelled an escaped reader and lost a child wait. An unchecked wrapper lost cancellation between emissions, context checks and exception transparency. Reusing the stream record as an `AbstractFlow` kept the collector scope and saved 88 B in a diagnostic whole read. Timings were mixed. |
+
+These are separate JVM comparisons with different baselines. Do not sum the savings or infer network
+latency from them. For the individual reports run `git show 4474d2f:experiments/coroutines/guards.md`
+or substitute `inline.md`, `hotspot.md`, `handlers.md`, `typed.md`, `mutex.md` or `resources.md`.
+
+Use the project skills for [boundary and registration tests](../../.agents/skills/kotlin-coroutine-boundaries/SKILL.md),
+[checked stream guards](../../.agents/skills/kotlin-flow-guards/SKILL.md) and
+[HotSpot measurement and Kotlin inlining](../../.agents/skills/hotspot-performance/SKILL.md).
+
 ## What each operation buys
 
 | Operation | Lifetime and result | Entry and resumption |

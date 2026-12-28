@@ -1,0 +1,4 @@
+interface:
+  display_name: "Kotlin Coroutine Boundaries"
+  short_description: "Review job lifetimes, context costs and cancellation"
+  default_prompt: "Use $kotlin-coroutine-boundaries to audit this request path and test whether a cheaper boundary is safe."
