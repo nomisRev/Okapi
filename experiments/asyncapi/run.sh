@@ -2,8 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 probe="$PWD/experiments/asyncapi"
-tools="$PWD/build/asyncapi-probe"
-mkdir -p "$tools"
+mkdir -p build
 work=$(mktemp -d "$PWD/build/asyncapi.XXXXXX")
 echo "Documents in $work"
 git archive 32796e7 kotlin http http-json-schema | tar -x -C "$work"
@@ -23,13 +22,4 @@ git archive 32796e7 kotlin http http-json-schema | tar -x -C "$work"
     }
     tail -14 test.log
 )
-revision=469c2b2bf5ed88e0cdf1e48975b93a87c710d229
-if [ ! -s "$tools/schema.json" ]; then
-    curl -fsSL --retry 3 "https://raw.githubusercontent.com/asyncapi/spec-json-schemas/$revision/schemas/3.1.0.json" -o "$work/schema.json"
-    mv "$work/schema.json" "$tools/schema.json"
-fi
-if [ ! -d "$tools/node_modules/@asyncapi/parser" ]; then
-    npm install --prefix "$tools" --no-audit --no-fund --ignore-scripts @asyncapi/parser@3.6.6
-fi
-node "$probe/parse.cjs" "$work"
-uv run --no-project --with jsonschema==4.25.1 python "$probe/check.py" "$work" "$tools/schema.json"
+sh scripts/test-asyncapi.sh "$work"

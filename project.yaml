@@ -13,6 +13,7 @@ modules:
   - experiments/routing-native
   - experiments/routing-wasm
   - http
+  - http-asyncapi
   - http-checker
   - http-compose-html
   - http-compression-brotli

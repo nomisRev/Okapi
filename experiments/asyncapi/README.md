@@ -102,7 +102,7 @@ references a subset of those entries. Two operations do not require two entries.
 | Echo socket | receive and send | One string shared by both operations |
 
 Duplicating the echo entry produced **zero parser errors**, yet `"hello"` matched both
-definitions. [check.py](check.py) independently counts matches. This is a counterexample
+definitions. [check.py](../../scripts/check-asyncapi.py) independently counts matches. This is a counterexample
 to treating parser acceptance as proof of unique dispatch. The probe merges identical
 definitions and rejects different examples for the same payload. For production,
 merge distinct examples under unique names. Different schemas can overlap too.
@@ -127,7 +127,7 @@ contains `asyncapi.json` and the in-memory handler's `socket.json`. Node, npm, u
 Kotlin toolchain are required. The first run downloads the parser and published schema.
 
 The JVM run passed the nine shared schema tests and three probe tests.
-[parse.cjs](parse.cjs) used `@asyncapi/parser` 3.6.6 to resolve five channels and eight
+[parse.cjs](../../scripts/parse-asyncapi.cjs) used `@asyncapi/parser` 3.6.6 to resolve five channels and eight
 operations. The [published schema](https://github.com/asyncapi/spec-json-schemas/blob/469c2b2bf5ed88e0cdf1e48975b93a87c710d229/schemas/3.1.0.json)
 and independent Draft 7 payload checks passed. This tests a selected set of contracts
 in memory. It does not test broker delivery, a network WebSocket engine or a generated client.

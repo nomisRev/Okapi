@@ -1,4 +1,4 @@
-name: OpenAPI conformance
+name: OpenAPI and AsyncAPI conformance
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/openapi.yml
       - http/**
+      - http-asyncapi/**
       - http-json-schema/**
       - http-openapi/**
       - http-oidc-tests/**
@@ -19,6 +20,9 @@ on:
       - project.yaml
       - scripts/test-openapi.sh
       - scripts/check-openapi.py
+      - scripts/test-asyncapi.sh
+      - scripts/check-asyncapi.py
+      - scripts/parse-asyncapi.cjs
   workflow_dispatch:
 
 permissions:
@@ -36,4 +40,5 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
+      - run: sh scripts/test-asyncapi.sh
       - run: sh scripts/test-openapi.sh --viewers

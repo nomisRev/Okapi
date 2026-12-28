@@ -1,7 +1,7 @@
 // Independent semantic check, including the channel-local message references.
 const assert = require("node:assert/strict")
 const fs = require("node:fs")
-const { Parser } = require("../../build/asyncapi-probe/node_modules/@asyncapi/parser")
+const { Parser } = require("../build/asyncapi-probe/node_modules/@asyncapi/parser")
 
 async function check() {
   const text = fs.readFileSync(process.argv[2] + "/asyncapi.json", "utf8")
