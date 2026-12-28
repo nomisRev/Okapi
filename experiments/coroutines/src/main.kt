@@ -67,8 +67,9 @@ fun main(args: Array<String>) {
         "bench" -> bench(args.drop(1).toSet())
         "compare" -> compareBuilders(reverse = args.getOrNull(1) == "reverse")
         "exchange" -> compareExchanges(paths = args.getOrNull(1) == "paths")
+        "series" -> series(args[1])
         "startup" -> startup()
-        else -> error("trace <${scenarios.keys.joinToString("|")}> <calls> | bench [names…] | compare [reverse] | exchange [paths] | startup")
+        else -> error("trace <${scenarios.keys.joinToString("|")}> <calls> | bench [names…] | compare [reverse] | exchange [paths] | series mixed|isolated | startup")
     }
 }
 

@@ -1,5 +1,8 @@
 # Experiment: the coroutines of a call
 
+See [Which edit changed the cost of suspending on bytes?](inline.md) for individual edits,
+warmup, JVM inlining decisions and allocation measurements.
+
 See [Keep the exchange scope and skip finished work](paths.md) for two independent client patches,
 one that skips redundant stream cleanup and one that reduces allocations on byte responses.
 
