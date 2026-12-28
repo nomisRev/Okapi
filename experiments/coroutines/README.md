@@ -1,5 +1,8 @@
 # Experiment: the coroutines of a call
 
+See [Conditional stream guards](sources.md) for which engines and middleware take
+the fast path, fallback costs and the limits of thread restoration.
+
 See [Guarding response streams](guards.md) for what the checked flow and collection
 scope cost, how removing either fails, and the per-site allocation results.
 

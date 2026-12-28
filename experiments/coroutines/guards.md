@@ -156,7 +156,10 @@ median reduction was only 8 B against 88 B in the warmed JFR capture.
 
 ## Can one checked source be enough?
 
-The response producers in Netty, Java, OkHttp and Fetch use `flow`. The extra
+Netty, OkHttp and Fetch build response streams with `flow`. Java uses it for
+uploads. Its response ends in `catch` and takes the fallback. See the
+[engine and middleware follow-up](sources.md) for runtime classes, both
+branches, cleanup tests and a thread restoration counterexample. The extra
 `checked` probe directly forwards a source that is an `AbstractFlow`, relying
 on its final `collect` for the checked boundary. All other sources get a `flow`
 wrapper. It still creates the collector scope.
@@ -204,7 +207,7 @@ wrapper. Keep it as an experiment. The selected `AbstractFlow` implementation
 gives every source the same checks and keeps the opt-in on a private class.
 
 The worktree passed all 45 coroutine tests in each debug mode, all 28 JVM
-client tests and the full multiplatform suite. The conditional guard ran only
+client tests and the full multiplatform suite. In this initial run the conditional guard ran only
 the nine new JVM tests. The generated benchmark variants matched the measured
 client sources.
 
