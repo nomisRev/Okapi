@@ -5,6 +5,7 @@ import arrow.core.raise.Raise
 import arrow.core.raise.either
 import arrow.core.raise.withError
 import http.Method.GET
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.ByteString
@@ -116,6 +118,39 @@ class ClientTest {
 
         // Without an endpoint too. A body that arrives as a stream is whole as well when it is asked for like this.
         assertEquals(Content("0\n1\n2\n") to 0, client(Request(GET, ["count", "3"])).body to network.held)
+    }
+
+    @Test
+    fun `a whole response waits for the children of the handler`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        var finished = false
+        val client = HttpClient {
+            CoroutineScope(currentCoroutineContext()).launch(start = CoroutineStart.UNDISPATCHED) {
+                release.await()
+                finished = true
+            }
+            Response(Status.Ok, body = Content("ok"))
+        }
+        val call = async(start = CoroutineStart.UNDISPATCHED) {
+            client(Request(GET, ["x"]))
+            finished
+        }
+        val early = call.isCompleted
+        release.complete(Unit)
+        assertEquals(false to true, early to call.await())
+    }
+
+    @Test
+    fun `a handler cancelling a whole call stops the upload and leaves the caller active`() = runTest {
+        val upload = CompletableDeferred<Unit>()
+        val client = HttpClient {
+            callWaitsFor(upload)
+            currentCoroutineContext().job.cancel()
+            Response(Status.Ok, body = Content("ok"))
+        }
+        assertFailsWith<CancellationException> { client(Request(GET, ["x"])) }
+        assertEquals(true, upload.isCancelled)
+        assertEquals(true, currentCoroutineContext().job.isActive)
     }
 
     @Test

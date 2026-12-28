@@ -46,6 +46,34 @@ class ExchangePathsTest {
     }
 
     @Test
+    fun `a suspending byte reader shares the exchange job and unwinds its trace`() = runBlocking {
+        val key = ContextKey.named<String>("reader")
+        val trace = Context.root().with(key, "call").asContextElement()
+        var exchange: Job? = null
+        val client = HttpClient {
+            exchange = currentCoroutineContext().job
+            yield()
+            Response(Status.Ok, body = Content("ok"))
+        }
+        withContext(trace) {
+            val caller = currentCoroutineContext().job
+            val body = client.exchange(request) {
+                assertNotSame(caller, currentCoroutineContext().job)
+                assertSame(exchange, currentCoroutineContext().job)
+                assertEquals("call", Context.current().get(key))
+                yield()
+                assertSame(exchange, currentCoroutineContext().job)
+                assertEquals("call", Context.current().get(key))
+                it.body.decodeToString()
+            }
+            assertEquals("ok", body)
+            assertTrue(checkNotNull(exchange).isCompleted)
+            assertSame(caller, currentCoroutineContext().job)
+        }
+        assertNull(Context.current().get(key))
+    }
+
+    @Test
     fun `a completed retry response does not hide an unread earlier stream`() = runBlocking {
         val ended = mutableListOf<Int>()
         var attempt = 0

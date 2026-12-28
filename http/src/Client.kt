@@ -106,6 +106,15 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
     return guarded
   }
 
+  suspend fun <A> read(response: Response, block: suspend (Response) -> A): A =
+    if (response.body is Content.Stream) readStream(response, block) else block(response.copy())
+
+  private suspend fun <A> readStream(response: Response, block: suspend (Response) -> A): A =
+    block(response.copy(body = handed(response.body)))
+
+  suspend fun readStream(response: Response): Response =
+    response.copy(body = handed(response.body).whole(Long.MAX_VALUE))
+
   /** What the block gets. A stream that a middleware made is over with the call too, like one that the engine opened. */
   suspend fun handed(body: Content): Content =
     if (body !is Content.Stream || mutex.withLock { opened.any { it.guarded === body } }) body else own(body)
@@ -251,7 +260,10 @@ class HttpClient private constructor(
 
   /** The whole response to [request]: a body that arrives as a stream is read to its end, however long it is. */
   suspend operator fun invoke(request: Request): Response =
-    exchange(request) { it.copy(body = it.body.whole(Long.MAX_VALUE)) }
+    runExchange { exchange ->
+      val response = wire.handler(request)
+      if (response.body is Content.Stream) exchange.readStream(response) else response.copy()
+    }
 
   /**
    * The response to [request] for as long as [read] runs, and what [read] made of it.
@@ -262,16 +274,17 @@ class HttpClient private constructor(
    *
    * A request that is not all sent when [read] is over can still be sent to its end before this returns: its engine says when.
    */
-  suspend fun <A> exchange(request: Request, read: suspend (Response) -> A): A = exchange({ it(request) }, read)
+  suspend fun <A> exchange(request: Request, read: suspend (Response) -> A): A =
+    runExchange { exchange -> exchange.read(wire.handler(request), read) }
 
   /** As [exchange], for a call that [send] makes of the handler of this client: once, or again. */
-  internal suspend fun <A> exchange(send: suspend (HttpHandler) -> Response, read: suspend (Response) -> A): A {
+  internal suspend fun <A> exchange(send: suspend (HttpHandler) -> Response, read: suspend (Response) -> A): A =
+    runExchange { exchange -> exchange.read(send(wire.handler), read) }
+
+  private suspend inline fun <A> runExchange(crossinline call: suspend (Exchange) -> A): A {
     val exchange = Exchange()
     val result = try {
-      withContext(exchange) {
-        val response = send(wire.handler)
-        read(response.copy(body = exchange.handed(response.body)))
-      }
+      withContext(exchange) { call(exchange) }
     } catch (e: Throwable) {
       exchange.end()
       exchange.giveUp()
