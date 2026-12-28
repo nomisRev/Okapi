@@ -6,13 +6,13 @@ import http.Method
 import http.Request
 import http.Status
 import http.WebSocket
+import http.WebSocketInbox
 import http.WebSocketClient
 import http.WebSocketMessage
 import http.WebSocketRefused
 import http.framing
 import http.target
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -158,7 +158,7 @@ private suspend fun OkHttpClient.open(request: OkRequest, limit: Int, handle: su
 
 private class OkHttpSocket(private val limit: Int) : WebSocketListener(), WebSocket {
     private lateinit var socket: OkSocket
-    private val incoming = Channel<WebSocketMessage>(1)
+    override val inbox = WebSocketInbox(1)
     val opened = CompletableDeferred<Headers>()
     val closed = CompletableDeferred<Unit>()
 
@@ -179,15 +179,9 @@ private class OkHttpSocket(private val limit: Int) : WebSocketListener(), WebSoc
     // while the application catches up. Leaving the block releases it even on cancellation.
     private inline fun offer(size: Long, message: () -> WebSocketMessage) {
         if (size > limit) {
-            incoming.close(ConnectionFailed("The WebSocket message exceeds $limit bytes"))
+            inbox.fail(ConnectionFailed("The WebSocket message exceeds $limit bytes"), http.SocketClose(1009, ""))
             socket.close(1009, null) // RFC 6455, 7.4.1.
-        } else incoming.trySendBlocking(message())
-    }
-
-    override suspend fun receive(): WebSocketMessage? {
-        val next = incoming.receiveCatching()
-        next.exceptionOrNull()?.let { throw it }
-        return next.getOrNull()
+        } else inbox.messages.trySendBlocking(message())
     }
 
     override suspend fun send(message: WebSocketMessage) {
@@ -199,8 +193,8 @@ private class OkHttpSocket(private val limit: Int) : WebSocketListener(), WebSoc
     }
 
     override fun onClosing(webSocket: OkSocket, code: Int, reason: String) {
+        inbox.close(code, reason)
         webSocket.close(1000, null)
-        incoming.close()
     }
 
     override fun onClosed(webSocket: OkSocket, code: Int, reason: String) {
@@ -216,11 +210,11 @@ private class OkHttpSocket(private val limit: Int) : WebSocketListener(), WebSoc
         // OkHttp closes the refusal body after onFailure returns. Release this call before waking a retry.
         if (response != null) webSocket.cancel()
         opened.completeExceptionally(failure)
-        incoming.close(failure)
+        inbox.fail(failure)
         closed.complete(Unit)
     }
 
-    fun drop() = incoming.cancel()
+    fun drop() = inbox.discard()
 
     suspend fun finish() {
         // RFC 6455, 7.1.2. Ignore unread messages while waiting for the peer's close.

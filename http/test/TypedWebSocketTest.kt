@@ -5,9 +5,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.encodeToByteString
 
 class TypedWebSocketTest {
-    private class Peer(var next: WebSocketMessage? = null) : WebSocket {
+    private class Peer(next: WebSocketMessage? = null) : WebSocket {
         var sent: WebSocketMessage? = null
-        override suspend fun receive() = next.also { next = null }
+        override val inbox = WebSocketInbox(1)
+        init { if (next != null) offer(next) }
+        fun offer(message: WebSocketMessage) { inbox.messages.trySend(message).getOrThrow() }
         override suspend fun send(message: WebSocketMessage) { sent = message }
     }
 
@@ -19,7 +21,6 @@ class TypedWebSocketTest {
         val methods = mutableListOf<Method>()
         val route = chat.server(auth) { name ->
             send("$name ${receive()}")
-            assertNull(receive())
         }.around { operation ->
             assertIs<Secured<*, *, *, *>>(operation)
             assertEquals("chat", operation.documentation.id)
@@ -57,14 +58,14 @@ class TypedWebSocketTest {
             assertNull(peer.sent)
             send(42)
             assertEquals(WebSocketMessage.Text("42"), peer.sent)
-            peer.next = WebSocketMessage.Text("é")
+            peer.offer(WebSocketMessage.Text("é"))
             assertFailsWith<Rejected> { receive() }
-            peer.next = WebSocketMessage.Binary("abc".encodeToByteString())
+            peer.offer(WebSocketMessage.Binary("abc".encodeToByteString()))
             assertFailsWith<Rejected> { receive() }
-            peer.next = WebSocketMessage.Binary(data)
+            peer.offer(WebSocketMessage.Binary(data))
             receive()
         }
-        assertEquals(data, result)
+        assertEquals(SocketResult.Value(data), result)
     }
 
     @Test

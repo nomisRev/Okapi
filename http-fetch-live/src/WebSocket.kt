@@ -19,7 +19,7 @@ internal fun nodeWebSockets(): TestResult = runTest {
         val stopped = CompletableDeferred<Unit>()
         val echo: HttpHandler = { request ->
             when (request.path.singleOrNull()) {
-                "echo" -> webSocket { while (true) send(receive() ?: break) }
+                "echo" -> webSocket { incoming.collect { send(it) } }
                 "wait" -> webSocket {
                     try {
                         awaitCancellation()

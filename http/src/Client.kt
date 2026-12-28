@@ -233,15 +233,15 @@ class HttpClient private constructor(
   suspend fun <A> webSocket(
     request: Request,
     maxMessageBytes: Int = 65536,
-    block: suspend WebSocket.() -> A,
-  ): A = webSocket(request, maxMessageBytes, null, block)
+    block: suspend context(Raise<SocketEnd>) WebSocketSession.() -> A,
+  ): SocketResult<A> = webSocket(request, maxMessageBytes, null, block)
 
   internal suspend fun <A> webSocket(
     request: Request,
     maxMessageBytes: Int,
     proof: WebSocketHandshake?,
-    block: suspend WebSocket.() -> A,
-  ): A {
+    block: suspend context(Raise<SocketEnd>) WebSocketSession.() -> A,
+  ): SocketResult<A> {
     require(request.method == Method.GET && request.body === Content.Empty) { "A WebSocket needs a GET without a body" }
     require(maxMessageBytes > 0) { "A WebSocket message limit must be positive" }
     val client = checkNotNull(webSockets) { "This client cannot open a WebSocket" }

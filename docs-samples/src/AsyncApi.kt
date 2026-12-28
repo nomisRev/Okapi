@@ -26,11 +26,11 @@ val async = asyncApi(info, operations)
 
 // --8<-- [start:socket]
 val route = chat.server {
-    val watch = receive() ?: return@server
+    val watch = receive()
     send(Update("First book on shelf ${watch.shelf}"))
 }
 
-suspend fun firstBook(http: HttpClient): Update? = chat.client(http) {
+suspend fun firstBook(http: HttpClient): SocketResult<Update> = chat.client(http) {
     send(Watch(7))
     receive()
 }

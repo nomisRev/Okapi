@@ -23,7 +23,7 @@ class TypedWebSocketTest {
                     val server = nettyServer(routes(route), host = "127.0.0.1", h2c = h2c)
                     val http = nettyClient("http://127.0.0.1:${server.port}", h2c = h2c).with(bearer) { "Ada" }
                     val result = socket.client(http) { send(42); receive() }
-                    assertEquals("Ada 42".encodeToByteString(), result)
+                    assertEquals(SocketResult.Value("Ada 42".encodeToByteString()), result)
                 }
             }
         }

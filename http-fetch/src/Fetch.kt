@@ -329,10 +329,10 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
         response.headers.forEach { name, value -> if (!framing(name)) addPair(out, name, value) }
         if (status == Status.SwitchingProtocols) {
             val upgrade = checkNotNull(response.webSocket)
+            // Deno can abort synchronously during upgrade. On Node the stream can close
+            // before ws delivers the Close event. The session now owns disconnection.
+            detach()
             if (!canUpgrade(incoming)) {
-                // Deno can abort the request signal synchronously during upgrade. From
-                // here the socket's close event tells us when the peer is gone.
-                detach()
                 return serveRuntimeSocket(incoming, out, upgrade) {
                     responded = true
                     respond(it)

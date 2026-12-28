@@ -3,7 +3,7 @@ package http
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
+import arrow.core.raise.recover
 import kotlin.test.fail
 import kotlinx.coroutines.test.runTest
 
@@ -12,7 +12,7 @@ class WebSocketTest {
 
     private val peer = object : WebSocket {
         override suspend fun send(message: WebSocketMessage) = fail("Sent outside the session")
-        override suspend fun receive(): WebSocketMessage = fail("Read outside the session")
+        override val inbox = WebSocketInbox(1)
     }
 
     @Test
@@ -33,20 +33,20 @@ class WebSocketTest {
             peer.handle()
         }
         val client = HttpClient(sockets) { fail("HTTP request") }.with({ next -> next })
-        assertNull(client.webSocket<String?>(request, 123) { null })
+        assertEquals(SocketResult.Value(null), client.webSocket<String?>(request, 123) { null })
         val escaped = client.webSocket(request, 123) { this }
-        assertFailsWith<StreamOver> { escaped.receive() }
+        assertFailsWith<StreamOver> { (escaped as SocketResult.Value).value.read() }
     }
 
     @Test
     fun `a server socket expires even when the block fails`() = runTest {
-        lateinit var escaped: WebSocket
+        lateinit var escaped: WebSocketSession
         val response = webSocket {
             escaped = this
             error("failed")
         }
         val upgrade = checkNotNull(response.webSocket)
         assertFailsWith<IllegalStateException> { upgrade.handle(peer) }
-        assertFailsWith<StreamOver> { escaped.send(WebSocketMessage.Text("late")) }
+        assertFailsWith<StreamOver> { recover({ escaped.send(WebSocketMessage.Text("late")) }) { _: SocketEnd -> fail() } }
     }
 }

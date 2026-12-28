@@ -3,11 +3,15 @@
 package http.fetch
 
 import http.WebSocket
+import http.WebSocketInbox
+import http.ConnectionFailed
 import http.WebSocketMessage
 import http.WebSocketUpgrade
 import kotlin.js.Promise
 import kotlinx.coroutines.await
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
 
 // The normal exchange sees an empty request body. Only a WebSocket answer takes over
@@ -56,7 +60,7 @@ internal fun installWebSockets(
                 if (h2 ? (!req.authority || req.scheme !== 'https' || !req.url || !req.url.startsWith('/') || stream.endAfterHeaders)
                        : (hosts.length !== 1 || req.httpVersion !== '1.1' || req.headers['transfer-encoding'] ||
                           Number(req.headers['content-length'] || 0) !== 0)) return answer(reply(400, []));
-                const upgrade = (maxPayload, fields, message) => {
+                const upgrade = (maxPayload, fields, closed, message) => {
                     const options = { noServer: true, maxPayload, clientTracking: false, closeTimeout: 5000,
                         perMessageDeflate: false, handleProtocols: () => false };
                     const wss = new library.WebSocketServer(options);
@@ -66,7 +70,7 @@ internal fun installWebSockets(
                     const bind = (ws) => {
                         socket = ws;
                         server.webSockets.add(ws);
-                        ws.once('close', () => { server.webSockets.delete(ws); controller.abort(); });
+                        ws.once('close', (code, reason) => { server.webSockets.delete(ws); closed(code, reason.toString()); });
                         ws.on('error', () => ws.terminate());
                         ws.on('message', (data, binary) => { ws.pause(); message(data, binary); });
                         stream.resume();
@@ -104,8 +108,8 @@ internal fun installWebSockets(
 
 internal fun canUpgrade(request: JsAny): Boolean = js("typeof request.typedHttpUpgrade === 'function'")
 
-private fun open(request: JsAny, limit: Int, headers: JsAny, message: (JsAny, Boolean) -> Unit): JsAny? =
-    js("request.typedHttpUpgrade(limit, headers, message)")
+private fun open(request: JsAny, limit: Int, headers: JsAny, closed: (Int, String) -> Unit, message: (JsAny, Boolean) -> Unit): JsAny? =
+    js("request.typedHttpUpgrade(limit, headers, closed, message)")
 
 private fun send(socket: JsAny, bytes: JsAny, binary: Boolean): Promise<JsAny?> =
     js("new Promise((resolve, reject) => socket.send(bytes, { binary }, (error) => error ? reject(error) : resolve(null)))")
@@ -117,34 +121,39 @@ private fun terminate(socket: JsAny): Unit = js("socket.terminate()")
 
 internal suspend fun serveWebSocket(request: JsAny, headers: JsAny, upgrade: WebSocketUpgrade, switched: () -> Unit) {
     // ws pauses its socket on each message. Only messages already read together can queue.
-    val messages = Channel<WebSocketMessage>(Channel.UNLIMITED)
     var queued = 0
-    val socket = open(request, upgrade.maxMessageBytes, headers) { bytes, binary ->
+    lateinit var socket: JsAny
+    val input = WebSocketInbox(Channel.UNLIMITED) { if (--queued == 0) resume(socket) }
+    val closed = CompletableDeferred<Unit>()
+    val peer = open(request, upgrade.maxMessageBytes, headers, { code, reason ->
+        input.close(code, reason)
+        closed.complete(Unit)
+    }) { bytes, binary ->
         queued++
-        messages.trySend(if (binary) WebSocketMessage.Binary(bytes.toByteString()) else WebSocketMessage.Text(text(bytes)))
+        input.messages.trySend(if (binary) WebSocketMessage.Binary(bytes.toByteString()) else WebSocketMessage.Text(text(bytes)))
     }
     switched()
     // handleUpgrade can refuse a malformed subprotocol list and answer the client itself.
-    if (socket == null) return
+    socket = peer ?: return
     val connection = object : WebSocket {
-        override suspend fun receive(): WebSocketMessage {
-            val value = messages.receive()
-            if (--queued == 0) resume(socket)
-            return value
-        }
-
+        override val inbox = input
         override suspend fun send(message: WebSocketMessage) {
-            when (message) {
-                is WebSocketMessage.Binary -> send(socket, message.bytes.toJs(), true).await()
-                is WebSocketMessage.Text -> send(socket, message.text.toJsString(), false).await()
+            try {
+                when (message) {
+                    is WebSocketMessage.Binary -> send(socket, message.bytes.toJs(), true).await()
+                    is WebSocketMessage.Text -> send(socket, message.text.toJsString(), false).await()
+                }
+            } catch (e: Throwable) {
+                currentCoroutineContext().ensureActive()
+                throw ConnectionFailed("The WebSocket write failed", e)
             }
         }
     }
     try {
         upgrade.handle(connection)
         closeSocket(socket)
-        // The socket's close event cancels the exchange. ws bounds the closing handshake.
-        awaitCancellation()
+        resume(socket)
+        closed.await()
     } finally {
         terminate(socket)
     }

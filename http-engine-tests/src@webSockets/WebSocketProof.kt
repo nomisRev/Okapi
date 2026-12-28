@@ -12,6 +12,7 @@ import http.Security
 import http.Status
 import http.WebSocketCredential
 import http.WebSocketEndpoint
+import http.SocketResult.Value
 import http.WebSocketMessage.Text
 import http.WebSocketRefused
 import http.client
@@ -75,7 +76,7 @@ internal suspend fun WebSocketContract.proveSocket() {
             return@served
         }
         repeat(2) {
-            assertEquals(Text("ready"), room.client(signed, id) { sessions++; receive() })
+            assertEquals(Value(Text("ready")), room.client(signed, id) { sessions++; receive() })
         }
         suspend fun refused(path: String) = assertFailsWith<WebSocketRefused> {
             room.client(signed, path) { fail("opened $path") }
@@ -138,7 +139,7 @@ private suspend fun WebSocketContract.challengeSocket(key: SigningKey) {
         val bearer = Security.bearer()
         val room = WebSocketEndpoint("chat").secured(bearer)
         val signed = client.with(bearer, app.userTokens(Tokens("bound", "DPoP"), Clock.System.now()))
-        repeat(2) { assertEquals(Text("Ada"), room.client(signed) { receive() }) }
+        repeat(2) { assertEquals(Value(Text("Ada")), room.client(signed) { receive() }) }
         val [initial, challenge] = exchanges.receive()
         assertEquals(method, initial.method)
         assertEquals(Status.Unauthorized, challenge.status)

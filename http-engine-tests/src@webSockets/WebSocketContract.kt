@@ -2,6 +2,14 @@ package http.engine
 
 import http.Authentication
 import http.Security
+import http.SocketClose
+import http.SocketEnd
+import http.SocketResult.Value
+import http.json
+import http.messages
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlinx.coroutines.flow.toList
 import http.WebSocketEndpoint
 import http.client
 import http.div
@@ -26,6 +34,9 @@ import kotlin.test.fail
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.io.IOException
 import kotlinx.io.bytestring.ByteString
 
@@ -47,7 +58,7 @@ abstract class WebSocketContract {
         served({ incoming ->
             seen.complete(incoming)
             webSocket {
-                repeat(3) { send(checkNotNull(receive())) }
+                repeat(3) { send(receive()) }
             }
         }) { client ->
             val last = client.webSocket(request) {
@@ -63,10 +74,10 @@ abstract class WebSocketContract {
                 assertEquals(binary, receive())
                 send(Text(""))
                 val answer = receive()
-                assertNull(receive())
+                assertEquals(SocketClose(1000, ""), assertIs<SocketEnd>(read()).peer)
                 answer
             }
-            assertEquals(Text(""), last)
+            assertEquals(Value(Text("")), last)
         }
     }
 
@@ -80,7 +91,7 @@ abstract class WebSocketContract {
             assertFailsWith<IOException> {
                 chat.client(client.with(bearer) { "wrong" }, 7) { fail("opened") }
             }
-            assertEquals(Text("Ada in 7"), chat.client(client.with(bearer) { "abc" }, 7) { receive() })
+            assertEquals(Value(Text("Ada in 7")), chat.client(client.with(bearer) { "abc" }, 7) { receive() })
         }
     }
 
@@ -95,11 +106,87 @@ abstract class WebSocketContract {
 
     @Test
     fun `a client enforces its incoming message limit`() = live {
-        served({ webSocket { if (receive() != null) send(Text("🌎")) } }) { client ->
-            client.webSocket(request, maxMessageBytes = 3) {
+        served({ webSocket { receive(); send(Text("🌎")) } }) { client ->
+            val result = client.webSocket(request, maxMessageBytes = 3) {
                 send(Text("go"))
-                assertFailsWith<IOException> { receive() }
+                receive()
             }
+            assertNotNull(assertIs<SocketEnd>(result).failure)
+        }
+    }
+
+    @Test
+    fun `a client close finishes the pending server read before releasing the handler`() = live {
+        val result = CompletableDeferred<String>()
+        served({ webSocket {
+            try {
+                send(Text("ready"))
+                result.complete(if ((read() as? SocketEnd)?.peer?.code == 1000) "closed" else "data")
+            } finally {
+                result.complete("interrupted")
+            }
+        } }) { client ->
+            client.webSocket(request) { assertEquals(Text("ready"), receive()) }
+            assertEquals("closed", result.await())
+        }
+    }
+
+    @Test
+    fun `a dropped transport cannot appear as a normal close`() = live {
+        served({
+            val exchange = currentCoroutineContext().job
+            webSocket {
+                receive()
+                exchange.cancel()
+                awaitCancellation()
+            }
+        }) { client ->
+            val result = client.webSocket(request) {
+                send(Text("go"))
+                receive()
+            }
+            val end = assertIs<SocketEnd>(result)
+            assertNull(end.peer)
+            assertNotNull(end.failure)
+        }
+    }
+
+    @Test
+    fun `a late write has a consistent failure after the final message`() = live {
+        served({ webSocket { send(Text("last")) } }) { client ->
+            lateinit var closed: SocketEnd
+            val result = client.webSocket(request) {
+                assertEquals(Text("last"), receive())
+                closed = assertIs<SocketEnd>(read())
+                send(Text("late"))
+            }
+            assertSame(closed, result)
+            assertEquals(SocketClose(1000, ""), closed.peer)
+        }
+    }
+
+    @Test
+    fun `a peer close interrupts unrelated client work`() = live {
+        served({ webSocket { receive() } }) { client ->
+            val result = client.webSocket<Unit>(request) {
+                send(Text("go"))
+                awaitCancellation()
+            }
+            assertEquals(SocketClose(1000, ""), assertIs<SocketEnd>(result).peer)
+        }
+    }
+
+    @Test
+    fun `a nullable JSON message survives a round trip and a normal flow completion`() = live {
+        val chat = WebSocketEndpoint("nullable").messages(json<Int?>(), json<Int?>())
+        served(routes(chat.server { repeat(2) { send(receive()) } })) { client ->
+            val result = chat.client(client) {
+                send(null)
+                send(42)
+                incoming.toList()
+            }
+            val expected: List<Int?> = [null, 42]
+            assertEquals(Value(expected), result)
         }
     }
 

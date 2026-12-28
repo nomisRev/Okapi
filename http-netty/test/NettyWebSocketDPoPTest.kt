@@ -15,6 +15,7 @@ import http.Response
 import http.Security
 import http.Status
 import http.WebSocketEndpoint
+import http.SocketResult.Value
 import http.WebSocketMessage.Text
 import http.WebSocketRefused
 import http.client
@@ -125,7 +126,7 @@ class NettyWebSocketDPoPTest {
                 val authorized = signedBy(key)
                 var sessions = 0
                 repeat(2) {
-                    assertEquals(Text("Ada in $id"), room.client(authorized, id) { sessions++; receive() })
+                    assertEquals(Value(Text("Ada in $id")), room.client(authorized, id) { sessions++; receive() })
                 }
                 assertEquals(2, sessions)
                 val refused = assertFailsWith<WebSocketRefused> {

@@ -8,6 +8,7 @@ import http.Request
 import http.Response
 import http.Scheme
 import http.Status
+import http.SocketResult.Value
 import http.WebSocketMessage.Text
 import http.engine.SocketContract
 import http.engine.TestCertificates
@@ -88,7 +89,7 @@ class JavaTlsWebSocketContractTest : WebSocketContract() {
         withTimeout(15000) {
             served({ webSocket { send(Text("bye")) } }) { client ->
                 repeat(30) {
-                    assertEquals(Text("bye"), client.webSocket(Request(GET, ["bye"])) { receive() })
+                    assertEquals(Value(Text("bye")), client.webSocket(Request(GET, ["bye"])) { receive() })
                 }
             }
         }

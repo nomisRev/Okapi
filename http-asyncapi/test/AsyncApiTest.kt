@@ -24,6 +24,13 @@ class AsyncApiTest {
         assertEquals(doc, Json.parseToJsonElement(asyncApiJson(info, [both])))
     }
 
+    @Test fun `a socket can send and receive JSON null on the same connection`() {
+        val socket = WebSocketEndpoint("nullable").messages(json<Int?>(), json<Int?>())
+        val doc = asyncApi(info, [socket])
+        val message = doc.at("channels", "getNullable", "messages").values.single().jsonObject
+        assertEquals(JsonArray([JsonPrimitive("integer"), JsonPrimitive("null")]), message.at("payload")["type"])
+    }
+
     @Test fun `overlapping payloads get separate references at one address`() {
         val socket = WebSocketEndpoint("counter").messages(json<Int>(), json<Double>())
         val doc = asyncApi(info, [socket])

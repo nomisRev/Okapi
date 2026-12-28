@@ -48,7 +48,7 @@ class WebSocketDPoPTest {
     private val unused = HttpClient { fail("unexpected HTTP call") }
     private val peer = object : WebSocket {
         override suspend fun send(message: WebSocketMessage) = fail("unexpected send")
-        override suspend fun receive(): WebSocketMessage? = null
+        override val inbox = http.WebSocketInbox(1)
     }
 
     @Test
@@ -98,7 +98,7 @@ class WebSocketDPoPTest {
                     }
                 }
                 val client = HttpClient(engine, origin) { fail("HTTP request") }.with(security, tokens)
-                assertEquals("opened", chat.client(client, 42) { "opened" })
+                assertEquals(http.SocketResult.Value("opened"), chat.client(client, 42) { "opened" })
             }
         }
     }

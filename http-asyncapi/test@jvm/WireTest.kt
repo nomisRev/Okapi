@@ -57,23 +57,23 @@ class WireTest {
     @Test fun `the typed WebSocket call uses the same body codecs as the schema`() = runBlocking {
         val handler = routes(socket.server { room ->
             assertEquals(3, room)
-            val command = requireNotNull(receive())
+            val command = receive()
             send(Update.Removed(command.id))
         })
         val session = requireNotNull(handler(Request(GET, ["chat", "3"])).webSocket)
-        var incoming: WebSocketMessage = WebSocketMessage.Text("""{"book_id":17}""")
         var sent: WebSocketMessage? = null
         val peer = object : WebSocket {
-            override suspend fun receive() = incoming
+            override val inbox = WebSocketInbox(1)
             override suspend fun send(message: WebSocketMessage) { sent = message }
         }
+        peer.inbox.messages.send(WebSocketMessage.Text("""{"book_id":17}"""))
         session.handle(peer)
         val wire = assertIs<WebSocketMessage.Text>(sent).text
         assertEquals("""{"kind":"removed","id":17}""", wire)
         System.getenv("ASYNCAPI_CONFORMANCE_DIR")?.let { File(it, "socket.json").writeText(wire) }
-        incoming = WebSocketMessage.Text("""{"book_id":0}""")
+        peer.inbox.messages.send(WebSocketMessage.Text("""{"book_id":0}"""))
         assertFailsWith<Rejected> { session.handle(peer) }
-        incoming = WebSocketMessage.Text("""{"id":17}""")
+        peer.inbox.messages.send(WebSocketMessage.Text("""{"id":17}"""))
         assertFailsWith<Rejected> { session.handle(peer) }
         Unit
     }

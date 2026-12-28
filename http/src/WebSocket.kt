@@ -1,6 +1,6 @@
 package http
 
-import kotlin.concurrent.Volatile
+import arrow.core.raise.Raise
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.io.encoding.Base64
@@ -12,31 +12,6 @@ import kotlinx.io.bytestring.ByteString
 sealed interface WebSocketMessage {
     data class Text(val text: String) : WebSocketMessage
     data class Binary(val bytes: ByteString) : WebSocketMessage
-}
-
-/** Valid for the duration of a [webSocket] block. */
-interface WebSocket {
-    suspend fun send(message: WebSocketMessage)
-    /** The next complete message, or null when the peer closes normally. */
-    suspend fun receive(): WebSocketMessage?
-}
-
-// Keep a socket carried out of the block from waiting on a reader that has already stopped.
-private class Session(socket: WebSocket) : WebSocket {
-    @Volatile var peer: WebSocket? = socket
-
-    private fun active(): WebSocket = peer ?: throw StreamOver("The WebSocket block is over.")
-    override suspend fun send(message: WebSocketMessage) = active().send(message)
-    override suspend fun receive(): WebSocketMessage? = active().receive()
-}
-
-internal suspend fun <A> WebSocket.session(block: suspend WebSocket.() -> A): A {
-    val session = Session(this)
-    return try {
-        session.block()
-    } finally {
-        session.peer = null
-    }
 }
 
 /** A credential for one socket. With [proof], the security must put its credential in headers. */
@@ -81,17 +56,17 @@ internal suspend fun <A> WebSocketClient.openSocket(
     request: Request,
     limit: Int,
     proof: WebSocketHandshake?,
-    block: suspend WebSocket.() -> A,
-): A {
+    block: suspend context(Raise<SocketEnd>) WebSocketSession.() -> A,
+): SocketResult<A> {
     var retried = false
     while (true) {
         // An escaped callback from a refused attempt cannot sign or open the next one.
         val state = AtomicReference(if (proof == null) Opening.Ready else Opening.AwaitingMethod)
-        var result: Result<A>? = null
+        var result: SocketResult<A>? = null
         val opened: suspend WebSocket.(Headers) -> Unit = { headers ->
             check(state.compareAndSet(Opening.Ready, Opening.Done)) { "Open the WebSocket once after preparing its handshake" }
             proof?.accepted(headers)
-            result = Result.success(session(block))
+            result = session(block)
         }
         try {
             if (proof == null) connect(request, limit) { opened(Headers.Empty) }
@@ -104,7 +79,7 @@ internal suspend fun <A> WebSocketClient.openSocket(
                 check(state.compareAndSet(Opening.Preparing, Opening.Ready)) { "The WebSocket handshake is over" }
                 headers
             }, opened)
-            return checkNotNull(result) { "The WebSocket engine returned without opening a connection" }.getOrThrow()
+            return checkNotNull(result) { "The WebSocket engine returned without opening a connection" }
         } catch (refusal: WebSocketRefused) {
             // A signer or the session itself can throw this exception too. Only a prepared,
             // unopened attempt can receive a challenge (RFC 9449, 9).
@@ -128,7 +103,7 @@ internal suspend fun <A> WebSocketClient.openSocket(
 fun webSocket(
     trusted: Set<Origin> = [],
     maxMessageBytes: Int = 65536,
-    handle: suspend WebSocket.() -> Unit,
+    handle: suspend context(Raise<SocketEnd>) WebSocketSession.() -> Unit,
 ): Response {
     require(maxMessageBytes > 0) { "A WebSocket message limit must be positive" }
     return Response(Status.SwitchingProtocols, webSocket = WebSocketUpgrade(trusted, maxMessageBytes) { session(handle) })

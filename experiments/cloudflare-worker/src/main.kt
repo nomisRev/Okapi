@@ -86,7 +86,7 @@ private val assets = api.with(staticFiles(["assets"], mapOf(
 
 private val app: HttpHandler = { request ->
     if (request.path == ["echo"]) webSocket {
-        while (true) send(receive() ?: break)
+        incoming.collect { send(it) }
     } else if (request.path == ["health"]) compressed(request) else assets(request)
 }
 

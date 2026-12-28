@@ -112,7 +112,7 @@ private class ClientHandshake(
         } else if (response is FullHttpResponse) {
             throw ConnectionFailed("The server ended extended CONNECT before opening the WebSocket")
         }
-        val socket = NettySocket(channel, client = true)
+        val socket = NettySocket(channel)
         ctx.pipeline().addBefore(ctx.name(), "utf8", Utf8FrameValidator())
         ctx.pipeline().addBefore(ctx.name(), "messages", WebSocketFrameAggregator(limit))
         if (upgrade == null) channel.webSocketFrames(limit, socket, client = true)

@@ -1,5 +1,6 @@
 package http
 
+import arrow.core.raise.Raise
 import kotlin.jvm.JvmName
 
 /** A typed path shared by the client and both server handshakes (RFC 6455, 4 and RFC 8441, 5). */
@@ -37,7 +38,7 @@ private fun Route.andConnect(other: Route): Route = Route(operation, other, hand
 fun <I, E> WebSocketEndpoint<I, E>.server(
     trusted: Set<Origin> = [],
     maxMessageBytes: Int = 65536,
-    handle: suspend WebSocket.(I) -> Unit,
+    handle: suspend context(Raise<SocketEnd>) WebSocketSession.(I) -> Unit,
 ): Route {
     fun route(endpoint: Endpoint<I, E, Response>) = endpoint.server { input ->
         webSocket(trusted, maxMessageBytes) { handle(input) }
@@ -49,7 +50,7 @@ fun <C, P, I, E> SecuredWebSocketEndpoint<C, I, E>.server(
     authentication: Authentication<C, P, E>,
     trusted: Set<Origin> = [],
     maxMessageBytes: Int = 65536,
-    handle: suspend WebSocket.(P, I) -> Unit,
+    handle: suspend context(Raise<SocketEnd>) WebSocketSession.(P, I) -> Unit,
 ): Route {
     fun route(endpoint: Secured<C, I, E, Response>) = endpoint.server(authentication) { principal, input ->
         webSocket(trusted, maxMessageBytes) { handle(principal, input) }
@@ -62,29 +63,29 @@ fun <C, P, E> SecuredWebSocketEndpoint<C, Unit, E>.server(
     authentication: Authentication<C, P, E>,
     trusted: Set<Origin> = [],
     maxMessageBytes: Int = 65536,
-    handle: suspend WebSocket.(P) -> Unit,
+    handle: suspend context(Raise<SocketEnd>) WebSocketSession.(P) -> Unit,
 ): Route = server(authentication, trusted, maxMessageBytes) { principal, _ -> handle(principal) }
 
 suspend fun <I, E, A> WebSocketEndpoint<I, E>.client(
     http: HttpClient,
     input: I,
     maxMessageBytes: Int = 65536,
-    block: suspend WebSocket.() -> A,
-): A = http.webSocket(get.encode(input), maxMessageBytes, block)
+    block: suspend context(Raise<SocketEnd>) WebSocketSession.() -> A,
+): SocketResult<A> = http.webSocket(get.encode(input), maxMessageBytes, block)
 
 suspend fun <E, A> WebSocketEndpoint<Unit, E>.client(
     http: HttpClient,
     maxMessageBytes: Int = 65536,
-    block: suspend WebSocket.() -> A,
-): A = client(http, Unit, maxMessageBytes, block)
+    block: suspend context(Raise<SocketEnd>) WebSocketSession.() -> A,
+): SocketResult<A> = client(http, Unit, maxMessageBytes, block)
 
 /** Send one credential to the client's configured origin. No HTTP retry or response middleware runs a socket block. */
 suspend fun <C, I, E, A> SecuredWebSocketEndpoint<C, I, E>.client(
     http: HttpClient,
     input: I,
     maxMessageBytes: Int = 65536,
-    block: suspend WebSocket.() -> A,
-): A {
+    block: suspend context(Raise<SocketEnd>) WebSocketSession.() -> A,
+): SocketResult<A> {
     val credential = get.security.handshake(http)()
     // RFC 9449, 7.1–2. An unbound token is only acceptable if the API also takes bearer tokens.
     val scheme = get.security.scheme
@@ -99,5 +100,5 @@ suspend fun <C, I, E, A> SecuredWebSocketEndpoint<C, I, E>.client(
 suspend fun <C, E, A> SecuredWebSocketEndpoint<C, Unit, E>.client(
     http: HttpClient,
     maxMessageBytes: Int = 65536,
-    block: suspend WebSocket.() -> A,
-): A = client(http, Unit, maxMessageBytes, block)
+    block: suspend context(Raise<SocketEnd>) WebSocketSession.() -> A,
+): SocketResult<A> = client(http, Unit, maxMessageBytes, block)

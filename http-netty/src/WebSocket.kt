@@ -2,6 +2,7 @@ package http.netty
 
 import http.ConnectionFailed
 import http.WebSocket
+import http.WebSocketInbox
 import http.WebSocketMessage
 import http.WebSocketUpgrade
 import io.netty.channel.ChannelHandlerContext
@@ -22,8 +23,6 @@ import io.netty.handler.codec.http.websocketx.WebSocketFrameAggregator
 import io.netty.handler.codec.http.websocketx.WebSocketServerHandshaker13
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.job
 import kotlinx.coroutines.withTimeoutOrNull
 
 // On the event loop, after the complete bodyless request. Netty switches out the HTTP codec
@@ -52,25 +51,19 @@ internal suspend fun ChannelHandlerContext.upgrade(head: HttpRequest, headers: H
     return socket
 }
 
-internal class NettySocket(private val channel: io.netty.channel.Channel, private val client: Boolean = false) :
+internal class NettySocket(private val channel: io.netty.channel.Channel) :
     SimpleChannelInboundHandler<WebSocketFrame>(), WebSocket, Stoppable {
     // Both sides disable auto-read. Buffer only what one network read decoded, then
     // wait for the consumer before reading again. Partial frames still need more bytes.
-    private val incoming = Channel<WebSocketMessage>(Channel.UNLIMITED)
+    override val inbox = WebSocketInbox(Channel.UNLIMITED) {
+        channel.eventLoop().onLoop { if (--queued == 0) channel.read() }
+    }
     private val closing = AtomicBoolean()
     internal val isClosing: Boolean get() = closing.get()
     private var queued = 0
 
-    override suspend fun receive(): WebSocketMessage? {
-        val next = incoming.receiveCatching()
-        next.exceptionOrNull()?.let { throw it }
-        val message = next.getOrNull() ?: return null
-        channel.eventLoop().onLoop { if (--queued == 0) channel.read() }
-        return message
-    }
-
     override suspend fun send(message: WebSocketMessage) {
-        check(!closing.get()) { "The WebSocket is closing" }
+        if (closing.get()) throw ConnectionFailed("The WebSocket is closing")
         val frame = when (message) {
             is WebSocketMessage.Text -> TextWebSocketFrame(message.text)
             is WebSocketMessage.Binary -> BinaryWebSocketFrame(message.bytes.asByteBuf())
@@ -79,9 +72,6 @@ internal class NettySocket(private val channel: io.netty.channel.Channel, privat
     }
 
     suspend fun serve(upgrade: WebSocketUpgrade) {
-        val job = currentCoroutineContext().job
-        // A peer may close while the handler is suspended somewhere other than receive().
-        channel.closeFuture().addListener { job.cancel() }
         try {
             upgrade.handle(this)
             closeNormally()
@@ -113,9 +103,10 @@ internal class NettySocket(private val channel: io.netty.channel.Channel, privat
     override fun channelRead0(ctx: ChannelHandlerContext, frame: WebSocketFrame) {
         when {
             frame is CloseWebSocketFrame -> {
-                if (closing.compareAndSet(false, true)) ctx.writeAndFlush(frame.retain()).addListener { finish() }
+                val reply = closing.compareAndSet(false, true)
+                inbox.close(frame.statusCode(), frame.reasonText())
+                if (reply) ctx.writeAndFlush(frame.retain()).addListener { finish() }
                 else finish()
-                incoming.close()
             }
             closing.get() -> return
             frame is PingWebSocketFrame -> ctx.writeAndFlush(PongWebSocketFrame(frame.content().retain()))
@@ -126,24 +117,24 @@ internal class NettySocket(private val channel: io.netty.channel.Channel, privat
 
     private fun offer(message: WebSocketMessage) {
         queued++
-        incoming.trySend(message)
+        inbox.messages.trySend(message)
     }
 
     override fun channelInactive(ctx: ChannelHandlerContext) {
-        if (client && closing.compareAndSet(false, true)) incoming.close(ConnectionFailed("The WebSocket ended without a close frame"))
-        else incoming.close()
+        closing.set(true)
+        inbox.close(1006, "")
         ctx.fireChannelInactive()
     }
 
     override fun closeWhenIdle() = end(1001)
 
     override fun exceptionCaught(ctx: ChannelHandlerContext, cause: Throwable) {
-        val failure = if (client) ConnectionFailed("The WebSocket failed: ${cause.message}", cause) else null
+        val failure = ConnectionFailed("The WebSocket failed: ${cause.message}", cause)
         if (cause is TooLongFrameException) return end(1009, failure)
         // The awakened receiver can finish its block immediately. It must not try to
         // send a second close on a channel the decoder has already closed.
         closing.set(true)
-        incoming.close(failure)
+        inbox.fail(failure)
         ctx.close()
     }
 
@@ -152,8 +143,9 @@ internal class NettySocket(private val channel: io.netty.channel.Channel, privat
         else channel.close()
     }
 
-    private fun end(code: Int, failure: Throwable? = null) {
-        if (closing.compareAndSet(false, true)) channel.writeAndFlush(CloseWebSocketFrame(code, "")).addListener { finish() }
-        incoming.close(failure)
+    private fun end(code: Int, failure: ConnectionFailed = ConnectionFailed("The WebSocket is stopping")) {
+        if (!closing.compareAndSet(false, true)) return
+        inbox.fail(failure, http.SocketClose(code, ""))
+        channel.writeAndFlush(CloseWebSocketFrame(code, "")).addListener { finish() }
     }
 }

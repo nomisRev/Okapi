@@ -2,6 +2,7 @@ package http.java
 
 import http.ConnectionFailed
 import http.WebSocket
+import http.WebSocketInbox
 import http.WebSocketClient
 import http.WebSocketMessage
 import http.framing
@@ -12,7 +13,6 @@ import java.net.http.HttpClient
 import java.net.http.WebSocket as JavaSocket
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -38,7 +38,7 @@ internal fun javaWebSockets(client: HttpClient) = WebSocketClient { request, lim
 // One outstanding request at a time. The JDK supplies fragments and answers control frames.
 // Ask for another fragment immediately, or wait until the caller takes the finished message.
 private class JdkSocket(private val limit: Int) : JavaSocket.Listener, WebSocket {
-    private val incoming = Channel<WebSocketMessage>(1)
+    override val inbox = WebSocketInbox(1) { socket?.request(1) }
     private val fragments = ByteArrayOutputStream()
     private val writing = Mutex()
     private val closed = CompletableDeferred<Unit>()
@@ -74,7 +74,7 @@ private class JdkSocket(private val limit: Int) : JavaSocket.Listener, WebSocket
     private inline fun append(webSocket: JavaSocket, size: Int, last: Boolean, text: Boolean, add: () -> Unit) {
         if (stopping) return
         if (size > limit - fragments.size()) {
-            incoming.close(ConnectionFailed("The WebSocket message exceeds $limit bytes"))
+            inbox.fail(ConnectionFailed("The WebSocket message exceeds $limit bytes"))
             abort()
             return
         }
@@ -82,13 +82,7 @@ private class JdkSocket(private val limit: Int) : JavaSocket.Listener, WebSocket
         if (!last) return webSocket.request(1)
         val bytes = fragments.toByteArray()
         fragments.reset()
-        incoming.trySend(if (text) WebSocketMessage.Text(bytes.decodeToString()) else WebSocketMessage.Binary(ByteString(bytes)))
-    }
-
-    override suspend fun receive(): WebSocketMessage? {
-        val next = incoming.receiveCatching()
-        next.exceptionOrNull()?.let { throw it }
-        return next.getOrNull()?.also { socket?.request(1) }
+        inbox.messages.trySend(if (text) WebSocketMessage.Text(bytes.decodeToString()) else WebSocketMessage.Binary(ByteString(bytes)))
     }
 
     override suspend fun send(message: WebSocketMessage) {
@@ -103,13 +97,13 @@ private class JdkSocket(private val limit: Int) : JavaSocket.Listener, WebSocket
     }
 
     override fun onError(webSocket: JavaSocket, error: Throwable) {
-        incoming.close(ConnectionFailed("The WebSocket failed", error))
+        inbox.fail(ConnectionFailed("The WebSocket failed", error))
         closed.complete(Unit)
     }
 
     @Synchronized
     override fun onClose(webSocket: JavaSocket, statusCode: Int, reason: String): Nothing? {
-        incoming.close()
+        inbox.close(statusCode, reason)
         closed.complete(Unit)
         return null // The JDK sends the reply.
     }

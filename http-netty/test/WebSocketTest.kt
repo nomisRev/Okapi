@@ -3,6 +3,7 @@ package http.netty
 import arrow.fx.coroutines.resourceScope
 import http.Response
 import http.Status
+import http.SocketClose
 import http.webSocket
 import java.net.URI
 import java.net.http.HttpClient
@@ -50,14 +51,14 @@ class WebSocketTest {
     fun `a JDK peer exchanges whole messages and control frames on an HTTP port`() = runBlocking(Dispatchers.Default) {
         withTimeout(15000) {
             resourceScope {
-                val done = CompletableDeferred<Unit>()
+                val done = CompletableDeferred<SocketClose?>()
                 val server = nettyServer({ request ->
                     if (request.path != ["chat"]) Response(Status.NotFound)
                     else webSocket {
                         try {
-                            while (true) send(receive() ?: break)
+                            incoming.collect { send(it) }
                         } finally {
-                            done.complete(Unit)
+                            done.complete(termination?.peer)
                         }
                     }
                 }, host = "127.0.0.1")
@@ -73,9 +74,9 @@ class WebSocketTest {
                     val bytes: List<Byte> = [0, -1, 1]
                     peer.sendBinary(ByteBuffer.wrap(bytes.toByteArray()), true).await()
                     assertEquals(bytes, listener.binary.await())
-                    peer.sendClose(1000, "done").await()
-                    assertEquals(1000, listener.close.await())
-                    done.await()
+                    peer.sendClose(4001, "done 🌎").await()
+                    assertEquals(4001, listener.close.await())
+                    assertEquals(SocketClose(4001, "done 🌎"), done.await())
                 }
             }
         }

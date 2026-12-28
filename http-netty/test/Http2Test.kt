@@ -169,7 +169,7 @@ class Http2Test {
     @Test
     fun `a WebSocket uses one stream and leaves its connection open`() = frames({ request ->
         if (request.path == ["chat"] && request.method == http.Method.CONNECT) webSocket {
-            while (true) send(receive() ?: break)
+            incoming.collect { send(it) }
         } else ok(request)
     }) { client ->
         client.next(0, SETTINGS)

@@ -442,7 +442,7 @@ private class Sockets(private val http2: Boolean) : WebSocketContract() {
             }
         }) { client ->
             val request = Request(GET, ["echo"], headers = ["Authorization" to "Bearer test"])
-            assertEquals(Text("ok"), client.webSocket(request) { receive() })
+            assertEquals(http.SocketResult.Value(Text("ok")), client.webSocket(request) { receive() })
             assertFailsWith<IOException> { client.webSocket(request.copy(path = ["redirect"])) { error("Redirected") } }
             assertEquals(["echo", "redirect"], visited)
         }
@@ -457,6 +457,12 @@ private fun sockets(e: Sockets, prefix: String): List<Pair<String, () -> TestRes
     "a socket carries text and binary messages in both directions" to e::`a socket carries text and binary messages in both directions`,
     "a refused handshake never opens the socket" to e::`a refused handshake never opens the socket`,
     "a client enforces its incoming message limit" to e::`a client enforces its incoming message limit`,
+    "a client close finishes the pending server read before releasing the handler" to e::`a client close finishes the pending server read before releasing the handler`,
+    "a late write has a consistent failure after the final message" to e::`a late write has a consistent failure after the final message`,
+    "a peer close interrupts unrelated client work" to e::`a peer close interrupts unrelated client work`,
+    "a nullable JSON message survives a round trip and a normal flow completion" to e::`a nullable JSON message survives a round trip and a normal flow completion`,
+    // Deno's native server always sends Close when leaving the handler. ws can drop the transport.
+    *(if (!deno || e.method == CONNECT) ["dropped transport" to e::`a dropped transport cannot appear as a normal close`] else emptyArray()),
     "cancelling a client releases its peer" to e::`cancelling a client releases its peer`,
     "a failed block releases its peer and keeps its failure" to e::`a failed block releases its peer and keeps its failure`,
 ).map { [name, test] -> prefix + name to test }

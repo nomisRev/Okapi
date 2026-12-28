@@ -13,6 +13,7 @@ import http.Status
 import http.WebSocketCredential
 import http.WebSocketEndpoint
 import http.WebSocketHandshake
+import http.SocketResult.Value
 import http.WebSocketMessage.Text
 import http.client
 import http.connection
@@ -89,7 +90,7 @@ class WebSocketClientTest {
                     val server = nettyServer({ webSocket { send(Text("bye")) } }, host = "127.0.0.1", h2c = h2c)
                     val http = nettyClient("http://127.0.0.1:${server.port}", h2c = h2c)
                     repeat(30) {
-                        assertEquals(Text("bye"), http.webSocket(Request(GET, ["bye"])) { receive() })
+                        assertEquals(Value(Text("bye")), http.webSocket(Request(GET, ["bye"])) { receive() })
                     }
                 }
             }

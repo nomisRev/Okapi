@@ -16,7 +16,7 @@ class WebSocketEndpointTest {
     private val chat = WebSocketEndpoint("chat").secured(bearer)
     private val peer = object : WebSocket {
         override suspend fun send(message: WebSocketMessage) = fail("unexpected send")
-        override suspend fun receive(): WebSocketMessage? = null
+        override val inbox = WebSocketInbox(1)
     }
 
     @Test
@@ -54,7 +54,7 @@ class WebSocketEndpointTest {
         assertFailsWith<IllegalStateException> { chat.client(client) {} }
         assertFailsWith<IllegalStateException> { chat.client(client.sending(bearer) { fail("retry") }) {} }
         assertFailsWith<IllegalArgumentException> { chat.client(authorized) { throw IllegalArgumentException() } }
-        assertEquals(42, maybe.client(authorized) { 42 })
+        assertEquals(SocketResult.Value(42), maybe.client(authorized) { 42 })
         maybe.client(client) {}
         WebSocketEndpoint("chat").client(authorized) {}
         assertEquals(2, asked)
@@ -155,7 +155,7 @@ class WebSocketEndpointTest {
             assertFailsWith<IllegalStateException> { peer.stale([]) }
             peer.open(["Result" to "ready"])
         }
-        assertEquals(42, chat.client(client) { 42 })
+        assertEquals(SocketResult.Value(42), chat.client(client) { 42 })
         assertEquals([Method.GET, Method.CONNECT], methods)
     }
 

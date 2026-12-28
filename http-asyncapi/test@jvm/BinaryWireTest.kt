@@ -22,10 +22,10 @@ class BinaryWireTest {
         val socket = WebSocketEndpoint("books").messages(cbor<Book>(), proto<Book>())
         val book = Book(19, "Café")
         val request = Cbor.encodeToByteArray(book)
-        val response = routes(socket.server { send(requireNotNull(receive())) })(Request(Method.GET, ["books"]))
+        val response = routes(socket.server { send(receive()) })(Request(Method.GET, ["books"]))
         var sent: WebSocketMessage? = null
         response.webSocket!!.handle(object : WebSocket {
-            override suspend fun receive() = WebSocketMessage.Binary(ByteString(request))
+            override val inbox = WebSocketInbox(1).apply { messages.trySend(WebSocketMessage.Binary(ByteString(request))) }
             override suspend fun send(message: WebSocketMessage) { sent = message }
         })
         val bytes = assertIs<WebSocketMessage.Binary>(sent).bytes.toByteArray()

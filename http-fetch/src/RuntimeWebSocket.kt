@@ -8,6 +8,7 @@ import http.Method
 import http.Request
 import http.Status
 import http.WebSocket
+import http.WebSocketInbox
 import http.WebSocketClient
 import http.WebSocketMessage
 import http.WebSocketRefused
@@ -15,9 +16,6 @@ import http.WebSocketUpgrade
 import http.framing
 import http.target
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.onFailure
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -44,8 +42,7 @@ private fun accept(request: JsAny, fields: JsAny, listen: (JsAny) -> Unit): JsAn
 )
 
 internal suspend fun serveRuntimeSocket(request: JsAny, fields: JsAny, upgrade: WebSocketUpgrade, respond: (JsAny) -> Unit) {
-    val exchange = currentCoroutineContext()[Job]
-    val socket = RuntimeSocket(upgrade.maxMessageBytes) { exchange?.cancel() }
+    val socket = RuntimeSocket(upgrade.maxMessageBytes)
     try {
         respond(accept(request, fields, socket::listen))
         socket.opened.await()
@@ -93,7 +90,7 @@ private suspend fun connectWebSocket(
     check(prepare == null || node()) { "A proof-bound WebSocket requires Node or Deno with ws." }
     require(!http2 || node()) { "nodeHttp2WebSockets requires node:http2." }
     require(request.headers.isEmpty() || deno() || node()) { "The browser WebSocket constructor cannot send request headers." }
-    val socket = RuntimeSocket(limit) {}
+    val socket = RuntimeSocket(limit)
     val url = (if (origin.secure) "wss://" else "ws://") + origin.authority + request.target()
     var pending: JsAny? = null
     var response = Headers.Empty
@@ -136,9 +133,9 @@ private suspend fun connectWebSocket(
 
 // The browser API delivers complete messages without a pause operation. Check their size before
 // copying into Wasm, bound the backlog, and close a socket whose reader cannot keep up.
-private class RuntimeSocket(private val limit: Int, private val disconnected: () -> Unit) : WebSocket {
+private class RuntimeSocket(private val limit: Int) : WebSocket {
     val opened = CompletableDeferred<Unit>()
-    private val incoming = Channel<WebSocketMessage>(64)
+    override val inbox = WebSocketInbox(64)
     private lateinit var socket: JsAny
     private var closing = false
 
@@ -146,20 +143,18 @@ private class RuntimeSocket(private val limit: Int, private val disconnected: ()
         socket = peer
         watch(peer, limit, { opened.complete(Unit) }, { text, bytes ->
             val message = if (text != null) WebSocketMessage.Text(text) else WebSocketMessage.Binary(checkNotNull(bytes).toByteString())
-            if (incoming.trySend(message).isFailure) failed("Too many unread WebSocket messages")
-        }, ::failed) {
+            if (inbox.messages.trySend(message).isFailure) failed("Too many unread WebSocket messages")
+        }, ::failed) { code, reason ->
             if (!opened.isCompleted) failed("The socket closed during the handshake")
-            incoming.close()
-            disconnected()
+            inbox.close(code, reason)
         }
     }
 
     fun failed(reason: String) {
         val error = ConnectionFailed(reason)
-        if (!incoming.close(error)) return
+        inbox.fail(error)
         opened.completeExceptionally(error)
         close()
-        disconnected()
     }
 
     fun close() {
@@ -167,9 +162,6 @@ private class RuntimeSocket(private val limit: Int, private val disconnected: ()
         closing = true
         closePeer(socket)
     }
-
-    override suspend fun receive(): WebSocketMessage? =
-        incoming.receiveCatching().onFailure { if (it != null) throw it }.getOrNull()
 
     override suspend fun send(message: WebSocketMessage) {
         // Allow the event loop to drain output even for a writer that never receives.
@@ -193,7 +185,7 @@ private fun watch(
     ready: () -> Unit,
     message: (String?, JsAny?) -> Unit,
     fail: (String) -> Unit,
-    end: () -> Unit,
+    end: (Int, String) -> Unit,
 ): Unit = js(
     """(() => {
         socket.binaryType = 'arraybuffer';
@@ -205,10 +197,7 @@ private fun watch(
             if (text) message(data, null); else message(null, new Uint8Array(data));
         });
         socket.addEventListener('error', e => fail(e.message || 'WebSocket failed'));
-        socket.addEventListener('close', e => {
-            if (e.code === 1000 || e.code === 1001 || e.code === 1005) end();
-            else fail('WebSocket closed with code ' + e.code);
-        }, { once: true });
+        socket.addEventListener('close', e => end(e.code, e.reason), { once: true });
         if (socket.readyState === 1) ready();
     })()""",
 )
