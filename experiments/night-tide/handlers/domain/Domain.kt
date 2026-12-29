@@ -4,8 +4,11 @@ import http.*
 
 data object Released
 
+private inline fun <reified S : Status> describedStatus(status: S, text: String): StatusCase<S> =
+    case(status).description(text)
+
 val bookingErrors = Cases.BookingError(
-    unknownHold = case(Status.NotFound).description("Unknown hold"),
+    unknownHold = describedStatus(Status.NotFound, "Unknown hold"),
     rejected = case(Status.Conflict, json<BookingError.Rejected>()),
 )
 

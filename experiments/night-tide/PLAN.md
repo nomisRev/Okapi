@@ -1,9 +1,10 @@
 # Night Tide handoff · E2 secured contracts
 
-**Start with [single-module KSP visibility](#single-module-ksp-visibility).**
-Use this working tree. Start with the passing domain runner below, then
-compare it with the single-module build. The goal is to use a generated
-`Cases.BookingError` in the same common module as its declaration.
+**Continue from [single-module KSP visibility](#single-module-ksp-visibility).**
+Use this working tree. The cause is now identified: Kotlin Toolchain 0.15.0
+assigns KSP output to platform fragments, which common code cannot see.
+The goal remains a generated `Cases.BookingError` usable in the same common
+module as its declaration; the diagnostic common-source control is not that integration.
 
 The [domain mapping decisions](#domain-mappings) are recorded in `4e09589`.
 Keep typed `case(status)`, use `fixed(value)` for standalone mappings and
@@ -60,6 +61,54 @@ and FIR overlap diagnostics using the earlier Unit success model.
 
 ### Single-module KSP visibility
 
+**Investigation, 2026-12-29.** The two-module domain runner passed again:
+12 JVM tests, Festival Wasm compilation, and 12/8 rejected expressions.
+A fresh single-module build reproduced the unresolved constructor on JVM
+and Wasm JS. Both platforms emitted byte-identical API sources, including
+`unknownHold: http.StatusCase<*>` and the `only(unknownHold, Case0)` body.
+The JVM compiler arguments assign `api/src/Domain.kt` to `common` and
+`CasesOfBookingError.kt` to `jvm`, with `jvm:common` refinement. Common
+cannot depend on declarations in that platform fragment.
+
+This matches the [Toolchain's documented KSP limitation](https://kotlin-toolchain.org/latest/user-guide/builtin-tech/ksp/#multiplatform-support):
+processing runs separately per platform and its output is unavailable to
+common and intermediate sources. Changing the generated signature or adding
+an import cannot correct this source-set boundary.
+
+Run the repeatable probe:
+
+```sh
+python3 -B experiments/night-tide/handlers/domain/visibility.py --keep
+```
+
+It retains a temporary project and failure logs, checks both expected build
+failures and the generated signature, and compares all API output byte for
+byte. As a **diagnostic control only**, it copies that output into the same
+module's common sources, disables that module's KSP and deletes its build
+directory before running the JVM tests, Festival Wasm build and negative
+fixtures. It does not handwrite the constructor or change production modules.
+Omit `--keep` to remove the temporary project afterwards. The clean common-source
+control passed all 12 JVM tests, Festival Wasm compilation and the 12/8 negative
+expressions, including the reusable helper below.
+
+The next build-integration task is to arrange common generation before
+compiling a consumer, or assess a build that supports that wiring. Do not
+present the staged control as native same-module KSP support, and do not
+turn the model-module control into a required public API layout.
+
+The domain fixture also exercises a reusable helper with an explicit narrow
+return type:
+
+```kotlin
+private inline fun <reified S : Status> describedStatus(status: S, text: String): StatusCase<S> =
+    case(status).description(text)
+```
+
+Its generated object branch retains the description and rejects payload cases
+as before. `Case<S>` would lose the bare-status guarantee needed by that branch.
+
+#### Original direct reproduction
+
 The passing experiment generates the sealed constructor in `model` and
 consumes it from `api`. To reproduce the failure, run the following from
 the repository root. It moves only the temporary copy of the model into
@@ -91,7 +140,7 @@ with `<target>` set to `jvm` or `wasmJs`. Check which source sets the compiler
 sees and compare the emitted signature with the temporary project's
 `http-ksp/src/PartsProcessor.kt`. The [runner](handlers/domain/run.py) adapts
 [PartsProcessor.sum](../../http-ksp/src/PartsProcessor.kt) to accept
-`StatusCase<*>`. The cause is still open. Keep the two-module setup as a control.
+`StatusCase<*>`. The source-fragment cause is established above. Keep the two-module setup as a control.
 
 The success criterion is a fresh single-module build that resolves the
 generated constructor in common code on JVM and Wasm JS. In the scratch
@@ -246,10 +295,11 @@ val bookingErrors = Cases.BookingError(
   `fixed(Unit)` so the earlier forwarding control still runs. The dedicated
   `empty` function is internal for WebSocket defaults. OAuth revocation and
   OIDC user info use typed statuses. These are exploratory choices.
-- With the current KMP build, KSP emitted the sum constructor but common
-  API code in the same module could not resolve it. A separate [model](handlers/domain/Model.kt)
-  module worked on JVM and Wasm JS. Investigate KSP source visibility before
-  making any module split part of the user-facing design.
+- With the current KMP build, KSP emits the sum constructor into a platform
+  fragment, which common API code in the same module cannot access. A separate [model](handlers/domain/Model.kt)
+  module works on JVM and Wasm JS. The source-fragment limitation is established
+  above; common-generation integration remains open. No module split has been
+  chosen for the user-facing design.
 
 ## Typed case comparison
 
