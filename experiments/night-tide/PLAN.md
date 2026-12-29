@@ -1,0 +1,235 @@
+# Night Tide handoff · E2 secured contracts
+
+**Resume at the cross-endpoint test below.** The current phase is a design
+experiment. Simon wants to review E2 before publishing signatures. The next
+worker should start in this working tree, run the experiment and discuss the
+remaining decision with actual call sites. No E2 production migration has
+been approved or completed.
+
+## Establish the checkout first
+
+1. Read [AGENTS.md](../../AGENTS.md), the [roadmap](../../PLAN.md#server-applications)
+   and [issue 69](../../issues/69-http-app.md). Run `git status --short` and
+   `git log -3 --oneline`. The handoff started against `cec2c02` **plus local
+   changes**. The first fluent builder, E1 paths, groups, OAuth changes, issue
+   69 and most of Night Tide are in the shared working tree. A fresh checkout
+   of that commit alone cannot reproduce this work. Preserve others' edits.
+2. Check [EndpointBuilder.kt](../../http/src/EndpointBuilder.kt),
+   [Group.kt](../../http/src/Group.kt), [Path.kt](../../http/src/Path.kt),
+   [Output.kt](../../http/src/Output.kt) and the [builder tests](../../http/test/EndpointBuilderTest.kt).
+   E1 keeps the original meaning of `Path<F>`. Public endpoints, optional
+   delegation for operation IDs, explicit `.id(...)` and nested groups are the
+   baseline. Check the actual diff before declaring anything merged.
+3. Start with [Mixed.kt](handlers/composition/Mixed.kt) and
+   [MixedTest.kt](handlers/composition/MixedTest.kt). The files under
+   [festival](festival/src/Storefront.kt) and the handler section in issue 69
+   show **earlier alternatives**. The latest client, checkout function and
+   handler signatures are assembled by the runners in disposable projects.
+
+From the repository root, with the Kotlin toolchain, Python 3 and `patch` available, run
+
+```sh
+python3 -B experiments/night-tide/handlers/composition/run.py
+```
+
+This overlays [Night Tide](run.py), then [open](handlers/run.py), then
+[plain Raise](handlers/plain/run.py), then [composition](handlers/composition/run.py).
+It uses the actual checkout, KSP, Arrow and the authentication interpreter.
+It runs a focused JVM suite including two loopback Festival tests, a separate
+FIR plugin consumer and a deliberately invalid Kotlin consumer. Read the
+diagnostic text and the line it points to. A failing compiler process by
+itself proves nothing. Run the tests before inserting the negative fixtures.
+
+### Verification at handoff
+
+| Check | Result |
+| --- | --- |
+| Fresh composition runner | 14 JVM tests passed, including login, concurrent buyers and the two deliberate misrouting reproductions |
+| [FIR consumer](handlers/composition/checker.py) | 11 expected overlap diagnostics with no other errors in the fixture |
+| [Plain consumer](handlers/plain/Checks.kt) | 14 expected errors and four accepted examples |
+| Kotlin/Wasm JS | `./kotlin build -m festival -p wasmJs` passed in the temporary composition project before inserting Checks.kt. Compile only |
+| Root `./kotlin test` | Exit 1. Docker unavailable for Keycloak and h2spec, Chromium installation failed for WasmJS, and the Kotlin/Native compiler cache could not be refreshed |
+
+For a persistent scratch build, run the following from the repository root.
+Use a new empty directory each time. This leaves generated KSP sources in
+`build/generated/api` under the printed path for inspection.
+
+```sh
+python3 -B - <<'PY'
+from pathlib import Path
+import runpy, subprocess, tempfile
+probe = runpy.run_path("experiments/night-tide/handlers/composition/run.py")
+root = Path(tempfile.mkdtemp(prefix="night-tide-review-"))
+print(root, flush=True)
+probe["plain"]["prepare"](root)
+probe["extend"](root)
+subprocess.run(["./kotlin", "build", "-m", "festival", "-p", "wasmJs"], cwd=root, check=True)
+PY
+```
+
+For comparison use `python3 -B experiments/night-tide/handlers/run.py open`
+for role-aware handlers and status checks, `wrapped` or `callback` for the
+[access alternatives](handlers/denied/README.md), or
+`python3 -B experiments/night-tide/handlers/plain/run.py` for the previous
+two-status experiment. [Night Tide's README](README.md) covers the browser
+demo, baseline tests and older source overlays. The suites have different
+fixtures. Their pass counts are not competing scores.
+
+## Direction Simon accepted for exploration
+
+- One endpoint value for handlers, clients, examples and OpenAPI. Grouping and
+  KSP are optional. Preserve flat calls and named groups. Do not revive rich
+  errors, a client session wrapper, `SecuredError` or a custom request scope.
+- Try **plain Arrow Raise per error type**. A handler may raise a declared
+  authentication error. The verifier still runs first. Keep authentication
+  separate in the HTTP contract for challenges, scopes, step-up and docs.
+  A public endpoint declaring a 401 does not become secured.
+- Purposeful widening is valid. `Raise<Status>` can receive several declared
+  statuses. It can also recover an upstream 401, which must be intentional.
+  An undeclared response still throws `UnexpectedStatus`. Transport exceptions
+  and cancellation escape. No automatic catch-all or implicit success.
+- Keep the public path free of `Either`. The comparison harness still uses a
+  nested tagged representation in [Choices.kt](handlers/status/Choices.kt)
+  and [SecuredDsl.kt](http/SecuredDsl.kt). This is an experimental shortcut.
+  Replace it before migration. Use inline recovery and typed codec selection.
+- No JVM metadata dependency or global registry of application statuses.
+  The [status experiment](handlers/status/README.md) covers numeric equality,
+  cached lookup, custom reason phrases, subclass opt-in, the checker, Netty
+  and JMH. A custom object is recovered from the endpoint's case. Looking up
+  its number returns the canonical numeric value. A variable class uses
+  `.errors(case(custom))`. The singleton checker is optional. Without it
+  a variable class can pass assembly and a different instance fails on write.
+  Adopting open Status still changes the root value-class design.
+
+## The candidate and its limits
+
+```kotlin
+val confirm by Endpoint.secured(bearer).errors(Status.Unauthorized)
+    .post { "mixed" / int("key") }
+    .errors(Status.NotFound)
+    .errors(case(Status.Conflict, json<Refusal>()).description("Seat unavailable"))
+    .errors(case(Status.Gone).transform({ Expired }, {}))
+    .returns(Status.NoContent)
+```
+
+The generated operation takes an integer and needs four contexts, one each
+for `Status.Unauthorized`, `Status.NotFound`, `Refusal` and `Expired`.
+The handler sees the principal and key. A missing credential never enters the
+handler. A handler-raised 401 still receives the Bearer challenge. Scope and
+step-up coverage must be repeated before release.
+
+```kotlin
+context(_: Raise<Unauthorized>, _: Raise<Missing>)
+private suspend fun OfficeClient.checkout(key: Int): Confirmation =
+    attempt(
+        { Confirmation(holds.confirm(key), false) },
+        { _: Expired -> Confirmation(account().ticket, true) },
+    )
+```
+
+Here the storefront uses domain values. The caller chooses which errors to
+recover. Unhandled types remain required. Reversing callback order is valid.
+[Recovery generation](handlers/status/recovery.py) covers one through nine
+callbacks. This number is independent of endpoint arity.
+
+**Why Unit and B both appear.** The client decodes a fixed empty success as
+`Unit`. In `attempt({ confirm(key) }, { s: Status -> s.code })`, Kotlin infers
+`Any` from Unit and Int. Changing a type parameter's name cannot convert
+success. Map success inside the block, or use the tested Arrow operation
+
+```kotlin
+val code: Int = fold(
+    block = { client.confirm(key) },
+    recover = { s: Status -> s.code },
+    transform = { _: Unit -> Status.NoContent.code },
+)
+```
+
+This uses [Orders.confirm](handlers/plain/Contracts.kt), whose only success
+is 204 and whose failures are both statuses. A fixed 204 cannot reconstruct
+multiple success codes. If typed empty successes are reconsidered, compare
+`.returns(Status.NoContent)` and `.returns(case(Status.NoContent))` on actual
+handlers, including side-effect-only functions. That is a separate API choice.
+
+**Chaining.** [More.kt](handlers/composition/More.kt) stores each full output
+and checks duplicate wire statuses when appended. The final contract checks
+overlap with authentication and success. Single additions can be repeated,
+but only two and three operation errors have finishers. The existing comma
+form works for status pairs and triples. Separate public and secured routes
+round-trip the mixed example in different orders, retaining JSON, status and
+OpenAPI description. The prototype does not cover every comma/chain mixture,
+examples after chaining, streaming, or every no-input and reference overload.
+
+## First decision for the next worker
+
+Read [DistinctTest](handlers/composition/MixedTest.kt) before extending the
+checker. One upstream error `case(Status.Unauthorized)` and one downstream
+error `case(Status.NotFound)` both use Unit. A direct proxy call compiles
+and emits **404 for an upstream 401**. Neither endpoint has duplicate error
+types. The test records the defect deliberately. Do not interpret a green
+test as an endorsement of this behaviour.
+
+There are three different questions.
+
+| Question | Current evidence | Next action |
+| --- | --- | --- |
+| Can a response be decoded unambiguously? | The same wire status twice is rejected at run time, including nonadjacent alternatives. | Preserve across auth, operation, success, descriptions and composed outputs. |
+| Can one declaration supply independent Raise contexts? | The [FIR probe](handlers/composition/Overlap.kt) compares fully expanded types in both subtype directions at `.returns`. | Check use sites and generic substitution. Improve the diagnostic to name the two types and their declarations. |
+| Does forwarding between declarations preserve meaning? | Sharing Unit can silently rewrite a code. Sharing a domain type may intentionally map to another HTTP status. | Test an explicit mapping and a narrow diagnostic on accidental forwarding. Do not ban deliberate broad recovery. |
+
+[Compiler fixtures](handlers/composition/OverlapProbe.kt) reject equal types,
+aliases, parent/child in both orders, covariance, star projections, nullable
+and non-null versions of the same type, broad status types and hidden
+auth/business collisions. They accept sibling objects, invariant boxes and
+different list element types. Two unrelated interfaces may have a common
+implementor. Two unrelated nullable types share null. A generic factory can
+later receive the same type twice. The current check accepts all three.
+It is an optional diagnostic for known endpoint layouts, not a proof of
+disjointness. It adds no runtime protection to consumers without the plugin.
+
+### Ordered work and exit criteria
+
+1. **Forwarding.** Compare `.errors(Status.Unauthorized)` with explicit Unit
+   and with two mapped domain objects. Include same type/different status
+   in two endpoints, direct and generated clients, a helper, a generic
+   factory and an explicit `attempt` mapping. Prove what the compiler can
+   see through each. Show Simon any remaining silent conversion and the
+   smallest call-site alternative. Keep roles as a comparison only.
+2. **Composition.** Compare a generated flat set of finishers against a
+   reusable typed error description. Preserve codecs, declaration order,
+   transformed examples, operation IDs, malformed-input selection and
+   status uniqueness. Test combining a reusable prefix and a local error.
+   Measure overload count, build times and diagnostics before committing
+   to any public arity. Do not claim arbitrary finished chains yet.
+3. **Interpreter.** Remove the experimental nested result values. Compare
+   emitted server, client and OpenAPI contracts for 0, 1, 2, 3 and the
+   chosen maximum. Verify typed references, no-input `Nothing`, KMP,
+   negative fixtures, cancellation and credential isolation. Settle the
+   handler and empty-success signatures with Simon before changing `http`.
+4. **Migration.** Reconcile the handler section in issue 69, preserve the
+   full sample and check a clean checkout. Land E2 in small tested commits.
+   Follow E3 for generated clients and E4 for streams and assets. Keep
+   H1–H4 and I1–I3 in [issue 69](../../issues/69-http-app.md#host-track).
+   Applications own supervised workers and release them before resources.
+   Keep the engine replaceable, session stores explicit, observability
+   optional and route tests independent of real sockets. See issues 59–68
+   for the separate middleware and outbound-client work.
+5. Before each commit run the root suite following AGENTS.md. Run the
+   experiment separately. A green root build does not exercise overlays.
+   Never push. Leave roadmap boxes open until the corresponding work lands.
+
+## Source comparisons
+
+- Arrow [fold](https://apidocs.arrow-kt.io/arrow-core/arrow.core.raise/fold.html)
+  separates recovery and success transformation. Local source at
+  `research-frameworks/arrow/arrow-libs/core/arrow-core/src/commonMain/kotlin/arrow/core/raise/Fold.kt`,
+  revision `4c85819`, lines 106–120.
+- [Tapir](https://tapir.softwaremill.com/en/latest/endpoint/oneof.html)
+  supports adding one or several alternatives under a common error type.
+  See `research-frameworks/tapir/core/src/main/scala/sttp/tapir/Endpoint.scala`,
+  revision `fea785d5f`, lines 194–243, for `errorOutVariant` and `errorOutVariants`.
+- [ZIO HTTP](https://ziohttp.com/reference/endpoint/) composes one error
+  codec per `outError` call or variants of a parent via `outErrors`. See
+  `research-frameworks/zio-http/zio-http/shared/src/main/scala/zio/http/endpoint/Endpoint.scala`,
+  revision `6b9359c`, lines 1126–1178. These are precedents for the DSL.
+  Kotlin still needs a representation that preserves each Raise context.
