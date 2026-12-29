@@ -23,4 +23,14 @@ class ErrorMore<P : ErrorDescription, Y> internal constructor(
 }
 
 fun <X> errors(output: Output<X>) = ErrorOne(output)
-fun <P : ErrorDescription, Y> P.and(output: Output<Y>) = ErrorMore(this, output)
+fun <P : ErrorDescription, Y> P.errors(output: Output<Y>) = ErrorMore(this, output)
+
+fun <X, Y> errors(first: Output<X>, second: Output<Y>) = errors(first).errors(second)
+fun <X, Y, Z> errors(first: Output<X>, second: Output<Y>, third: Output<Z>) =
+    errors(first, second).errors(third)
+
+fun <P : ErrorDescription, X, Y> P.errors(first: Output<X>, second: Output<Y>) =
+    errors(first).errors(second)
+
+fun <P : ErrorDescription, X, Y, Z> P.errors(first: Output<X>, second: Output<Y>, third: Output<Z>) =
+    errors(first, second).errors(third)

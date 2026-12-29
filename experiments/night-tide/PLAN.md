@@ -10,8 +10,9 @@ The latest comparison is [reusable error descriptions](handlers/reusable/README.
 a shared prefix plus a local error, versus generated flat finishers. Both pass
 the round trips and compiler fixtures; reuse adds six attachment overloads on
 top of eight finishers for the current two/three-error interpreter. Next preserve
-that coverage while replacing the tagged interpreter. No public maximum or
-reusable spelling has been chosen; defer production handler signatures until review.
+that coverage while replacing the tagged interpreter. Simon accepted `.errors(x, y)`
+and `.errors(x).errors(y)`, including reusable descriptions; `.and` is removed.
+No public maximum has been chosen; defer production handler signatures until review.
 
 The [domain mapping decisions](#domain-mappings) are recorded in `4e09589`.
 Keep typed `case(status)`, use `fixed(value)` for standalone mappings and
@@ -64,7 +65,7 @@ and FIR overlap diagnostics using the earlier Unit success model.
 | [Success comparison](handlers/success/run.py) | Eight JVM tests passed per variant. Verified nine expected compiler errors with typed shorthand and twelve with typed cases |
 | Kotlin/Wasm JS | `./kotlin build -m festival -p wasmJs` passed in the temporary composition and typed case projects before inserting Checks.kt. Compile only |
 | [Domain comparison](handlers/domain/run.py) | 12 JVM tests passed including Festival. Festival compiled for Wasm JS. The compiler rejected 12 expressions without the generic value overload and eight with it |
-| [Reusable comparison](handlers/reusable/README.md) | Flat: 16 JVM tests. Reusable: 18. Both compiled Festival for Wasm JS and rejected two composition expressions plus the 12/8 domain fixtures. Root all-platform suite also passed |
+| [Reusable comparison](handlers/reusable/README.md) | Flat: 18 JVM tests. Reusable: 21. Both compiled Festival for Wasm JS and rejected two composition expressions plus the 12/8 domain fixtures. Agreed comma/chained syntax. Root all-platform rerun passed after an intermittent Netty certificate test failure; details in the comparison README |
 | Root `./kotlin test` | Passed on `4e09589` plus local changes. The root suite does not run Night Tide |
 
 ### Single-module KSP visibility

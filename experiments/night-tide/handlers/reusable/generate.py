@@ -42,3 +42,25 @@ fun <{", ".join(params)}> {receiver}.errors(set: {descriptor}) =
     {calls}
 ''')
     return "\n".join(result)
+
+
+def commas():
+    result = ["package http\n\nimport kotlin.jvm.JvmName\n"]
+    receivers = [
+        ("Start", "I", "EndpointInput<I>"),
+        ("Public", "I, E", "EndpointBuilder<I, E>"),
+        ("SecuredStart", "I, C, A", "RequestStep<*, I, Authenticated<C, A>>"),
+        ("Secured", "I, S, E", "ResponseStep<I, S, E>"),
+        ("More", "B, E", "More<B, E>"),
+    ]
+    for size in [2, 3]:
+        types = ["X", "Y", "Z"][:size]
+        names = ["first", "second", "third"][:size]
+        arguments = ", ".join(f"{name}: Output<{t}>" for name, t in zip(names, types))
+        calls = ".".join(f"errors({name})" for name in names)
+        for label, params, receiver in receivers:
+            result.append(f'''@JvmName("comma{size}{label}")
+fun <{params}, {", ".join(types)}> {receiver}.errors({arguments}) =
+    {calls}
+''')
+    return "\n".join(result)

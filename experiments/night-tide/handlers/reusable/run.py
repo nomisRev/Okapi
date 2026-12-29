@@ -18,13 +18,19 @@ def prepare(root, reusable):
     chain = root / "http/src/Chain.kt"
     header = chain.read_text().split("// Only the finishers", 1)[0]
     chain.write_text(header + generate["finishers"]())
+    # Replace the earlier pair finisher with the composable comma overload below.
+    domain["edit"](root / "http/src/Recoveries.kt", ("""fun <C, I, A, X, Y> RequestStep<*, I, Authenticated<C, A>>.errors(
+    first: Output<X>, second: Output<Y>,
+) = pair(errors(combine(first, second)))""", ""))
+    (root / "http/src/ErrorCommas.kt").write_text(generate["commas"]())
+    shutil.copy2(here / "CommaTest.kt", root / "night/test")
     if reusable:
         shutil.copy2(here / "Errors.kt", root / "http/src")
         shutil.copy2(here / "DescriptorTest.kt", root / "night/test")
         (root / "http/src/ErrorAttachments.kt").write_text(generate["attachments"]())
-    declaration = "val commonErrors = errors(missingHold).and(declinedHold)" if reusable else ""
+    declaration = "val commonErrors = errors(missingHold, declinedHold)" if reusable else ""
     use = ".errors(commonErrors)" if reusable else ".errors(missingHold).errors(declinedHold)"
-    all_use = ".errors(commonErrors.and(expiredBooking))" if reusable else use + ".errors(expiredBooking)"
+    all_use = ".errors(commonErrors.errors(expiredBooking))" if reusable else ".errors(missingHold, declinedHold, expiredBooking)"
     for name, folder in [("Contracts.kt", "api/src/Reusable.kt"), ("CompositionTest.kt", "night/test/CompositionTest.kt")]:
         source = (here / name).read_text().replace("// PREFIX_DECLARATION", declaration)
         (root / folder).write_text(source.replace("// PREFIX_USE", use).replace("// ALL_USE", all_use))
@@ -71,6 +77,7 @@ if __name__ == "__main__":
             prepare(root, reusable)
             print(f"{label}: {root}", flush=True)
             results[label] = {
+                "generated_comma_overloads": generate["commas"]().count("@JvmName"),
                 "generated_finishers": generate["finishers"]().count("@JvmName"),
                 "generated_attachments": generate["attachments"]().count("@JvmName") if reusable else 0,
                 "jvm_test_seconds": run(root, "test", "-m", "night", "-p", "jvm"),
