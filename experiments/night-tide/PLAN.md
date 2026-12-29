@@ -1,6 +1,6 @@
 # Night Tide handoff · E2 secured contracts
 
-**Resume at the [typed case comparison](#typed-case-comparison).** The current phase is a design
+**Resume at [domain mappings](#domain-mappings).** The current phase is a design
 experiment. Simon wants to review E2 before publishing signatures. The next
 worker should start in this working tree, run the experiment and discuss the
 remaining decision with actual call sites. No E2 production migration has
@@ -49,7 +49,8 @@ itself proves nothing. Run the tests before inserting the negative fixtures.
 | [Plain consumer](handlers/plain/Checks.kt) | 14 expected errors and four accepted examples |
 | [Success comparison](handlers/success/run.py) | Eight JVM tests passed per variant. Verified nine expected compiler errors with typed shorthand and twelve with typed cases |
 | Kotlin/Wasm JS | `./kotlin build -m festival -p wasmJs` passed in the temporary composition and typed case projects before inserting Checks.kt. Compile only |
-| Root `./kotlin test` | Exit 1 installing Chromium for WasmJS during the success comparison. The earlier composition run also encountered unavailable Docker and a Kotlin/Native cache failure |
+| [Domain comparison](handlers/domain/run.py) | 12 JVM tests passed including Festival. Festival compiled for Wasm JS. The compiler rejected 12 expressions without the generic value overload and eight with it |
+| Root `./kotlin test` | Exit 0 during the domain comparison on `719a704` plus local changes |
 
 For a persistent scratch build, run the following from the repository root.
 Use a new empty directory each time. This leaves generated KSP sources in
@@ -97,9 +98,9 @@ fixtures. Their pass counts are not competing scores.
   The [status experiment](handlers/status/README.md) covers numeric equality,
   cached lookup, custom reason phrases, subclass opt-in, the checker, Netty
   and JMH. A custom object is recovered from the endpoint's case. Looking up
-  its number returns the canonical numeric value. A variable class uses
-  `.errors(case(custom))` in the old probe and `.errors(empty(custom))` in
-  the typed case variant. The singleton checker is optional. Without it
+  its number returns the canonical numeric value. The domain probe can
+  represent a numeric status using `case(Status(299), fixed(Released))`.
+  The singleton checker is optional. Without it
   a variable class can pass assembly and a different instance fails on write.
   Adopting open Status still changes the root value-class design.
 
@@ -161,6 +162,59 @@ round-trip the mixed example in different orders, retaining JSON, status and
 OpenAPI description. The prototype does not cover every comma/chain mixture,
 examples after chaining, streaming, or every no-input and reference overload.
 
+## Domain mappings
+
+**Decided with Simon.** Keep `case(status)` typed for successes and errors.
+Use `.returns(Status.NoContent)` and drop `noContent()`. The previous
+comparison below retains the shortcut only to reproduce both historical variants.
+
+Run `python3 -B experiments/night-tide/handlers/domain/run.py` from this
+working tree. The untracked Night Tide base is still required. Its
+`http/telemetry.patch` now matches the response trailer cleanup in `719a704`.
+The runner builds a temporary project and leaves the actual modules alone.
+
+**Proposed for review.** [StatusCase](handlers/domain/Mapping.kt) is a
+`Case<S>` with no fields on the wire. Its `description` preserves this
+property. Only this type offers `asValue`. A mapped case is an ordinary
+`Case<A>`. A response carrying headers or a body uses the existing
+two-way `transform` to preserve its codec.
+
+```kotlin
+val denied = case(Status.Unauthorized).asValue(Unauthorized)
+val missing = case(Status.NotFound).asValue(Missing)
+val expired = case(Status.Conflict).asValue(Expired)
+```
+
+In the [sealed example](handlers/domain/Domain.kt) the generated constructor
+already knows the object. It accepts a `StatusCase<*>` there and calls
+`asValue` itself. A data variant still needs its own codec. The overlay
+removes the generated-only `only` function and retains `oneOf`.
+
+```kotlin
+val bookingErrors = Cases.BookingError(
+    unknownHold = case(Status.NotFound).description("Unknown hold"),
+    rejected = case(Status.Conflict, json<BookingError.Rejected>()),
+)
+```
+
+- [Round trips](handlers/domain/DomainTest.kt) cover a 204 decoded as
+  `Released`, a 404 object, a 409 JSON value, descriptions, a header and
+  a numeric status. A fixed value is checked for equality at write time.
+  Kotlin only knows the enum type, so returning another entry fails at
+  runtime. Use objects for distinct errors and a codec for variable data.
+- The [generic overload](handlers/domain/Overload.kt) makes
+  `case(Status.NotFound, Missing)` work. It also accepts a raw string,
+  a nested case and a query part passed by name as `value`. A positional
+  query part still fails. See the [compiler comparison](handlers/domain/Checks.kt).
+- The probe uses `fixed(value)` for dynamic codes. It also permits explicit
+  `fixed(Unit)` so the earlier forwarding control still runs. The dedicated
+  `empty` function is internal for WebSocket defaults. OAuth revocation and
+  OIDC user info use typed statuses. These are exploratory choices.
+- With the current KMP build, KSP emitted the sum constructor but common
+  API code in the same module could not resolve it. A separate [model](handlers/domain/Model.kt)
+  module worked on JVM and Wasm JS. Investigate KSP source visibility before
+  making any module split part of the user-facing design.
+
 ## Typed case comparison
 
 Run `python3 -B experiments/night-tide/handlers/success/run.py` from the same
@@ -176,7 +230,7 @@ status codec for `.returns(Status.NoContent)`. No new FIR rule runs here.
 | `.errors(case(Status.NotFound))` | `Raise<Unit>` | `Raise<Status.NotFound>` |
 | `.returns(case(Status.NoContent, Header.string("ETag")))` | `String` | `String` |
 
-Prefer the second variant for review. A description preserves the result
+The second variant established the chosen behaviour. A description preserves the result
 type. The box office adds `Status.NoContent` after the call to
 `inventory.release(subject, key)`. The storefront already forwards the
 generated client result and needs no change. Consumers can ignore a success
@@ -197,7 +251,7 @@ The second variant calls the low-level Unit factory `empty(status)` to
 measure the migration cost. The [control](handlers/success/Forward.kt)
 calls it `unitCase` across both runs. WebSocket defaults, conditional
 responses, OAuth revocation, OIDC user info and domain transforms use
-such a codec in the overlay. Decide how much of that needs a public name.
+such a codec in this earlier overlay.
 An ordinary `Output<Unit>` can already travel through a generic builder.
 Rejecting one call spelling cannot enforce a general rule about Unit.
 
@@ -242,10 +296,10 @@ disjointness. It adds no runtime protection to consumers without the plugin.
 
 ### Ordered work and exit criteria
 
-1. **Empty responses.** Review the typed case variant with Simon. Check
-   the migration of `only`, `oneOf`, dynamic statuses and transformed cases
-   in the main modules. Decide whether to expose a Unit factory or keep
-   it internal. Keep roles as a comparison only.
+1. **Domain values.** Review `asValue` and the public surface of `fixed`
+   with Simon. Verify KMP generation in a single consumer module. Check
+   that generic helpers can keep the more specific `StatusCase` type when
+   a caller needs to map the value later.
 2. **Composition.** Compare a generated flat set of finishers against a
    reusable typed error description. Preserve codecs, declaration order,
    transformed examples, operation IDs, malformed-input selection and
