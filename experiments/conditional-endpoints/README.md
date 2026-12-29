@@ -1,5 +1,9 @@
 # One catalogue contract, three ways to read it
 
+For a complete request from Kotlin to Netty and H2 and back, follow the
+[flower shop walkthrough](walkthrough/README.md). Run just that example with
+`python3 -B experiments/conditional-endpoints/run.py --walkthrough`.
+
 For the follow-up, start with [B and D on the existing endpoint](direct/README.md).
 It includes [secured reads](secured/README.md), [streams](streaming/README.md)
 and [application-defined responses](composition/README.md). The same command

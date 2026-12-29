@@ -62,17 +62,22 @@ internal fun Response.compressed(best: ContentCoding): Response {
     }.items():
         for file in files:
             shutil.copy2(HERE / file, root / target)
+    for file in (HERE / "walkthrough").glob("*.kt"):
+        shutil.copy2(file, root / "comparison/test@jvm")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--wasm", action="store_true", help="also run browser tests")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--wasm", action="store_true", help="also run browser tests")
+    mode.add_argument("--walkthrough", action="store_true", help="only run the live JVM catalogue example")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="conditional-") as directory:
         root = Path(directory)
         stage(root)
         for target in (["jvm", "wasmJs"] if args.wasm else ["jvm"]):
-            subprocess.run(["./kotlin", "test", "-m", "comparison", "-p", target], cwd=root, check=True)
+            tests = ["--include-classes=flowers.FlowerShopTest"] if args.walkthrough else []
+            subprocess.run(["./kotlin", "test", "-m", "comparison", "-p", target, *tests], cwd=root, check=True)
 
 
 if __name__ == "__main__":
