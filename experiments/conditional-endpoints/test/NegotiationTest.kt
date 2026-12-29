@@ -41,7 +41,7 @@ class NegotiationTest {
 
     @Test
     fun `selection before evaluation preserves 406 and Vary without rendering on a hit`() = runTest {
-        for (make in listOf(::scopedRoute, ::versionedRoute)) {
+        for (make in listOf(::scopedRoute, ::versionedRoute, ::directRoute)) {
             val store = Store()
             val app = routes(make(store))
             assertEquals(Status.NotAcceptable, app(request.copy(headers = [refused, wildcard])).status)
@@ -61,7 +61,7 @@ class NegotiationTest {
 
     @Test
     fun `a strong identity tag cannot validate a gzip body`() = runTest {
-        for (make in listOf(::scopedRoute, ::versionedRoute)) {
+        for (make in listOf(::scopedRoute, ::versionedRoute, ::directRoute)) {
             val app = routes(make(Store().apply { strong = true }))
             val tag = assertNotNull(app(request).headers["ETag"])
             val encoded = app(request.copy(headers = [gzip, "If-None-Match" to tag]))

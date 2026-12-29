@@ -28,7 +28,40 @@ def stage(root):
     for path in (HERE / "overlay").glob("*.kt"):
         shutil.copy2(path, root / "http/src")
     shutil.copytree(HERE / "inputs", root / "comparison-inputs")
-    shutil.copytree(HERE, root / "comparison", ignore=shutil.ignore_patterns("overlay", "inputs", "__pycache__"))
+    for folder in ("src", "test", "test@jvm"):
+        shutil.copytree(HERE / folder, root / "comparison" / folder)
+    shutil.copy2(HERE / "module.yaml", root / "comparison")
+
+    # Keep the native authentication path. The scoped handler needs the incoming headers.
+    route = "fun <C, P, I, E, O> Secured<C, I, E, O>.route("
+    replace("http/src/Security.kt", "private " + route, "internal " + route)
+    # Reuse the compressor's existing header cleanup and encoder after selection.
+    replace("http/src/Compression.kt", "    val best = offered.first { it.name == coding }",
+            """    return copy(headers = varied).compressed(offered.first { it.name == coding })
+}
+
+internal fun Response.compressed(best: ContentCoding): Response {
+    val varied = headers""")
+    # Extract the metadata part used by conditional(body) for application-defined cases.
+    path = root / "http/src/Conditional.kt"
+    source = path.read_text()
+    start = source.index("    val metadata = PartOf<CacheMetadata, Anywhere>")
+    end = source.index("    val found = ok(", start)
+    part = source[start:end].replace("    val metadata = ", "    return ")
+    path.write_text(source[:start] + "    val metadata = cacheMetadata(clock)\n" + source[end:] +
+                    "\nfun cacheMetadata(clock: Clock = Clock.System): Part<CacheMetadata, Anywhere> {\n" +
+                    part + "}\n")
+
+    for target, files in {
+        "http/src": ["direct/overlay/Direct.kt", "secured/SecuredRead.kt",
+                     "composition/Composition.kt", "streaming/Streaming.kt"],
+        "comparison-inputs/src": ["composition/Responses.kt"],
+        "comparison/src": ["direct/src/DirectCatalogue.kt", "secured/Offers.kt", "composition/Custom.kt"],
+        "comparison/test": ["direct/test/DirectTest.kt", "secured/SecuredReadTest.kt",
+                            "composition/CompositionTest.kt", "streaming/StreamTest.kt"],
+    }.items():
+        for file in files:
+            shutil.copy2(HERE / file, root / target)
 
 
 def main():

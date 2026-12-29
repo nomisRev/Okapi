@@ -1,5 +1,10 @@
 # One catalogue contract, three ways to read it
 
+For the follow-up, start with [B and D on the existing endpoint](direct/README.md).
+It includes [secured reads](secured/README.md), [streams](streaming/README.md)
+and [application-defined responses](composition/README.md). The same command
+at the end runs both rounds.
+
 Start with [the four handlers and their clients](src/Options.kt). The same shop
 and language select the same catalogue. A lookup can fail with 404. The client
 might refuse all available content codings, giving 406. The declared conditional
@@ -57,22 +62,23 @@ alternative of raising it open.
   to have performed all application checks.
 * **Security.** [The private route](test/PrivateTest.kt) uses `.wire.secured`
   with a fixture verifier. It preserves 401 and 403 before checking a wildcard.
-  That path exposes `ReadRequest` again. The simpler client and responder
-  signatures still need a design for secured operations.
+  That path exposes `ReadRequest` again. The [secured follow-up](secured/Offers.kt)
+  tries the simpler client and responder signatures directly on `Secured`.
 
 The three failures above are captured as negative controls. A green run means
 the experiment reproduced them.
 
 ## Limits of this comparison
 
-The experiment supports a bodyless GET request and one buffered JSON 200.
+The first round uses a bodyless GET request and one buffered JSON 200.
+The follow-up also admits one streamed text/plain response.
 The fixture recognizes two exact language names. The transformation checks
 its restrictions at endpoint creation, including duplicate fields and statuses.
 It rejects existing examples and described success cases to avoid silently
 losing documentation. The wire endpoint remains available for tools that
 consume `Operation`. `Read` itself is a wrapper.
 
-Negotiation uses the existing coding selector ahead of the same fixed gzip
+The original responder uses the existing coding selector ahead of the same fixed gzip
 middleware, which selects again while encoding. A production design would
 need a single decision shared with the writer, including custom eligibility,
 other media types and content codings. The handler supplies the error value
@@ -88,9 +94,10 @@ python3 -B experiments/conditional-endpoints/run.py --wasm
 
 Omit `--wasm` for JVM only. The runner needs Git history containing
 `177f355`, the project's Kotlin toolchain and, for WasmJS, its browser test
-environment. It stages two modules and two HTTP source files in a temporary
-archive. Only there does it make `Described` internal so the transformation
-can preserve the original path and documentation. Generated constructors
-are consumed from a separate module because KSP generates platform sources.
+environment. It stages two modules and the HTTP extensions in a temporary
+archive. Only there does it make `Described` and `Secured.route` internal,
+extract the metadata part and separate selecting gzip from applying it.
+The comparison consumes generated constructors from a separate module
+because KSP generates platform sources.
 H2 and Netty are JVM test dependencies. The root build does not run this
 experiment.

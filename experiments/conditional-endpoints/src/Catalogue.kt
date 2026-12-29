@@ -5,10 +5,6 @@ import http.*
 import http.cache.*
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.yield
-import kotlinx.serialization.Serializable
-
-@Serializable
-data class Catalogue(val shop: String, val product: String, val revision: Int)
 
 enum class Failure { Missing, Unacceptable }
 

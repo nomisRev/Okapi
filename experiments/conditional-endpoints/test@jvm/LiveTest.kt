@@ -41,7 +41,7 @@ class LiveTest {
     @Test
     fun `gzip bytes and bodyless responses agree with the selected variant over HTTP`() = runBlocking {
         Jdk.newHttpClient().use { client ->
-            for (make in listOf(::scopedRoute, ::versionedRoute)) resourceScope {
+            for (make in listOf(::scopedRoute, ::versionedRoute, ::directRoute)) resourceScope {
                 val store = Store()
                 val server = nettyServer(routes(make(store)), host = "127.0.0.1")
                 val uri = URI("http://127.0.0.1:${server.port}/catalogues/flowers")

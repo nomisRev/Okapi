@@ -12,7 +12,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-val variants = listOf(::explicitRoute, ::transformedRoute, ::versionedRoute, ::scopedRoute)
+val variants = listOf(::explicitRoute, ::transformedRoute, ::versionedRoute, ::scopedRoute, ::directRoute)
 val flowers = Selection("flowers")
 val expected = Catalogue("flowers", "tulip", 1)
 
