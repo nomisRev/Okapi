@@ -24,11 +24,13 @@ fun identity(db: Flowers, clock: Clock) = catalogue.server { [input, conditions]
 }
 
 // 3. B + D. The alternative below uses the proposed server overload.
-fun negotiated(db: Flowers, clock: Clock) = catalogue.server(Failure.Unacceptable) { input, respond ->
+fun negotiated(db: Flowers, clock: Clock) = catalogue.server(
+    unacceptable = Failure.Unacceptable,
+) { input, negotiation ->
     db.lookup(input) { row ->
         val fields = row.metadata(clock)
-        val selected = respond.select(fields)
-        selected.respond { row.render() }
+        val selected = negotiation.select(fields)
+        selected.respond { row.render() } // Inferred handler result: Reply<Catalogue>
     }
 }
 

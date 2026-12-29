@@ -32,14 +32,14 @@ private fun checkInference(db: Flowers, clock: Clock, reader: Reader) {
             result
         }
     }
-    val managed = catalogue.server(Failure.Unacceptable) { input, respond ->
+    val managed = catalogue.server(unacceptable = Failure.Unacceptable) { input, negotiation ->
         inferred(this).isExactly<Raise<Failure>>()
         inferred(input).isExactly<Selection>()
-        inferred(respond).isExactly<Responder>()
+        inferred(negotiation).isExactly<Responder>()
         db.lookup(input) { row ->
             inferred(row).isExactly<FlowerRow>()
             val fields = row.metadata(clock)
-            val selected = respond.select(fields)
+            val selected = negotiation.select(fields)
             val reply = selected.respond { row.render() }
             inferred(fields).isExactly<CacheMetadata>()
             inferred(selected).isExactly<Selected>()

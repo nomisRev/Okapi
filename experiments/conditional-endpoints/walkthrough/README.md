@@ -61,11 +61,12 @@ delegates to the earlier `responding`. Both names run in this example.
 The ordinary handler always serves the identity representation.
 
 ```kotlin
-catalogue.server(Failure.Unacceptable) { input, respond ->
+catalogue.server(unacceptable = Failure.Unacceptable) { input, negotiation ->
     db.lookup(input) { row ->
         val fields = row.metadata(clock)
-        val selected = respond.select(fields)
-        selected.respond { row.render() }
+        val selected = negotiation.select(fields)
+        val reply = selected.respond { row.render() }
+        reply
     }
 }
 ```
@@ -73,16 +74,18 @@ catalogue.server(Failure.Unacceptable) { input, respond ->
 | Expression | Kotlin infers | When it matters |
 | --- | --- | --- |
 | Handler receiver | `Raise<Failure>` | The lookup can raise Missing before evaluating a wildcard. |
-| `input`, `respond` | `Selection`, `Responder` | `respond.conditions` keeps the original request available. |
+| `input`, `negotiation` | `Selection`, `Responder` | `negotiation.conditions` keeps the original request available. |
 | `row` | `FlowerRow` | The result set stays open inside this callback. |
 | `fields` | `CacheMetadata` | The row supplies a weak tag for shop, language and revision. |
 | `selected` | `Selected` | Inspect its decision, coding and effective metadata here, including on 304. |
 | `row.render()` | `Catalogue` | Read the product and build the value only on Proceed. |
-| `selected.respond { … }` | `Reply<Catalogue>` | Keep the negotiated encoder paired with the outcome. |
+| `reply` | `Reply<Catalogue>` | Keep the negotiated encoder paired with the outcome. |
 | Either `server` call | `Route` | The same endpoint is the operation in all three runs. |
 
-The shorthand `respond(fields) { row.render() }` performs the last two steps
-together. The `Reply` is local to the server. An HTTP client never sees it.
+The [shorthand](FlowerShop.kt) calls the same object as a function. The
+[route](../direct/overlay/Direct.kt#L84) takes the encoder from `reply.coding`
+and passes `reply.result` to the endpoint for encoding. Only a 200 can use
+that encoder. The client sees `Conditional<Catalogue>` or the projected value.
 The 406 mapping is checked at run time when building the route. Kotlin can
 tell that `Failure.Missing` belongs to the right enum but cannot tell it maps
 to 404 instead of 406.
