@@ -1,6 +1,6 @@
 # Night Tide handoff · E2 secured contracts
 
-**Resume at the cross-endpoint test below.** The current phase is a design
+**Resume at the [typed case comparison](#typed-case-comparison).** The current phase is a design
 experiment. Simon wants to review E2 before publishing signatures. The next
 worker should start in this working tree, run the experiment and discuss the
 remaining decision with actual call sites. No E2 production migration has
@@ -47,8 +47,9 @@ itself proves nothing. Run the tests before inserting the negative fixtures.
 | Fresh composition runner | 14 JVM tests passed, including login, concurrent buyers and the two deliberate misrouting reproductions |
 | [FIR consumer](handlers/composition/checker.py) | 11 expected overlap diagnostics with no other errors in the fixture |
 | [Plain consumer](handlers/plain/Checks.kt) | 14 expected errors and four accepted examples |
-| Kotlin/Wasm JS | `./kotlin build -m festival -p wasmJs` passed in the temporary composition project before inserting Checks.kt. Compile only |
-| Root `./kotlin test` | Exit 1. Docker unavailable for Keycloak and h2spec, Chromium installation failed for WasmJS, and the Kotlin/Native compiler cache could not be refreshed |
+| [Success comparison](handlers/success/run.py) | Eight JVM tests passed per variant. Verified nine expected compiler errors with typed shorthand and twelve with typed cases |
+| Kotlin/Wasm JS | `./kotlin build -m festival -p wasmJs` passed in the temporary composition and typed case projects before inserting Checks.kt. Compile only |
+| Root `./kotlin test` | Exit 1 installing Chromium for WasmJS during the success comparison. The earlier composition run also encountered unavailable Docker and a Kotlin/Native cache failure |
 
 For a persistent scratch build, run the following from the repository root.
 Use a new empty directory each time. This leaves generated KSP sources in
@@ -97,7 +98,8 @@ fixtures. Their pass counts are not competing scores.
   cached lookup, custom reason phrases, subclass opt-in, the checker, Netty
   and JMH. A custom object is recovered from the endpoint's case. Looking up
   its number returns the canonical numeric value. A variable class uses
-  `.errors(case(custom))`. The singleton checker is optional. Without it
+  `.errors(case(custom))` in the old probe and `.errors(empty(custom))` in
+  the typed case variant. The singleton checker is optional. Without it
   a variable class can pass assembly and a different instance fails on write.
   Adopting open Status still changes the root value-class design.
 
@@ -132,7 +134,7 @@ recover. Unhandled types remain required. Reversing callback order is valid.
 [Recovery generation](handlers/status/recovery.py) covers one through nine
 callbacks. This number is independent of endpoint arity.
 
-**Why Unit and B both appear.** The client decodes a fixed empty success as
+**Why Unit and B both appear.** The composition probe decodes a fixed empty success as
 `Unit`. In `attempt({ confirm(key) }, { s: Status -> s.code })`, Kotlin infers
 `Any` from Unit and Int. Changing a type parameter's name cannot convert
 success. Map success inside the block, or use the tested Arrow operation
@@ -147,9 +149,8 @@ val code: Int = fold(
 
 This uses [Orders.confirm](handlers/plain/Contracts.kt), whose only success
 is 204 and whose failures are both statuses. A fixed 204 cannot reconstruct
-multiple success codes. If typed empty successes are reconsidered, compare
-`.returns(Status.NoContent)` and `.returns(case(Status.NoContent))` on actual
-handlers, including side-effect-only functions. That is a separate API choice.
+multiple success codes. The typed variant below lets the caller read
+`.code` directly on a recovered status.
 
 **Chaining.** [More.kt](handlers/composition/More.kt) stores each full output
 and checks duplicate wire statuses when appended. The final contract checks
@@ -160,14 +161,66 @@ round-trip the mixed example in different orders, retaining JSON, status and
 OpenAPI description. The prototype does not cover every comma/chain mixture,
 examples after chaining, streaming, or every no-input and reference overload.
 
-## First decision for the next worker
+## Typed case comparison
+
+Run `python3 -B experiments/night-tide/handlers/success/run.py` from the same
+working tree. The [runner](handlers/success/run.py) builds two variants of the
+composition experiment in a disposable project. Both use the existing exact
+status codec for `.returns(Status.NoContent)`. No new FIR rule runs here.
+
+| Declaration | Typed shorthand only | Typed cases too |
+| --- | --- | --- |
+| `.returns(Status.NoContent)` | `Status.NoContent` | `Status.NoContent` |
+| `.returns(case(Status.NoContent).description("Released"))` | `Unit` | `Status.NoContent` |
+| `.returns(noContent())` | `Unit` | `Status.NoContent` |
+| `.errors(case(Status.NotFound))` | `Raise<Unit>` | `Raise<Status.NotFound>` |
+| `.returns(case(Status.NoContent, Header.string("ETag")))` | `String` | `String` |
+
+Prefer the second variant for review. A description preserves the result
+type. The box office adds `Status.NoContent` after the call to
+`inventory.release(subject, key)`. The storefront already forwards the
+generated client result and needs no change. Consumers can ignore a success
+or use the actual value, as in the [round trips](handlers/success/SuccessTest.kt).
+
+```kotlin
+val status = attempt({ client.confirm(key) }, { s: Status -> s })
+val code: Int = status.code
+```
+
+Changing only the error callback to `s.code` still infers `Any`. Kotlin
+also discards a final `Status.Conflict` expression in a Unit handler and
+the server sends 204. The [compiler checks](handlers/success/Checks.kt)
+require a typed handler to reject that expression, a bare Unit and a
+forwarded 202. An undeclared 202 received over HTTP throws `UnexpectedStatus`.
+
+The second variant calls the low-level Unit factory `empty(status)` to
+measure the migration cost. The [control](handlers/success/Forward.kt)
+calls it `unitCase` across both runs. WebSocket defaults, conditional
+responses, OAuth revocation, OIDC user info and domain transforms use
+such a codec in the overlay. Decide how much of that needs a public name.
+An ordinary `Output<Unit>` can already travel through a generic builder.
+Rejecting one call spelling cannot enforce a general rule about Unit.
+
+### Forwarding between contracts
 
 Read [DistinctTest](handlers/composition/MixedTest.kt) before extending the
 checker. One upstream error `case(Status.Unauthorized)` and one downstream
 error `case(Status.NotFound)` both use Unit. A direct proxy call compiles
 and emits **404 for an upstream 401**. Neither endpoint has duplicate error
 types. The test records the defect deliberately. Do not interpret a green
-test as an endorsement of this behaviour.
+test as an endorsement of this behaviour. The success runner repeats this
+with a generated client and a generic endpoint factory. The typed version
+rejects the mismatched call through both client forms and a helper. Matching
+types preserve 401. To translate it explicitly inside a 404 handler, use
+
+```kotlin
+attempt({ client.typed() }, { _: Status.Unauthorized -> raise(Status.NotFound) })
+```
+
+Two different domain objects also force a mapping. Giving the same domain
+object different wire codes still translates implicitly. Arrow sees the
+domain type in both places. No endpoint-local overlap check can distinguish
+intent in that example.
 
 There are three different questions.
 
@@ -175,7 +228,7 @@ There are three different questions.
 | --- | --- | --- |
 | Can a response be decoded unambiguously? | The same wire status twice is rejected at run time, including nonadjacent alternatives. | Preserve across auth, operation, success, descriptions and composed outputs. |
 | Can one declaration supply independent Raise contexts? | The [FIR probe](handlers/composition/Overlap.kt) compares fully expanded types in both subtype directions at `.returns`. | Check use sites and generic substitution. Improve the diagnostic to name the two types and their declarations. |
-| Does forwarding between declarations preserve meaning? | Sharing Unit can silently rewrite a code. Sharing a domain type may intentionally map to another HTTP status. | Test an explicit mapping and a narrow diagnostic on accidental forwarding. Do not ban deliberate broad recovery. |
+| Does forwarding between declarations preserve meaning? | Distinct types force an explicit mapping. Shared Unit or a shared domain type permits translation. | Prefer exact status types. Preserve deliberate domain mapping and broad recovery. |
 
 [Compiler fixtures](handlers/composition/OverlapProbe.kt) reject equal types,
 aliases, parent/child in both orders, covariance, star projections, nullable
@@ -189,12 +242,10 @@ disjointness. It adds no runtime protection to consumers without the plugin.
 
 ### Ordered work and exit criteria
 
-1. **Forwarding.** Compare `.errors(Status.Unauthorized)` with explicit Unit
-   and with two mapped domain objects. Include same type/different status
-   in two endpoints, direct and generated clients, a helper, a generic
-   factory and an explicit `attempt` mapping. Prove what the compiler can
-   see through each. Show Simon any remaining silent conversion and the
-   smallest call-site alternative. Keep roles as a comparison only.
+1. **Empty responses.** Review the typed case variant with Simon. Check
+   the migration of `only`, `oneOf`, dynamic statuses and transformed cases
+   in the main modules. Decide whether to expose a Unit factory or keep
+   it internal. Keep roles as a comparison only.
 2. **Composition.** Compare a generated flat set of finishers against a
    reusable typed error description. Preserve codecs, declaration order,
    transformed examples, operation IDs, malformed-input selection and
