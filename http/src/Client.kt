@@ -7,6 +7,7 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.jvm.JvmName
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -44,7 +45,9 @@ private const val OUTSIDE =
 private class Exchange : AbstractCoroutineContextElement(Exchange) {
   companion object Key : CoroutineContext.Key<Exchange>
 
-  private class Opened(val body: Content.Stream) {
+  private class Opened(val body: Content.Stream, val source: Trailers) {
+    val finished = if (source === Trailers.Empty || source === Trailers.Unavailable) null else CompletableDeferred<Headers>()
+    val trailers = finished?.let { result -> Trailers.received(source.names) { result.await() } } ?: source
     var begun = false
     var collecting: Job? = null
     var guarded: Content.Stream? = null
@@ -78,9 +81,14 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
     rests?.forEach { it.cancel() }
   }
 
-  /** [body] as the call hands it on: the same chunks, for as long as the call goes on. */
-  suspend fun own(body: Content.Stream): Content.Stream {
-    val stream = Opened(body)
+  /** The response as the call hands it on: its body and trailing fields share the call's lifetime. */
+  suspend fun own(response: Response): Response {
+    val body = response.body
+    if (body !is Content.Stream) {
+      val trailers = response.trailers.whole()
+      return if (trailers === response.trailers) response else response.copy(trailers = trailers)
+    }
+    val stream = Opened(body, response.trailers)
     val guarded = Content.Stream(body.length, flow {
       try {
         coroutineScope {
@@ -91,9 +99,11 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
             stream.collecting = collecting
           }
           body.chunks.collect { emit(it) }
+          stream.finished?.complete(stream.source.await())
         }
-      } catch (e: CancellationException) {
-        if (!over) throw e
+      } catch (e: Throwable) {
+        stream.finished?.completeExceptionally(if (over) StreamOver(OVER) else e)
+        if (e !is CancellationException || !over) throw e
         // The call ended under a collector that is not a part of it. That collector was not cancelled: it made a mistake.
         currentCoroutineContext().ensureActive()
         throw StreamOver(OVER)
@@ -102,13 +112,18 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
     stream.guarded = guarded
     val late = mutex.withLock { over.also { if (!it) opened += stream } }
     // Opened after the call ended, by a coroutine that kept its context: nothing else would give it back.
-    if (late) body.discard()
-    return guarded
+    if (late) {
+      stream.finished?.completeExceptionally(StreamOver(OVER))
+      body.discard()
+    }
+    return response.copy(body = guarded, trailers = stream.trailers)
   }
 
   /** What the block gets. A stream that a middleware made is over with the call too, like one that the engine opened. */
-  suspend fun handed(body: Content): Content =
-    if (body !is Content.Stream || mutex.withLock { opened.any { it.guarded === body } }) body else own(body)
+  suspend fun handed(response: Response): Response =
+    if (response.body is Content.Stream && mutex.withLock {
+      opened.any { it.guarded === response.body && it.trailers === response.trailers }
+    }) response else own(response)
 
   /**
    * A collection that is still going on is ended, and that is how an engine learns that its stream is no longer wanted.
@@ -129,7 +144,10 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
   private suspend fun ending() = withContext(NonCancellable) {
     val streams = mutex.withLock {
       over = true
-      opened.map { Triple(it.body, it.begun, it.collecting) }
+      opened.map {
+        it.finished?.completeExceptionally(StreamOver(OVER))
+        Triple(it.body, it.begun, it.collecting)
+      }
     }
     for ([body, begun, collecting] in streams) {
       collecting?.cancelAndJoin()
@@ -196,7 +214,7 @@ class HttpClient private constructor(
   /**
    * [handler] answers the requests. When the body of an answer is a stream, the stream holds what [handler] opened for it
    * until its collection ends: that is all that an engine has to do. As an engine, it sends no body to a `HEAD`, nor with
-   * a status 1xx, 204 or 304 (docs/engines.md, B5).
+   * a status 1xx, 204, 205 or 304 (docs/engines.md, B5).
    */
   constructor(handler: HttpHandler) : this(null, handler)
 
@@ -210,14 +228,11 @@ class HttpClient private constructor(
       val exchange = currentCoroutineContext()[Exchange] ?: error(OUTSIDE)
       val response = wire(request)
       val code = response.status.code
-      if (request.method == Method.HEAD || code in 100..199 || code == 204 || code == 304) {
+      if (request.method == Method.HEAD || code in 100..199 || code == 204 || code == 205 || code == 304) {
         response.body.discard()
-        return@Recorded if (response.body === Content.Empty) response else response.copy(body = Content.Empty)
+        return@Recorded response.copy(body = Content.Empty, trailers = Trailers.Empty)
       }
-      when (val body = response.body) {
-        is Content.Stream -> response.copy(body = exchange.own(body))
-        else -> response
-      }
+      exchange.own(response)
     },
     [],
     webSockets,
@@ -249,9 +264,9 @@ class HttpClient private constructor(
     return client.openSocket(target, maxMessageBytes, proof, block)
   }
 
-  /** The whole response to [request]: a body that arrives as a stream is read to its end, however long it is. */
+  /** The whole response to [request]: the body is read to its end, however long it is, and the trailing fields are captured. */
   suspend operator fun invoke(request: Request): Response =
-    exchange(request) { it.copy(body = it.body.whole(Long.MAX_VALUE)) }
+    exchange(request) { it.copy(body = it.body.whole(Long.MAX_VALUE), trailers = it.trailers.whole()) }
 
   /**
    * The response to [request] for as long as [read] runs, and what [read] made of it.
@@ -270,7 +285,7 @@ class HttpClient private constructor(
     val result = try {
       withContext(exchange) {
         val response = send(wire.handler)
-        read(response.copy(body = exchange.handed(response.body)))
+        read(exchange.handed(response))
       }
     } catch (e: Throwable) {
       exchange.end()

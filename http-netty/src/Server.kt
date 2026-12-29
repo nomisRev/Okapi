@@ -13,6 +13,8 @@ import http.Content
 import http.HttpHandler
 import http.Method
 import http.Request
+import http.Trailers
+import http.chunks
 import http.Response
 import http.Server
 import http.framing
@@ -55,6 +57,7 @@ import io.netty.handler.codec.http.HttpServerCodec
 import io.netty.handler.codec.http.HttpServerExpectContinueHandler
 import io.netty.handler.codec.http.HttpUtil
 import io.netty.handler.codec.http.HttpVersion
+import io.netty.handler.codec.http.DefaultLastHttpContent
 import io.netty.handler.codec.http.LastHttpContent
 import io.netty.handler.codec.http.TooLongHttpHeaderException
 import io.netty.handler.codec.http.TooLongHttpLineException
@@ -744,6 +747,10 @@ internal class ServerConnection(
                 // Netty refuses a header value that it cannot send (a space or a tab at its start, a control character, DEL)
                 // with an `IllegalArgumentException`. Nothing is sent yet, so that fails as the handler did: 500, as Ktor
                 // and Spring answer on Netty (issue 18).
+                if (response.trailers !== Trailers.Empty && exchange.head.protocolVersion() != HttpVersion.HTTP_1_1 &&
+                    exchange.head.method() != HttpMethod.HEAD && !response.status.bodiless && response.status != Status.ResetContent) {
+                    throw UnsupportedOperationException("HTTP/1.0 cannot send response trailers")
+                }
                 response to nettyHeaders(response)
             } catch (e: Throwable) {
                 // A cancellation that is not the exchange's own is a failure of the handler: a timeout it set, for one.
@@ -777,6 +784,8 @@ internal class ServerConnection(
     private fun nettyHeaders(response: Response): DefaultHttpHeaders {
         val headers = DefaultHttpHeaders()
         response.headers.forEach { name, value -> if (!framing(name)) headers.add(name, value) }
+        // RFC 9110, 6.6.2: announce known names before the body, without evaluating their values.
+        if (response.trailers.names.isNotEmpty()) headers.set(HttpHeaderNames.TRAILER, response.trailers.names.joinToString(", "))
         // An origin server with a clock says when a response was made (RFC 9110, 6.6.1).
         if (!headers.contains(HttpHeaderNames.DATE)) headers.set(HttpHeaderNames.DATE, date.text())
         return headers
@@ -798,8 +807,12 @@ internal class ServerConnection(
             is Content.Bytes -> body.bytes.size.toLong()
             is Content.Stream -> body.length
         }
-        if (body is Content.Stream && !bodiless) {
+        val trailers = !bodiless && response.trailers !== Trailers.Empty
+        if (bodiless) headers.remove(HttpHeaderNames.TRAILER)
+        if ((body is Content.Stream || trailers) && !bodiless) {
             when {
+                // RFC 9112, 7.1.2: HTTP/1.1 trailers require chunked framing, even for a known length.
+                trailers -> headers.set(HttpHeaderNames.TRANSFER_ENCODING, HttpHeaderValues.CHUNKED)
                 length != null -> headers.set(HttpHeaderNames.CONTENT_LENGTH, length)
                 head.protocolVersion().isKeepAliveDefault -> headers.set(HttpHeaderNames.TRANSFER_ENCODING, HttpHeaderValues.CHUNKED)
                 // HTTP/1.0 has no chunks: the body ends where the connection ends.
@@ -809,7 +822,7 @@ internal class ServerConnection(
             // The head goes out before the first chunk: a client of events waits for it.
             channel.writeAndFlush(DefaultHttpResponse(HttpVersion.HTTP_1_1, status, headers)).sent()
             var written = 0L
-            body.chunks.collect { chunk ->
+            body.chunks().collect { chunk ->
                 if (chunk.size > 0) {
                     written += chunk.size
                     if (length != null && written > length) throw LengthMismatch("response", length, written)
@@ -820,8 +833,15 @@ internal class ServerConnection(
                 }
             }
             if (length != null && written != length) throw LengthMismatch("response", length, written)
+            val last = if (trailers) {
+                val fields = response.trailers.await()
+                DefaultLastHttpContent(Unpooled.EMPTY_BUFFER).also { content ->
+                    fields.forEach { name, value -> content.trailingHeaders().add(name, value) }
+                }
+            } else LastHttpContent.EMPTY_LAST_CONTENT
+            // A suspending trailer producer is still part of the response: a departing reader must cancel it.
             exchange.written = true
-            channel.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT).sent()
+            channel.writeAndFlush(last).sent()
         } else {
             // To HEAD the length is the one the body would have.
             // Not in a 1xx and not in a 204, which have no body to have a length of (RFC 9110, 8.6). Not in a 304 either: one may say the length of

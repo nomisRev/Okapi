@@ -377,7 +377,7 @@ typed part read both.
 **B2. A streamed body is collected once.** A second collection fails with a `StreamConsumed`. A body that
 has to be read twice is read whole first.
 
-**B3. `length` is a promise.** A stream that says a length is sent with `Content-Length`, and the engine checks the
+**B3. `length` is a promise.** A stream that says a length is sent with `Content-Length` (except when HTTP/1.1 trailers require chunked framing), and the engine checks the
 promise (S11, C4): one that produces more or fewer bytes fails with a `LengthMismatch`. A stream without one is sent in chunks, or ends where the connection ends for HTTP/1.0.
 
 **B4. Backpressure is end to end.** The producer of a stream is asked for the next chunk when the one before it is
@@ -527,6 +527,58 @@ closed. Collecting the request body after the response was sent fails with a `St
 
 **B7. `Content.discard()` gives a body up without reading it.** It begins the collection and leaves it at once, so
 the engine learns that nobody wants the rest. It does not wait for a byte, and a failure of the stream is swallowed.
+
+### Response trailers
+
+`Response.trailers` holds fields sent after the body, separately from `Response.headers`
+(RFC 9110, 6.5). Declare each name once, with a suspending function that produces its value:
+
+```kotlin
+Response(
+    status = Status.Ok,
+    body = Content("hello"),
+    trailers = ["X-Result" to { "complete" }],
+)
+```
+
+The engine announces the names in `Trailer` before sending the body (RFC 9110, 6.6.2).
+After successful body transmission it invokes the producers sequentially, once each, in
+field order, and sends their values. Repeated names are preserved. A field's definition
+must permit use in trailers. The producers run in the response writer's coroutine; they
+are not detached tasks. Body failure or cancellation skips them. Failure in a producer
+ends transmission, since the response status has already been sent.
+
+Read received fields with `response.trailers.await()`. This does not read or discard the
+body: first consume the body, or consume it concurrently with the wait. Waiting first in
+the same coroutine can wait indefinitely. Once the body has been consumed successfully,
+repeated reads return the captured fields, including after the exchange ends. Cancelling
+one waiter does not cancel the body. A failed or abandoned body fails pending trailer
+readers; fields that were never captured cannot be read after the exchange ends.
+`client(request)` captures both body and trailers before returning.
+
+`Trailers.Empty` means no fields; `Trailers.Unavailable` means the runtime cannot expose
+them and `await()` throws `UnsupportedOperationException`. A whole-response call still
+reads the body on such a runtime. `Trailers.received(names) { ... }` is the engine entry
+point: the computation returns all received fields, even names that were not announced.
+Copies retain trailers. Middleware changing body bytes must remove or replace trailers
+that describe those bytes; remove them with `response.copy(trailers = Trailers.Empty)`.
+
+| Engine | Send response trailers | Receive response trailers |
+|---|---|---|
+| Netty | HTTP/1.1 chunked and HTTP/2; HTTP/1.0 refuses before headers are sent | yes, both protocols |
+| OkHttp | — | yes, both protocols |
+| JDK client | — | unavailable |
+| Fetch (Node, Deno, browser, Workers) | refused before headers are sent | unavailable |
+
+A server refusal is reported as a handler failure and a 500. HEAD and bodiless responses
+on Netty suppress trailer producers. Attaching trailers selects chunked framing on
+HTTP/1.1 even for an empty or known-length body; the stream's promised length is still
+checked. On HTTP/2, Netty writes trailing HEADERS with END_STREAM (RFC 9113, 8.1).
+Netty's HTTP/2 decoder removes the initial `Trailer` announcement; the received trailing
+fields are still available. HTTP/1.1 and OkHttp retain the announcement. This is the
+runtime's conversion behavior, not a reconstruction in `http`. The tested JDK client
+rejects HTTP/1.1 trailer fields with `ProtocolException: CR expected` (reported as
+`ConnectionFailed`); it reads the body over HTTP/2 but does not expose the trailing fields.
 
 ## 6. Headers
 

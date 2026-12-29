@@ -228,6 +228,7 @@ class Http2ClientTest {
                 val first = http(Request(GET, ["first"]))
                 assertEquals(Status.Ok to "ok", first.status to first.body.decodeToString())
                 assertEquals(null, first.headers["X-Parts"])
+                assertEquals("1", first.trailers.await()["X-Parts"])
                 val next = http(Request(GET, ["next"]))
                 assertEquals("1", next.headers["connection-number"])
                 assertEquals(null, next.headers["X-Parts"])

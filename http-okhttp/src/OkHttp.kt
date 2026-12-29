@@ -11,6 +11,7 @@ import http.Headers
 import http.HttpClient
 import http.Method
 import http.Origin
+import http.Trailers
 import http.Response
 import http.Status
 import http.target
@@ -22,7 +23,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -32,6 +32,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.io.bytestring.ByteString
 import okhttp3.Call
@@ -162,6 +163,7 @@ fun okHttpClient(
         val length = answer.body.contentLength().takeIf { it >= 0 }
         // A stream is collected once (B2 in docs/engines.md).
         val collected = AtomicBoolean()
+        val trailers = CompletableDeferred<Headers>()
         val chunks = flow {
             if (!collected.compareAndSet(false, true)) throw StreamConsumed()
             answer.use { response ->
@@ -187,6 +189,9 @@ fun okHttpClient(
                             if (read == -1) break
                             emit(ByteString(buffer, 0, read))
                         }
+                        val fields = Headers.Builder()
+                        for ([name, value] in response.trailers()) fields.add(name, value)
+                        trailers.complete(fields.build())
                         done = true
                     } finally {
                         watcher.cancel()
@@ -197,7 +202,8 @@ fun okHttpClient(
         val content = Content(chunks, length)
         // A short body whose length is said is handed over whole, as the other engines do (B1 in docs/engines.md).
         val whole = length != null && length <= 64 * 1024 && message.method != Method.HEAD
-        Response(Status(answer.code), headers.build(), if (whole) Content(content.toByteString()) else content)
+        Response(Status(answer.code), headers.build(), if (whole) Content(content.toByteString()) else content,
+            trailers = Trailers.received(answer.headers.values("Trailer").flatMap { it.split(',').map(String::trim) }) { trailers.await() })
     }
 }
 

@@ -12,6 +12,7 @@ import http.Headers
 import http.HttpClient
 import http.Method
 import http.Origin
+import http.Trailers
 import http.Response
 import http.Status
 import http.target
@@ -129,7 +130,7 @@ fun javaClient(client: JavaHttpClient, origin: String? = null, request: HttpRequ
         val body = Content(chunks, length)
         // A short body whose length is said is handed over whole, as the other engines do (B1 in docs/engines.md).
         val whole = length != null && length <= 64 * 1024 && message.method != Method.HEAD
-        Response(Status(answer.statusCode()), headers.build(), if (whole) Content(body.toByteString()) else body)
+        Response(Status(answer.statusCode()), headers.build(), if (whole) Content(body.toByteString()) else body, trailers = Trailers.Unavailable)
     }
 }
 

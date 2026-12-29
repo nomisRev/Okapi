@@ -12,6 +12,7 @@ import http.HttpHandler
 import http.Method
 import http.Origin
 import http.Request
+import http.Trailers
 import http.Response
 import http.Status
 import http.framing
@@ -179,7 +180,7 @@ private suspend fun exchange(request: Request, origin: Origin?, fetch: JsAny?): 
         sending.cancel()
         throw failed ?: e
     }
-    return Response(Status(code), responseHeaders, body)
+    return Response(Status(code), responseHeaders, body, trailers = Trailers.Unavailable)
 }
 
 private suspend fun whole(message: JsAny, cancelled: () -> Unit = {}): Content {
@@ -305,6 +306,7 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
         }
         val response = try {
             val answer = handler(request)
+            if (answer.trailers !== Trailers.Empty) throw UnsupportedOperationException("Fetch cannot send response trailers")
             val upgrade = answer.webSocket
             if (answer.status == Status.SwitchingProtocols && upgrade != null) {
                 // Only Node's listener has already checked :protocol (RFC 8441, 4).

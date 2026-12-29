@@ -393,6 +393,7 @@ data class Response(
     val headers: Headers = Headers.Empty,
     val body: Content = Content.Empty,
     val webSocket: WebSocketUpgrade? = null,
+    val trailers: Trailers = Trailers.Empty,
 )
 
 typealias HttpHandler = suspend (Request) -> Response

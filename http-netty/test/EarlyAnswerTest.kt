@@ -98,7 +98,7 @@ class EarlyAnswerTest {
         talking({ socket ->
             socket.head()
             socket.say("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-Parts\r\n\r\n" +
-                "2\r\nok\r\n0\r\nX-Parts: 1\r\n\r\n")
+                "2\r\nok\r\n0\r\nX-Parts: 1\r\nX-Unannounced: yes\r\n\r\n")
             socket.head()
             socket.say(taken)
             socket.head()
@@ -106,6 +106,8 @@ class EarlyAnswerTest {
             val first = http(upload(Content.Empty))
             assertEquals(Status.Ok to "ok", first.status to first.body.decodeToString())
             assertEquals(null, first.headers["X-Parts"])
+            assertEquals("1", first.trailers.await()["X-Parts"])
+            assertEquals("yes", first.trailers.await()["X-Unannounced"])
             val next = http(upload(Content.Empty))
             assertEquals(Status.Accepted to "ok", next.status to next.body.decodeToString())
             assertEquals(null, next.headers["X-Parts"])

@@ -9,6 +9,7 @@ import http.HttpClient
 import http.Method
 import http.Origin
 import http.Request
+import http.Trailers
 import http.Response
 import http.Status
 import http.WebSocket
@@ -390,6 +391,7 @@ private class ClientConnection(
 
     private class Exchange {
         val response = CompletableDeferred<Response>()
+        val trailers = CompletableDeferred<Headers>()
         var head: HttpResponse? = null
 
         /** A response that is not the answer: `100 Continue` and the like. */
@@ -576,6 +578,8 @@ private class ClientConnection(
                         return
                     }
                     val head = exchange.head ?: return
+                    // RFC 9110, 6.5: trailing fields are separate from the initial headers.
+                    if (message is LastHttpContent) exchange.trailers.complete(message.trailingHeaders().copied())
                     val bytes = message.content().toByteString()
                     val body = exchange.body
                     if (body == null) {
@@ -599,8 +603,10 @@ private class ClientConnection(
         }
     }
 
-    private fun response(head: HttpResponse, body: Content): Response =
-        Response(Status(head.status().code()), head.headers().copied(), body)
+    private fun response(exchange: Exchange, head: HttpResponse, body: Content): Response =
+        Response(Status(head.status().code()), head.headers().copied(), body, trailers = Trailers.received(
+            head.headers().getAll(HttpHeaderNames.TRAILER).flatMap { it.split(',').map(String::trim) },
+        ) { exchange.trailers.await() })
 
     override fun channelReadComplete(ctx: ChannelHandlerContext) {
         val exchange = current
@@ -640,7 +646,7 @@ private class ClientConnection(
         // A server that answers before it has the request and closes the connection does not want the rest (RFC 9112, 9.5).
         if (!exchange.sent && !HttpUtil.isKeepAlive(head)) stopSending(exchange)
         exchange.goesOn = !exchange.sent
-        exchange.response.complete(response(head, Content.Stream(HttpUtil.getContentLength(head, -1L).takeIf { it >= 0 }, inbound.chunks)))
+        exchange.response.complete(response(exchange, head, Content.Stream(HttpUtil.getContentLength(head, -1L).takeIf { it >= 0 }, inbound.chunks)))
     }
 
     /**
@@ -660,7 +666,7 @@ private class ClientConnection(
         val body = exchange.body
         if (body != null) return body.end()
         exchange.goesOn = !exchange.sent
-        exchange.response.complete(response(head, whole(exchange.early)))
+        exchange.response.complete(response(exchange, head, whole(exchange.early)))
     }
 
     /** Looks four times in each [lingeringTimeout] whether the request moves: one large write is sent for longer than that. */
@@ -706,6 +712,7 @@ private class ClientConnection(
 
     private fun fail(exchange: Exchange, failure: ConnectionFailed) {
         exchange.response.completeExceptionally(failure)
+        exchange.trailers.completeExceptionally(failure)
         exchange.body?.end(failure)
         end()
     }
@@ -743,6 +750,7 @@ private class ClientConnection(
             // Nothing of a response came, and the server says that it did nothing with the request, or never had its head (RFC 9113, 8.7).
             val unprocessed = stream && exchange.head == null && (reset == Http2Error.REFUSED_STREAM.code() || goneAway || !exchange.begun)
             exchange.response.completeExceptionally(if (unprocessed) NotProcessed(failure, exchange.begun) else failure)
+            exchange.trailers.completeExceptionally(failure)
             exchange.body?.end(failure)
         }
         current = null
