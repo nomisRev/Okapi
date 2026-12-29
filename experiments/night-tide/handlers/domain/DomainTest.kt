@@ -32,7 +32,7 @@ class DomainTest {
     }
 
     @Test
-    fun `OpenAPI preserves descriptions on either side of the mapping and the JSON schema`() {
+    fun `OpenAPI preserves descriptions for generated and explicit fixed values and the JSON schema`() {
         val paths = openApi(ApiInfo("Bookings", "1"), Bookings.operations).getValue("paths").jsonObject
         val responses = paths.getValue("/release/{key}").jsonObject.getValue("post").jsonObject
             .getValue("responses").jsonObject
@@ -46,7 +46,7 @@ class DomainTest {
 
     @Test
     fun `a different enum value is refused at write time`() = runBlocking<Unit> {
-        val sold = case(Status.Conflict).asValue(Refusal.SoldOut)
+        val sold = case(Status.Conflict, fixed(Refusal.SoldOut))
         val endpoint = Endpoint.get("sold").errors(sold).returns(Status.NoContent)
         val route = routes(endpoint.server { raise(Refusal.InvalidQuantity) })
         val failure = assertFailsWith<IllegalArgumentException> { route(endpoint.encode(Unit)) }

@@ -27,17 +27,14 @@ def prepare(root):
          ("fun noContent(): Case<Status.NoContent> = case(Status.NoContent)", ""),
          ("fun empty(status: Status)", "internal fun empty(status: Status)"),
          ("or empty(status) for a numeric code", "or case(status, fixed(value)) for a numeric code"),
-         ("""/** The case of an object: the status alone stands for [value]. */
-@GeneratedApi
-fun <S> only(case: Case<Unit>, value: S): Case<S> = case.transform({ value }, { })""", ""))
+         ("fun <S> only(case: Case<Unit>, value: S): Case<S> = case.transform({ value }, { })",
+          "fun <S : Any> only(case: StatusCase<*>, value: S): Case<S> = Case(case.status, fixed(value), case.description)"))
     edit(src / "Conditional.kt",
          ("only(empty(Status.PreconditionFailed), Conditional.PreconditionFailed)",
-          "case(Status.PreconditionFailed).asValue(Conditional.PreconditionFailed)"))
+          "case(Status.PreconditionFailed, fixed(Conditional.PreconditionFailed))"))
     edit(root / "http-ksp/src/PartsProcessor.kt",
          ('${parameters[index]}: http.Case<${if (isObject(index)) "kotlin.Unit" else names[index]}>',
-          '${parameters[index]}: ${if (isObject(index)) "http.StatusCase<*>" else "http.Case<${names[index]}>"}'),
-         ('"only(${parameters[index]}, Case$index)"', '"${parameters[index]}.asValue(Case$index)"'),
-         ('["http.oneOf", "http.only"]', '["http.oneOf"]'))
+          '${parameters[index]}: ${if (isObject(index)) "http.StatusCase<*>" else "http.Case<${names[index]}>"}'))
     edit(root / "http-oauth/src/TokenEndpoint.kt", ("import http.empty\n", ""),
          ("OAuthError, Unit> =", "OAuthError, Status.Ok> ="), ("empty(Status.Ok)", "case(Status.Ok)"))
     edit(root / "http-oauth/src/OAuthClient.kt",
@@ -49,7 +46,7 @@ fun <S> only(case: Case<Unit>, value: S): Case<S> = case.transform({ value }, { 
          ("recover<Unit, Pair<ByteString, Boolean>>", "recover<Status.Unauthorized, Pair<ByteString, Boolean>>"))
     for name in ["Api", "Mixed", "Stock"]:
         path = root / f"api/src/{name}.kt"
-        source, n = re.subn(r"empty\((Status\.\w+)\)\.transform\(\{ (\w+) }, \{}\)", r"case(\1).asValue(\2)", path.read_text())
+        source, n = re.subn(r"empty\((Status\.\w+)\)\.transform\(\{ (\w+) }, \{}\)", r"case(\1, fixed(\2))", path.read_text())
         assert n, path
         path.write_text(source)
     edit(root / "api/src/Forward.kt", ("= empty(status)", "= case(status, fixed(Unit))"))
@@ -64,7 +61,7 @@ def models(root):
     shutil.copy2(here / "Model.kt", root / "model/src")
     shutil.copy2(root / "api/module.yaml", root / "model/module.yaml")
     edit(root / "api/module.yaml", ("../http: exported", "../model: exported"))
-    edit(root / "project.yaml", ("  - api\n", "  - model\n  - api\n"))
+    edit(root / "project.yaml", ("  - night\n", "  - model\n  - night\n"))
 
 
 def check_types(root, overload):
@@ -76,8 +73,8 @@ def check_types(root, overload):
               if "// " in line}
     expected = {
         "query": "cannot carry a query", "shortcut": "Unresolved reference 'noContent'",
-        "empty": "Cannot access", "header": "Unresolved reference 'asValue'",
-        "body": "Unresolved reference 'asValue'", "twice": "Unresolved reference 'asValue'",
+        "empty": "Cannot access", "header": "StatusCase<*>", "body": "StatusCase<*>",
+        "sibling": "expected 'BookingError.UnknownHold', actual 'BookingError.Rejected'",
         "generated": "StatusCase<*>", "result": "expected 'Released', actual 'Missing'",
     }
     if not overload:

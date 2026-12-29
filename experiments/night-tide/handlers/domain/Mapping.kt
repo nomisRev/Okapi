@@ -1,13 +1,11 @@
 package http
 
-/** Only a case with no wire fields can substitute a value without losing a codec. */
+/** Generated object branches accept a bare status with its optional description. */
 class StatusCase<S : Status> @PublishedApi internal constructor(
     private val declared: S,
     description: String? = null,
 ) : Case<S>(declared, fixed(declared), description) {
     override fun description(text: String): StatusCase<S> = StatusCase(declared, text)
-
-    fun <A : Any> asValue(value: A): Case<A> = Case(declared, fixed(value), description)
 }
 
 /** A response can represent exactly one value without sending it. */

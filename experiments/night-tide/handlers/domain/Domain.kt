@@ -12,5 +12,5 @@ val bookingErrors = Cases.BookingError(
 object Bookings : Group() {
     val release by Endpoint.post { "release" / int("key") }
         .errors(bookingErrors)
-        .returns(case(Status.NoContent).asValue(Released).description("Released"))
+        .returns(case(Status.NoContent, fixed(Released)).description("Released"))
 }

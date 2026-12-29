@@ -173,22 +173,26 @@ working tree. The untracked Night Tide base is still required. Its
 `http/telemetry.patch` now matches the response trailer cleanup in `719a704`.
 The runner builds a temporary project and leaves the actual modules alone.
 
-**Proposed for review.** [StatusCase](handlers/domain/Mapping.kt) is a
-`Case<S>` with no fields on the wire. Its `description` preserves this
-property. Only this type offers `asValue`. A mapped case is an ordinary
-`Case<A>`. A response carrying headers or a body uses the existing
-two-way `transform` to preserve its codec.
+**Preferred mapping.** Use [fixed(value)](handlers/domain/Mapping.kt) as
+the second argument of `case` for a domain value with no wire fields.
+This keeps the existing `Part<A, Anywhere>` and `Case<A>` signatures.
+The experiment removes `asValue`. A response carrying headers or a body
+uses the existing two-way `transform` to preserve its codec.
 
 ```kotlin
-val denied = case(Status.Unauthorized).asValue(Unauthorized)
-val missing = case(Status.NotFound).asValue(Missing)
-val expired = case(Status.Conflict).asValue(Expired)
+val denied = case(Status.Unauthorized, fixed(Unauthorized))
+val missing = case(Status.NotFound, fixed(Missing))
+val expired = case(Status.Conflict, fixed(Expired))
+val released = case(Status.NoContent, fixed(Released))
 ```
 
 In the [sealed example](handlers/domain/Domain.kt) the generated constructor
-already knows the object. It accepts a `StatusCase<*>` there and calls
-`asValue` itself. A data variant still needs its own codec. The overlay
-removes the generated-only `only` function and retains `oneOf`.
+already knows the object. Its generated-only helper `only` attaches
+`fixed(value)` and keeps the description. A data variant still needs its
+own codec. Keep `StatusCase<S>` for the object parameter because it
+guarantees the case has no wire fields, including after `description`.
+Even a `Case<Status.NotFound>` can carry a header through `transform`.
+The compiler rejects that case where the generator needs a bare status.
 
 ```kotlin
 val bookingErrors = Cases.BookingError(
@@ -201,7 +205,8 @@ val bookingErrors = Cases.BookingError(
   `Released`, a 404 object, a 409 JSON value, descriptions, a header and
   a numeric status. A fixed value is checked for equality at write time.
   Kotlin only knows the enum type, so returning another entry fails at
-  runtime. Use objects for distinct errors and a codec for variable data.
+  runtime. For compile-time distinctions use separate objects in a sealed
+  hierarchy. Use a codec for variable data.
 - The [generic overload](handlers/domain/Overload.kt) makes
   `case(Status.NotFound, Missing)` work. It also accepts a raw string,
   a nested case and a query part passed by name as `value`. A positional
@@ -296,10 +301,10 @@ disjointness. It adds no runtime protection to consumers without the plugin.
 
 ### Ordered work and exit criteria
 
-1. **Domain values.** Review `asValue` and the public surface of `fixed`
-   with Simon. Verify KMP generation in a single consumer module. Check
-   that generic helpers can keep the more specific `StatusCase` type when
-   a caller needs to map the value later.
+1. **Domain values.** Verify KMP generation in a single consumer module.
+   Preserve the concise generated object branch and explicit `fixed(value)`
+   for standalone mappings. Check how a reusable helper can keep the
+   more specific `StatusCase` type for a generated object branch.
 2. **Composition.** Compare a generated flat set of finishers against a
    reusable typed error description. Preserve codecs, declaration order,
    transformed examples, operation IDs, malformed-input selection and
