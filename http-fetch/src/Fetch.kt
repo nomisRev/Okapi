@@ -306,7 +306,7 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
         }
         val response = try {
             val answer = handler(request)
-            if (answer.trailers !== Trailers.Empty) throw UnsupportedOperationException("Fetch cannot send response trailers")
+            if (answer.trailers !== Trailers.Empty && answer.trailers !== Trailers.Unavailable) throw UnsupportedOperationException("Fetch cannot send response trailers")
             val upgrade = answer.webSocket
             if (answer.status == Status.SwitchingProtocols && upgrade != null) {
                 // Only Node's listener has already checked :protocol (RFC 8441, 4).
@@ -328,7 +328,7 @@ private suspend fun answer(handler: HttpHandler, incoming: JsAny, origin: Origin
         }
         val status = response.status
         val out = newPairs()
-        response.headers.forEach { name, value -> if (!framing(name)) addPair(out, name, value) }
+        response.headers.forEach { name, value -> if (!framing(name) && !name.equals("Trailer", ignoreCase = true)) addPair(out, name, value) }
         if (status == Status.SwitchingProtocols) {
             val upgrade = checkNotNull(response.webSocket)
             // Deno can abort synchronously during upgrade. On Node the stream can close

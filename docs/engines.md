@@ -558,10 +558,19 @@ readers; fields that were never captured cannot be read after the exchange ends.
 
 `Trailers.Empty` means no fields; `Trailers.Unavailable` means the runtime cannot expose
 them and `await()` throws `UnsupportedOperationException`. A whole-response call still
-reads the body on such a runtime. `Trailers.received(names) { ... }` is the engine entry
+reads the body on such a runtime. Forwarding `Unavailable` sends no trailing fields: a
+receiver capability marker does not require the downstream server to send trailers.
+Captured empty fields become `Trailers.Empty`, preserving ordinary response framing.
+`Trailers.received(names) { ... }` is the engine entry
 point: the computation returns all received fields, even names that were not announced.
 Copies retain trailers. Middleware changing body bytes must remove or replace trailers
 that describe those bytes; remove them with `response.copy(trailers = Trailers.Empty)`.
+Writers remove an old `Trailer` announcement and generate it from the attached values.
+When client middleware replaces a body, inherited trailers are retained only if the
+replacement consumed the original successfully. An unread or discarded source cannot
+hold up or fail an independent replacement. Explicitly supplied replacement trailers
+are evaluated normally. A second body collector is refused without affecting the first
+collector or its trailing fields.
 
 | Engine | Send response trailers | Receive response trailers |
 |---|---|---|

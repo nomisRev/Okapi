@@ -90,19 +90,22 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
     }
     val stream = Opened(body, response.trailers)
     val guarded = Content.Stream(body.length, flow {
+      var owner = false
       try {
         coroutineScope {
           val collecting = coroutineContext.job
           mutex.withLock {
             if (over) throw StreamOver(OVER)
+            if (stream.begun) throw StreamConsumed()
             stream.begun = true
             stream.collecting = collecting
+            owner = true
           }
           body.chunks.collect { emit(it) }
           stream.finished?.complete(stream.source.await())
         }
       } catch (e: Throwable) {
-        stream.finished?.completeExceptionally(if (over) StreamOver(OVER) else e)
+        if (owner) stream.finished?.completeExceptionally(if (over) StreamOver(OVER) else e)
         if (e !is CancellationException || !over) throw e
         // The call ended under a collector that is not a part of it. That collector was not cancelled: it made a mistake.
         currentCoroutineContext().ensureActive()
@@ -120,10 +123,19 @@ private class Exchange : AbstractCoroutineContextElement(Exchange) {
   }
 
   /** What the block gets. A stream that a middleware made is over with the call too, like one that the engine opened. */
-  suspend fun handed(response: Response): Response =
-    if (response.body is Content.Stream && mutex.withLock {
-      opened.any { it.guarded === response.body && it.trailers === response.trailers }
-    }) response else own(response)
+  suspend fun handed(response: Response): Response {
+    val inherited = mutex.withLock {
+      if (opened.any { it.guarded === response.body && it.trailers === response.trailers }) return response
+      opened.firstOrNull { it.trailers === response.trailers && it.finished != null }?.finished
+    }
+    if (inherited == null) return own(response)
+    // At replacement EOF, a wrapper that drained the original has captured its trailers. An independent replacement
+    // abandoned that source: do not wait for it or inherit its cancellation. An explicit new trailer value is unchanged.
+    val trailers = Trailers.received(response.trailers.names) {
+      if (inherited.isCompleted && !inherited.isCancelled) inherited.await() else Headers.Empty
+    }
+    return own(response.copy(trailers = trailers))
+  }
 
   /**
    * A collection that is still going on is ended, and that is how an engine learns that its stream is no longer wanted.

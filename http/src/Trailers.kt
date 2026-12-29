@@ -19,13 +19,14 @@ class Trailers private constructor(
     internal suspend fun whole(): Trailers {
         if (this === Empty || this === Unavailable) return this
         val fields = await()
-        return received(names) { fields }
+        if (fields.isEmpty()) return Empty
+        return received((0 until fields.size).map(fields::name)) { fields }
     }
 
     companion {
         val Empty: Trailers = Trailers([]) { Headers.Empty }
 
-        /** The engine cannot expose trailers. Distinct from a message that received none. */
+        /** The engine cannot expose trailers. Reading fails; forwarding sends no trailing fields. */
         val Unavailable: Trailers = Trailers([]) {
             throw UnsupportedOperationException("This engine cannot expose response trailers")
         }

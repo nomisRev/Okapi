@@ -24,6 +24,37 @@ abstract class TrailersContract : HttpContract() {
     abstract suspend fun <A> served(handler: HttpHandler, context: CoroutineContext = EmptyCoroutineContext, block: suspend (HttpClient) -> A): A
 
     @Test
+    fun `forwarding unavailable trailers still sends the ordinary response`() = live {
+        served({ Response(Status.Ok, body = Content("hello"), trailers = Trailers.Unavailable) },
+            context = CoroutineExceptionHandler { _, _ -> }) { client ->
+            val response = client(Request(Method.GET, ["download"]))
+            assertEquals("hello", response.body.decodeToString())
+            assertEquals("5", response.headers["Content-Length"])
+            assertEquals(Headers.Empty, response.trailers.await())
+        }
+    }
+
+    @Test
+    fun `forwarding an empty capture retains ordinary response framing`() = live {
+        val upstream = HttpClient { Response(Status.Ok, body = Content("hello"), trailers = Trailers.received { Headers.Empty }) }
+        served({ upstream(it) }) { client ->
+            val response = client(Request(Method.GET, ["download"]))
+            assertEquals("hello", response.body.decodeToString())
+            assertEquals("5", response.headers["Content-Length"])
+            assertEquals(Headers.Empty, response.trailers.await())
+        }
+    }
+
+    @Test
+    fun `removing trailers removes the forwarded announcement`() = live {
+        served({ Response(Status.Ok, headers = ["Trailer" to "X-Old"], body = Content("hello")) }) { client ->
+            val response = client(Request(Method.GET, ["download"]))
+            assertEquals(null, response.headers["Trailer"])
+            assertEquals(Headers.Empty, response.trailers.await())
+        }
+    }
+
+    @Test
     fun `trailers follow streamed bytes and remain separate from initial headers`() = live {
         val proceed = CompletableDeferred<Unit>()
         var produced = 0

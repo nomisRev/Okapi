@@ -15,6 +15,21 @@ import kotlinx.coroutines.test.runTest
 
 class FetchTrailersTest {
     @Test
+    fun `forwarding unavailable or captured empty trailers sends the body without an announcement`() = runTest {
+        val upstream = http.HttpClient { Response(Status.Ok, body = Content("hello"), trailers = http.Trailers.received { http.Headers.Empty }) }
+        val captured = upstream(Request(Method.GET, ["download"])).trailers
+        for (trailers in [http.Trailers.Unavailable, captured]) {
+            FetchEngineTest().served({ Response(Status.Ok, headers = ["Trailer" to "X-Old"], body = Content("hello"), trailers = trailers) },
+                context = CoroutineExceptionHandler { _, _ -> }) { client ->
+                val response = client(Request(Method.GET, ["download"]))
+                assertEquals(Status.Ok, response.status)
+                assertEquals("hello", response.body.decodeToString())
+                assertEquals(null, response.headers["Trailer"])
+            }
+        }
+    }
+
+    @Test
     fun `the body is readable but trailers are explicitly unavailable`() = runTest {
         FetchEngineTest().served({ Response(Status.Ok, body = Content("hello")) }) { client ->
             val response = client(Request(Method.GET, ["download"]))

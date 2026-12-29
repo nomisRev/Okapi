@@ -747,7 +747,7 @@ internal class ServerConnection(
                 // Netty refuses a header value that it cannot send (a space or a tab at its start, a control character, DEL)
                 // with an `IllegalArgumentException`. Nothing is sent yet, so that fails as the handler did: 500, as Ktor
                 // and Spring answer on Netty (issue 18).
-                if (response.trailers !== Trailers.Empty && exchange.head.protocolVersion() != HttpVersion.HTTP_1_1 &&
+                if (response.trailers !== Trailers.Empty && response.trailers !== Trailers.Unavailable && exchange.head.protocolVersion() != HttpVersion.HTTP_1_1 &&
                     exchange.head.method() != HttpMethod.HEAD && !response.status.bodiless && response.status != Status.ResetContent) {
                     throw UnsupportedOperationException("HTTP/1.0 cannot send response trailers")
                 }
@@ -783,7 +783,7 @@ internal class ServerConnection(
     /** The headers of [response] but those of the framing, which [write] sets. Netty checks each value as it is added. */
     private fun nettyHeaders(response: Response): DefaultHttpHeaders {
         val headers = DefaultHttpHeaders()
-        response.headers.forEach { name, value -> if (!framing(name)) headers.add(name, value) }
+        response.headers.forEach { name, value -> if (!framing(name) && !name.equals("Trailer", ignoreCase = true)) headers.add(name, value) }
         // RFC 9110, 6.6.2: announce known names before the body, without evaluating their values.
         if (response.trailers.names.isNotEmpty()) headers.set(HttpHeaderNames.TRAILER, response.trailers.names.joinToString(", "))
         // An origin server with a clock says when a response was made (RFC 9110, 6.6.1).
@@ -807,7 +807,7 @@ internal class ServerConnection(
             is Content.Bytes -> body.bytes.size.toLong()
             is Content.Stream -> body.length
         }
-        val trailers = !bodiless && response.trailers !== Trailers.Empty
+        val trailers = !bodiless && response.trailers !== Trailers.Empty && response.trailers !== Trailers.Unavailable
         if (bodiless) headers.remove(HttpHeaderNames.TRAILER)
         if ((body is Content.Stream || trailers) && !bodiless) {
             when {
