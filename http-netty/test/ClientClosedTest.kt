@@ -7,6 +7,8 @@ import http.Request
 import http.Response
 import http.Status
 import http.engine.TestCertificates
+import io.netty.handler.ssl.ClientAuth
+import io.netty.handler.ssl.util.InsecureTrustManagerFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -17,6 +19,8 @@ import java.util.concurrent.Executors
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.seconds
 
 /** A coroutine that resumes late, as one does on a busy machine: the server has answered, or closed the connection, by then. */
 internal object Late : CoroutineDispatcher() {
@@ -27,6 +31,19 @@ internal object Late : CoroutineDispatcher() {
 }
 
 class ClientClosedTest {
+    @Test
+    fun `a rejected client certificate remains a connection failure when setup resumes late`() = runBlocking(Late) {
+        withTimeout(30.seconds) {
+            resourceScope {
+                val server = nettyServer({ error("A client without a certificate must not send a request") },
+                    host = "127.0.0.1", tls = TestCertificates.localhost,
+                    ssl = { trustManager(InsecureTrustManagerFactory.INSTANCE).clientAuth(ClientAuth.REQUIRE) })
+                val http = nettyClient("https://127.0.0.1:${server.port}", trust = [TestCertificates.authority])
+                repeat(5) { assertFailsWith<ConnectionFailed>("attempt $it") { http(Request(GET, ["x"])) } }
+            }
+        }
+    }
+
     @Test
     fun `a server that is not believed is a connection that failed`() = runBlocking(Late) {
         resourceScope {

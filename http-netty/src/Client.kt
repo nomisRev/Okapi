@@ -349,8 +349,13 @@ private class Client(
             throw e
         }
         val multiplexes = multiplexing ?: return checkNotNull(connection) { "The channel to $origin was connected without being initialised." }
+        // The peer can close after negotiation but before this coroutine resumes, including when it rejects
+        // the client's certificate. Reserve before sharing so another caller cannot take the first stream.
+        if (!multiplexes.reserve()) {
+            channel.close()
+            throw ConnectionFailed("No stream is available on the new HTTP/2 connection to $origin")
+        }
         multiplexed.addFirst(multiplexes)
-        check(multiplexes.reserve()) { "A new connection of HTTP/2 to $origin has no stream to spare." }
         return multiplexes.open()
     }
 
