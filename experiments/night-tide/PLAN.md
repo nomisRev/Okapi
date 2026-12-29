@@ -1,27 +1,34 @@
 # Night Tide handoff · E2 secured contracts
 
-**Resume at [domain mappings](#domain-mappings).** The current phase is a design
-experiment. Simon wants to review E2 before publishing signatures. The next
-worker should start in this working tree, run the experiment and discuss the
-remaining decision with actual call sites. No E2 production migration has
-been approved or completed.
+**Start with [single-module KSP visibility](#single-module-ksp-visibility).**
+Use this working tree. Start with the passing domain runner below, then
+compare it with the single-module build. The goal is to use a generated
+`Cases.BookingError` in the same common module as its declaration.
+
+The [domain mapping decisions](#domain-mappings) are recorded in `4e09589`.
+Keep typed `case(status)`, use `fixed(value)` for standalone mappings and
+preserve the short generated object syntax. Leave `noContent()` and
+`asValue` out. Continue the E2 experiment and discuss public handler
+signatures with Simon before migrating the production modules.
 
 ## Establish the checkout first
 
 1. Read [AGENTS.md](../../AGENTS.md), the [roadmap](../../PLAN.md#server-applications)
    and [issue 69](../../issues/69-http-app.md). Run `git status --short` and
-   `git log -3 --oneline`. The handoff started against `cec2c02` **plus local
-   changes**. The first fluent builder, E1 paths, groups, OAuth changes, issue
-   69 and most of Night Tide are in the shared working tree. A fresh checkout
-   of that commit alone cannot reproduce this work. Preserve others' edits.
+   `git log -3 --oneline`. The last domain experiment used `4e09589` **plus
+   local changes**. A fresh checkout of that commit lacks the untracked
+   Night Tide base, including [run.py](run.py), [the telemetry patch](http/telemetry.patch)
+   and [the plain runner](handlers/plain/run.py). Preserve the shared
+   working tree and other contributors' edits.
 2. Check [EndpointBuilder.kt](../../http/src/EndpointBuilder.kt),
    [Group.kt](../../http/src/Group.kt), [Path.kt](../../http/src/Path.kt),
    [Output.kt](../../http/src/Output.kt) and the [builder tests](../../http/test/EndpointBuilderTest.kt).
    E1 keeps the original meaning of `Path<F>`. Public endpoints, optional
    delegation for operation IDs, explicit `.id(...)` and nested groups are the
    baseline. Check the actual diff before declaring anything merged.
-3. Start with [Mixed.kt](handlers/composition/Mixed.kt) and
-   [MixedTest.kt](handlers/composition/MixedTest.kt). The files under
+3. Start with [Model.kt](handlers/domain/Model.kt), [Domain.kt](handlers/domain/Domain.kt),
+   [Mapping.kt](handlers/domain/Mapping.kt) and [DomainTest.kt](handlers/domain/DomainTest.kt).
+   The files under
    [festival](festival/src/Storefront.kt) and the handler section in issue 69
    show **earlier alternatives**. The latest client, checkout function and
    handler signatures are assembled by the runners in disposable projects.
@@ -29,16 +36,15 @@ been approved or completed.
 From the repository root, with the Kotlin toolchain, Python 3 and `patch` available, run
 
 ```sh
-python3 -B experiments/night-tide/handlers/composition/run.py
+python3 -B experiments/night-tide/handlers/domain/run.py
 ```
 
-This overlays [Night Tide](run.py), then [open](handlers/run.py), then
-[plain Raise](handlers/plain/run.py), then [composition](handlers/composition/run.py).
-It uses the actual checkout, KSP, Arrow and the authentication interpreter.
-It runs a focused JVM suite including two loopback Festival tests, a separate
-FIR plugin consumer and a deliberately invalid Kotlin consumer. Read the
-diagnostic text and the line it points to. A failing compiler process by
-itself proves nothing. Run the tests before inserting the negative fixtures.
+The [domain runner](handlers/domain/run.py) assembles the earlier experiments,
+executes the JVM tests including two Festival loopbacks, builds Festival
+for Wasm JS and checks the negative fixtures with and without the competing
+generic overload. It deletes its temporary project on exit. The separate
+[composition runner](handlers/composition/run.py) exercises mixed errors
+and FIR overlap diagnostics using the earlier Unit success model.
 
 ### Verification at handoff
 
@@ -50,24 +56,49 @@ itself proves nothing. Run the tests before inserting the negative fixtures.
 | [Success comparison](handlers/success/run.py) | Eight JVM tests passed per variant. Verified nine expected compiler errors with typed shorthand and twelve with typed cases |
 | Kotlin/Wasm JS | `./kotlin build -m festival -p wasmJs` passed in the temporary composition and typed case projects before inserting Checks.kt. Compile only |
 | [Domain comparison](handlers/domain/run.py) | 12 JVM tests passed including Festival. Festival compiled for Wasm JS. The compiler rejected 12 expressions without the generic value overload and eight with it |
-| Root `./kotlin test` | Exit 0 during the domain comparison on `719a704` plus local changes |
+| Root `./kotlin test` | Passed on `4e09589` plus local changes. The root suite does not run Night Tide |
 
-For a persistent scratch build, run the following from the repository root.
-Use a new empty directory each time. This leaves generated KSP sources in
-`build/generated/api` under the printed path for inspection.
+### Single-module KSP visibility
+
+The passing experiment generates the sealed constructor in `model` and
+consumes it from `api`. To reproduce the failure, run the following from
+the repository root. It moves only the temporary copy of the model into
+`api`, restores the direct HTTP dependency and prints the scratch path.
+Keep that path for the generated sources and subsequent builds.
 
 ```sh
 python3 -B - <<'PY'
 from pathlib import Path
 import runpy, subprocess, tempfile
-probe = runpy.run_path("experiments/night-tide/handlers/composition/run.py")
-root = Path(tempfile.mkdtemp(prefix="night-tide-review-"))
+probe = runpy.run_path("experiments/night-tide/handlers/domain/run.py")
+root = Path(tempfile.mkdtemp(prefix="night-tide-ksp-"))
 print(root, flush=True)
-probe["plain"]["prepare"](root)
-probe["extend"](root)
-subprocess.run(["./kotlin", "build", "-m", "festival", "-p", "wasmJs"], cwd=root, check=True)
+probe["prepare"](root)
+(root / "model/src/Model.kt").rename(root / "api/src/Model.kt")
+probe["edit"](root / "api/module.yaml", ("../model: exported", "../http: exported"))
+probe["edit"](root / "project.yaml", ("  - model\n", ""))
+subprocess.run(["./kotlin", "build", "-m", "api", "-p", "jvm"], cwd=root, check=True)
 PY
 ```
+
+On `4e09589` the build exits 1 with `Unresolved reference 'BookingError'`
+at `api/src/Domain.kt:7:27` on `Cases.BookingError(...)`. A secondary
+`errors(status: Int)` diagnostic follows. Running
+`./kotlin build -m api -p wasmJs` from the printed directory fails at the
+same call. KSP emitted the extension for both targets. Inspect
+`build/generated/api/<target>/src/ksp/kotlin/tickets/CasesOfBookingError.kt`
+with `<target>` set to `jvm` or `wasmJs`. Check which source sets the compiler
+sees and compare the emitted signature with the temporary project's
+`http-ksp/src/PartsProcessor.kt`. The [runner](handlers/domain/run.py) adapts
+[PartsProcessor.sum](../../http-ksp/src/PartsProcessor.kt) to accept
+`StatusCase<*>`. The cause is still open. Keep the two-module setup as a control.
+
+The success criterion is a fresh single-module build that resolves the
+generated constructor in common code on JVM and Wasm JS. In the scratch
+directory run `./kotlin test -m night -p jvm` and
+`./kotlin build -m festival -p wasmJs`. Preserve the object and JSON round
+trips, OpenAPI descriptions and the [compile failures](handlers/domain/Checks.kt).
+Then continue with the [ordered work](#ordered-work-and-exit-criteria).
 
 For comparison use `python3 -B experiments/night-tide/handlers/run.py open`
 for role-aware handlers and status checks, `wrapped` or `callback` for the
@@ -111,7 +142,7 @@ val confirm by Endpoint.secured(bearer).errors(Status.Unauthorized)
     .post { "mixed" / int("key") }
     .errors(Status.NotFound)
     .errors(case(Status.Conflict, json<Refusal>()).description("Seat unavailable"))
-    .errors(case(Status.Gone).transform({ Expired }, {}))
+    .errors(case(Status.Gone, fixed(Expired)))
     .returns(Status.NoContent)
 ```
 
@@ -315,7 +346,7 @@ disjointness. It adds no runtime protection to consumers without the plugin.
    emitted server, client and OpenAPI contracts for 0, 1, 2, 3 and the
    chosen maximum. Verify typed references, no-input `Nothing`, KMP,
    negative fixtures, cancellation and credential isolation. Settle the
-   handler and empty-success signatures with Simon before changing `http`.
+   handler signatures with Simon before changing `http`.
 4. **Migration.** Reconcile the handler section in issue 69, preserve the
    full sample and check a clean checkout. Land E2 in small tested commits.
    Follow E3 for generated clients and E4 for streams and assets. Keep
