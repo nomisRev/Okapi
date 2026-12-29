@@ -1,5 +1,9 @@
 # One catalogue contract, three ways to read it
 
+For the [product example from slides 102–107](products/README.md), run
+`python3 -B experiments/conditional-endpoints/run.py --products`. It includes
+both conditional GET and a version check inside the SQL UPDATE.
+
 For a complete request from Kotlin to Netty and H2 and back, follow the
 [flower shop walkthrough](walkthrough/README.md). Run just that example with
 `python3 -B experiments/conditional-endpoints/run.py --walkthrough`.

@@ -55,8 +55,10 @@ internal fun Response.compressed(best: ContentCoding): Response {
     for target, files in {
         "http/src": ["direct/overlay/Direct.kt", "secured/SecuredRead.kt",
                      "composition/Composition.kt", "streaming/Streaming.kt"],
-        "comparison-inputs/src": ["composition/Responses.kt"],
-        "comparison/src": ["direct/src/DirectCatalogue.kt", "secured/Offers.kt", "composition/Custom.kt"],
+        "comparison-inputs/src": ["composition/Responses.kt", "products/Models.kt"],
+        "comparison/src": ["direct/src/DirectCatalogue.kt", "secured/Offers.kt", "composition/Custom.kt",
+                           "products/ProductRoutes.kt"],
+        "comparison/test@jvm": ["products/ProductTest.kt", "products/Database.kt"],
         "comparison/test": ["direct/test/DirectTest.kt", "secured/SecuredReadTest.kt",
                             "composition/CompositionTest.kt", "streaming/StreamTest.kt"],
     }.items():
@@ -71,12 +73,17 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--wasm", action="store_true", help="also run browser tests")
     mode.add_argument("--walkthrough", action="store_true", help="only run the live JVM catalogue example")
+    mode.add_argument("--products", action="store_true", help="run the product GET and conditional PUT from slides 102–107")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="conditional-") as directory:
         root = Path(directory)
         stage(root)
         for target in (["jvm", "wasmJs"] if args.wasm else ["jvm"]):
-            tests = ["--include-classes=flowers.FlowerShopTest"] if args.walkthrough else []
+            tests = []
+            if args.walkthrough:
+                tests.append("--include-classes=flowers.FlowerShopTest")
+            if args.products:
+                tests.append("--include-classes=products.ProductTest")
             subprocess.run(["./kotlin", "test", "-m", "comparison", "-p", target, *tests], cwd=root, check=True)
 
 
