@@ -1,10 +1,17 @@
 # Night Tide handoff · E2 secured contracts
 
-**Continue from [single-module KSP visibility](#single-module-ksp-visibility).**
-Use this working tree. The cause is now identified: Kotlin Toolchain 0.15.0
-assigns KSP output to platform fragments, which common code cannot see.
-The goal remains a generated `Cases.BookingError` usable in the same common
-module as its declaration; the diagnostic common-source control is not that integration.
+**Continue E2 composition using the passing two-module domain control.**
+Simon decided on 2026-12-29 that Toolchain must not block this work. Keep
+[single-module KSP visibility](#single-module-ksp-visibility) as a separate
+build-integration limitation. The temporary model module is an experiment
+control, not a required public API layout.
+
+The latest comparison is [reusable error descriptions](handlers/reusable/README.md):
+a shared prefix plus a local error, versus generated flat finishers. Both pass
+the round trips and compiler fixtures; reuse adds six attachment overloads on
+top of eight finishers for the current two/three-error interpreter. Next preserve
+that coverage while replacing the tagged interpreter. No public maximum or
+reusable spelling has been chosen; defer production handler signatures until review.
 
 The [domain mapping decisions](#domain-mappings) are recorded in `4e09589`.
 Keep typed `case(status)`, use `fixed(value)` for standalone mappings and
@@ -57,6 +64,7 @@ and FIR overlap diagnostics using the earlier Unit success model.
 | [Success comparison](handlers/success/run.py) | Eight JVM tests passed per variant. Verified nine expected compiler errors with typed shorthand and twelve with typed cases |
 | Kotlin/Wasm JS | `./kotlin build -m festival -p wasmJs` passed in the temporary composition and typed case projects before inserting Checks.kt. Compile only |
 | [Domain comparison](handlers/domain/run.py) | 12 JVM tests passed including Festival. Festival compiled for Wasm JS. The compiler rejected 12 expressions without the generic value overload and eight with it |
+| [Reusable comparison](handlers/reusable/README.md) | Flat: 16 JVM tests. Reusable: 18. Both compiled Festival for Wasm JS and rejected two composition expressions plus the 12/8 domain fixtures. Root all-platform suite also passed |
 | Root `./kotlin test` | Passed on `4e09589` plus local changes. The root suite does not run Night Tide |
 
 ### Single-module KSP visibility
@@ -147,7 +155,8 @@ generated constructor in common code on JVM and Wasm JS. In the scratch
 directory run `./kotlin test -m night -p jvm` and
 `./kotlin build -m festival -p wasmJs`. Preserve the object and JSON round
 trips, OpenAPI descriptions and the [compile failures](handlers/domain/Checks.kt).
-Then continue with the [ordered work](#ordered-work-and-exit-criteria).
+This criterion remains open independently of the [ordered work](#ordered-work-and-exit-criteria);
+it no longer blocks composition or interpreter experiments.
 
 For comparison use `python3 -B experiments/night-tide/handlers/run.py open`
 for role-aware handlers and status checks, `wrapped` or `callback` for the
@@ -382,7 +391,8 @@ disjointness. It adds no runtime protection to consumers without the plugin.
 
 ### Ordered work and exit criteria
 
-1. **Domain values.** Verify KMP generation in a single consumer module.
+1. **Domain values.** Same-module KMP generation remains a separate build task,
+   not a gate on E2 (Simon, 2026-12-29). Use the passing two-module control.
    Preserve the concise generated object branch and explicit `fixed(value)`
    for standalone mappings. Check how a reusable helper can keep the
    more specific `StatusCase` type for a generated object branch.
