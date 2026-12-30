@@ -16,6 +16,9 @@ memory for this project is a link to it, so a new note is a change to review and
 
 ## Build and test
 
+- Fresh checkout, Air, or CI: `scripts/ci/test.sh linux` runs JVM (Docker required),
+  browser and web-runtime suites. `scripts/ci/test.sh native` runs the macOS ARM64
+  gate; `scripts/ci/test.sh all` runs the full developer suite. Setup: `docs/cloud-ci.md`.
 - `tack test <module>[,<module>|all] [Suite] [part of a name] [-p jvm|wasmJs|macosArm64]`: one
   line per module that passes, and for a failure its message and `file:line`.
 - `tack build <module> -p <platform>`: compile only, errors as `file:line:column`.

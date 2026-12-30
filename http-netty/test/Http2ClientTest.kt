@@ -42,6 +42,7 @@ import http.ConnectionFailed
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -132,6 +133,36 @@ class Http2ClientTest {
             calls(http, 3)
         }
         assertEquals(3, all.ports.size)
+    }
+
+    @Test
+    fun `a chunk yield budget must be positive`() = live {
+        for (budget in [0, -1]) resourceScope {
+            assertFailsWith<IllegalArgumentException> {
+                nettyServer({ Response(Status.Ok) }, chunksPerYield = budget)
+            }
+        }
+    }
+
+    @Test
+    fun `a producer of immediate chunks lets the event loop run`() = live {
+        for (h2c in [false, true]) for (text in ["", "tick"]) resourceScope {
+            val loop = CompletableDeferred<io.netty.channel.EventLoop>()
+            val queued = CompletableDeferred<Int>()
+            var produced = 0
+            val server = nettyServer({
+                Response(Status.Ok, body = Content(flow {
+                    loop.await().execute { queued.complete(produced) }
+                    repeat(1024) {
+                        emit(text.encodeToByteString())
+                        produced++
+                    }
+                }))
+            }, host = "127.0.0.1", h2c = h2c, chunksPerYield = 7, pipeline = { loop.complete(channel().eventLoop()) })
+            val http = nettyClient("http://127.0.0.1:${server.port}", h2c = h2c)
+            assertEquals(text.repeat(1024), http(Request(GET, ["immediate"])).body.decodeToString())
+            assertTrue(queued.await() < 1024, "The producer exhausted all chunks before a queued event-loop task ran: '$text'")
+        }
     }
 
     @Test

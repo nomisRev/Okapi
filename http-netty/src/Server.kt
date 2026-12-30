@@ -96,6 +96,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import kotlinx.io.bytestring.ByteString
 
 /** What is left of a request that was answered before it was read is read and dropped, up to this. Past it the connection ends. */
@@ -177,6 +178,8 @@ private const val PIECE = 16 * 1024
  *   of a body that the handler reads, and to take more of a response. It is not a limit on a whole request or response. Behind a proxy or a load
  *   balancer it is longer than theirs, or the server can close a connection as they send a request on it: 75 seconds is longer than the 60 that
  *   many have. `Duration.INFINITE` for no limit.
+ * @param chunksPerYield positive number of streamed response chunks between cooperative yields, including empty chunks.
+ *   Smaller values let other work run sooner; larger values reduce scheduling overhead. Applies to HTTP/1.1 and HTTP/2.
  * @param clock the time that a response says it was made at, in `Date`. A handler that sets a `Date` of its own keeps it. The timeouts do not use this clock:
  *   they measure how long something takes.
  * @param bootstrap options of the sockets, or an event loop group or a channel of your own. A channel of another transport needs the
@@ -193,7 +196,7 @@ private const val PIECE = 16 * 1024
  * @param pipeline the handlers of a connection of HTTP/1.1, and of each request of HTTP/2, which has a pipeline of its own. It is called when the engine has
  *   added its own: `tls`, with [tls] and HTTP/1.1, then `codec`, `continue` and `http`. `http` takes every message, so a handler of yours comes before it, and one that is added last sees nothing:
  *   `{ addBefore("http", "mine", Mine()) }`. It has to pass on the reads and the messages one by one, as they come.
- * @throws IllegalArgumentException when a timeout is not more than zero, [ssl] comes without [tls], or [h2c] comes with [tls] or without [http2].
+ * @throws IllegalArgumentException when a timeout or [chunksPerYield] is not more than zero, [ssl] comes without [tls], or [h2c] comes with [tls] or without [http2].
  */
 context(resources: ResourceScope)
 suspend fun nettyServer(
@@ -205,6 +208,7 @@ suspend fun nettyServer(
     tls: Certificate? = null,
     headersTimeout: Duration = Duration.INFINITE,
     idleTimeout: Duration = 75.seconds,
+    chunksPerYield: Int = 64,
     clock: Clock = Clock.System,
     bootstrap: ServerBootstrap.() -> Unit = {},
     ssl: (SslContextBuilder.() -> Unit)? = null,
@@ -213,6 +217,7 @@ suspend fun nettyServer(
     decoder: HttpDecoderConfig.() -> Unit = {},
     pipeline: ChannelPipeline.() -> Unit = {},
 ): Server {
+    require(chunksPerYield > 0) { "chunksPerYield is $chunksPerYield. It must be more than zero." }
     require(headersTimeout.isPositive()) { "headersTimeout is $headersTimeout. It is more than zero, and Duration.INFINITE for none." }
     require(idleTimeout.isPositive()) { "idleTimeout is $idleTimeout. It is more than zero, and Duration.INFINITE for none." }
     require(ssl == null || tls != null) { "ssl configures the TLS of a server that has a certificate: give tls = Certificate(…) too." }
@@ -238,7 +243,7 @@ suspend fun nettyServer(
             }
             fun ChannelPipeline.http1(): ServerConnection {
                 addLast("codec", HttpServerCodec(parser))
-                return serve(ServerConnection(handler, exchanges, context, stopping, date, scheme, headersTimeout, idleTimeout))
+                return serve(ServerConnection(handler, exchanges, context, stopping, date, chunksPerYield, scheme, headersTimeout, idleTimeout))
             }
             if (secure != null) addLast("tls", secure.newHandler(channel().alloc()))
             if (http2 == null || (secure == null && !h2c)) {
@@ -247,7 +252,7 @@ suspend fun nettyServer(
                 val versions = Versions(minOf(headersTimeout, idleTimeout), stopping, http1 = { spent -> http1().start(spent) }, http2 = {
                     http2(idleTimeout, parser.maxHeaderSize, http2) {
                         addLast("codec", ServerStreamCodec(it))
-                        serve(ServerConnection(handler, exchanges, context, stopping, date, scheme, idleTimeout = idleTimeout, stream = true))
+                        serve(ServerConnection(handler, exchanges, context, stopping, date, chunksPerYield, scheme, idleTimeout = idleTimeout, stream = true))
                     }
                 })
                 addLast("version", if (secure != null) AgreedOverTls(versions) else KnownByPreface(versions))
@@ -356,6 +361,7 @@ internal class ServerConnection(
     private val context: CoroutineContext,
     private val stopping: AtomicBoolean,
     private val date: DateHeader,
+    private val chunksPerYield: Int,
     /** What the connection speaks, for the origin of its requests. */
     private val scheme: Scheme = Scheme.Http,
     private val headersTimeout: Duration = Duration.INFINITE,
@@ -822,6 +828,7 @@ internal class ServerConnection(
             // The head goes out before the first chunk: a client of events waits for it.
             channel.writeAndFlush(DefaultHttpResponse(HttpVersion.HTTP_1_1, status, headers)).sent()
             var written = 0L
+            var chunks = 0
             body.chunks().collect { chunk ->
                 if (chunk.size > 0) {
                     written += chunk.size
@@ -830,6 +837,12 @@ internal class ServerConnection(
                     exchange.writing = true
                     send(chunk).sent()
                     exchange.writing = false
+                }
+                // A completed write need not suspend. Let the event loop read resets
+                // and sibling requests even for a producer of immediate or empty chunks.
+                if (++chunks == chunksPerYield) {
+                    chunks = 0
+                    yield()
                 }
             }
             if (length != null && written != length) throw LengthMismatch("response", length, written)
