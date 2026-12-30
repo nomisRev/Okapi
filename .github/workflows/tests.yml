@@ -1,0 +1,63 @@
+name: Required tests
+
+on:
+  push:
+    branches: [main, 'ci/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: required-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: ${{ matrix.suite }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: jvm
+            os: ubuntu-24.04
+          - suite: browser
+            os: ubuntu-24.04
+          - suite: web
+            os: ubuntu-24.04
+          - suite: native
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Validate bootstrap
+        run: python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+      - name: Run required suite
+        run: scripts/ci/test.sh "${{ matrix.suite }}"
+      - name: Save test diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tests-${{ matrix.suite }}
+          path: |
+            build/ci/logs/
+            build/**/reports/
+            build/logs/
+          if-no-files-found: warn
+          retention-days: 7
+
+  required:
+    name: Required tests
+    if: always()
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every suite to succeed
+        env:
+          RESULT: ${{ needs.tests.result }}
+        run: test "$RESULT" = success
