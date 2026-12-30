@@ -455,11 +455,8 @@ abstract class EngineContract : HttpContract() {
         val app = routes(feed.server {
             flow {
                 try {
-                    var i = 0
-                    while (true) {
-                        emit(ServerSentEvent(i++))
-                        delay(10.milliseconds)
-                    }
+                    emit(ServerSentEvent(0))
+                    awaitCancellation()
                 } finally {
                     stopped.advance()
                 }
@@ -601,17 +598,20 @@ abstract class EngineContract : HttpContract() {
 
     @Test
     fun `a request body that is collected after its response was sent fails`() = live {
-        val kept = CompletableDeferred<Content>()
+        val kept = CompletableDeferred<Pair<Content, Job>>()
         served({ request ->
-            kept.complete(request.body)
+            kept.complete(request.body to currentCoroutineContext()[Job]!!)
             Response(Status.NoContent)
-        }) { http ->
+        }, context = Dispatchers.Unconfined) { http ->
             // A stream: a length that is not said.
             val body = Content(flowOf("a body that nobody read".encodeToByteString()))
             assertEquals(Status.NoContent, http(Request(POST, ["x"], body = body)).status)
-            // The response is with the client: the engine ends the exchange a moment later.
-            delay(200.milliseconds)
-            val left = kept.await()
+            // This handler never switches dispatchers. Unconfined keeps Netty write resumptions
+            // on its event loop, so its onLoop cleanup runs inline before the exchange job ends.
+            // Fetch also marks the request over before completing that job. Joining alone with
+            // a Default dispatcher would leave a race with Netty's queued cleanup.
+            val [left, finished] = kept.await()
+            finished.join()
             // One that arrived with its head may be handed over whole (B1), and bytes stay what they are.
             if (left is Content.Stream) assertFailsWith<StreamOver> { left.toByteString() }
         }
@@ -706,18 +706,15 @@ abstract class EngineContract : HttpContract() {
         served({
             Response(Status.Ok, body = Content(flow {
                 try {
-                    while (true) {
-                        emit("tick\n".encodeToByteString())
-                        delay(10.milliseconds)
-                    }
+                    emit("tick\n".encodeToByteString())
+                    awaitCancellation()
                 } finally {
                     stopped.advance()
                 }
             }))
         }) { http ->
-            var read = 0
-            http.exchange(Request(GET, ["ticks"])) { response -> response.body.chunks().take(3).collect { read++ } }
-            assertEquals(3, read)
+            // The producer cannot finish naturally: leaving after any data must cancel it.
+            http.exchange(Request(GET, ["ticks"])) { response -> response.body.chunks().first() }
             stopped.await()
         }
     }
@@ -961,7 +958,7 @@ abstract class EngineContract : HttpContract() {
     @Test
     fun `requests at the same time are each answered`() = live {
         served({ request ->
-            delay(20.milliseconds)
+            kotlinx.coroutines.yield()
             Response(Status.Ok, body = Content(request.path.last()))
         }) { http ->
             val answers = coroutineScope { (1..40).map { async { http(Request(GET, ["n", "$it"])).body.decodeToString() } }.awaitAll() }
@@ -1084,9 +1081,12 @@ abstract class SocketContract : EngineContract() {
 
     @Test
     fun `a request that is sent slowly is echoed whole`() = live {
-        served({ request -> Response(Status.Ok, body = Content(request.body.chunks())) }) { http ->
+        val received = progress()
+        served({ request -> Response(Status.Ok, body = Content(flow {
+            request.body.chunks().collect { chunk -> received.advance(); emit(chunk) }
+        })) }) { http ->
             val first = bytes(64 * 1024, seed = 1)
-            val body = Content(flow { emit(first); delay(300.milliseconds); emit("and the rest".encodeToByteString()) })
+            val body = Content(flow { emit(first); received.await(); emit("and the rest".encodeToByteString()) })
             assertEquals(first.size + 12, http(Request(POST, ["echo"], body = body)).body.toByteString().size)
         }
     }
@@ -1114,9 +1114,9 @@ abstract class SocketContract : EngineContract() {
     // A stream of the request that fails is the caller's own failure and not the network's: the call fails with its exception,
     // and not with ConnectionFailed, which a middleware may retry. After the head of the response, the collection of the body does.
 
-    private fun broken() = Content(flow {
+    private fun broken(beforeFailure: suspend () -> Unit = {}) = Content(flow {
         emit("first".encodeToByteString())
-        delay(200.milliseconds)
+        beforeFailure()
         error("the stream of the request broke")
     })
 
@@ -1130,10 +1130,14 @@ abstract class SocketContract : EngineContract() {
     }
 
     @Test
-    fun `a request whose stream fails after its response began fails the response with its exception`() = live {
+    open fun `a request whose stream fails after its response began fails the response with its exception`() = live {
+        val responseStarted = progress()
         served({ request -> Response(Status.Ok, body = Content(request.body.chunks())) }) { http ->
             val failure = assertFailsWith<IllegalStateException> {
-                http.exchange(Request(POST, ["echo"], body = broken())) { response -> response.body.toByteString() }
+                http.exchange(Request(POST, ["echo"], body = broken { responseStarted.await() })) { response ->
+                    responseStarted.advance()
+                    response.body.toByteString()
+                }
             }
             assertEquals("the stream of the request broke", failure.message)
         }

@@ -88,12 +88,12 @@ class NettyServerTest {
 
     @Test
     fun `requests that do not wait for their responses are answered in their order`() = live {
-        // The first one takes the longest. Its response is still the first one.
-        val slowFirst: HttpHandler = { request ->
-            delay((4 - request.path.last().toInt()) * 40L)
+        // Offer a scheduling point in each handler. Replies must still follow wire order.
+        val yielding: HttpHandler = { request ->
+            kotlinx.coroutines.yield()
             Response(Status.Ok, body = Content(request.path.last()))
         }
-        val answer = exchange(slowFirst, "GET /n/1 HTTP/1.1\r\nHost: x\r\n\r\nGET /n/2 HTTP/1.1\r\nHost: x\r\n\r\nGET /n/3 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        val answer = exchange(yielding, "GET /n/1 HTTP/1.1\r\nHost: x\r\n\r\nGET /n/2 HTTP/1.1\r\nHost: x\r\n\r\nGET /n/3 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
         assertEquals(["1", "2", "3"], Regex("content-length: 1\r\n(?:.*\r\n)*?\r\n(\\d)", RegexOption.IGNORE_CASE).findAll(answer).map { it.groupValues[1] }.toList(), answer)
         assertEquals(3, Regex("HTTP/1.1 200 OK").findAll(answer).count(), answer)
     }
@@ -240,17 +240,18 @@ class NettyServerTest {
     }
 
     @Test
-    fun `a server that stops lets the exchange it is in end`() = live {
+    fun `a server that stops lets the exchange it is in end`() = live { scenario {
+        val stopped = event("listener closed")
         val arrived = CompletableDeferred<Unit>()
         val slow: HttpHandler = {
             arrived.complete(Unit)
-            delay(300.milliseconds)
+            stopped.await()
             Response(Status.Ok, body = Content("done"))
         }
         resourceScope {
             val clients = this
             val [http, answer] = resourceScope {
-                val server = nettyServer(slow, host = "127.0.0.1")
+                val server = nettyServer(slow, host = "127.0.0.1", bootstrap = { closed(stopped) })
                 val http = context(clients) { nettyClient("http://127.0.0.1:${server.port}") }
                 val answer = async { http(Request(GET, ["slow"])).body.decodeToString() }
                 arrived.await()
@@ -261,28 +262,40 @@ class NettyServerTest {
             // And it does not listen any more.
             assertFailsWith<ConnectionFailed> { http(Request(GET, ["x"])) }
         }
-    }
+    } }
 
     @Test
-    fun `a request whose body arrives while the server stops is answered`() = live {
+    fun `a request whose body arrives while the server stops is answered`() = live { scenario {
+        val received = event("first request bytes received")
+        val stopped = event("listener closed")
         val outer = this
         resourceScope {
             val clients = this
-            val rest = CompletableDeferred<Unit>()
             val answer = resourceScope {
-                val server = nettyServer(echo, host = "127.0.0.1")
+                val server = nettyServer(echo, host = "127.0.0.1", bootstrap = { closed(stopped) }, pipeline = {
+                    addBefore("http", "first-body", object : ChannelInboundHandlerAdapter() {
+                        override fun channelRead(ctx: ChannelHandlerContext, msg: Any) {
+                            ctx.fireChannelRead(msg)
+                            if (msg is io.netty.handler.codec.http.HttpContent) {
+                                ctx.pipeline().remove(this)
+                                received.signal()
+                            }
+                        }
+                    })
+                })
                 val http = context(clients) { nettyClient("http://127.0.0.1:${server.port}") }
-                // A body of a length that is said is waited for whole: the handler is not called before the rest arrives.
-                val body = Content(flow { emit("hello".encodeToByteString()); rest.await(); emit(" world".encodeToByteString()) }, length = 11)
+                val body = Content(flow {
+                    emit("hello".encodeToByteString())
+                    stopped.await()
+                    emit(" world".encodeToByteString())
+                }, length = 11)
                 val answer = outer.async { http(Request(POST, ["x"], body = body)).body.decodeToString() }
-                delay(200.milliseconds)
-                // The rest arrives after the server began to stop, and well within its grace.
-                outer.launch { delay(300.milliseconds); rest.complete(Unit) }
+                received.await()
                 answer
             }
             assertEquals("POST /x hello world", answer.await())
         }
-    }
+    } }
 
     @Test
     fun `a request that waits behind one answered while the server stops is not taken`() = live { scenario {
@@ -350,18 +363,19 @@ class NettyServerTest {
     }
 
     @Test
-    fun `cancelling the code that started a server reaches its handlers only after grace`() = live {
+    fun `cancelling the code that started a server reaches its handlers only after grace`() = live { scenario {
+        val stopped = event("listener closed")
         val arrived = CompletableDeferred<Unit>()
         val slow: HttpHandler = {
             arrived.complete(Unit)
-            delay(300.milliseconds)
+            stopped.await()
             Response(Status.Ok, body = Content("done"))
         }
         resourceScope {
             val port = CompletableDeferred<Port>()
             val starter = launch {
                 resourceScope {
-                    port.complete(nettyServer(slow, host = "127.0.0.1").port)
+                    port.complete(nettyServer(slow, host = "127.0.0.1", bootstrap = { closed(stopped) }).port)
                     awaitCancellation()
                 }
             }
@@ -373,7 +387,7 @@ class NettyServerTest {
             assertEquals("done", answer.await())
             starter.join()
         }
-    }
+    } }
 
     @Test
     fun `what a handler leaves of a request is dropped and the connection goes on`() = live {

@@ -1,5 +1,8 @@
 # Timing audit and reproduced failures
 
+This records the first audit. See [the 38-site follow-up](DELAY-AUDIT.md) for subsequent changes
+and the current classification of the remaining timing sites.
+
 Work stays on `prototype/event-controlled-tests`. Main checkout and main branch are not edited.
 The original prototype added a reservation hook, which has now been removed along with its pilot
 test. The branch has no production-library source changes relative to its base. The DSL and all

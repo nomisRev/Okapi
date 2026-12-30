@@ -1,10 +1,12 @@
 # Event-controlled test prototype
 
-See [the follow-up audit](AUDIT.md) for reproduced failures in existing tests and their repairs.
+See [the first audit](AUDIT.md) for the initial reproduced failures and
+[the 38-site follow-up](DELAY-AUDIT.md) for the complete delay inventory, further fixes, and remaining risks.
 
 Isolated branch: `prototype/event-controlled-tests`, based on `84ec398`.
 The branch has no production-library source changes relative to its base. The DSL is a
-test-support module, used only through test dependencies. This is a pilot, not a bulk migration.
+test-support module, used only through test dependencies. The follow-up selectively migrates ordering
+assumptions while retaining and documenting actual real-time integration stimuli.
 
 ## API
 
@@ -34,6 +36,34 @@ No global registry, custom scheduler, detached scope, blocking latch, polling lo
 An enclosing timeout bounds cooperative suspension; it cannot interrupt arbitrary blocking foreign code.
 Calls arriving after scenario completion are outside its lifecycle and must be prevented by fixture cleanup.
 
+## Before and after: response before remaining upload
+
+The TLS echo test used to approximate overlap with:
+
+```kotlin
+val body = Content(flow { emit(first); delay(300.milliseconds); emit(rest) })
+```
+
+It now orders the two phases by a fact the test can observe:
+
+```kotlin
+scenario {
+    val read = event("response head received")
+    val body = Content(flow { emit(first); read.await(); emit(rest) })
+    val size = http.exchange(Request(POST, ["echo"], body = body)) { response ->
+        read.signal()
+        response.body.toByteString().size
+    }
+    assertEquals(first.size + rest.size, size)
+}
+```
+
+This is an excerpt from `FullDuplexTest`; `first`, `rest`, and the TLS fixture surround it.
+The producer cannot send the remainder before the response callback enters, however slowly
+that callback is scheduled. A scenario timeout reports a missing event rather than guessing
+when the other actor probably finished. `HeldDispatcher` adds a JVM test fixture for callbacks
+that cannot suspend: it queues coroutine continuations while Netty's own threads stay free.
+
 ## Pilot cases
 
 * Upload failure: release failure only after entering the response callback.
@@ -42,7 +72,8 @@ Calls arriving after scenario completion are outside its lifecycle and must be p
 The reservation hook and the pilot that depended on it have been removed. The current suite does
 not claim to force closure immediately before the internal reservation. No substitute production
 instrumentation was introduced. The three repaired existing tests need no such hook.
-The original certificate-rejection tests and `Late` remain. No claim is made that every existing flaky test is fixed.
+The certificate-rejection tests remain. The follow-up replaces `Late` with a test-owned dispatch queue
+released by observed lifecycle events. No claim is made that every existing flaky test is fixed.
 The shared engine contract's cross-process `Progress` extension point is unchanged.
 
 ## Reproduce
@@ -99,7 +130,7 @@ The full repository rerun on the prototype's platforms passed:
 Log: `build/test-prototype-platforms.log`.
 
 
-## Current validation after removing production instrumentation
+## Validation after removing production instrumentation (before the 38-site follow-up)
 
 * `git diff --exit-code 84ec398 -- http-netty/src` passed: Netty library source matches the branch base.
 * The only source addition outside test directories is `test-coordination/src/Scenario.kt`,

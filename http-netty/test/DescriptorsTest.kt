@@ -64,9 +64,12 @@ class DescriptorsTest {
                 assertTrue(System.nanoTime() < until, "${held.size} connections were not too many: ${log.readText().take(3000)}")
                 connect(port)?.let(held::add) ?: Thread.sleep(20)
             }
-            Thread.sleep(500)
             held.forEach(Socket::close)
-            assertTrue((1..15).any { answers(port) || run { Thread.sleep(500); false } }, "the server does not answer any more")
+            val recoveryDeadline: Long = System.nanoTime() + 20_000_000_000
+            while (!answers(port)) {
+                assertTrue(System.nanoTime() < recoveryDeadline, "the server does not answer any more")
+                Thread.sleep(500) // Retry pacing only: a successful response is the recovery observation.
+            }
         } finally {
             held.forEach(Socket::close)
             process.destroyForcibly().waitFor()

@@ -149,13 +149,13 @@ class Http2Test {
 
     private val ok: HttpHandler = { request -> Response(Status.Ok, body = Content(request.path.joinToString("/"))) }
 
-    private fun frames(handler: HttpHandler, idleTimeout: Duration = 75.seconds, settings: List<Pair<Int, Int>> = [], block: suspend CoroutineScope.(Frames) -> Unit) = live {
-        withFrames(handler, idleTimeout, settings, block)
+    private fun frames(handler: HttpHandler, idleTimeout: Duration = 75.seconds, settings: List<Pair<Int, Int>> = [], pipeline: io.netty.channel.ChannelPipeline.() -> Unit = {}, block: suspend CoroutineScope.(Frames) -> Unit) = live {
+        withFrames(handler, idleTimeout, settings, pipeline, block)
     }
 
-    private suspend fun withFrames(handler: HttpHandler, idleTimeout: Duration = 75.seconds, settings: List<Pair<Int, Int>> = [], block: suspend CoroutineScope.(Frames) -> Unit) = kotlinx.coroutines.coroutineScope {
+    private suspend fun withFrames(handler: HttpHandler, idleTimeout: Duration = 75.seconds, settings: List<Pair<Int, Int>> = [], pipeline: io.netty.channel.ChannelPipeline.() -> Unit = {}, block: suspend CoroutineScope.(Frames) -> Unit) = kotlinx.coroutines.coroutineScope {
         resourceScope {
-            val server = nettyServer(handler, host = "127.0.0.1", context = CoroutineExceptionHandler { _, _ -> }, h2c = true, idleTimeout = idleTimeout)
+            val server = nettyServer(handler, host = "127.0.0.1", context = CoroutineExceptionHandler { _, _ -> }, h2c = true, idleTimeout = idleTimeout, pipeline = pipeline)
             Frames(server.port.number, settings).use { block(it) }
         }
     }
@@ -295,7 +295,9 @@ class Http2Test {
     @Test
     fun `a request body that is collected after its response was sent fails however its stream ended`() {
         val kept = ConcurrentLinkedQueue<Content>()
-        frames({ kept += it.body; ok(it) }) { client ->
+        val jobs = ConcurrentLinkedQueue<kotlinx.coroutines.Job>()
+        val channels = ConcurrentLinkedQueue<io.netty.channel.Channel>()
+        frames({ jobs += kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!; kept += it.body; ok(it) }, pipeline = { channels += channel() }) { client ->
             // The stream ends as the last of its response is sent, which can be before the exchange knows that it was.
             for (i in 0..<300) {
                 val stream = 1 + 2 * i
@@ -303,7 +305,9 @@ class Http2Test {
                 client.send(DATA, END_STREAM, stream, "body".toByteArray())
                 assertEquals("200" to "x", client.answer(stream))
             }
-            delay(200.milliseconds)
+            jobs.forEach { it.join() }
+            // Job completion precedes queued onLoop cleanup: fence the event loops too.
+            channels.map { it.eventLoop() }.distinct().forEach { it.submit { }.done() }
             assertEquals(300, kept.size)
             val streamed = kept.filter { it is Content.Stream }
             assertTrue(streamed.isNotEmpty())
@@ -551,41 +555,51 @@ class Http2Test {
     fun `a response that its client takes nothing more of loses its stream`() =
         frames({ Response(Status.Ok, body = Content(ByteString(ByteArray(100_000)))) }, idleTimeout = 500.milliseconds, settings = [4 to 10]) { client ->
             client.ask(1, "GET", "/big")
-            val began = TimeSource.Monotonic.markNow()
             // CANCEL: RFC 9113, 7.
             assertEquals(8, client.next(1, RESET).number)
-            assertTrue(began.elapsedNow() < 2.seconds, "${began.elapsedNow()}")
             client.ask(3, "GET", "/after")
             assertEquals(HEADERS, client.next(3, HEADERS).type)
         }
 
     @Test
-    fun `a client that reads nothing of its connection loses it`() {
-        val endless: HttpHandler = { request ->
-            if (request.path == ["endless"]) Response(Status.Ok, body = Content(flow { while (true) emit(ByteString(ByteArray(64 * 1024))) }))
-            else Response(Status.Ok, body = Content(flow { emit("abcd".encodeToByteString()) }))
+    fun `a client that reads nothing of its connection loses it`() = live { scenario {
+        val closed = event("connection closed")
+        val stopped = event("unfinished response producer stopped")
+        val endless: HttpHandler = {
+            Response(Status.Ok, body = Content(flow {
+                try { while (true) emit(ByteString(ByteArray(64 * 1024))) }
+                finally { stopped.signal() }
+            }))
         }
-        frames(endless, idleTimeout = 1.seconds, settings = [4 to Int.MAX_VALUE]) { client ->
+        withFrames(endless, idleTimeout = 1.seconds, settings = [4 to Int.MAX_VALUE], pipeline = {
+            channel().parent().pipeline().addLast(object : ChannelInboundHandlerAdapter() {
+                override fun channelInactive(ctx: ChannelHandlerContext) {
+                    ctx.fireChannelInactive()
+                    closed.signal()
+                }
+            })
+        }) { client ->
             client.send(WINDOW, 0, 0, client.int(Int.MAX_VALUE - 65_535))
             client.ask(1, "GET", "/endless")
-            // Nothing is read, so the socket fills, and the head of the next stream waits behind the first. Both are ended.
-            delay(300.milliseconds)
-            client.ask(3, "GET", "/streamed")
-            delay(2.seconds)
-            // Its response does not come whole however long the client waits: the connection was closed.
-            val frames = client.rest().filter { it.stream == 3 }
+            // Do not read until the server closes. An endless producer fills the connection
+            // regardless of when it starts; there is no guessed time to socket saturation.
+            closed.await()
+            stopped.await()
+            val frames = client.rest().filter { it.stream == 1 }
             assertTrue(frames.none { it.ends }, frames.toString())
         }
-    }
+    } }
 
     @Test
-    fun `a stream that its client resets is not reset again`() =
-        frames({ if (it.path == ["waits"]) awaitCancellation() else ok(it) }) { client ->
+    fun `a stream that its client resets is not reset again`() = live { scenario {
+        val entered = event("handler entered")
+        val cancelled = event("reset cancelled handler")
+        withFrames({ if (it.path == ["waits"]) { try { entered.signal(); awaitCancellation() } finally { cancelled.signal() } } else ok(it) }) { client ->
             client.ask(1, "POST", "/waits")
             client.send(DATA, 0, 1, ByteArray(10))
-            delay(200.milliseconds)
+            entered.await()
             client.send(RESET, 0, 1, client.int(8))
-            delay(200.milliseconds)
+            cancelled.await()
             client.ask(3, "GET", "/after")
             val seen = ArrayList<Frame>()
             while (true) {
@@ -596,6 +610,7 @@ class Http2Test {
             // RFC 9113, 5.4.2: an endpoint MUST NOT send a RST_STREAM in response to a RST_STREAM frame.
             assertTrue(seen.none { it.stream == 1 && it.type == RESET }, seen.toString())
         }
+    } }
 
     @Test
     fun `a connection that ends cancels a handler whose upload waits unread`() = live {

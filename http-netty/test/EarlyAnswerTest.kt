@@ -123,17 +123,18 @@ class EarlyAnswerTest {
         for (cut in [taken.length, streamed.length - 5]) {
             val answer = if (cut == taken.length) taken else streamed
             val got = CompletableDeferred<Int>()
+            val headRead = CompletableDeferred<Unit>()
             talking({ socket ->
                 socket.head()
                 socket.say(answer.take(cut))
-                Thread.sleep(200)
+                runBlocking { withTimeout(10.seconds) { headRead.await() } }
                 socket.say(answer.drop(cut))
                 got.complete(socket.getInputStream().readNBytes(100).size)
                 socket.head()
             }) { http, _ ->
                 val heard = CompletableDeferred<String>()
-                val body = Content(flow { emit(ByteString(ByteArray(50))); heard.await(); delay(200.milliseconds); emit(ByteString(ByteArray(50))) }, 100)
-                val text = withTimeout(5.seconds) { http.exchange(upload(body)) { response -> response.body.decodeToString().also(heard::complete) } }
+                val body = Content(flow { emit(ByteString(ByteArray(50))); heard.await(); emit(ByteString(ByteArray(50))) }, 100)
+                val text = withTimeout(5.seconds) { http.exchange(upload(body)) { response -> headRead.complete(Unit); response.body.decodeToString().also(heard::complete) } }
                 assertEquals("ok" to 100, text to got.await())
             }
         }
@@ -200,7 +201,7 @@ class EarlyAnswerTest {
 
     @Test
     fun `a server that answers and closes has its answer handed over`() {
-        for (answer in [taken, streamed]) talking({ socket -> socket.head(); socket.say(answer); Thread.sleep(200) }) { http, _ ->
+        for (answer in [taken, streamed]) talking({ socket -> socket.head(); socket.say(answer) }) { http, _ ->
             val body = Content(flow { emit(ByteString(1)); awaitCancellation() })
             assertEquals("ok", withTimeout(5.seconds) { http(upload(body)).body.decodeToString() })
         }

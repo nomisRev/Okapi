@@ -59,6 +59,9 @@ class NettyHttp2Test : SocketContract() {
 
     /** The JDK's client gives a response when its request is all sent. The server is asked for this in [Http2Test], with frames. */
     override fun `a request goes on as its response is read`() = Unit
+
+    /** The response callback cannot precede upload completion for this client; the before-response failure test still runs. */
+    override fun `a request whose stream fails after its response began fails the response with its exception`() = Unit
 }
 
 /** All that an engine does, over HTTP/2, with this engine's client and server: the version is agreed on over TLS. */
