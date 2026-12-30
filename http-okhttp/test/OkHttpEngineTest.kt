@@ -43,6 +43,9 @@ class OkHttpEngineTest : SocketContract() {
     /** OkHttp hands a response over when its request is all sent. */
     override fun `a request goes on as its response is read`() = Unit
 
+    /** The response callback cannot precede upload completion for this client; the before-response failure test still runs. */
+    override fun `a request whose stream fails after its response began fails the response with its exception`() = Unit
+
     /** OkHttp refuses a header value outside of US-ASCII (H3 in docs/engines.md). */
     override fun `a header value of Latin-1 arrives as it was sent`() = Unit
 }
@@ -63,6 +66,9 @@ class OkHttpHttp2Test : SocketContract() {
 
     /** OkHttp hands a response over when its request is all sent. */
     override fun `a request goes on as its response is read`() = Unit
+
+    /** The response callback cannot precede upload completion for this client; the before-response failure test still runs. */
+    override fun `a request whose stream fails after its response began fails the response with its exception`() = Unit
 
     /** OkHttp refuses a header value outside of US-ASCII (H3 in docs/engines.md). */
     override fun `a header value of Latin-1 arrives as it was sent`() = Unit

@@ -50,6 +50,9 @@ class JavaEngineTest : SocketContract() {
     /** The JDK's client hands a response over when its request is all sent. */
     override fun `a request goes on as its response is read`() = Unit
 
+    /** The response callback cannot precede upload completion for this client; the before-response failure test still runs. */
+    override fun `a request whose stream fails after its response began fails the response with its exception`() = Unit
+
     /** Over HTTP/1.1 the JDK's client writes a head as US-ASCII: a character above U+007F goes out as `?` (H3 in docs/engines.md). */
     override fun `a header value of Latin-1 arrives as it was sent`() = Unit
 
@@ -72,6 +75,9 @@ class JavaHttp2Test : SocketContract() {
 
     /** The JDK's client hands a response over when its request is all sent, over HTTP/2 too. */
     override fun `a request goes on as its response is read`() = Unit
+
+    /** The response callback cannot precede upload completion for this client; the before-response failure test still runs. */
+    override fun `a request whose stream fails after its response began fails the response with its exception`() = Unit
 }
 
 class JavaWebSocketContractTest : WebSocketContract() {

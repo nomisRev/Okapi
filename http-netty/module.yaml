@@ -11,6 +11,7 @@ dependencies:
   - io.netty:netty-codec-http2:4.2.22.Final: exported
 
 test-dependencies:
+  - ../test-coordination
   - ../http-engine-tests
   # A key set of an issuer, read over https with the client of this engine.
   - ../http-jwt

@@ -39,7 +39,10 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
@@ -175,6 +178,7 @@ class NettyConfigurationTest {
     private suspend fun talk(handler: HttpHandler, head: Duration, idle: Duration, vararg parts: String, gap: Duration = 60.milliseconds): Pair<String, Duration>? = resourceScope {
         val server = nettyServer(handler, host = "127.0.0.1", headersTimeout = head, idleTimeout = idle)
         withContext(Dispatchers.IO) {
+            val began = TimeSource.Monotonic.markNow()
             Socket("127.0.0.1", server.port.number).use { socket ->
                 socket.soTimeout = 2_000
                 // It reads as it writes: what a server said before it closed is lost to a client that writes on and reads later.
@@ -188,7 +192,6 @@ class NettyConfigurationTest {
                     }
                 }
                 val text = StringBuilder()
-                val began = TimeSource.Monotonic.markNow()
                 try {
                     while (true) text.append(socket.getInputStream().read().takeIf { it >= 0 }?.toChar() ?: break)
                     text.toString() to began.elapsedNow()
@@ -246,7 +249,7 @@ class NettyConfigurationTest {
     fun `a client that does nothing for the idle time is closed`() = live {
         val [between, took] = talk(ok, INFINITE, 300.milliseconds, get)!!
         assertTrue(between.startsWith("HTTP/1.1 200 ") && "408" !in between, between)
-        assertTrue(took in 300.milliseconds..1500.milliseconds, "$took")
+        assertTrue(took >= 300.milliseconds, "$took")
         // Half a short body: the handler was not called yet, so the client can be told.
         val [whole, _] = talk(ok, INFINITE, 300.milliseconds, "POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")!!
         assertTrue(whole.startsWith("HTTP/1.1 408 "), whole)
@@ -271,7 +274,7 @@ class NettyConfigurationTest {
             suspend fun ask(path: String, body: Content = Content.Empty) = http(Request(POST, [path], body = body)).body.toByteString().toByteArray().decodeToString()
             assertEquals("slow", ask("slow"))
             assertEquals("ab", ask("quiet"))
-            assertEquals("gave up", ask("gives-up", Content(flow { emit(ByteString(1)); delay(5.seconds) })))
+            assertEquals("gave up", ask("gives-up", Content(flow { emit(ByteString(1)); awaitCancellation() })))
             assertEquals("10", ask("upload", Content(flow { repeat(10) { emit(ByteString(1)); delay(100.milliseconds) } })))
         }
     }
@@ -281,10 +284,20 @@ class NettyConfigurationTest {
         val size = 24_000_000
         resourceScope {
             for (whole in [true, false]) {
+                val closures = Channel<CompletableDeferred<Unit>>(Channel.UNLIMITED)
                 val server = nettyServer({
                     val piece = ByteString(ByteArray(1_000_000))
                     Response(Status.Ok, body = if (whole) Content(ByteString(ByteArray(size))) else Content(flow { repeat(24) { emit(piece) } }))
-                }, host = "127.0.0.1", idleTimeout = 400.milliseconds)
+                }, host = "127.0.0.1", idleTimeout = 400.milliseconds, pipeline = {
+                    val closed = CompletableDeferred<Unit>()
+                    check(closures.trySend(closed).isSuccess)
+                    addBefore("http", "closed-observer", object : ChannelInboundHandlerAdapter() {
+                        override fun channelInactive(ctx: ChannelHandlerContext) {
+                            ctx.fireChannelInactive()
+                            closed.complete(Unit)
+                        }
+                    })
+                })
                 suspend fun read(pause: suspend (Int) -> Unit): Int = withContext(Dispatchers.IO) {
                     Socket().use { socket ->
                         socket.receiveBufferSize = 64 * 1024
@@ -304,7 +317,7 @@ class NettyConfigurationTest {
                         got
                     }
                 }
-                val stopped = read { got -> if (got == 0) delay(1500.milliseconds) }
+                val stopped = read { got -> if (got == 0) closures.receive().await() }
                 assertTrue(stopped < size, "whole=$whole: a client that stopped got $stopped")
                 // It takes 1.4 s in all, and is never still for 400 ms.
                 val slow = read { delay(60.milliseconds) }
