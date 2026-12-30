@@ -13,7 +13,7 @@ internal class SecuritySchemes {
     private val names = mutableMapOf<Security<*, *>, String>()
     private val scopes = mutableMapOf<Security<*, *>, MutableSet<String>>()
 
-    fun requirements(operation: Secured<*, *, *, *>): JsonArray {
+    fun requirements(operation: SecuredOperation<*>): JsonArray {
         val scheme = operation.security.scheme
         val name = names.getOrPut(scheme) {
             componentName(scheme.schemeName(), names.values)

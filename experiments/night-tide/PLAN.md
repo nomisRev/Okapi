@@ -1,12 +1,12 @@
 # Night Tide handoff · E2 secured contracts
 
-**E2 interpreter design review is closed; the typed response foundation is implemented.**
+**E2 is integrated into the library builder; E3 bound-client generation is next.**
 Simon approved the open Status representation with custom singleton support on
 2026-12-30. The requested [Effect/http4s comparison](handlers/interpreter/STATUS_COMPARISON.md)
 is complete. The [library implementation](handlers/interpreter/FIRST_MIGRATION.md)
 updates typed statuses, response codecs and callers directly, without compatibility
-shims. Next integrate the direct multi-error interpreter. The E2 roadmap item
-remains open until that integration lands.
+shims. The [library interpreter](handlers/interpreter/LIBRARY_INTEGRATION.md) now
+uses the actual response codecs and shared authentication dispatch.
 
 Simon decided on 2026-12-29 that Toolchain must not block this work. Keep
 [single-module KSP visibility](#single-module-ksp-visibility) as a separate
@@ -35,7 +35,8 @@ an issue for higher arity support. Kotlin also emits its ordinary overload error
 The limit belongs to the pre-generated core library adapters, not KSP. Bound-client
 generation must support every core arity without a separate restriction.
 The approved [typed response foundation](handlers/interpreter/FIRST_MIGRATION.md) is implemented.
-The later interpreter integration must replace the prototype response-codec bridge.
+The library interpreter replaces the prototype response-codec bridge. The historical
+overlay below records the design experiments; use the root library suites for current validation.
 
 The [domain mapping decisions](#domain-mappings) are recorded in `4e09589`.
 Keep typed `case(status)`, use `fixed(value)` for standalone mappings and

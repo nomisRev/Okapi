@@ -586,13 +586,13 @@ private class Transformed<A, B, K : Security.Kind>(val security: Security<A, K>,
  * and the server turns it into a principal before it reads the input.
  */
 class Secured<C, I, E, O> internal constructor(
-    val security: Security<C, Security.Kind>,
+    override val security: Security<C, Security.Kind>,
     /** The scopes that a token needs here. Only a security with OAuth 2 in it has them. */
-    val scopes: Set<String>,
+    override val scopes: Set<String>,
     val endpoint: Endpoint<I, E, O>,
     /** The login that a token needs here, when the endpoint asks for more than the rest of the API does. */
-    val stepUp: StepUp? = null,
-) : Operation {
+    override val stepUp: StepUp? = null,
+) : SecuredOperation<C> {
     override val method: Method get() = endpoint.method
     override val path: Path<*> get() = endpoint.path
     override val documentation: Documentation get() = endpoint.documentation
@@ -855,7 +855,21 @@ fun <C, P, E> Authentication(
 private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     authentication: Authentication<C, P, E>,
     handler: suspend Raise<E>.(P, Incoming) -> O,
+): Route = authenticatedRoute(this, security, scopes, stepUp, authentication,
+    endpoint.errors::encode, endpoint.errors::malformedResponse,
+) { principal, message -> endpoint.output.encode(handler(principal, message), message.headers.all("Accept")) }
+
+internal fun <C, P, E> authenticatedRoute(
+    operation: Operation,
+    security: Security<C, Security.Kind>,
+    scopes: Set<String>,
+    stepUp: StepUp?,
+    authentication: Authentication<C, P, E>,
+    failure: (E, List<String>) -> Response,
+    malformed: (List<Problem>, List<String>) -> Response?,
+    handler: suspend Raise<E>.(P, Incoming) -> Response,
 ): Route {
+    val endpoint = operation
     // Checked when the route is created. Two securities can read the same type, so the compiler cannot tell them apart.
     check(authentication.security == security) { "$endpoint is secured with $security, and this authentication verifies ${authentication.security}." }
     @Suppress("UNCHECKED_CAST") // `Verifying` is the only authentication there is.
@@ -886,8 +900,8 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
     val asBearer = dpop?.let { Challenges(it.oauth.challenge, stepUp, scopes) }
     // The name of the API is where its clients send, whatever is in front of this server.
     val known = dpop?.let { requestOrNull(Method.GET, it.oauth.resource)?.origin }
-    return Route(this) { request ->
-        val message = endpoint.match(request) ?: return@Route null
+    return Route(operation) { request ->
+        val message = operation.match(request) ?: return@Route null
         security.scheme.refusal(request)?.let { return@Route it }
         var broken = false
         var given = false
@@ -895,63 +909,65 @@ private fun <C, P, I, E, O> Secured<C, I, E, O>.route(
         var stale = false
         var nextNonce: String? = null
         var said = whole
-        val response = endpoint.answer(request.accept) {
-            val credential = try {
-                security.read(message)
-            } catch (e: Rejected) {
-                // A credential or a part of the security that cannot be read is a request that cannot be read (RFC 9110, 15.5.1),
-                // and not a request without a credential: the errors of the endpoint say which error that is.
-                broken = e.problems.any { it.location == In.Header && it.name == AUTHORIZATION }
-                throw Unreadable(e.problems)
-            }
-            // Only a security whose credential must be there reads none. Its authentication says which error answers that, or the plain 401 does.
-            if (credential === NoCredential) {
-                if (unauthenticated == null) return@Route notLetIn
-                raise(unauthenticated())
-            }
-            given = credential != null
-            var together: Login? = null
-            @Suppress("UNCHECKED_CAST")
-            val principal = when {
-                bound != null && dpop != null -> {
-                    val asBound = request.headers[AUTHORIZATION]?.trim()?.startsWith("DPoP", ignoreCase = true) == true
-                    said = if (asBound) asDPoP!! else asBearer!!
-                    val answer = bound(credential as C)
-                    val thumbprint = answer.thumbprint
-                    // Bound tokens must use DPoP and unbound tokens must use Bearer (RFC 9449, 7.1–2).
-                    if (asBound == (thumbprint == null)) return@Route Response(Status.Unauthorized, headers = ["WWW-Authenticate" to said.refusedToken!!])
-                    if (thumbprint != null) {
-                        val shown = Shown(request.headers.all("DPoP"), request.method, known, request.path, credential as String, thumbprint)
-                        when (val proof = dpop.proves(shown)) {
-                            DPoP.Proof.Invalid -> return@Route Response(Status.Unauthorized, ["WWW-Authenticate" to said.saying("error=\"invalid_dpop_proof\"")])
-                            // RFC 9449, 9. Challenge before reading the input or accepting a WebSocket.
-                            is DPoP.Proof.UseNonce -> return@Route Response(Status.Unauthorized,
-                                ["WWW-Authenticate" to said.saying("error=\"use_dpop_nonce\"")]).withNonce(proof.nonce)
-                            is DPoP.Proof.Valid -> nextNonce = proof.nextNonce
+        val response = answerResponse(request.accept, malformed) {
+            arrow.core.raise.recover({
+                val credential = try {
+                    security.read(message)
+                } catch (e: Rejected) {
+                    // A credential or a part of the security that cannot be read is a request that cannot be read (RFC 9110, 15.5.1),
+                    // and not a request without a credential: the errors of the endpoint say which error that is.
+                    broken = e.problems.any { it.location == In.Header && it.name == AUTHORIZATION }
+                    throw Unreadable(e.problems)
+                }
+                // Only a security whose credential must be there reads none. Its authentication says which error answers that, or the plain 401 does.
+                if (credential === NoCredential) {
+                    if (unauthenticated == null) return@Route notLetIn
+                    raise(unauthenticated())
+                }
+                given = credential != null
+                var together: Login? = null
+                @Suppress("UNCHECKED_CAST")
+                val principal = when {
+                    bound != null && dpop != null -> {
+                        val asBound = request.headers[AUTHORIZATION]?.trim()?.startsWith("DPoP", ignoreCase = true) == true
+                        said = if (asBound) asDPoP!! else asBearer!!
+                        val answer = bound(credential as C)
+                        val thumbprint = answer.thumbprint
+                        // Bound tokens must use DPoP and unbound tokens must use Bearer (RFC 9449, 7.1–2).
+                        if (asBound == (thumbprint == null)) return@Route Response(Status.Unauthorized, headers = ["WWW-Authenticate" to said.refusedToken!!])
+                        if (thumbprint != null) {
+                            val shown = Shown(request.headers.all("DPoP"), request.method, known, request.path, credential as String, thumbprint)
+                            when (val proof = dpop.proves(shown)) {
+                                DPoP.Proof.Invalid -> return@Route Response(Status.Unauthorized, ["WWW-Authenticate" to said.saying("error=\"invalid_dpop_proof\"")])
+                                // RFC 9449, 9. Challenge before reading the input or accepting a WebSocket.
+                                is DPoP.Proof.UseNonce -> return@Route Response(Status.Unauthorized,
+                                    ["WWW-Authenticate" to said.saying("error=\"use_dpop_nonce\"")]).withNonce(proof.nonce)
+                                is DPoP.Proof.Valid -> nextNonce = proof.nextNonce
+                            }
                         }
+                        answer.principal
                     }
-                    answer.principal
+                    verified == null -> verify(credential as C)
+                    else -> verified(credential as C).let { together = it.login; it.principal }
                 }
-                verified == null -> verify(credential as C)
-                else -> verified(credential as C).let { together = it.login; it.principal }
-            }
-            if (granted != null) {
-                val missing = granted(principal)?.let { scopes - it }
-                if (!missing.isNullOrEmpty()) {
-                    if (insufficient == null) return@Route said.notAllowed
-                    short = true
-                    raise(insufficient(missing))
+                if (granted != null) {
+                    val missing = granted(principal)?.let { scopes - it }
+                    if (!missing.isNullOrEmpty()) {
+                        if (insufficient == null) return@Route said.notAllowed
+                        short = true
+                        raise(insufficient(missing))
+                    }
                 }
-            }
-            if (stepUp != null) {
-                val behind = if (verified == null) login!!(principal) else together
-                if (behind != null && !stepUp.metBy(behind, Clock.System.now())) {
-                    if (insufficientLogin == null) return@Route said.steppedUp
-                    stale = true
-                    raise(insufficientLogin(stepUp))
+                if (stepUp != null) {
+                    val behind = if (verified == null) login!!(principal) else together
+                    if (behind != null && !stepUp.metBy(behind, Clock.System.now())) {
+                        if (insufficientLogin == null) return@Route said.steppedUp
+                        stale = true
+                        raise(insufficientLogin(stepUp))
+                    }
                 }
-            }
-            handler(principal, message)
+                handler(principal, message)
+            }) { error: E -> failure(error, request.accept) }
         }
         // A WebSocket upgrade is a 101 here, including when the engine will write a successful CONNECT.
         nextNonce?.let { if (response.webSocket != null || response.status.code in 200..299) return@Route response.withNonce(it) }

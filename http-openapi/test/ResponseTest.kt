@@ -8,6 +8,27 @@ import kotlin.test.*
 
 class ResponseTest {
     @Test
+    fun `fluent endpoints produce the same OpenAPI operations as the constructors`() {
+        val info = ApiInfo("Test", "1")
+        val conflict = case(Status.Conflict, json<String>())
+        val existing = openApi(info, [
+            Endpoint(GET, "health", case(Status.NoContent)),
+            Endpoint(POST, "orders", created(json<Int>()), conflict) { json<Int>() },
+        ])
+        val fluent = openApi(info, [
+            Endpoint.get("health").returns(Status.NoContent),
+            Endpoint.post("orders").parameters { json<Int>() }.errors(conflict).returns(created(json<Int>())),
+        ])
+        assertEquals(existing, fluent)
+        val health = fluent.at("paths", "/health", "get", "responses")
+        assertEquals(["204"], health.keys)
+        assertFalse("content" in health.at("204"))
+        val orders = fluent.at("paths", "/orders", "post", "responses")
+        assertEquals(["201", "409", "400", "413", "415"], orders.keys)
+        assertEquals(JsonPrimitive("string"), orders.at("409", "content", "application/json", "schema")["type"])
+    }
+
+    @Test
     fun `automatic responses match the server for malformed oversized and unsupported requests`() = runTest {
         val save = Endpoint(POST, "save", case(Status.NoContent)) { json<Int>().limit(3) }
         val server = routes(save.server { _ -> Status.NoContent })

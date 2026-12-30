@@ -18,6 +18,7 @@ import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
+import org.jetbrains.kotlin.fir.expressions.FirReturnExpression
 import org.jetbrains.kotlin.fir.expressions.FirWhenExpression
 import org.jetbrains.kotlin.fir.expressions.arguments
 import org.jetbrains.kotlin.fir.expressions.resolvedArgumentMapping
@@ -42,6 +43,9 @@ import org.jetbrains.kotlin.types.ConstantValueKind
 
 private val HTTP = FqName("http")
 private val ENDPOINT = CallableId(HTTP, Name.identifier("Endpoint"))
+private val ENDPOINT_PATH = ClassId(HTTP, Name.identifier("EndpointPath"))
+private val PATH_COMPANION = ClassId(HTTP, Name.identifier("Path")).createNestedClassId(Name.identifier("Companion"))
+private val PARAMETERS = CallableId(HTTP, Name.identifier("parameters"))
 private val CAPTURE = ClassId(HTTP, Name.identifier("Capture"))
 private val PARTS_CONSTRUCTOR = ClassId(HTTP, Name.identifier("PartsConstructor"))
 private val DIV = Name.identifier("div")
@@ -57,7 +61,8 @@ internal class CaptureChecks(session: FirSession) : FirAdditionalCheckersExtensi
 private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(expression: FirFunctionCall) {
-        if (expression.calleeReference.toResolvedCallableSymbol()?.callableId != ENDPOINT) return
+        val call = expression.calleeReference.toResolvedCallableSymbol()?.callableId
+        if (call != ENDPOINT && call != PARAMETERS) return
         val arguments = expression.resolvedArgumentMapping ?: return
         fun argument(name: String): FirExpression? =
             arguments.entries.firstOrNull { it.value.name.asString() == name }?.key?.unwrapArgument()
@@ -66,7 +71,8 @@ private object EndpointBlock : FirFunctionCallChecker(MppCheckerKind.Common) {
         val parameters = lambda.anonymousFunction.valueParameters
         if (parameters.isEmpty()) return
         // Known when the path is written in the call, or is a `val` of this module. Otherwise only the uses are counted.
-        val captures = argument("path")?.let { captureNames(it, []) }?.takeIf { it.size == parameters.size }
+        val path = if (call == ENDPOINT) argument("path") else expression.explicitReceiver
+        val captures = path?.let { captureNames(it, []) }?.takeIf { it.size == parameters.size }
 
         val block = Block(parameters.map { it.symbol })
         lambda.anonymousFunction.body?.accept(block)
@@ -160,10 +166,20 @@ private fun captureNames(path: FirExpression, seen: Set<FirPropertySymbol>): Lis
     val expression = path.unwrapArgument()
     if (expression.resolvedType.classId == StandardClassIds.String) return []
     return when (expression) {
+        is FirAnonymousFunctionExpression -> {
+            val result = expression.anonymousFunction.body?.statements?.singleOrNull() as? FirReturnExpression
+            result?.result?.let { captureNames(it, seen) }
+        }
         is FirFunctionCall -> {
             val callee = expression.calleeReference.toResolvedCallableSymbol() ?: return null
             val receiver = expression.explicitReceiver
             when {
+                // Follow a fluent declaration through .id(), get/post and a reusable Path { ... }.
+                callee.callableId?.packageName == HTTP && expression.resolvedType.classId == ENDPOINT_PATH ->
+                    if (callee.name.asString() == "id") receiver?.let { captureNames(it, seen) }
+                    else expression.arguments.singleOrNull()?.let { captureNames(it, seen) }
+                callee.callableId?.classId == PATH_COMPANION && callee.name.asString() == "invoke" && expression.arguments.size == 1 ->
+                    captureNames(expression.arguments.single(), seen)
                 callee.name == DIV && callee.callableId?.packageName == HTTP -> {
                     val before = captureNames(receiver ?: return null, seen) ?: return null
                     val after = captureNames(expression.arguments.singleOrNull() ?: return null, seen) ?: return null

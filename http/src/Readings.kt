@@ -70,16 +70,32 @@ internal fun <E, O> Endpoint<*, E, O>.route(operation: Operation = this, handler
 }
 
 /** The response for what [block] gives or raises. A request that it could not read is answered as the errors say. */
-internal inline fun <E, O> Endpoint<*, E, O>.answer(accept: List<String>, block: Raise<E>.() -> O): Response = try {
-    encode(accept, block)
+internal inline fun <E, O> Endpoint<*, E, O>.answer(accept: List<String>, block: Raise<E>.() -> O): Response =
+    answerResponse(accept, errors::malformedResponse) { encode(accept, block) }
+
+/** A dispatch boundary owns malformed-input selection, independently of any result value type. */
+internal inline fun answerResponse(
+    accept: List<String>,
+    malformed: (List<Problem>, List<String>) -> Response?,
+    block: () -> Response,
+): Response = try {
+    block()
 } catch (e: Unreadable) {
-    // The errors say which of them a request that cannot be read is: see `malformed`.
-    // Without that it is the status of the problems when they agree on one, and their text.
-    errors.unreadable?.let { errors.encode(it(e.problems), accept) } ?: Response(
+    malformed(e.problems, accept) ?: Response(
         e.problems.map { it.status }.distinct().singleOrNull() ?: Status.BadRequest,
         [CONTENT_TYPE to Utf8Text.text],
         Content(e.problems.joinToString("; ") { it.message }),
     )
+}
+
+internal fun responseRoute(
+    operation: Operation,
+    malformed: (List<Problem>, List<String>) -> Response?,
+    handler: suspend (Incoming) -> Response,
+): Route = Route(operation) { request ->
+    operation.match(request)?.let { message ->
+        answerResponse(request.accept, malformed) { handler(message) }
+    }
 }
 
 /** The server: a function becomes a route. */

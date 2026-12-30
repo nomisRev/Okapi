@@ -92,8 +92,8 @@ class MisuseTest {
                 Endpoint(GET, repository / "issues" / Path.int("number"), ok(json<String>()), apiError).client(HttpClient(routes()))
             """
         }
-        wrong("four captures and no block that names them", "none of the following candidates is applicable") {
-            """val x = Endpoint(GET, "a" / Path.int("a") / Path.int("b") / Path.int("c") / Path.int("d"), ok(json<String>()))"""
+        right("four captures and no block give an Arrow tuple") {
+            """val x: Endpoint<arrow.core.Tuple4<Int, Int, Int, Int>, Nothing, String> = Endpoint(GET, "a" / Path.int("a") / Path.int("b") / Path.int("c") / Path.int("d"), ok(json<String>()))"""
         }
         right("a path under a prefix keeps its captures") {
             """
@@ -271,6 +271,163 @@ class MisuseTest {
         }
         wrong("a body as text where a message has it as content", "actual type is 'String', but 'Content' was expected") {
             """val x = Request(POST, listOf("users"), body = "{}")"""
+        }
+
+        right("the original Path block type and a fluent declaration share a path") {
+            """
+            val user = Path { "users" / int("id") }
+            val old: Path<(Part<Int, InRequest>) -> Part<*, InRequest>> = user
+            val read = Endpoint(GET, old, ok(json<User>())) { id -> id }
+            val update: Endpoint1<InputPresent, Pair<Int, NewUser>, ApiError, User> by Endpoint.post(user)
+                .parameters { id -> Parts.Pair(id, json<NewUser>()) }.errors(apiError).returns(ok(json<User>()))
+            """
+        }
+        wrong("a fluent capture left out", "the capture 'key' is not used") {
+            """val x = Endpoint.post { "holds" / int("key") }.parameters { json<NewUser>() }.returns(case(Status.NoContent))"""
+        }
+        wrong("a fluent capture used twice", "the capture 'id' is used more than once") {
+            """val x = Endpoint.get("users" / Path.int("id")).parameters { id -> Parts.Pair(id, id) }.returns(case(Status.NoContent))"""
+        }
+        wrong("a fluent path used out of order", "this parameter is named 'name', but it takes the capture 'owner'") {
+            """
+            val repo = Path { "repos" / string("owner") / string("name") }
+            val x = Endpoint.get(repo).id("read").parameters { name, owner -> Parts.Pair(name, owner) }.returns(case(Status.NoContent))
+            """
+        }
+        wrong("a fluent response with a stream inside needs a block", "a part of this response is a stream") {
+            """
+            val download by Endpoint.get { "files" / string("name") }.returns(ok(Parts.Pair(Header.string("X-Name"), stream())))
+            val x = download.client(HttpClient(routes()))
+            """
+        }
+        right("fluent declarations infer the input, error and output") {
+            """
+            val health: Endpoint0<InputAbsent, Unit, Status.NoContent> = Endpoint.get("health").returns(Status.NoContent)
+            val save: Endpoint1<InputPresent, NewUser, ApiError, User> = Endpoint.post("users")
+                .parameters { json<NewUser>() }.errors(apiError).returns(created(json<User>()))
+            """
+        }
+        wrong("a fluent declaration needs a success response", "none of the following candidates is applicable") {
+            """val x = Endpoint.get("health").server { }"""
+        }
+        wrong("the request is already declared", "receiver type mismatch", "EndpointInput<PublicAccess, Int>") {
+            """val x = Endpoint.post("users").parameters { json<Int>() }.parameters { json<User>() }"""
+        }
+        wrong("a numeric success status", "A status is a Status") {
+            """val x = Endpoint.get("health").returns(204)"""
+        }
+        wrong("a numeric error status", "A status is a Status") {
+            """val x = Endpoint.post("users").errors(409).returns(Status.Created)"""
+        }
+        wrong("a body in a fluent 204", "a response of Status.NoContent has no body") {
+            """val x = Endpoint.get("health").returns(case(Status.NoContent, json<User>()))"""
+        }
+
+        right("independent builder errors preserve explicit Unit and no-input signatures") {
+            """
+            val none = Endpoint.get("none").returns(Status.NoContent)
+            val unit = Endpoint.get("unit").parameters { fixed(Unit) }.returns(Status.NoContent)
+            val missing = case(Status.NotFound)
+            val conflict = case(Status.Conflict, json<Int>())
+            val prefix = errors(missing, conflict)
+            val endpoint = Endpoint.secured(Security.bearer()).errors(Status.Unauthorized)
+                .post("save").parameters { fixed(Unit) }.errors(prefix).errors(Status.Gone).returns(Status.NoContent)
+            val http = HttpClient(routes())
+            val noArg: suspend () -> Status.NoContent = none.client(http)
+            val unitArg: suspend (Unit) -> Status.NoContent = unit.client(http)
+            val secured: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<Int>, Raise<Status.Gone>) (Unit) -> Status.NoContent = endpoint.client(http)
+            """
+        }
+        wrong("an explicit Unit client cannot become a no-argument call", "type mismatch") {
+            """val call: suspend () -> Status.NoContent = Endpoint.get("unit").parameters { fixed(Unit) }.returns(Status.NoContent).client(HttpClient(routes()))"""
+        }
+        wrong("an independent error context must be handled by the caller", "no context argument") {
+            """
+            val endpoint = Endpoint.get("read").errors(Status.NotFound, Status.Gone).returns(Status.NoContent)
+            suspend fun call() { endpoint.client(HttpClient(routes()))() }
+            """
+        }
+        right("recovering only one error leaves the other context in the signature") {
+            """
+            val endpoint = Endpoint.get("read").errors(Status.NotFound, Status.Gone).returns(Status.NoContent)
+            val call = endpoint.client(HttpClient(routes()))
+            context(_: Raise<Status.NotFound>)
+            suspend fun forwarded(): Status.NoContent = arrow.core.raise.recover({ call() }) { _: Status.Gone -> Status.NoContent }
+            """
+        }
+        wrong("authentication and business errors cannot share a Raise type", "overlapping error types", "authentication error", "business error #1") {
+            """val endpoint = Endpoint.secured(Security.bearer()).errors(case(Status.Unauthorized, text())).get("read").errors(case(Status.NotFound, text())).returns(Status.NoContent)"""
+        }
+        wrong("nonadjacent independent errors cannot share a Raise type", "business error #1", "business error #3") {
+            """val endpoint = Endpoint.get("read").errors(case(Status.NotFound, text()), Status.Conflict, case(Status.Gone, text())).returns(Status.NoContent)"""
+        }
+        wrong("two nullable independent errors overlap at null", "overlapping error types") {
+            """val endpoint = Endpoint.get("read").errors(case(Status.NotFound, json<Int?>()), case(Status.Gone, json<String?>())).returns(Status.NoContent)"""
+        }
+        wrong("generic factories are checked after their error types become equal", "overlapping error types") {
+            """
+            fun <A, B> contract(a: Output<A>, b: Output<B>) = Endpoint.get("read").errors(a, b).returns(Status.NoContent)
+            val endpoint = contract(case(Status.NotFound, text()), case(Status.Gone, text()))
+            """
+        }
+        wrong("bindings of supplied endpoints check overlapping errors", "overlapping error types") {
+            """
+            fun bind(endpoint: Endpoint2<InputAbsent, Unit, String, String, Status.NoContent>, http: HttpClient) = endpoint.client(http)
+            """
+        }
+        wrong("bindings of supplied given endpoints check overlapping errors", "overlapping error types") {
+            """
+            fun bind(endpoint: GivenValue<Int, InputAbsent, Unit, Status.NoContent, Endpoint2<InputAbsent, Unit, String, String, Status.NoContent>>, http: HttpClient) = endpoint.client(http) { 1 }
+            """
+        }
+        wrong("a given builder endpoint stream still needs a block", "streaming(http)") {
+            """
+            val endpoint = Endpoint.get("stream").errors(Status.NotFound).returns(ok(json.lines<Int>())).given(Header.int("Version"))
+            val call = endpoint.client(HttpClient(routes())) { 1 }
+            """
+        }
+        wrong("bindings of supplied scoped clients check overlapping errors", "overlapping error types") {
+            """
+            context(_: Raise<String>)
+            suspend fun bind(client: EndpointStream2<InputAbsent, Unit, String, String, Status.NoContent>) = client.call { it }
+            """
+        }
+        wrong("a tenth business error asks for a higher-arity issue", "declares 10 independent business errors", "support up to 9, plus authentication", "Open an issue for higher arity support") {
+            """
+            val nine = errors(Status.BadRequest, Status.NotFound, Status.Conflict, Status.Gone, Status.PreconditionFailed,
+                Status.TooManyRequests, Status.InternalServerError, Status.ServiceUnavailable, Status.GatewayTimeout)
+            val ten = nine.errors(Status.BadGateway)
+            val unfinished = Endpoint.get("too-many").errors(ten)
+            val endpoint = unfinished.returns(Status.NoContent)
+            """
+        }
+        wrong("a secured tenth business error has the same limit", "declares 10 independent business errors", "Open an issue for higher arity support") {
+            """
+            val endpoint = Endpoint.secured(Security.bearer()).errors(Status.Unauthorized).get("too-many")
+                .errors(Status.BadRequest, Status.NotFound, Status.Conflict, Status.Gone, Status.PreconditionFailed,
+                    Status.TooManyRequests, Status.InternalServerError, Status.ServiceUnavailable, Status.GatewayTimeout)
+                .errors(Status.BadGateway).returns(Status.NoContent)
+            """
+        }
+        right("nine business errors plus authentication and mixed comma arguments compile") {
+            """
+            val endpoint = Endpoint.secured(Security.bearer()).errors(Status.Unauthorized).get("nine")
+                .errors(Status.BadRequest, case(Status.NotFound, json<Int>()), Status.Conflict, Status.Gone, Status.PreconditionFailed,
+                    Status.TooManyRequests, Status.InternalServerError, Status.ServiceUnavailable, Status.GatewayTimeout)
+                .returns(Status.NoContent)
+            val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.BadRequest>, Raise<Int>, Raise<Status.Conflict>,
+                Raise<Status.Gone>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>,
+                Raise<Status.ServiceUnavailable>, Raise<Status.GatewayTimeout>) () -> Status.NoContent = endpoint.client(HttpClient(routes()))
+            """
+        }
+        right("larger reusable descriptions and unrelated returns extensions remain valid") {
+            """
+            val nine = errors(Status.BadRequest, Status.NotFound, Status.Conflict, Status.Gone, Status.PreconditionFailed,
+                Status.TooManyRequests, Status.InternalServerError, Status.ServiceUnavailable, Status.GatewayTimeout)
+            val unfinished = Endpoint.get("unfinished").errors(nine.errors(Status.BadGateway))
+            fun <D : ErrorDescription> EndpointBuilder<PublicAccess, InputAbsent, Unit, D>.returns(text: String): String = text
+            val text = unfinished.returns("custom")
+            """
         }
 
         // ───────────── responses: `Cases.TheType(…)` ─────────────
@@ -925,6 +1082,7 @@ class MisuseTest {
 
     private val prelude = """
         import arrow.core.raise.Raise
+        import arrow.core.raise.context.raise
         import arrow.core.raise.either
         import arrow.core.raise.withError
         import example.*

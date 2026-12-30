@@ -25,16 +25,19 @@ fun serverPath(path: String): String {
 class DocumentOperation(operation: Operation) {
     val socket = operation as? WebSocketOperation<*, *, *>
     val http = socket?.handshake ?: operation
-    val secured = http as? Secured<*, *, *, *>
+    val secured = http as? SecuredOperation<*>
     val endpoint = when (http) {
-        is Endpoint<*, *, *> -> http
+        is ResponseOperation -> http
         is Given<*, *, *, *> -> http.endpoint
+        is GivenValue<*, *, *, *, *> -> http.endpoint
         is Secured<*, *, *, *> -> http.endpoint
         is WebSocketOperation<*, *, *> -> error("A handshake cannot be a socket.")
+        else -> error("Unknown HTTP operation: $http")
     }
     val inputs = endpoint.input.docs + when (http) {
         is Given<*, *, *, *> -> http.part.docs
-        is Secured<*, *, *, *> -> http.security.parameters
+        is GivenValue<*, *, *, *, *> -> http.part.docs
+        is SecuredOperation<*> -> http.security.parameters
         else -> emptyList()
     }
     val id = http.documentation.id ?: http.defaultId()

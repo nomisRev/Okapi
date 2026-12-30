@@ -1,5 +1,11 @@
 package http
 
+import arrow.core.Tuple4
+import arrow.core.Tuple5
+import arrow.core.Tuple6
+import arrow.core.Tuple7
+import arrow.core.Tuple8
+import arrow.core.Tuple9
 import kotlin.time.Duration
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -51,6 +57,9 @@ class Capture<A>(val name: String, internal val scalar: Scalar<A>, private val d
         },
     )
 }
+
+/** The receiver of a path declaration such as `Path { "users" / int("id") }`. */
+typealias PathDSL = Path.Companion
 
 /**
  * Fixed words and captures. [F] is the block that takes the captures, in the order of the path, and gives the input:
@@ -151,6 +160,12 @@ sealed class Path<in F>(internal val segments: List<Any>) { // String | Capture<
 
     /** The captures: `Path.int("id")`. It has a function for each scalar of the standard library. */
     companion object {
+        /** Build the path once and retain its concrete type when reusing it. */
+        inline operator fun <P : Path<*>> invoke(build: PathDSL.() -> P): P = build()
+
+        /** A reusable path with no captures. */
+        operator fun invoke(text: String): Path0 = Path0(words(text))
+
         /** With a scalar of your own: `Path("day", myDate)`. */
         operator fun <A> invoke(name: String, scalar: Scalar<A>): Capture<A> = Capture(name, scalar)
 
@@ -178,7 +193,7 @@ sealed class Path<in F>(internal val segments: List<Any>) { // String | Capture<
 
 /**
  * A path whose captures can be the input as they are, with no block: one capture is its value,
- * two are a pair and three are a triple, in the order of the path.
+ * two are a pair, three are a triple and four through nine are Arrow tuples in path order.
  */
 sealed class Captures<in F, T>(segments: List<Any>) : Path<F>(segments) {
     internal abstract fun whole(): Part<T, InRequest>
@@ -218,13 +233,15 @@ internal class Captured(
 internal fun words(text: String): List<String> = text.split('/').filter { it.isNotEmpty() }
 
 /** A path without a capture is written as a string: `"users"`, `"users/active"`. */
-internal class Path0(segments: List<Any>) : Path<() -> Part<*, InRequest>>(segments) {
+class Path0 internal constructor(segments: List<Any>) : Captures<() -> Part<*, InRequest>, Unit>(segments) {
+    override fun whole(): Part<Unit, InRequest> = constant(Unit)
+
     override fun input(block: () -> Part<*, InRequest>): Part<*, InRequest> = block()
 
     override fun prefixed(words: List<String>): Path0 = Path0(words + segments)
 }
 
-internal fun literal(text: String): Path<*> = Path0(words(text))
+internal fun literal(text: String): Path0 = Path(text)
 
 operator fun <A> String.div(next: Capture<A>): Path1<A> = Path1(words(this) + next, next)
 
@@ -295,7 +312,9 @@ class Path4<A, B, C, D> internal constructor(
     internal val b: Capture<B>,
     internal val c: Capture<C>,
     internal val d: Capture<D>,
-) : Path<(Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>) -> Part<*, InRequest>>(segments) {
+) : Captures<(Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>) -> Part<*, InRequest>, Tuple4<A, B, C, D>>(segments) {
+    override fun whole(): Part<Tuple4<A, B, C, D>, InRequest> = Parts.Tuple4(a.part(), b.part(), c.part(), d.part())
+
     override fun input(block: (Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>) -> Part<*, InRequest>): Part<*, InRequest> =
         block(a.part(), b.part(), c.part(), d.part())
 
@@ -313,7 +332,9 @@ class Path5<A, B, C, D, E> internal constructor(
     internal val c: Capture<C>,
     internal val d: Capture<D>,
     internal val e: Capture<E>,
-) : Path<(Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>) -> Part<*, InRequest>>(segments) {
+) : Captures<(Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>) -> Part<*, InRequest>, Tuple5<A, B, C, D, E>>(segments) {
+    override fun whole(): Part<Tuple5<A, B, C, D, E>, InRequest> = Parts.Tuple5(a.part(), b.part(), c.part(), d.part(), e.part())
+
     override fun input(block: (Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>) -> Part<*, InRequest>): Part<*, InRequest> =
         block(a.part(), b.part(), c.part(), d.part(), e.part())
 
@@ -332,7 +353,9 @@ class Path6<A, B, C, D, E, F> internal constructor(
     internal val d: Capture<D>,
     internal val e: Capture<E>,
     internal val f: Capture<F>,
-) : Path<(Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>, Part<F, InRequest>) -> Part<*, InRequest>>(segments) {
+) : Captures<(Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>, Part<F, InRequest>) -> Part<*, InRequest>, Tuple6<A, B, C, D, E, F>>(segments) {
+    override fun whole(): Part<Tuple6<A, B, C, D, E, F>, InRequest> = Parts.Tuple6(a.part(), b.part(), c.part(), d.part(), e.part(), f.part())
+
     override fun input(block: (Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>, Part<F, InRequest>) -> Part<*, InRequest>): Part<*, InRequest> =
         block(a.part(), b.part(), c.part(), d.part(), e.part(), f.part())
 
@@ -352,7 +375,9 @@ class Path7<A, B, C, D, E, F, G> internal constructor(
     internal val e: Capture<E>,
     internal val f: Capture<F>,
     internal val g: Capture<G>,
-) : Path<(Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>, Part<F, InRequest>, Part<G, InRequest>) -> Part<*, InRequest>>(segments) {
+) : Captures<(Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>, Part<F, InRequest>, Part<G, InRequest>) -> Part<*, InRequest>, Tuple7<A, B, C, D, E, F, G>>(segments) {
+    override fun whole(): Part<Tuple7<A, B, C, D, E, F, G>, InRequest> = Parts.Tuple7(a.part(), b.part(), c.part(), d.part(), e.part(), f.part(), g.part())
+
     override fun input(block: (Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>, Part<F, InRequest>, Part<G, InRequest>) -> Part<*, InRequest>): Part<*, InRequest> =
         block(a.part(), b.part(), c.part(), d.part(), e.part(), f.part(), g.part())
 
@@ -373,7 +398,9 @@ class Path8<A, B, C, D, E, F, G, H> internal constructor(
     internal val f: Capture<F>,
     internal val g: Capture<G>,
     internal val h: Capture<H>,
-) : Path<(Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>, Part<F, InRequest>, Part<G, InRequest>, Part<H, InRequest>) -> Part<*, InRequest>>(segments) {
+) : Captures<(Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>, Part<F, InRequest>, Part<G, InRequest>, Part<H, InRequest>) -> Part<*, InRequest>, Tuple8<A, B, C, D, E, F, G, H>>(segments) {
+    override fun whole(): Part<Tuple8<A, B, C, D, E, F, G, H>, InRequest> = Parts.Tuple8(a.part(), b.part(), c.part(), d.part(), e.part(), f.part(), g.part(), h.part())
+
     override fun input(block: (Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>, Part<F, InRequest>, Part<G, InRequest>, Part<H, InRequest>) -> Part<*, InRequest>): Part<*, InRequest> =
         block(a.part(), b.part(), c.part(), d.part(), e.part(), f.part(), g.part(), h.part())
 
@@ -395,7 +422,9 @@ class Path9<A, B, C, D, E, F, G, H, I> internal constructor(
     internal val g: Capture<G>,
     internal val h: Capture<H>,
     internal val i: Capture<I>,
-) : Path<(Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>, Part<F, InRequest>, Part<G, InRequest>, Part<H, InRequest>, Part<I, InRequest>) -> Part<*, InRequest>>(segments) {
+) : Captures<(Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>, Part<F, InRequest>, Part<G, InRequest>, Part<H, InRequest>, Part<I, InRequest>) -> Part<*, InRequest>, Tuple9<A, B, C, D, E, F, G, H, I>>(segments) {
+    override fun whole(): Part<Tuple9<A, B, C, D, E, F, G, H, I>, InRequest> = Parts.Tuple9(a.part(), b.part(), c.part(), d.part(), e.part(), f.part(), g.part(), h.part(), i.part())
+
     override fun input(block: (Part<A, InRequest>, Part<B, InRequest>, Part<C, InRequest>, Part<D, InRequest>, Part<E, InRequest>, Part<F, InRequest>, Part<G, InRequest>, Part<H, InRequest>, Part<I, InRequest>) -> Part<*, InRequest>): Part<*, InRequest> =
         block(a.part(), b.part(), c.part(), d.part(), e.part(), f.part(), g.part(), h.part(), i.part())
 

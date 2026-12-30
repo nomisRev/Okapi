@@ -37,6 +37,9 @@ sealed class Output<O> {
     /** Whether the declared cases also answer unreadable requests. */
     val handlesMalformed: Boolean get() = unreadable != null
 
+    internal fun malformedResponse(problems: List<Problem>, accept: List<String>): Response? =
+        unreadable?.let { encode(it(problems), accept) }
+
     internal val statuses: Set<Status> get() = cases.mapTo(LinkedHashSet()) { it.status }
 
     internal suspend fun decode(response: Response): O {
@@ -123,7 +126,7 @@ fun <A> created(part: Part<A, Anywhere>): Case<A> = case(Status.Created, part)
 
 // A status is a [Status], so a number is refused by the compiler. These say what to write instead.
 
-private const val A_STATUS = "A status is a Status: `Status.NotFound`, or `Status(299)` for one without a name."
+internal const val A_STATUS = "A status is a Status: `Status.NotFound`, or `Status(299)` for one without a name."
 
 @Deprecated(A_STATUS, level = DeprecationLevel.ERROR)
 @JvmName("caseOfCode")

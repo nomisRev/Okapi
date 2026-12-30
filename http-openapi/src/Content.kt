@@ -4,12 +4,12 @@ import http.ApiKey
 import http.ByteSize
 import http.Constraint
 import http.Doc
-import http.Endpoint
+import http.ResponseOperation
 import http.In
 import http.MediaType
 import http.MessageExample
 import http.Schema
-import http.Secured
+import http.SecuredOperation
 import http.Status
 import http.StepUp
 import http.jsonschema.*
@@ -116,9 +116,9 @@ private fun JsonSchemas.response(
     }
 }
 
-internal fun JsonSchemas.responses(endpoint: Endpoint<*, *, *>, secured: Secured<*, *, *, *>?, inputs: List<Doc>) = buildJsonObject {
+internal fun JsonSchemas.responses(endpoint: ResponseOperation, secured: SecuredOperation<*>?, inputs: List<Doc>) = buildJsonObject {
     // OpenAPI 3.2, 4.16 and 4.17. A Responses Object must contain at least one response code.
-    val cases = endpoint.output.cases + endpoint.errors.cases
+    val cases = endpoint.output.cases + endpoint.errorOutputs.flatMap { it.cases }
     require(cases.isNotEmpty()) { "OpenAPI needs at least one response for $endpoint." }
     val security = secured?.security
     val scoped = !secured?.scopes.isNullOrEmpty()
@@ -126,7 +126,7 @@ internal fun JsonSchemas.responses(endpoint: Endpoint<*, *, *>, secured: Secured
     // Mirror Endpoint.answer and Part.receiver. A capture that cannot parse misses the route.
     val automatic: Set<Status> = buildSet {
         if (cookie && !endpoint.method.safe) add(Status.Forbidden)
-        if (!endpoint.errors.handlesMalformed) {
+        if (endpoint.errorOutputs.none { it.handlesMalformed }) {
             if (security != null || inputs.any { it.location != In.Path }) add(Status.BadRequest)
             val body = inputs.firstOrNull { it.location == In.Body }
             if (body != null) {

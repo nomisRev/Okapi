@@ -12,6 +12,48 @@ import kotlin.test.*
 class ExampleTest {
     private fun JsonObject.value(name: String = "default") = at("examples", name).getValue("dataValue")
 
+    private class Holds(root: String) : Group() {
+        val lookup by Endpoint.get { root / int("key") }.returns(ok(json<Int>())).example(1, 42)
+        val confirm by Endpoint.post { root / int("key") / "confirm" }
+            .parameters { key -> Parts.Pair(key, json<String>()) }
+            .returns(ok(json<Int>())).example(1 to "Ada", 7).id("confirmHold")
+    }
+
+    private class Office(child: Holds) : Group() {
+        val holds by child
+        val alias by child
+        val health by Endpoint.get("health").id("ping").returns(Status.NoContent)
+        val local = Endpoint.get("local").returns(Status.NoContent)
+    }
+
+    @Test fun `nested groups expose delegated operations once and keep examples and IDs`() {
+        val office = Office(Holds("v1/holds"))
+        val holds = office.holds
+        assertSame(holds, office.alias)
+        assertEquals([holds.lookup, holds.confirm, office.health], office.operations)
+        assertSame(holds.lookup, office.operations.first())
+        assertNull(office.local.documentation.id)
+        val paths = openApi(ApiInfo("Office", "1"), office.operations).at("paths")
+        assertEquals(["/v1/holds/{key}", "/v1/holds/{key}/confirm", "/health"], paths.keys)
+        val lookup = paths.at("/v1/holds/{key}", "get")
+        assertEquals(JsonPrimitive("lookup"), lookup["operationId"])
+        assertEquals(JsonPrimitive(42), lookup.at("responses", "200", "content", "application/json").value())
+        val confirm = paths.at("/v1/holds/{key}/confirm", "post")
+        assertEquals(JsonPrimitive("confirmHold"), confirm["operationId"])
+        assertEquals(JsonPrimitive("Ada"), confirm.at("requestBody", "content", "application/json").value())
+        assertEquals(JsonPrimitive(7), confirm.at("responses", "200", "content", "application/json").value())
+        assertEquals(JsonPrimitive("ping"), paths.at("/health", "get")["operationId"])
+    }
+
+    @Test fun `separate operations with the same ID still reach OpenAPI validation`() {
+        val office = object : Group() {
+            val first by Holds("first")
+            val second by Holds("second")
+        }
+        assertEquals(4, office.operations.size)
+        assertFailsWith<IllegalArgumentException> { openApi(ApiInfo("Office", "1"), office.operations) }
+    }
+
     @Test fun `a pair describes the selected status and its headers independently of the error`() {
         val save = Endpoint(PUT, "users" / Path.int("id"),
             created(Parts.Pair(Header.string("Location"), json<String>())), case(Status.BadRequest, json<Int>()),

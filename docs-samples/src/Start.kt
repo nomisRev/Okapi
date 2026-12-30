@@ -64,3 +64,33 @@ val strict: HttpHandler = routes([
 context(_: HttpClient, _: Raise<UserError>)
 suspend fun shout(id: Int): String = findUser(id).name.uppercase()
 // --8<-- [end:context]
+
+// --8<-- [start:fluent]
+val health = Endpoint(GET, "health", case(Status.NoContent))
+val fluentHealth = Endpoint.get("health").returns(Status.NoContent)
+
+val lookup = Endpoint.post("users/lookup")
+    .parameters { json<Int>() }
+    .errors(userError)
+    .returns(ok(json<User>()))
+// --8<-- [end:fluent]
+
+// --8<-- [start:groups]
+class Users(root: String) : Group() {
+    private val user = Path { root / int("id") }
+
+    val find by Endpoint.get(user)
+        .errors(userError)
+        .returns(ok(json<User>()))
+
+    val rename by Endpoint.post { user / "name" }
+        .parameters { id -> Parts.Pair(id, text()) }
+        .errors(userError)
+        .returns(ok(json<User>()))
+}
+
+object Api : Group() {
+    val users by Users("v1/users")
+    val health by Endpoint.get("health").id("ping").returns(Status.NoContent)
+}
+// --8<-- [end:groups]

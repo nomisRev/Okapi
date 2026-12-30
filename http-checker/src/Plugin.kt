@@ -40,7 +40,8 @@ private class Checkers : FirExtensionRegistrar() {
         +::CaptureChecks
         +::BodilessChecks
         +::StreamChecks
-        registerDiagnosticContainers(CaptureErrors, ResponseErrors, StreamErrors)
+        +::DirectOverlapChecks
+        registerDiagnosticContainers(CaptureErrors, ResponseErrors, StreamErrors, DirectAmbiguity)
     }
 }
 

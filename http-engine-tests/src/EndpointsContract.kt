@@ -1,6 +1,9 @@
 package http.engine
 
 import arrow.core.Either
+import arrow.core.raise.Raise
+import arrow.core.raise.context.raise
+import arrow.core.raise.recover
 import arrow.core.raise.either
 import http.Authentication
 import http.Content
@@ -38,6 +41,8 @@ import http.ok
 import http.oneOf
 import http.only
 import http.optional
+import http.returns
+import http.errors
 import http.routes
 import http.secured
 import http.server
@@ -106,6 +111,42 @@ abstract class EndpointsContract : HttpContract() {
             val call: suspend arrow.core.raise.Raise<CustomRefusal>.(Int) -> Status.NoContent = endpoint.client(http)
             assertEquals(Either.Right(Status.NoContent), either<CustomRefusal, Status.NoContent> { call(1) })
             kotlin.test.assertSame(CustomRefusal, either<CustomRefusal, Status.NoContent> { call(0) }.leftOrNull())
+        }
+    }
+
+    @Test
+    fun `independent errors retain their own codecs through an authenticated engine call`() = live {
+        val bearer = Security.bearer()
+        val endpoint = Endpoint.secured(bearer).errors(Status.Unauthorized)
+            .get { "independent" / int("id") }
+            .errors(Status.NotFound, case(Status.Conflict, json<Missing>()))
+            .returns(Status.NoContent)
+        val authentication = Authentication(bearer, unauthenticated = { Status.Unauthorized }) { token: String ->
+            if (token != "Ada") raise(Status.Unauthorized)
+            token
+        }
+        val server = routes(endpoint.server(authentication) { principal, id ->
+            assertEquals("Ada", principal)
+            when (id) {
+                0 -> raise(Status.NotFound)
+                2 -> raise(Missing(id))
+            }
+            Status.NoContent
+        })
+        served(server) { http ->
+            suspend fun result(token: String, id: Int): String {
+                val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<Missing>) (Int) -> Status.NoContent =
+                    endpoint.client(http) { token }
+                return recover({
+                    recover({
+                        recover({ call(id); "done" }) { error: Missing -> "missing ${error.id}" }
+                    }) { _: Status.NotFound -> "not found" }
+                }) { _: Status.Unauthorized -> "unauthorized" }
+            }
+            assertEquals("done", result("Ada", 1))
+            assertEquals("not found", result("Ada", 0))
+            assertEquals("missing 2", result("Ada", 2))
+            assertEquals("unauthorized", result("wrong", 2))
         }
     }
 

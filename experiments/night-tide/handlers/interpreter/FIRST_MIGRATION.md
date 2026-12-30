@@ -5,7 +5,7 @@ with custom singleton support. The requested [Effect/http4s comparison](STATUS_C
 is complete. The experiment covers nine business errors plus authentication.
 The typed response foundation below is now implemented in the library and its
 callers. This is direct development of an unpublished `0.0.0-dev` library, with
-no compatibility shims. The multi-error interpreter remains the next step.
+no compatibility shims. The [multi-error interpreter](LIBRARY_INTEGRATION.md) is now integrated as the next library step.
 
 ## Result
 

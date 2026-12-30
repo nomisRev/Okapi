@@ -51,14 +51,14 @@ private fun <I, E, O> Endpoint<I, E, O>.adding(sample: MessageExample): Endpoint
     return documented(documentation.copy(examples = examples + sample))
 }
 
-private fun <A> Output<A>.sample(value: A, name: String, accept: List<String>): MessageExample {
+internal fun <A> Output<A>.sample(value: A, name: String, accept: List<String>): MessageExample {
     val case = select(value)
     return case.part.sample(value, name, accept, case.status)
 }
 
 private val privateHeaders: Set<String> = ["authorization", "proxy-authorization", "cookie", "set-cookie"]
 
-private fun <A> Part<A, *>.sample(value: A, name: String, accept: List<String>, status: Status?): MessageExample {
+internal fun <A> Part<A, *>.sample(value: A, name: String, accept: List<String>, status: Status?): MessageExample {
     val parts = docs
     val body = parts.firstOrNull { it.location == In.Body }
     require(body?.streamed != true || body.schema is Schema.Described) {

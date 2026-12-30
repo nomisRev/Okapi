@@ -44,6 +44,42 @@ up a numeric status and does not discover an application's custom objects.
 For a numeric status or an intentional Unit result, declare the value explicitly,
 such as `case(Status(299), fixed(Released))` or `case(Status.NoContent, fixed(Unit))`.
 
+## Independent errors on a builder
+
+A fluent endpoint keeps each declared error in its own `Raise` context.
+`.errors(x, y)` and `.errors(x).errors(y)` describe the same alternatives;
+`errors(x, y)` creates a reusable description. Bare statuses and payload codecs
+can be mixed. The library supplies adapters for zero through nine business
+errors, plus one independent authentication error.
+
+```kotlin
+--8<-- "docs-samples/src/Errors.kt:independent-errors"
+```
+
+Authentication runs before decoding the request body. The handler receives its
+principal as the first argument; the client supplies credentials through
+`HttpClient.with`. Both handler and client retain the authentication error
+context. Use Arrow's `arrow.core.raise.context.raise` in a context-based handler.
+A lambda can call a named context-based function, as above.
+
+Omitting parameters on a literal path creates a no-argument call. Explicit
+`.parameters { fixed(Unit) }` retains a `Unit` argument. A public zero-error
+operation needs no `Raise` context at all.
+
+Use `recover({ call() }) { error: OneError -> ... }` to handle one error while
+leaving the other contexts required. The optional compiler checker rejects
+known overlapping error types and explains the nine-error limit when a
+larger declaration is finished. It does not prove that unrelated interfaces
+cannot share a value.
+
+The finished value retains its real input, success and error codecs for
+examples and documents. Select an error example with
+`.errorExample(using = declaredCodec, value = error)`. A streaming success is
+read within `endpoint.streaming(http).call { value -> ... }`, or a scoped
+`endpoint(...) { value -> ... }` call with the client in context. Error codecs
+must decode ordinary values: raising a live response stream would leave the
+scope that owns its body. A client refuses that declaration before sending.
+
 ## The input is a block
 
 When an endpoint needs more than its captures, we describe the input in a block, as the last argument of `Endpoint`.

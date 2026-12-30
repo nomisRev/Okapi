@@ -95,6 +95,43 @@ On the client, the endpoint can be called as a function when an `HttpClient` and
 
 `shout(9)` raises the very same `UserError.NotFound(9)` that the server raised, so `either { shout(9) }` is `Left(NotFound(9))` on the client.
 
+## Fluent declarations
+
+For GET and POST, you can build the same endpoint one step at a time.
+
+```kotlin
+--8<-- "docs-samples/src/Start.kt:fluent"
+```
+
+Both health checks have type `Endpoint0<InputAbsent, Unit, Status.NoContent>`.
+Passing a status to `returns` or `errors` is shorthand for `case(status)`:
+it carries no body and retains the exact status type. A health handler returns
+`Status.NoContent`, and its client receives that same value.
+
+The lookup takes an integer in the request body and returns a user or raises a
+`UserError`. With no captures or `parameters`, the input is `Unit`. Omit `errors` for a `Nothing` error.
+Finish with `returns` to get an endpoint you can serve or call.
+
+## Paths and groups
+
+A path can be shared across operations. Here `find` takes the captured ID directly,
+and `rename` combines it with a name in the request body.
+
+```kotlin
+--8<-- "docs-samples/src/Start.kt:groups"
+```
+
+Without `parameters`, one capture gives its value, two give a `Pair`, three a
+`Triple` and four through nine an Arrow tuple in path order. A custom
+`parameters` block takes the captures in that same order. For example,
+`Api.users.rename` has type `Endpoint<Pair<Int, String>, UserError, User>`.
+
+Use `val find by` to take the property's name as the OpenAPI operation ID, even
+at the top level. An explicit `.id("ping")` wins. A plain `val` leaves the ID
+alone. In a `Group`, only delegated declarations enter the inventory.
+Pass `Api.operations` to [OpenAPI](openapi.md) to include the nested operations
+in declaration order. Paths, delegation and groups work without a code generator.
+
 ## Next steps
 
 - [Endpoint as a value](endpoint-as-a-value.md) explains the ideas behind what we just did.

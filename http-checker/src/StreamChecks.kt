@@ -40,7 +40,7 @@ import org.jetbrains.kotlin.psi.KtElement
 private val HTTP = FqName("http")
 private val INVOKE = CallableId(HTTP, Name.identifier("invoke"))
 private val CLIENT = CallableId(HTTP, Name.identifier("client"))
-private val ENDPOINTS = ["Endpoint", "Secured", "Given"].map { ClassId(HTTP, Name.identifier(it)) }
+private val ENDPOINTS = ["Endpoint", "Secured", "Given", "GivenValue"].map { ClassId(HTTP, Name.identifier(it)) }
 private val STREAMING = ClassId(HTTP, Name.identifier("Streaming"))
 private val FLOW = ClassId(FqName("kotlinx.coroutines.flow"), Name.identifier("Flow"))
 
@@ -54,7 +54,8 @@ private object StreamWithoutBlock : FirFunctionCallChecker(MppCheckerKind.Common
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(expression: FirFunctionCall) {
         val callee = expression.calleeReference.toResolvedCallableSymbol() as? FirFunctionSymbol<*> ?: return
-        if (callee.resolvedReceiverType?.classId !in ENDPOINTS) return
+        val receiver = callee.resolvedReceiverType?.classId
+        if (receiver !in ENDPOINTS && receiver?.asSingleFqName()?.asString() !in directLayouts) return
         val made = expression.resolvedType
         when (callee.callableId) {
             // The call that takes a block gives the stream to it, and returns what the block made of it.

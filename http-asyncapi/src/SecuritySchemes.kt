@@ -12,7 +12,7 @@ internal class SecuritySchemes {
     private val names = linkedMapOf<Requirement, String>()
     private val available = mutableMapOf<Security<*, *>, MutableSet<String>>()
 
-    fun reference(operation: Secured<*, *, *, *>): JsonObject {
+    fun reference(operation: SecuredOperation<*>): JsonObject {
         val scheme = operation.security.scheme
         val required = Requirement(scheme, operation.scopes.toSet())
         available.getOrPut(scheme) { mutableSetOf() }.addAll(required.scopes)

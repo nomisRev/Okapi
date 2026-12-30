@@ -1,11 +1,10 @@
 # E2 overlap checks, arity and integration review
 
 2026-12-30. This is a tested experiment and a library integration plan.
-The typed response foundation is now implemented; direct interpreter integration remains open. Simon accepted nine business errors
+The typed response foundation and [direct library interpreter](LIBRARY_INTEGRATION.md) are implemented. Simon accepted nine business errors
 plus authentication; this is now the default. `--max-errors 3` retains the smaller
 control. Simon approved the open Status direction; the requested
-[Effect/http4s comparison](STATUS_COMPARISON.md) is complete. Next implement the
-[typed response implementation](FIRST_MIGRATION.md).
+[Effect/http4s comparison](STATUS_COMPARISON.md) is complete. The [typed response implementation](FIRST_MIGRATION.md) records the first library step; E3 bound-client generation remains separate.
 
 ## The explicit Unit input
 

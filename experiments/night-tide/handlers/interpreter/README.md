@@ -4,7 +4,7 @@ Simon accepted **nine independent business errors plus authentication** on
 2026-12-30. This is now the experiment's default. The [integration review](REVIEW.md)
 records the checks. Simon approved the open Status direction; the
 [typed response foundation](FIRST_MIGRATION.md) is implemented in the library. The requested
-[Effect/http4s comparison](STATUS_COMPARISON.md) is complete. Direct multi-error interpreter integration remains next.
+[Effect/http4s comparison](STATUS_COMPARISON.md) is complete. The [direct multi-error interpreter](LIBRARY_INTEGRATION.md) is integrated into the library builder.
 
 This slice interprets zero through nine business errors directly through `Raise`
 and `recover`, for both public and secured operations, with and without input.
