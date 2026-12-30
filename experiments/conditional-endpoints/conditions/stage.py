@@ -15,6 +15,7 @@ def install(root):
         runpy.run_path(str(HERE.parent / probe / "stage.py"))["install"](root)
     for folder, name in [
         ("comparison-inputs/src", "FixedInputs.kt"),
+        ("comparison/src", "FixedParts.kt"),
         ("comparison/src", "FixedRoutes.kt"),
         ("comparison/test", "TagSemanticsTest.kt"),
         ("comparison/test", "ParityTest.kt"),

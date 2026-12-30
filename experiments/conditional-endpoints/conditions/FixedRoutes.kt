@@ -4,28 +4,10 @@ import aggregate.Store
 import arrow.core.raise.Raise
 import http.*
 import http.cache.Validators
-import http.cache.experiment.write.*
 import products.Product
 import products.NewProduct
 import products.RenameError
 import products.UpdateProduct
-
-// The header names and requiredness are wired once. Callers supply only the values.
-fun requiredMatch() = Parts.RequiredMatch(
-    ifMatch = ifMatch(),
-    ifNoneMatch = ifNoneMatch().optional(),
-)
-
-fun writeConditions() = WriteConditionsPart()
-
-// Prototype the modifier without making it available on arbitrary request parts.
-class WriteConditionsPart internal constructor() : Part<WriteConditions, InRequest> by Parts.WriteConditions(
-    ifMatch = ifMatch().optional(),
-    ifNoneMatch = ifNoneMatch().optional(),
-    ifUnmodifiedSince = ifUnmodifiedSince(),
-) {
-    fun requireIfMatch() = requiredMatch()
-}
 
 private val failures = Cases.RenameError(
     required = case(Status.PreconditionRequired),
