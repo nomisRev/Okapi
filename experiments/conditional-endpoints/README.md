@@ -1,5 +1,9 @@
 # One catalogue contract, three ways to read it
 
+For the latest [design review](review.md), follow a GET validator into a
+conditional PUT. Compare the [versioned handlers](versioned/README.md),
+the [typed If-Match part](ifmatch/README.md) and [the framework APIs](frameworks.md).
+
 For the [product example from slides 102–107](products/README.md), run
 `python3 -B experiments/conditional-endpoints/run.py --products`. It includes
 both conditional GET and a version check inside the SQL UPDATE.
@@ -104,7 +108,8 @@ Omit `--wasm` for JVM only. The runner needs Git history containing
 `177f355`, the project's Kotlin toolchain and, for WasmJS, its browser test
 environment. It stages two modules and the HTTP extensions in a temporary
 archive. Only there does it make `Described` and `Secured.route` internal,
-extract the metadata part and separate selecting gzip from applying it.
+expose parsed tag candidates internally, extract the metadata part and
+separate selecting gzip from applying it.
 The comparison consumes generated constructors from a separate module
 because KSP generates platform sources.
 H2 and Netty are JVM test dependencies. The root build does not run this
