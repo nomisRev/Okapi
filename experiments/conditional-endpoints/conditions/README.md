@@ -8,6 +8,9 @@ alternative policies for the same route. Choose one when building the router.
 For the common cases, compose those parts once with two fixed factories. Keep
 the permissive read decoder away from mutation decisions.
 
+The [current builder integration](../current/README.md) revisits the 428 response
+and the shared error type below with independent error declarations.
+
 The [spelling and revision policy experiment](#does-the-editor-need-one-revision)
 compares shorter call sites and asks what an editor can safely infer from a required field.
 
@@ -28,7 +31,7 @@ each policy. None of the factories below has been added to the library.
 ### Follow the required edit
 
 The fixed version uses ordinary [generated constructors](FixedInputs.kt).
-These are the relevant lines from [FixedRoutes.kt](FixedRoutes.kt).
+These are the relevant lines from [FixedParts.kt](FixedParts.kt) and [FixedRoutes.kt](FixedRoutes.kt).
 
 ```kotlin
 fun requiredMatch() = Parts.RequiredMatch(

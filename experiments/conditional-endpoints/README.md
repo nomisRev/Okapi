@@ -1,5 +1,9 @@
 # One catalogue contract, three ways to read it
 
+For the [current endpoint builder and the 428 contract](current/README.md),
+run `python3 -B experiments/conditional-endpoints/current/run.py --wasm`.
+This checks both policies with independent typed errors, OpenAPI and a live Netty client.
+
 For the [comparison of write conditions](conditions/README.md), run
 `python3 -B experiments/conditional-endpoints/run.py --conditions --wasm`.
 The comparison includes individual parts, a generic aggregate, two fixed
