@@ -16,6 +16,7 @@ import http.toByteString
 import http.webSocket
 import io.netty.buffer.Unpooled
 import io.netty.channel.ChannelHandlerContext
+import io.netty.channel.ChannelPipeline
 import io.netty.channel.ChannelInboundHandlerAdapter
 import io.netty.handler.codec.http2.DefaultHttp2Headers
 import io.netty.handler.codec.http2.Http2Headers
@@ -147,9 +148,9 @@ class Http2Test {
 
     private val ok: HttpHandler = { request -> Response(Status.Ok, body = Content(request.path.joinToString("/"))) }
 
-    private fun frames(handler: HttpHandler, idleTimeout: Duration = 75.seconds, settings: List<Pair<Int, Int>> = [], block: suspend CoroutineScope.(Frames) -> Unit) = live {
+    private fun frames(handler: HttpHandler, idleTimeout: Duration = 75.seconds, settings: List<Pair<Int, Int>> = [], pipeline: ChannelPipeline.() -> Unit = {}, block: suspend CoroutineScope.(Frames) -> Unit) = live {
         resourceScope {
-            val server = nettyServer(handler, host = "127.0.0.1", context = CoroutineExceptionHandler { _, _ -> }, h2c = true, idleTimeout = idleTimeout)
+            val server = nettyServer(handler, host = "127.0.0.1", context = CoroutineExceptionHandler { _, _ -> }, h2c = true, idleTimeout = idleTimeout, pipeline = pipeline)
             Frames(server.port.number, settings).use { block(it) }
         }
     }
@@ -555,19 +556,28 @@ class Http2Test {
 
     @Test
     fun `a client that reads nothing of its connection loses it`() {
-        val endless: HttpHandler = { request ->
-            if (request.path == ["endless"]) Response(Status.Ok, body = Content(flow { while (true) emit(ByteString(ByteArray(64 * 1024))) }))
-            else Response(Status.Ok, body = Content(flow { emit("abcd".encodeToByteString()) }))
+        val closed = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        val endless: HttpHandler = {
+            Response(Status.Ok, body = Content(flow {
+                try { while (true) emit(ByteString(ByteArray(64 * 1024))) }
+                finally { stopped.complete(Unit) }
+            }))
         }
-        frames(endless, idleTimeout = 1.seconds, settings = [4 to Int.MAX_VALUE]) { client ->
+        frames(endless, idleTimeout = 1.seconds, settings = [4 to Int.MAX_VALUE], pipeline = {
+            channel().parent().pipeline().addLast(object : ChannelInboundHandlerAdapter() {
+                override fun channelInactive(ctx: ChannelHandlerContext) {
+                    ctx.fireChannelInactive()
+                    closed.complete(Unit)
+                }
+            })
+        }) { client ->
             client.send(WINDOW, 0, 0, client.int(Int.MAX_VALUE - 65_535))
             client.ask(1, "GET", "/endless")
-            // Nothing is read, so the socket fills, and the head of the next stream waits behind the first. Both are ended.
-            delay(300.milliseconds)
-            client.ask(3, "GET", "/streamed")
-            delay(2.seconds)
-            // Its response does not come whole however long the client waits: the connection was closed.
-            val frames = client.rest().filter { it.stream == 3 }
+            // Reading before closure would release the backpressure this test needs.
+            closed.await()
+            stopped.await()
+            val frames = client.rest().filter { it.stream == 1 }
             assertTrue(frames.none { it.ends }, frames.toString())
         }
     }
