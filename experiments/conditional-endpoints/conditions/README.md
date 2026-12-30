@@ -4,9 +4,12 @@ Take a single PUT to `/products/{id}`. An editor supplies the strong tag from it
 last GET. A batch job may be allowed to edit unconditionally. These are two
 alternative policies for the same route. Choose one when building the router.
 
-**Recommendation for discussion.** Keep individual parts for custom contracts.
+**Agreed direction.** Keep individual parts for custom contracts.
 For the common cases, compose those parts once with two fixed factories. Keep
 the permissive read decoder away from mutation decisions.
+
+The [spelling and revision policy experiment](#does-the-editor-need-one-revision)
+compares shorter call sites and asks what an editor can safely infer from a required field.
 
 ## What changes at the endpoint?
 
@@ -56,11 +59,9 @@ A required If-Match always supersedes that date, so the required factory
 can omit it. Both policies honor If-None-Match.
 
 ```kotlin
-fun writeConditions() = Parts.WriteConditions(
-    ifMatch = ifMatch().optional(),
-    ifNoneMatch = ifNoneMatch().optional(),
-    ifUnmodifiedSince = ifUnmodifiedSince(),
-)
+val optional = Endpoint(Method.PUT, path, ok(json<Product>()), failures) { id ->
+    Parts.Edit(id, writeConditions(), json())
+}
 ```
 
 The client can see the difference without spelling any generic type.
@@ -69,7 +70,7 @@ The client can see the difference without spelling any generic type.
 // In a Raise<RenameError> context, with id: Long and tag: EntityTag from GET.
 val body = NewProduct("Split keyboard")
 val save = required.client(http)
-val product = save(Rename(id, RequiredMatch(EntityTags(tag)), body))
+val product = save(Rename(id, RequiredMatch(tag), body))
 
 // In the alternative application where omission is allowed.
 val edit = optional.client(http)
@@ -83,6 +84,52 @@ and rejects a stale retry. The [Netty and H2 test](../ifmatch/LockedChangeTest.k
 exercises the individual required handler under contention. Its alternative
 SQL statement only handles If-Match. A combined predicate must also enforce
 any applicable exclusion and date.
+
+## Does the editor need one revision?
+
+The [spelling tests](SpellingTest.kt) compare the following expressions.
+
+| Choice | Direct | Alternative |
+| --- | --- | --- |
+| Required endpoint input | `Parts.Rename(id, requiredMatch(), json())` | `Parts.Rename(id, writeConditions().requireIfMatch(), json())` |
+| Client input | `Rename(id, RequiredMatch(tag), body)` | `Rename(id, WriteConditions.matching(tag), body)` |
+
+Both endpoint declarations produce the same OpenAPI document. Both client
+expressions produce a `RequiredMatch` and encode the same headers. The
+modifier is discoverable alongside optional writes. It requires a dedicated
+part type and in this implementation first constructs an unused optional
+part. The companion factory returns a different type from its owner.
+`WriteConditions.matching(tag)` fits `Rename`, while `Edit` expects a
+`WriteConditions`. Prefer the direct forms unless discovery justifies the
+extra surface. The original constructor remains useful for lists or exclusions.
+
+Suppose two clients submit different names. The product starts at `"v1"`.
+The first successful edit advances it to `"v2"`. Both clients send the same
+If-Match field. The store checks the current version and commits under one lock.
+
+| Supplied to both writes | Standard required route | Editor policy |
+| --- | --- | --- |
+| `*` | Both succeed | Reject before mutation |
+| `"v1", "v2"` | Both succeed | Reject before mutation |
+| `"v1"` | First succeeds, second gets 412 | Same |
+
+Under [RFC 9110 §13.1.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1),
+any matching strong candidate satisfies the condition. Merely refusing
+the wildcard still permits a list containing two successive versions.
+
+The example [singleRevisionRoute](FixedRoutes.kt) limits an edit to one
+distinct strong candidate. It rejects wildcards and multiple distinct
+strong candidates using the sample's existing `Invalid` (400). That status
+is an experiment choice. Both inputs are legal HTTP. Duplicates and weak
+companions add no other possible strong match. Empty, weak-only and stale
+candidates still fail the ordinary comparison (412), as does a matching
+If-None-Match veto. The check limits the acceptable versions. It cannot
+prove that a caller previously read that representation.
+
+Keep the policy in the application for now. If the restriction becomes
+part of the documented endpoint contract, model the allowed client input
+and its error explicitly. This experiment reuses the same endpoint, so
+the stricter handler alone cannot express that distinction to a client.
 
 ## What we learned from the independent review
 

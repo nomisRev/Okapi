@@ -18,6 +18,7 @@ def install(root):
         ("comparison/src", "FixedRoutes.kt"),
         ("comparison/test", "TagSemanticsTest.kt"),
         ("comparison/test", "ParityTest.kt"),
+        ("comparison/test", "SpellingTest.kt"),
     ]:
         shutil.copy2(HERE / name, root / folder)
 

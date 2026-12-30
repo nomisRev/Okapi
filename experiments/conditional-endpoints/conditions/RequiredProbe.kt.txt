@@ -10,4 +10,4 @@ val id: Long = 1
 val body = NewProduct("Keyboard")
 val individualMissing = Change(id, null, body)
 val aggregateMissing = RequiredEdit(id, WriteConditions(null), body)
-val fixedMissing = RequiredMatch(null)
+val fixedMissing = RequiredMatch(ifMatch = null)
