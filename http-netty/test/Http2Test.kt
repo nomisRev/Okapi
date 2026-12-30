@@ -1,5 +1,7 @@
 package http.netty
 
+import testing.scenario
+
 import arrow.fx.coroutines.resourceScope
 import http.Content
 import http.HttpHandler
@@ -148,6 +150,10 @@ class Http2Test {
     private val ok: HttpHandler = { request -> Response(Status.Ok, body = Content(request.path.joinToString("/"))) }
 
     private fun frames(handler: HttpHandler, idleTimeout: Duration = 75.seconds, settings: List<Pair<Int, Int>> = [], block: suspend CoroutineScope.(Frames) -> Unit) = live {
+        withFrames(handler, idleTimeout, settings, block)
+    }
+
+    private suspend fun withFrames(handler: HttpHandler, idleTimeout: Duration = 75.seconds, settings: List<Pair<Int, Int>> = [], block: suspend CoroutineScope.(Frames) -> Unit) = kotlinx.coroutines.coroutineScope {
         resourceScope {
             val server = nettyServer(handler, host = "127.0.0.1", context = CoroutineExceptionHandler { _, _ -> }, h2c = true, idleTimeout = idleTimeout)
             Frames(server.port.number, settings).use { block(it) }
@@ -592,16 +598,19 @@ class Http2Test {
         }
 
     @Test
-    fun `a connection that ends cancels a handler whose upload waits unread`() {
-        val cancelled = CompletableDeferred<Unit>()
-        frames({ try { awaitCancellation() } finally { cancelled.complete(Unit) } }) { client ->
-            client.next(0, SETTINGS)
-            client.ask(1, "POST", "/x")
-            // More than is read ahead, so that what is left waits in Netty.
-            repeat(24) { client.send(DATA, 0, 1, ByteArray(16_000)) }
-            delay(300.milliseconds)
-            client.close()
-            withTimeout(3.seconds) { cancelled.await() }
+    fun `a connection that ends cancels a handler whose upload waits unread`() = live {
+        scenario {
+            val started = event("handler entered")
+            val cancelled = event("handler cancelled")
+            withFrames({ try { started.signal(); awaitCancellation() } finally { cancelled.signal() } }) { client ->
+                client.next(0, SETTINGS)
+                client.ask(1, "POST", "/x")
+                // More than is read ahead, so that what is left waits in Netty.
+                repeat(24) { client.send(DATA, 0, 1, ByteArray(16_000)) }
+                started.await()
+                client.close()
+                cancelled.await()
+            }
         }
     }
 

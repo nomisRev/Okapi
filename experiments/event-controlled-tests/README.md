@@ -1,5 +1,7 @@
 # Event-controlled test prototype
 
+See [the follow-up audit](AUDIT.md) for reproduced failures in existing tests and their repairs.
+
 Isolated branch: `prototype/event-controlled-tests`, based on `84ec398`.
 No changes to the main checkout are needed. This is a pilot, not a bulk migration.
 

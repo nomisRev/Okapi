@@ -1,5 +1,9 @@
 package http.netty
 
+import testing.scenario
+import io.netty.channel.ChannelHandlerContext
+import io.netty.channel.ChannelInboundHandlerAdapter
+
 import kotlin.test.assertIs
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlin.coroutines.EmptyCoroutineContext
@@ -281,34 +285,43 @@ class NettyServerTest {
     }
 
     @Test
-    fun `a request that waits behind one answered while the server stops is not taken`() = live {
-        val first = CompletableDeferred<Unit>()
+    fun `a request that waits behind one answered while the server stops is not taken`() = live { scenario {
+        val first = event("first handler entered")
+        val secondSent = event("second request sent")
+        val stopping = event("listener closed")
         val handler: HttpHandler = { request ->
-            if (request.path.last() == "1") first.complete(Unit)
-            delay(300.milliseconds)
+            if (request.path.last() == "1") first.signal()
+            stopping.await()
             Response(Status.Ok, body = Content("<${request.path.last()}>"))
         }
         val outer = this
         val answer = resourceScope {
-            val server = nettyServer(handler, host = "127.0.0.1")
+            val server = nettyServer(handler, host = "127.0.0.1", bootstrap = {
+                handler(object : ChannelInboundHandlerAdapter() {
+                    override fun channelInactive(ctx: ChannelHandlerContext) {
+                        ctx.fireChannelInactive()
+                        stopping.signal()
+                    }
+                })
+            })
             val socket = withContext(Dispatchers.IO) { Socket("127.0.0.1", server.port.number) }
             val answer = outer.async(Dispatchers.IO) {
                 socket.use {
                     it.getOutputStream().apply { write("GET /n/1 HTTP/1.1\r\nHost: x\r\n\r\n".toByteArray()); flush() }
                     first.await()
-                    delay(100.milliseconds)
                     it.getOutputStream().apply { write("GET /n/2 HTTP/1.1\r\nHost: x\r\n\r\n".toByteArray()); flush() }
+                    secondSent.signal()
                     it.getInputStream().readBytes().decodeToString()
                 }
             }
+            secondSent.await()
             first.await()
             answer
         }.await()
-        // The response that is written while the server stops says `close`, and the server takes no request after it
-        // (RFC 9112, 9.6). A client that sent one asks again (RFC 9112, 9.3.2).
+        // RFC 9112, 9.6: the stopping server finishes the current response and takes no further request.
         assertTrue("<1>" in answer && "connection: close" in answer.lowercase(), answer)
         assertTrue("<2>" !in answer, answer)
-    }
+    } }
 
     @Test
     fun `an exchange that outlasts the grace of a stopping server is cancelled`() = live {

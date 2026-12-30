@@ -1,5 +1,7 @@
 package http.netty
 
+import testing.scenario
+
 import arrow.fx.coroutines.resourceScope
 import http.Content
 import http.HttpClient
@@ -207,8 +209,21 @@ class EarlyAnswerTest {
     @Test
     fun `a stream of the request that fails after the whole answer fails the call`() {
         for (answer in [taken, streamed]) talking({ socket -> socket.head(); socket.say(answer); socket.getInputStream().readAllBytes() }) { http, _ ->
-            val body = Content(flow { emit(ByteString(1)); delay(200.milliseconds); error("the stream of the request broke") })
-            assertEquals("the stream of the request broke", assertFailsWith<IllegalStateException> { http(upload(body)) }.message)
+            scenario {
+                val read = event("whole response read")
+                val body = Content(flow {
+                    emit(ByteString(1))
+                    read.await()
+                    error("the stream of the request broke")
+                })
+                val failure = assertFailsWith<IllegalStateException> {
+                    http.exchange(upload(body)) { response ->
+                        assertEquals("ok", response.body.decodeToString())
+                        read.signal()
+                    }
+                }
+                assertEquals("the stream of the request broke", failure.message)
+            }
         }
     }
 
