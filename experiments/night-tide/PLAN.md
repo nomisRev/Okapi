@@ -7,24 +7,27 @@ build-integration limitation. The temporary model module is an experiment
 control, not a required public API layout.
 
 The latest slice is the [direct interpreter](handlers/interpreter/README.md):
-zero through three business errors, public and secured, with and without input,
+zero through nine business errors, public and secured, with and without input,
 interpreted through `Raise` and `recover` without nested result values. Secured
 operations keep their authentication error. It preserves the tagged control's
 wire contracts and [reusable descriptions](handlers/reusable/README.md).
 Simon accepted `.errors(x, y)` and `.errors(x).errors(y)`, including reusable
 descriptions; `.and` is removed. Handler and generated client signatures are
 compiled and ready for review. A named handler with error contexts needs a lambda adapter:
-Kotlin tries to bind contexts at a direct function reference. No public maximum
-has been chosen. The matrix compiles the precise generated signatures and
-distinguishes absent input to avoid ambiguous no-argument lambdas. Explicit
-`.parameters { fixed(Unit) }` retains a Unit argument; this is a choice to review.
+Kotlin tries to bind contexts at a direct function reference. Simon accepted
+**nine independent business errors plus authentication** on 2026-12-30. This is
+now the default; `--max-errors 3` retains the smaller control. The matrix compiles
+the precise generated signatures and distinguishes absent input to avoid
+ambiguous no-argument lambdas. Explicit
+`.parameters { fixed(Unit) }` retains a Unit argument.
 The [new review](handlers/interpreter/REVIEW.md) adapts FIR to the generated
-layouts, generic factory results and server/client bindings. A nine-business-error
-candidate passes JVM round trips and Wasm compilation; nine plus authentication
-is the recommendation for review, backed by the local corpus and source-size
-counts. The default remains three. Next review the proposed capacity and core
-integration order, including replacing the prototype response-codec bridge,
-before migrating production code.
+layouts, generic factory results and server/client bindings. Every arity now has
+JVM round trips for public/secured and input/no-input calls, plus precise Wasm
+client signatures. The tenth-error diagnostic names the limit and says to open
+an issue for higher arity support. Kotlin also emits its ordinary overload error.
+Next review the [typed response foundation](handlers/interpreter/FIRST_MIGRATION.md)
+before migrating production code. The later interpreter integration must replace
+the prototype response-codec bridge.
 
 The [domain mapping decisions](#domain-mappings) are recorded in `4e09589`.
 Keep typed `case(status)`, use `fixed(value)` for standalone mappings and
@@ -80,6 +83,7 @@ and FIR overlap diagnostics using the earlier Unit success model.
 | [Reusable comparison](handlers/reusable/README.md) | Flat: 18 JVM tests. Reusable: 21. Both compiled Festival for Wasm JS and rejected two composition expressions plus the 12/8 domain fixtures. Agreed comma/chained syntax. Root all-platform rerun passed after an intermittent Netty certificate test failure; details in the comparison README |
 | [Direct interpreter](handlers/interpreter/README.md) | 2026-12-30: 33 JVM tests; Festival Wasm JS compilation with precise client signatures; 19 direct negative expressions plus two composition and 12/8 domain expressions. Root all-platform suite passed separately. All 16 arity/security/input combinations covered. Initial 28-test run had seven executed direct tests; the omitted unexpected-status test now returns Unit so JUnit executes it |
 | [FIR and capacity review](handlers/interpreter/REVIEW.md) | Nine-error candidate: 34 JVM tests and Wasm signatures, tenth-error rejection, existing negative fixtures. New FIR: 20 expected diagnostics at three errors, 22 at nine, and accepted consumers compile. Corpus: 100,980 operations in 2,528 documents; capacity proposal and production integration order recorded. Root all-platform suite passed separately |
+| [Accepted nine-plus-auth capacity](handlers/interpreter/README.md#capacity-and-next-slice) | 2026-12-30: 39 JVM tests with none skipped; every arity 0–9 has all four security/input shapes. Arity 4–8 fixtures preserve JSON, fixed domain values and a response header. JVM/Wasm precise signatures; 22 overlap diagnostics; four capacity diagnostics with issue invitation; accepted consumers compile. Tenth rejection without plugin and existing negative checks pass. Root all-platform suite passed separately. First production step documented for review |
 | Root `./kotlin test` | Passed on `4e09589` plus local changes. The root suite does not run Night Tide |
 
 ### Single-module KSP visibility
@@ -391,7 +395,7 @@ There are three different questions.
 | Question | Current evidence | Next action |
 | --- | --- | --- |
 | Can a response be decoded unambiguously? | The same wire status twice is rejected at run time, including nonadjacent alternatives. | Preserve across auth, operation, success, descriptions and composed outputs. |
-| Can one declaration supply independent Raise contexts? | The [direct FIR probe](handlers/interpreter/Overlap.kt) expands aliases and compares error slots at resolved factory results and server/client bindings. It also checks two explicitly nullable types. Diagnostics name both types and error positions. | Review the optional diagnostic's limits, test compiled-library consumers and add a useful capacity diagnostic before publishing a limit. |
+| Can one declaration supply independent Raise contexts? | The [direct FIR probe](handlers/interpreter/Overlap.kt) expands aliases and compares error slots at resolved factory results and server/client bindings. It also checks two explicitly nullable types. Diagnostics name both types and error positions. The capacity diagnostic reports a tenth business error and invites an issue for higher arity. | Review the optional diagnostic's limits and test compiled-library consumers during production integration. |
 | Does forwarding between declarations preserve meaning? | Distinct types force an explicit mapping. Shared Unit or a shared domain type permits translation. | Prefer exact status types. Preserve deliberate domain mapping and broad recovery. |
 
 [Compiler fixtures](handlers/composition/OverlapProbe.kt) reject equal types,
@@ -424,13 +428,12 @@ protection to consumers without the plugin.
    emitted server, client and OpenAPI contracts for 0, 1, 2, 3 and the
    chosen maximum. Verify typed references, no-input calls with `Nothing` errors, KMP,
    negative fixtures, cancellation and credential isolation. Settle the
-   handler signatures with Simon before changing `http`. The zero-through-three
+   handler signatures with Simon before changing `http`. The zero-through-nine
    [direct slice](handlers/interpreter/README.md) covers public and secured
-   operations, with and without input. FIR adaptation and a tested nine-error
-   capacity proposal are in the [integration review](handlers/interpreter/REVIEW.md).
-   A production capacity, its diagnostic and the integration decisions remain.
-   Explicit Unit input retains an argument
-   in this slice; absent input does not. Review this distinction before migration.
+   operations, with and without input, at every arity. The accepted nine-plus-auth
+   capacity and its diagnostic are in the [integration review](handlers/interpreter/REVIEW.md).
+   The [first production step](handlers/interpreter/FIRST_MIGRATION.md) remains
+   for review. Explicit Unit input retains an argument; absent input does not.
    Named references with error contexts currently fail; a typed lambda adapter works.
 4. **Migration.** Reconcile the handler section in issue 69, preserve the
    full sample and check a clean checkout. Land E2 in small tested commits.

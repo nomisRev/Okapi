@@ -1,8 +1,9 @@
 # E2 overlap checks, arity and integration review
 
 2026-12-30. This is a tested experiment and a production integration proposal.
-No production modules have been migrated. The default experiment still supports
-zero through three business errors; `--max-errors 9` evaluates a candidate policy.
+No production modules have been migrated. Simon accepted nine business errors
+plus authentication; this is now the default. `--max-errors 3` retains the smaller
+control. The next review is the [first production migration step](FIRST_MIGRATION.md).
 
 ## The explicit Unit input
 
@@ -67,8 +68,8 @@ ordinary runtime behavior. Duplicate wire statuses are a separate existing
 check performed at run time when a contract is created.
 
 ```sh
+python3 -B experiments/night-tide/handlers/interpreter/checker.py --max-errors 3 --keep
 python3 -B experiments/night-tide/handlers/interpreter/checker.py --keep
-python3 -B experiments/night-tide/handlers/interpreter/checker.py --max-errors 9 --keep
 ```
 
 The three-error consumer reports exactly **20** expected named diagnostics; the
@@ -76,16 +77,19 @@ nine-error consumer reports **22**, including first/ninth and auth/ninth
 collisions. Each runner then removes only the marked rejected expressions and
 successfully builds the remaining valid consumer with the plugin enabled.
 
-## Candidate arity policy
+## Accepted arity policy
 
-**Recommendation for review: generate up to nine independent business error
-contexts, plus the authentication context.** This is a capacity for independent
+**Generate up to nine independent business error contexts, plus the authentication
+context** (Simon, 2026-12-30). This is a capacity for independent
 Kotlin types, not a limit on HTTP statuses. Keep `.errors(x, y)`, chained `.errors`
-and reusable descriptions. The ninth-error candidate compiles and round-trips
+and reusable descriptions. The nine-error fixture compiles and round-trips
 all nine errors, success and authentication failure through public/secured and
 input/no-input generated clients. All four precise signatures compile on JVM
-and Wasm JS. Intermediate families four through eight are generated and
-compiled, but do not yet have their own end-to-end fixture matrix.
+and Wasm JS. [IntermediateTest.kt](IntermediateTest.kt) adds the same four shapes
+for every arity four through eight, preserving JSON, fixed domain values and
+a response header. Every error, success and auth failure round-trips. The full
+runner now executes **39 JVM tests**, with no skipped tests, and compiles all
+precise generated-client signatures for JVM and Wasm JS.
 
 The local corpus measurement is reproducible with [arity.py](arity.py), and
 [arity-results.json](arity-results.json) records the input fingerprint and counts:
@@ -132,7 +136,7 @@ Use a shared domain type when it describes the API; do not require unrelated
 errors to be grouped merely to fit a library limit. A real need for more
 independent contexts should lead to extending the generated capacity.
 
-| Generated library surface | Three-error default | Nine-error candidate |
+| Generated library surface | Three-error control | Nine-error default |
 | --- | ---: | ---: |
 | Endpoint families | 8 | 20 |
 | Output/status finishers | 16 | 40 |
@@ -145,16 +149,21 @@ source growth, not runtime performance. The fresh nine-error run took 19.6 s
 for JVM tests and 20.0 s for Festival Wasm compilation on this checkout; these
 are observations, not a controlled comparison with the three-error build.
 
-The candidate has no tenth finisher. [run.py](run.py) verifies the rejection of
-`.errors(nineErrors).errors(extra).returns(...)`. The current compiler message
-lists inapplicable `returns` candidates. Before publishing a limit, add a FIR
+There is no tenth finisher. [run.py](run.py) verifies rejection without the
+plugin. [checker.py](checker.py) verifies a named `DIRECT_TOO_MANY_ERRORS`
 diagnostic at the finishing call, without a diagnostic-only API overload:
 
-> This endpoint declares 10 independent business errors; generated adapters
-> currently support 9. Use a shared domain error type where it fits your API,
-> or open an issue to extend support for independent errors.
+> This endpoint declares 10 independent business errors; generated adapters support 9, plus authentication. Open an issue for higher arity support.
 
-The wording and nine-error production capacity remain proposals for review.
+[CapacityProbe.kt](CapacityProbe.kt) checks a public tenth error, a secured tenth
+business error, eleven errors and a substituted factory result. The count is
+computed from the reusable description, excluding authentication; the capacity
+is generated with the family layouts. All four calls also receive Kotlin's
+ordinary overload diagnostic. The accepted consumer keeps public nine, auth plus
+nine, larger unfinished descriptions/builders and an unrelated user extension
+named `returns`. The plugin does not prevent assembling a reusable description
+above capacity. Generic or erased descriptions whose length is unknown are not
+reported by this check.
 
 ## Production integration order
 
@@ -178,7 +187,8 @@ older signatures into the migration.
    expressions on the real entry point. Keep individual typed codecs and
    `recover` boundaries. Generate interpreter and checker layouts together;
    commit generated library sources reproducibly so consumers do not need
-   KSP to create an endpoint. Settle the input marker and arity capacity here.
+   KSP to create an endpoint. Retain the accepted nine-plus-auth capacity and
+   explicit-Unit/absent-input distinction; settle the marker representation here.
    Complete the method and custom-parameter overload matrix, including comma
    forms of bare statuses: the current facade implements only a DSL subset.
 3. **Extract shared response-producing dispatch helpers.** Reuse the existing
@@ -194,8 +204,8 @@ older signatures into the migration.
 4. **Install the optional FIR diagnostic.** Register the new checker and its
    diagnostic container in the real plugin. Preserve capture/body/stream
    diagnostics and test source and compiled-library consumers. Retain the
-   generic factory and receiver fixtures, and add the friendly capacity message
-   once the public capacity is chosen. Do not promise complete disjointness.
+   generic factory and receiver fixtures, and migrate the tested capacity message.
+   Do not promise complete disjointness.
 5. **Integrate generated clients as E3.** Register `ClientProvider` beside
    `PartsProvider`, migrate the type recognition from the same family metadata,
    and add generator snapshots plus misuse fixtures. Preserve public operations
@@ -217,6 +227,5 @@ not instructions to make partial commits that fail to compile.
 Same-module common KSP visibility remains a separate Toolchain integration
 limitation. The working model/API control proves these signatures on JVM and
 Wasm; it does not establish common generation in one module or impose a public
-module split. Native runtime coverage of the new overlay and end-to-end fixtures
-for arities four through eight remain release checks. The root all-platform
-suite exercises production modules, not this overlay.
+module split. Native runtime coverage of the new overlay remains a release check.
+The root all-platform suite exercises production modules, not this overlay.

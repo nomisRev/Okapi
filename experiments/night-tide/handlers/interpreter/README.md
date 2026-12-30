@@ -1,10 +1,11 @@
 # Direct E2 interpreter
 
-The latest [FIR, arity and production integration review](REVIEW.md) adds named
-overlap diagnostics and a tested nine-error candidate. The default below remains
-zero through three; no production capacity has been adopted.
+Simon accepted **nine independent business errors plus authentication** on
+2026-12-30. This is now the experiment's default. The [integration review](REVIEW.md)
+records the checks and the [first production step](FIRST_MIGRATION.md) is ready
+for review; no production modules have been migrated.
 
-This slice interprets zero through three business errors directly through `Raise`
+This slice interprets zero through nine business errors directly through `Raise`
 and `recover`, for both public and secured operations, with and without input.
 Secured operations retain a separate authentication error. It keeps the agreed
 comma/chained syntax and reusable descriptions. It changes only disposable
@@ -111,14 +112,14 @@ implicit argument. The experiment now carries an `InputPresent` or `InputAbsent`
 type marker. Only one handler/client shape applies to each endpoint. `Unit` stays
 inside the no-input wire bridge, while `Nothing` describes no declared errors.
 
-**Choice to review:** explicitly supplying `.parameters { fixed(Unit) }` marks
+Explicitly supplying `.parameters { fixed(Unit) }` marks
 input as present, so the handler/client takes `Unit`. Leaving `.parameters` out
 on a literal path takes no argument. The marker is experimental and can be
 replaced without changing the agreed declaration spelling.
 
 ## Interpreter and evidence
 
-[generate.py](generate.py) emits eight endpoint families and 16 output/status
+[generate.py](generate.py) emits 20 endpoint families and 40 output/status
 finishers in the disposable project. Each family has input-taking and no-input
 server/client adapters. It stores each declared codec. Nested `recover` blocks encode
 the matching error directly to a `Response`; they create no nested `Either`.
@@ -139,8 +140,9 @@ For a transformed example, the prototype takes the declared codec explicitly:
 `.errorExample(declinedHold, Declined(Refusal.SoldOut), "sold")`. It checks codec
 identity at run time. This selector is a choice to review, not agreed syntax.
 
-Verified on 2026-12-30: **33 JVM tests passed** (21 controls, eight original
-direct-interpreter tests and four matrix tests). Festival compiled for Wasm JS,
+Verified on 2026-12-30: **39 JVM tests passed** (21 controls, eight original
+direct-interpreter tests, four matrix tests, five intermediate-arity tests and
+one nine-error test). Festival compiled for Wasm JS,
 including all generated-client signature assignments. All 19 direct negative
 expressions, two composition expressions and 12/8 domain expressions were
 rejected as expected. The separate root all-platform suite passed.
@@ -165,34 +167,42 @@ Retained coverage:
   refresh a credential provider and cancel an active call with cleanup.
 - Festival compiled for Wasm JS, including the direct API fixture. This is
   compilation evidence, not a Wasm runtime test.
-- Nineteen direct negative expressions cover undeclared errors for all new
-  arities, wrong success values, missing/extra inputs, missing error contexts,
+- Nineteen direct negative expressions cover undeclared errors at arities zero
+  through three, wrong success values, missing/extra inputs, missing error contexts,
   credential binding and the named-context-reference limitation. The two
   composition expressions and 12/8 domain expressions remain in the runner.
 - Root `./kotlin test` passed across its configured platforms. It does not run
   these overlays.
 
-## Next slices
+## Capacity and next slice
 
-Run the capacity and checker candidates separately:
+Run the interpreter and optional checker separately:
 
 ```sh
-python3 -B experiments/night-tide/handlers/interpreter/run.py --max-errors 9 --keep
-python3 -B experiments/night-tide/handlers/interpreter/checker.py --max-errors 9 --keep
+python3 -B experiments/night-tide/handlers/interpreter/run.py --keep
+python3 -B experiments/night-tide/handlers/interpreter/checker.py --keep
 ```
 
-The nine-error candidate passes 34 JVM tests, Wasm client-signature compilation,
-the 19 direct negative expressions, the tenth-error rejection and the retained
-composition/domain checks. The checker verifies 20 named overlap diagnostics at
-the default capacity and 22 at nine, then successfully builds the accepted
-consumer. Its layout table comes from the same generator as the interpreter.
-The explicit secured Unit signature discussed with Simon also compiles and
-round-trips. The separate root all-platform suite passed on 2026-12-30.
+Use `--max-errors 3` for the smaller control. The default checker verifies 22
+named overlap diagnostics and four capacity diagnostics, then compiles accepted
+consumers. Its layout table and capacity come from the interpreter generator.
+The tenth business error is rejected with:
 
-The [review](REVIEW.md) recommends nine independent business contexts plus auth,
-using the local corpus measurement and generated-code counts. This remains a
-proposal. Review the typed-status foundation, public input shape and extraction
-of shared dispatch helpers before production integration. Add a useful capacity
-diagnostic and per-arity runtime fixtures for four through eight. Streaming and
-assets remain separate work; common KSP visibility remains a build-integration
-task rather than a gate on these experiments.
+> This endpoint declares 10 independent business errors; generated adapters support 9, plus authentication. Open an issue for higher arity support.
+
+Kotlin also emits its ordinary overload error at the same finishing call.
+Without the optional plugin, only that ordinary error appears. Unfinished
+builders and reusable descriptions may contain more errors; the diagnostic
+applies when finishing an HTTP contract. Authentication does not consume one
+of the nine slots.
+
+[IntermediateTest.kt](IntermediateTest.kt) round-trips success, every error and
+auth failure for arities four through eight, each public/secured and with/without
+input. These 20 endpoint shapes preserve JSON, fixed domain values and a response
+header as well as status values. All precise generated client signatures also
+compile on JVM and Wasm. Together with the original matrix and nine-error fixture,
+every supported arity has runtime coverage of all four shapes.
+
+Review the [typed response foundation](FIRST_MIGRATION.md) before production
+integration. Streaming and assets remain separate work; common KSP visibility
+remains a build-integration task rather than a gate on these experiments.

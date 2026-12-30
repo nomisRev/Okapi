@@ -6,7 +6,7 @@ import http.*
 import http.direct.Endpoint
 import http.direct.returns
 
-// Candidate capacity only. The default experiment still generates zero through three.
+// Agreed capacity: nine independent business errors, plus authentication.
 val nineErrors = errors(case(Status.BadRequest), case(Status.NotFound), case(Status.Conflict))
     .errors(case(Status.Gone), case(Status.PreconditionFailed), case(Status.TooManyRequests))
     .errors(case(Status.InternalServerError), case(Status.ServiceUnavailable), case(Status.GatewayTimeout))

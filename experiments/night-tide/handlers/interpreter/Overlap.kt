@@ -29,6 +29,7 @@ private data class Alternative(val position: String, val type: ConeKotlinType) {
 private object DirectOverlap : FirFunctionCallChecker(MppCheckerKind.Common) {
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(expression: FirFunctionCall) {
+        if (capacity(expression)) return
         // Inspect substituted results, including user factories, not just DSL finishers.
         var errors = alternatives(expression.resolvedType, context.session)
         if (errors.isEmpty()) {
@@ -49,6 +50,36 @@ private object DirectOverlap : FirFunctionCallChecker(MppCheckerKind.Common) {
         }
     }
 
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    private fun capacity(expression: FirFunctionCall): Boolean {
+        if (expression.calleeReference.name.asString() != "returns") return false
+        val id = (expression.calleeReference.toResolvedCallableSymbol() as? FirFunctionSymbol<*>)?.callableId
+        if (id != null && id.packageName.asString() != "http.direct") return false
+        val receiver = (expression.extensionReceiver ?: expression.explicitReceiver)?.resolvedType
+            ?.fullyExpandedType() ?: return false
+        val index = when (receiver.classId?.asSingleFqName()?.asString()) {
+            "http.direct.PublicBuilder" -> 2
+            "http.direct.Builder" -> 4
+            else -> return false
+        }
+        var description = receiver.typeArguments.getOrNull(index)?.type ?: return false
+        var count = 0
+        while (true) {
+            description = description.fullyExpandedType()
+            when (description.classId?.asSingleFqName()?.asString()) {
+                "http.ErrorOne" -> { count++; break }
+                "http.ErrorMore" -> {
+                    count++
+                    description = description.typeArguments.getOrNull(0)?.type ?: return false
+                }
+                else -> return false // A generic or erased description does not establish a capacity violation.
+            }
+        }
+        if (count <= directErrorCapacity) return false
+        reporter.reportOn(expression.source, DirectAmbiguity.TOO_MANY_ERRORS, count.toString(), directErrorCapacity.toString())
+        return true
+    }
+
     private fun alternatives(result: ConeKotlinType, session: FirSession): List<Alternative> = buildList {
         val root = result.fullyExpandedType(session)
         // Only these owned layouts have independent error slots. Never peel a payload's generics.
@@ -63,6 +94,10 @@ private object DirectOverlap : FirFunctionCallChecker(MppCheckerKind.Common) {
 }
 
 internal object DirectAmbiguity : KtDiagnosticsContainer() {
+    val TOO_MANY_ERRORS = KtDiagnosticFactory2<String, String>(
+        "DIRECT_TOO_MANY_ERRORS", Severity.ERROR, SourceElementPositioningStrategies.DEFAULT,
+        KtElement::class, getRendererFactory(),
+    )
     val ERRORS_OVERLAP = KtDiagnosticFactory2<String, String>(
         "DIRECT_ERRORS_OVERLAP", Severity.ERROR, SourceElementPositioningStrategies.DEFAULT,
         KtElement::class, getRendererFactory(),
@@ -71,6 +106,9 @@ internal object DirectAmbiguity : KtDiagnosticsContainer() {
 
     private object Messages : BaseDiagnosticRendererFactory() {
         override val MAP: KtDiagnosticFactoryToRendererMap by KtDiagnosticFactoryToRendererMap("Direct HTTP alternatives") {
+            it.put(DirectAmbiguity.TOO_MANY_ERRORS,
+                "This endpoint declares {0} independent business errors; generated adapters support {1}, plus authentication. Open an issue for higher arity support.",
+                CommonRenderers.STRING, CommonRenderers.STRING)
             it.put(DirectAmbiguity.ERRORS_OVERLAP,
                 "Overlapping error types: {0} and {1} can share a Raise. Use distinct status objects or distinct domain error types.",
                 CommonRenderers.STRING, CommonRenderers.STRING)

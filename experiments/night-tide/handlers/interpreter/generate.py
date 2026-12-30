@@ -9,7 +9,7 @@ def shape(size, secured):
     return types, names, params, name
 
 
-def interpreters(max_errors=3):
+def interpreters(max_errors=9):
     result = ["package http\n\nimport arrow.core.raise.Raise\nimport arrow.core.raise.recover\nimport kotlin.jvm.JvmName\nimport kotlin.reflect.KProperty\n"]
     for secured in [False, True]:
         for size in range(max_errors + 1):
@@ -133,7 +133,7 @@ def indent(text, spaces):
     return "\n".join(" " * spaces + line for line in text.splitlines())
 
 
-def finishers(max_errors=3):
+def finishers(max_errors=9):
     result = ["package http.direct\n\nimport http.*\nimport kotlin.jvm.JvmName\n"]
     for secured in [False, True]:
         for size in range(max_errors + 1):
@@ -166,8 +166,9 @@ inline fun <{", ".join(params[:-1])}, reified O : Status> {receiver}.returns(sta
     return "\n".join(result)
 
 
-def layouts(max_errors=3):
-    result = ["package http.checker\n", "internal data class DirectLayout(val secured: Boolean, val errors: List<Int>)\n",
+def layouts(max_errors=9):
+    result = ["package http.checker\n", f"internal const val directErrorCapacity = {max_errors}\n",
+              "internal data class DirectLayout(val secured: Boolean, val errors: List<Int>)\n",
               "internal val directLayouts = mapOf("]
     for secured in [False, True]:
         for size in range(max_errors + 1):

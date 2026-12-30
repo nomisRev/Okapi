@@ -1,4 +1,4 @@
-"""Direct zero-to-three-error interpreters beside the tagged control; only temporary sources change."""
+"""Direct zero-through-nine-error interpreters beside the tagged control; only temporary sources change."""
 from pathlib import Path
 import argparse
 import re
@@ -13,7 +13,7 @@ edit = control["domain"]["edit"]
 generate = runpy.run_path(str(here / "generate.py"))
 
 
-def prepare(root, max_errors=3):
+def prepare(root, max_errors=9):
     control["prepare"](root, True)
     for name in ["Direct.kt", "Dsl.kt"]:
         shutil.copy2(here / name, root / "http/src" / ("Direct" + name))
@@ -48,6 +48,9 @@ def prepare(root, max_errors=3):
         shutil.copy2(here / "Nine.kt", root / "api/src")
         shutil.copy2(here / "NineTest.kt", root / "night/test")
         shutil.copy2(here / "NineSignatures.kt", root / "festival/src")
+        shutil.copy2(here / "Intermediate.kt", root / "api/src")
+        shutil.copy2(here / "IntermediateTest.kt", root / "night/test")
+        shutil.copy2(here / "IntermediateSignatures.kt", root / "festival/src")
 
 
 def check_types(root):
@@ -95,13 +98,13 @@ private val ten = Endpoint.get("ten").errors(nineErrors).errors(case(Status.BadG
     assert errors[0].startswith("None of the following candidates is applicable:"), result.stdout
     assert "receiver type mismatch" in errors[0] and "Status.BadGateway" in errors[0], result.stdout
     source.unlink()
-    print("Verified the candidate rejects a tenth independent error; its compiler message still needs a production diagnostic.", flush=True)
+    print("Verified tenth-error rejection without the plugin; checker.py verifies the custom diagnostic.", flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true")
-    parser.add_argument("--max-errors", type=int, choices=[3, 9], default=3)
+    parser.add_argument("--max-errors", type=int, choices=[3, 9], default=9)
     args = parser.parse_args()
     root = Path(tempfile.mkdtemp(prefix="night-tide-interpreter-"))
     print(root, flush=True)
