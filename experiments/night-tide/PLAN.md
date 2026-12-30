@@ -1,6 +1,11 @@
 # Night Tide handoff · E2 secured contracts
 
-**Continue E2 composition using the passing two-module domain control.**
+**E2 interpreter design review is closed; next migrate the typed response foundation.**
+Simon approved the open Status representation with custom singleton support on
+2026-12-30. The requested [Effect/http4s comparison](handlers/interpreter/STATUS_COMPARISON.md)
+is complete. Follow the [first migration plan](handlers/interpreter/FIRST_MIGRATION.md)
+in buildable commits. The production E2 roadmap item remains open until it lands.
+
 Simon decided on 2026-12-29 that Toolchain must not block this work. Keep
 [single-module KSP visibility](#single-module-ksp-visibility) as a separate
 build-integration limitation. The temporary model module is an experiment
@@ -25,15 +30,15 @@ layouts, generic factory results and server/client bindings. Every arity now has
 JVM round trips for public/secured and input/no-input calls, plus precise Wasm
 client signatures. The tenth-error diagnostic names the limit and says to open
 an issue for higher arity support. Kotlin also emits its ordinary overload error.
-Next review the [typed response foundation](handlers/interpreter/FIRST_MIGRATION.md)
-before migrating production code. The later interpreter integration must replace
-the prototype response-codec bridge.
+The limit belongs to the pre-generated core library adapters, not KSP. Bound-client
+generation must support every core arity without a separate restriction.
+Next implement the approved [typed response foundation](handlers/interpreter/FIRST_MIGRATION.md).
+The later interpreter integration must replace the prototype response-codec bridge.
 
 The [domain mapping decisions](#domain-mappings) are recorded in `4e09589`.
 Keep typed `case(status)`, use `fixed(value)` for standalone mappings and
 preserve the short generated object syntax. Leave `noContent()` and
-`asValue` out. Continue the E2 experiment and discuss public handler
-signatures with Simon before migrating the production modules.
+`asValue` out. The handler signatures and first migration direction are approved.
 
 ## Establish the checkout first
 
@@ -432,8 +437,8 @@ protection to consumers without the plugin.
    [direct slice](handlers/interpreter/README.md) covers public and secured
    operations, with and without input, at every arity. The accepted nine-plus-auth
    capacity and its diagnostic are in the [integration review](handlers/interpreter/REVIEW.md).
-   The [first production step](handlers/interpreter/FIRST_MIGRATION.md) remains
-   for review. Explicit Unit input retains an argument; absent input does not.
+   The [first production step](handlers/interpreter/FIRST_MIGRATION.md) is approved
+   and next to implement. Explicit Unit input retains an argument; absent input does not.
    Named references with error contexts currently fail; a typed lambda adapter works.
 4. **Migration.** Reconcile the handler section in issue 69, preserve the
    full sample and check a clean checkout. Land E2 in small tested commits.

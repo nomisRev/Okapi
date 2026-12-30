@@ -1,9 +1,11 @@
 # E2 overlap checks, arity and integration review
 
-2026-12-30. This is a tested experiment and a production integration proposal.
+2026-12-30. This is a tested experiment and a production integration plan.
 No production modules have been migrated. Simon accepted nine business errors
 plus authentication; this is now the default. `--max-errors 3` retains the smaller
-control. The next review is the [first production migration step](FIRST_MIGRATION.md).
+control. Simon approved the open Status direction; the requested
+[Effect/http4s comparison](STATUS_COMPARISON.md) is complete. Next implement the
+[first production migration step](FIRST_MIGRATION.md).
 
 ## The explicit Unit input
 
@@ -153,7 +155,18 @@ There is no tenth finisher. [run.py](run.py) verifies rejection without the
 plugin. [checker.py](checker.py) verifies a named `DIRECT_TOO_MANY_ERRORS`
 diagnostic at the finishing call, without a diagnostic-only API overload:
 
-> This endpoint declares 10 independent business errors; generated adapters support 9, plus authentication. Open an issue for higher arity support.
+> This endpoint declares 10 independent business errors; the direct server/client adapters in this library support up to 9, plus authentication. Open an issue for higher arity support.
+
+**This is not a KSP limitation.** The library source generator emits a finite
+family of typed finishers and direct server/client adapters before the library
+is compiled. Nine is the selected coverage of that family, not a special Kotlin
+or KSP maximum. The optional KSP processor emits bound-client properties that
+delegate to `endpoint.client(http)`; it has no separate error-count cap. Extending
+the library families must also extend their recognition by the processor. Keep
+that recognition derived from the same metadata during production integration.
+Generating additional core families on demand in consumer KSP would be separate
+work; the current processor does not do it. Removing only the diagnostic cannot
+make an absent tenth finisher compile.
 
 [CapacityProbe.kt](CapacityProbe.kt) checks a public tenth error, a secured tenth
 business error, eleven errors and a substituted factory result. The count is

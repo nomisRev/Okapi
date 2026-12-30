@@ -107,7 +107,7 @@ internal object DirectAmbiguity : KtDiagnosticsContainer() {
     private object Messages : BaseDiagnosticRendererFactory() {
         override val MAP: KtDiagnosticFactoryToRendererMap by KtDiagnosticFactoryToRendererMap("Direct HTTP alternatives") {
             it.put(DirectAmbiguity.TOO_MANY_ERRORS,
-                "This endpoint declares {0} independent business errors; generated adapters support {1}, plus authentication. Open an issue for higher arity support.",
+                "This endpoint declares {0} independent business errors; the direct server/client adapters in this library support up to {1}, plus authentication. Open an issue for higher arity support.",
                 CommonRenderers.STRING, CommonRenderers.STRING)
             it.put(DirectAmbiguity.ERRORS_OVERLAP,
                 "Overlapping error types: {0} and {1} can share a Raise. Use distinct status objects or distinct domain error types.",

@@ -2,8 +2,10 @@
 
 Simon accepted **nine independent business errors plus authentication** on
 2026-12-30. This is now the experiment's default. The [integration review](REVIEW.md)
-records the checks and the [first production step](FIRST_MIGRATION.md) is ready
-for review; no production modules have been migrated.
+records the checks. Simon approved the open Status direction; the
+[first production step](FIRST_MIGRATION.md) is next. The requested
+[Effect/http4s comparison](STATUS_COMPARISON.md) is complete. No production
+modules have been migrated.
 
 This slice interprets zero through nine business errors directly through `Raise`
 and `recover`, for both public and secured operations, with and without input.
@@ -188,7 +190,12 @@ named overlap diagnostics and four capacity diagnostics, then compiles accepted
 consumers. Its layout table and capacity come from the interpreter generator.
 The tenth business error is rejected with:
 
-> This endpoint declares 10 independent business errors; generated adapters support 9, plus authentication. Open an issue for higher arity support.
+> This endpoint declares 10 independent business errors; the direct server/client adapters in this library support up to 9, plus authentication. Open an issue for higher arity support.
+
+This is the capacity of the library overloads emitted by [generate.py](generate.py),
+not a KSP limit. Endpoint-level server/client adapters work without KSP. The
+optional bound-client generator delegates to those adapters and must support
+every arity the core supports, without adding a separate restriction.
 
 Kotlin also emits its ordinary overload error at the same finishing call.
 Without the optional plugin, only that ordinary error appears. Unfinished
@@ -203,6 +210,6 @@ header as well as status values. All precise generated client signatures also
 compile on JVM and Wasm. Together with the original matrix and nine-error fixture,
 every supported arity has runtime coverage of all four shapes.
 
-Review the [typed response foundation](FIRST_MIGRATION.md) before production
-integration. Streaming and assets remain separate work; common KSP visibility
+Next migrate the approved [typed response foundation](FIRST_MIGRATION.md).
+Streaming and assets remain separate work; common KSP visibility
 remains a build-integration task rather than a gate on these experiments.

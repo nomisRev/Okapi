@@ -1,10 +1,12 @@
 # First production migration: typed response values
 
-Proposal for review, 2026-12-30. The experiment is complete through nine business
-errors plus authentication. This document proposes the first production change;
-the changes below have not been applied to production.
+Direction approved by Simon, 2026-12-30, including the open Status representation
+with custom singleton support. The requested [Effect/http4s comparison](STATUS_COMPARISON.md)
+is complete. The experiment is complete through nine business errors plus
+authentication; the production changes below are the next implementation step.
+They have not yet been applied.
 
-## Result to review
+## Intended result
 
 Make a status-only response carry its exact status type. Today both a bare 401
 and a bare 404 carry Unit, so forwarding a raised Unit between contracts can
@@ -81,7 +83,7 @@ foundation is too large, land the Status representation first, with its tests;
 land typed cases, builders and all affected callers together next. Each commit
 must build on every configured platform.
 
-## Representation choice to review
+## Approved representation
 
 Promote the tested open `Status` representation, including deliberate custom
 singleton subclasses, numeric lookup caching and optional custom reason phrases.

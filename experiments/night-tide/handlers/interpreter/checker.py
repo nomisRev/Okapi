@@ -74,7 +74,7 @@ def verify_capacity(root):
             raise RuntimeError(result.stdout)
     assert result.returncode and found.keys() == expected.keys() and builtin <= expected.keys(), result.stdout
     for line, count in expected.items():
-        assert found[line] == [f"This endpoint declares {count} independent business errors; generated adapters support 9, plus authentication. Open an issue for higher arity support."], result.stdout
+        assert found[line] == [f"This endpoint declares {count} independent business errors; the direct server/client adapters in this library support up to 9, plus authentication. Open an issue for higher arity support."], result.stdout
     print(f"Verified {len(expected)} capacity diagnostics with the issue invitation; {len(builtin)} calls also have Kotlin's overload diagnostic.", flush=True)
     fixture.write_text("\n".join(line for line in fixture.read_text().splitlines() if "// capacity: " not in line) + "\n")
     interpreter["control"]["run"](root, "build", "-m", "probe", "-p", "jvm")
