@@ -17,7 +17,10 @@ run() {
   "$@" 2>&1 | tee "build/ci/logs/$name.log"
 }
 case "$suite" in
-  linux|jvm|browser|all) run browser-startup python3 scripts/ci/check_browser.py ;;
+  linux|jvm|browser|all)
+    scripts/ci/configure-browser.sh
+    run browser-startup python3 scripts/ci/check_browser.py
+    ;;
 esac
 case "$suite" in
   linux|jvm|all)

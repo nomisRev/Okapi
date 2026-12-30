@@ -42,7 +42,13 @@ checksum and running the affected suites.
 | `scripts/ci/test.sh all` | Unfiltered `./kotlin test`, then web and live suites | Developer macOS with Docker |
 
 The JVM and browser suites first require Chrome to render a smoke-test page with
-its sandbox enabled. Startup failures retain stderr in `browser-startup.log`.
+its sandbox enabled. Startup failures retain stderr in `browser-startup.log`. On Linux hosts with
+AppArmor user-namespace restrictions, `configure-browser.sh` uses sudo to install
+and load `/etc/apparmor.d/okapi-chrome`, granting `userns` to the exact pinned
+Chrome path. It leaves the global restriction and Chrome sandbox enabled. The
+host must permit loading this profile; a managed container that cannot do so
+needs its administrator to supply that capability. No `--no-sandbox` fallback
+is used.
 A command failure fails the suite, including a failed command piped to `tee`.
 Logs go to `build/ci/logs`. Docker integrations are never skipped, and the web
 driver rejects zero-test runs. The existing Docs, OpenAPI/AsyncAPI and WASI HTTP

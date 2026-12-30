@@ -21,6 +21,7 @@ sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommen
   "$asound" libpango-1.0-0 libcairo2 fonts-liberation
 python3 scripts/ci/bootstrap.py
 source build/ci/env.sh
+scripts/ci/configure-browser.sh
 python3 scripts/ci/check_browser.py
 # Air starts the agent in a separate process. Replace our block on every launch,
 # including when a snapshot is resumed with a different checkout path.
