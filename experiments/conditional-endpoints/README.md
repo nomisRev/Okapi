@@ -1,6 +1,11 @@
 # One catalogue contract, three ways to read it
 
-For the latest [design review](review.md), follow a GET validator into a
+For the [comparison of write conditions](conditions/README.md), run
+`python3 -B experiments/conditional-endpoints/run.py --conditions --wasm`.
+The comparison includes individual parts, a generic aggregate, two fixed
+aggregates and a compiler check for missing required tags.
+
+For the earlier [design review](review.md), follow a GET validator into a
 conditional PUT. Compare the [versioned handlers](versioned/README.md),
 the [typed If-Match part](ifmatch/README.md) and [the framework APIs](frameworks.md).
 
