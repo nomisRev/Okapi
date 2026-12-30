@@ -1,4 +1,4 @@
-"""Direct three-error interpreter beside the tagged control; only temporary sources change."""
+"""Direct zero-to-three-error interpreters beside the tagged control; only temporary sources change."""
 from pathlib import Path
 import argparse
 import re
@@ -10,12 +10,15 @@ import tempfile
 here = Path(__file__).resolve().parent
 control = runpy.run_path(str(here.parent / "reusable/run.py"))
 edit = control["domain"]["edit"]
+generate = runpy.run_path(str(here / "generate.py"))
 
 
 def prepare(root):
     control["prepare"](root, True)
     for name in ["Direct.kt", "Dsl.kt"]:
         shutil.copy2(here / name, root / "http/src" / ("Direct" + name))
+    (root / "http/src/DirectInterpreters.kt").write_text(generate["interpreters"]())
+    (root / "http/src/DirectFinishers.kt").write_text(generate["finishers"]())
     edit(root / "http/src/Output.kt", ("    /** Whether the declared cases", """    internal open fun malformedResponse(problems: List<Problem>, accept: List<String>): Response? =
         unreadable?.let { encode(it(problems), accept) }
 
@@ -25,15 +28,22 @@ def prepare(root):
     edit(root / "http/src/Security.kt",
          ("private fun <C, P, I, E, O> Secured<C, I, E, O>.route(", "internal fun <C, P, I, E, O> Secured<C, I, E, O>.route("),
          ("private suspend fun <C, I, A> Secured<C, I, *, *>.exchange(", "internal suspend fun <C, I, A> Secured<C, I, *, *>.exchange("))
-    edit(root / "http-ksp/src/ClientProcessor.kt", ('"http.AuthenticatedEndpoint",', '"http.AuthenticatedEndpoint", "http.DirectEndpoint",'))
+    public = ", ".join(f'"http.DirectPublic{n}"' for n in range(4))
+    secured = ", ".join(f'"http.DirectSecured{n}"' for n in range(3))
+    edit(root / "http-ksp/src/ClientProcessor.kt",
+         ('"http.Endpoint" ->', f'"http.Endpoint", {public} ->'),
+         ('"http.AuthenticatedEndpoint",', f'"http.AuthenticatedEndpoint", "http.DirectEndpoint", {secured},'))
     edit(root / "http-json-schema/src/Api.kt",
-         ("val http = socket?.handshake ?: operation", "val http = (socket?.handshake ?: operation).let { if (it is http.DirectEndpoint<*, *, *, *, *, *, *>) it.operation else it }"),
+         ("val http = socket?.handshake ?: operation", "val http = (socket?.handshake ?: operation).let { if (it is http.DirectOperation) it.operation else it }"),
          ('is WebSocketOperation<*, *, *> -> error("A handshake cannot be a socket.")',
-          'is WebSocketOperation<*, *, *> -> error("A handshake cannot be a socket.")\n        is http.DirectEndpoint<*, *, *, *, *, *, *> -> error("Already unwrapped")'))
+          'is WebSocketOperation<*, *, *> -> error("A handshake cannot be a socket.")\n        is http.DirectOperation -> error("Already unwrapped")'))
     edit(root / "http/src/Outbound.kt", ('require(operation !is Secured<*, *, *, *> || operation.security === first)',
-         'val wire = if (operation is DirectEndpoint<*, *, *, *, *, *, *>) operation.operation else operation\n        require(wire !is Secured<*, *, *, *> || wire.security === first)'))
+         'val wire = if (operation is DirectOperation) operation.operation else operation\n        require(wire !is Secured<*, *, *, *> || wire.security === first)'))
     shutil.copy2(here / "Contracts.kt", root / "api/src/Interpreted.kt")
+    shutil.copy2(here / "Matrix.kt", root / "api/src")
+    shutil.copy2(here / "MatrixSignatures.kt", root / "festival/src")
     shutil.copy2(here / "InterpreterTest.kt", root / "night/test")
+    shutil.copy2(here / "MatrixTest.kt", root / "night/test")
 
 
 def check_types(root):
@@ -52,10 +62,16 @@ def check_types(root):
             raise RuntimeError(result.stdout)
     expected = {"error": "No context argument", "success": "Status.Accepted", "contexts": "No context argument",
                 "credentials": "Unresolved reference", "reference": "No context argument"}
+    expected.update({f"{kind}-{arity}-error": "No context argument"
+                     for kind in ["public", "secured"] for arity in ["zero", "one", "two"]})
+    expected.update({"public-zero-success": "Status.Accepted", "secured-zero-success": "Status.Accepted",
+                     "no-input": "Too many arguments", "input-required": "No value passed",
+                     "one-context": "No context argument", "second-context": "Raise<Declined>",
+                     "auth-context": "Raise<Status.Unauthorized>", "mixed-credentials": "Unresolved reference"})
     assert result.returncode and errors.keys() == expected.keys(), result.stdout
     assert all(text in " ".join(errors[label]) for label, text in expected.items()), result.stdout
     source.unlink()
-    print("Verified direct handler types, required client contexts, credential binding and the reference limitation.", flush=True)
+    print(f"Verified {len(expected)} direct negative expressions for handlers, inputs, contexts, credentials and references.", flush=True)
 
 
 if __name__ == "__main__":
@@ -67,6 +83,8 @@ if __name__ == "__main__":
     try:
         prepare(root)
         control["run"](root, "test", "-m", "night", "-p", "jvm")
+        test_log = (root / "test--m-night--p-jvm.log").read_text()
+        assert "will not be executed" not in test_log, test_log
         control["run"](root, "build", "-m", "festival", "-p", "wasmJs")
         check_types(root)
         control["check_types"](root)

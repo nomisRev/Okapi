@@ -116,7 +116,7 @@ class InterpreterTest {
     }
 
     @Test
-    fun `undeclared responses remain unexpected`() = runBlocking {
+    fun `undeclared responses remain unexpected`(): Unit = runBlocking {
         val client = Interpreted.client(HttpClient { Response(Status.Accepted) }).with(OfficeToken("Ada"))
         assertFailsWith<UnexpectedStatus> {
             attempt({ client.secure(0) }, { _: Status -> fail("Caught status") },

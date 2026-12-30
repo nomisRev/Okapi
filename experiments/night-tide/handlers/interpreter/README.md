@@ -1,9 +1,10 @@
 # Direct E2 interpreter
 
-This slice interprets one authentication error and three business errors directly
-through `Raise` and `recover`. It keeps the agreed comma/chained syntax and
-reusable descriptions. It changes only disposable sources assembled by the
-runner; no production migration is included.
+This slice interprets zero through three business errors directly through `Raise`
+and `recover`, for both public and secured operations, with and without input.
+Secured operations retain a separate authentication error. It keeps the agreed
+comma/chained syntax and reusable descriptions. It changes only disposable
+sources assembled by the runner; no production migration is included.
 
 ```sh
 python3 -B experiments/night-tide/handlers/interpreter/run.py
@@ -18,6 +19,9 @@ two-module model/API layout keeps same-module KSP visibility separate from E2.
 
 [Contracts.kt](Contracts.kt) compiles this declaration. Explicit imports of
 `http.direct.secured` and `http.direct.returns` select the experimental builder.
+The broader [matrix](Matrix.kt) imports `http.direct.Endpoint` and
+`http.direct.returns`; this keeps the public declaration spelling intact while
+the original public builder remains available to the control tests.
 
 ```kotlin
 val secure by Endpoint.secured(bearer).errors(Status.Unauthorized)
@@ -28,7 +32,7 @@ val secure by Endpoint.secured(bearer).errors(Status.Unauthorized)
 
 The second fixture uses `.errors(missingHold, declinedHold, expiredBooking)`.
 Both finish as
-`DirectEndpoint<OfficeToken, Int, Status.Unauthorized, Status.NotFound, Declined, Expired, Status.NoContent>`.
+`DirectEndpoint<OfficeToken, InputPresent, Int, Status.Unauthorized, Status.NotFound, Declined, Expired, Status.NoContent>`.
 The class name and internal representation are experimental.
 
 The handler takes the authenticated principal and decoded input:
@@ -68,9 +72,51 @@ to bind the four contexts where it is created. The lambda above compiles. The
 negative fixture records this limitation, alongside undeclared errors, wrong
 success values, missing client contexts and use before credential binding.
 
+## Zero errors and absent input
+
+The matrix compiles all 16 combinations of public/secured, zero/one/two/three
+business errors and present/absent input. [MatrixSignatures.kt](MatrixSignatures.kt)
+assigns the generated properties to their precise function types in the consumer
+module on JVM and Wasm JS. For no-input operations the client signatures are:
+
+| Business errors | Public | Secured |
+| --- | --- | --- |
+| Zero | `suspend () -> O` | `suspend context(Raise<A>) () -> O` |
+| One | `suspend context(Raise<X>) () -> O` | `suspend context(Raise<A>, Raise<X>) () -> O` |
+| Two | `suspend context(Raise<X>, Raise<Y>) () -> O` | `suspend context(Raise<A>, Raise<X>, Raise<Y>) () -> O` |
+| Three | `suspend context(Raise<X>, Raise<Y>, Raise<Z>) () -> O` | `suspend context(Raise<A>, Raise<X>, Raise<Y>, Raise<Z>) () -> O` |
+
+A present input changes `()` to `(I)`. Public handlers have the same arguments
+and contexts as their client; secured handlers additionally take the principal
+first. There is no `Raise<Nothing>` in a zero-error public signature. A mixed
+group exposes its public operations before credentials are bound and all
+operations after `.with(...)`.
+
+```kotlin
+val health by Endpoint.get("health").returns(Status.NoContent)
+val current by Endpoint.secured(bearer).errors(Status.Unauthorized)
+    .get("current").errors(missingHold, declinedHold).returns(Status.NoContent)
+
+health.server { Status.NoContent }
+current.server(auth) { buyer -> /* use buyer and the declared Raise contexts */ Status.NoContent }
+```
+
+The first attempt overloaded `(Unit) -> O` and `() -> O` on the same endpoint
+type. Kotlin found `.server { ... }` ambiguous: the lambda could ignore an
+implicit argument. The experiment now carries an `InputPresent` or `InputAbsent`
+type marker. Only one handler/client shape applies to each endpoint. `Unit` stays
+inside the no-input wire bridge, while `Nothing` describes no declared errors.
+
+**Choice to review:** explicitly supplying `.parameters { fixed(Unit) }` marks
+input as present, so the handler/client takes `Unit`. Leaving `.parameters` out
+on a literal path takes no argument. The marker is experimental and can be
+replaced without changing the agreed declaration spelling.
+
 ## Interpreter and evidence
 
-[Direct.kt](Direct.kt) stores each declared codec. Nested `recover` blocks encode
+[generate.py](generate.py) emits eight endpoint families and 16 output/status
+finishers in the disposable project. Each family has input-taking and no-input
+server/client adapters. It stores each declared codec. Nested `recover` blocks encode
 the matching error directly to a `Response`; they create no nested `Either`.
 The client dispatches by declared status and raises the decoded value through
 the matching context. Unexpected responses and ordinary exceptions still escape.
@@ -80,33 +126,54 @@ scopes, step-up and credential providers. The runner temporarily exposes the
 existing route/exchange helpers and adds adapters for malformed input,
 documentation, group security and generated clients. These are integration
 points to design before migration, not additional production APIs.
+Public routes use the existing request matching, response boundary and transport
+exchange. They finish multipart validation only after a successful handler,
+before success encoding. [Direct.kt](Direct.kt) shares documentation and
+malformed-input adapters across the families.
 
 For a transformed example, the prototype takes the declared codec explicitly:
 `.errorExample(declinedHold, Declined(Refusal.SoldOut), "sold")`. It checks codec
 identity at run time. This selector is a choice to review, not agreed syntax.
 
-Verified on 2026-12-29:
+Verified on 2026-12-30: **33 JVM tests passed** (21 controls, eight original
+direct-interpreter tests and four matrix tests). Festival compiled for Wasm JS,
+including all generated-client signature assignments. All 19 direct negative
+expressions, two composition expressions and 12/8 domain expressions were
+rejected as expected. The separate root all-platform suite passed.
 
-- 28 JVM tests passed, including eight direct-interpreter tests and the retained
-  controls. Direct and tagged paths produce equal status, headers, body and
+The matrix adds round trips for all 16 combinations, OpenAPI parity for all no-input variants,
+mixed-group credential gating, a declared malformed-body response and an
+explicit Unit input. It also checks zero-error no-input unexpected responses
+and transport failures.
+
+The initial 28-test run had **seven** executed direct tests and 21 controls:
+JUnit had excluded the unexpected-status test because its expression body
+inferred a non-Unit return. The test now explicitly returns Unit. The runner
+also refuses JUnit's "will not be executed" warning so that omission cannot
+silently count as a successful run again.
+
+Retained coverage:
+
+- Direct and tagged paths produce equal status, headers, body and
   OpenAPI, including malformed-input selection and transformed examples.
 - Authentication, scope and step-up reject before body collection. Tests retain
   challenges, check generated client recovery, interleave two bound clients,
   refresh a credential provider and cancel an active call with cleanup.
 - Festival compiled for Wasm JS, including the direct API fixture. This is
   compilation evidence, not a Wasm runtime test.
-- Five direct negative expressions, two composition expressions and the 12/8
-  domain expressions were rejected as expected.
+- Nineteen direct negative expressions cover undeclared errors for all new
+  arities, wrong success values, missing/extra inputs, missing error contexts,
+  credential binding and the named-context-reference limitation. The two
+  composition expressions and 12/8 domain expressions remain in the runner.
 - Root `./kotlin test` passed across its configured platforms. It does not run
   these overlays.
 
 ## Next slices
 
-This direct interpreter covers secured whole-response operations with three
-business errors and one input. It does not establish a public arity maximum or
-finish E2. Extend the comparison to zero, one and two errors, public endpoints,
-no-input `Nothing`, and then the chosen maximum. Preserve both declaration
-forms, reusable descriptions and precise contexts throughout. Adapt the FIR
-overlap check to the new endpoint layout and verify generic substitutions.
+This direct interpreter covers whole-response operations with zero through
+three business errors, public and secured, with and without input. It does not
+establish a public arity maximum or finish E2. Choose and test the maximum while
+preserving both declaration forms, reusable descriptions and precise contexts.
+Adapt the FIR overlap check to the new endpoint layout and verify generic substitutions.
 Streaming and assets remain separate work. Review these handler/client
 signatures before migrating `http` or the production generator.

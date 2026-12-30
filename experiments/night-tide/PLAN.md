@@ -7,15 +7,19 @@ build-integration limitation. The temporary model module is an experiment
 control, not a required public API layout.
 
 The latest slice is the [direct interpreter](handlers/interpreter/README.md):
-one authentication error plus three business errors, interpreted through `Raise`
-and `recover` without nested result values. It matches the tagged control's
-responses and OpenAPI and preserves [reusable descriptions](handlers/reusable/README.md).
+zero through three business errors, public and secured, with and without input,
+interpreted through `Raise` and `recover` without nested result values. Secured
+operations keep their authentication error. It preserves the tagged control's
+wire contracts and [reusable descriptions](handlers/reusable/README.md).
 Simon accepted `.errors(x, y)` and `.errors(x).errors(y)`, including reusable
 descriptions; `.and` is removed. Handler and generated client signatures are
-compiled and ready for review. A named handler currently needs a lambda adapter:
+compiled and ready for review. A named handler with error contexts needs a lambda adapter:
 Kotlin tries to bind contexts at a direct function reference. No public maximum
-has been chosen. Next cover other arities and no-input operations; review the
-signatures with Simon before migrating production code.
+has been chosen. The matrix compiles the precise generated signatures and
+distinguishes absent input to avoid ambiguous no-argument lambdas. Explicit
+`.parameters { fixed(Unit) }` retains a Unit argument; this is a choice to review.
+Next adapt the FIR overlap check, choose the remaining arity policy and review
+the production integration before migrating code.
 
 The [domain mapping decisions](#domain-mappings) are recorded in `4e09589`.
 Keep typed `case(status)`, use `fixed(value)` for standalone mappings and
@@ -69,7 +73,7 @@ and FIR overlap diagnostics using the earlier Unit success model.
 | Kotlin/Wasm JS | `./kotlin build -m festival -p wasmJs` passed in the temporary composition and typed case projects before inserting Checks.kt. Compile only |
 | [Domain comparison](handlers/domain/run.py) | 12 JVM tests passed including Festival. Festival compiled for Wasm JS. The compiler rejected 12 expressions without the generic value overload and eight with it |
 | [Reusable comparison](handlers/reusable/README.md) | Flat: 18 JVM tests. Reusable: 21. Both compiled Festival for Wasm JS and rejected two composition expressions plus the 12/8 domain fixtures. Agreed comma/chained syntax. Root all-platform rerun passed after an intermittent Netty certificate test failure; details in the comparison README |
-| [Direct interpreter](handlers/interpreter/README.md) | 28 JVM tests including eight direct tests; Festival Wasm JS compilation; five direct negative expressions, two composition expressions and 12/8 domain expressions. Response/OpenAPI parity, transformed examples, malformed input, auth/scope/step-up, active cancellation and concurrent credential isolation. Root all-platform suite passed separately on 2026-12-29 |
+| [Direct interpreter](handlers/interpreter/README.md) | 2026-12-30: 33 JVM tests; Festival Wasm JS compilation with precise client signatures; 19 direct negative expressions plus two composition and 12/8 domain expressions. Root all-platform suite passed separately. All 16 arity/security/input combinations covered. Initial 28-test run had seven executed direct tests; the omitted unexpected-status test now returns Unit so JUnit executes it |
 | Root `./kotlin test` | Passed on `4e09589` plus local changes. The root suite does not run Night Tide |
 
 ### Single-module KSP visibility
@@ -409,12 +413,14 @@ disjointness. It adds no runtime protection to consumers without the plugin.
    to any public arity. Do not claim arbitrary finished chains yet.
 3. **Interpreter.** Remove the experimental nested result values. Compare
    emitted server, client and OpenAPI contracts for 0, 1, 2, 3 and the
-   chosen maximum. Verify typed references, no-input `Nothing`, KMP,
+   chosen maximum. Verify typed references, no-input calls with `Nothing` errors, KMP,
    negative fixtures, cancellation and credential isolation. Settle the
-   handler signatures with Simon before changing `http`. The secured three-error
-   [direct slice](handlers/interpreter/README.md) now passes. Zero/one/two errors,
-   public and no-input operations, a chosen maximum and FIR adaptation remain.
-   Direct named function references currently fail; a typed lambda adapter works.
+   handler signatures with Simon before changing `http`. The zero-through-three
+   [direct slice](handlers/interpreter/README.md) covers public and secured
+   operations, with and without input. A chosen maximum, FIR adaptation and
+   production integration review remain. Explicit Unit input retains an argument
+   in this slice; absent input does not. Review this distinction before migration.
+   Named references with error contexts currently fail; a typed lambda adapter works.
 4. **Migration.** Reconcile the handler section in issue 69, preserve the
    full sample and check a clean checkout. Land E2 in small tested commits.
    Follow E3 for generated clients and E4 for streams and assets. Keep
