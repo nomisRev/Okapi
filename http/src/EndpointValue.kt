@@ -116,11 +116,12 @@ abstract class EndpointValue<S, I, O, Self : EndpointValue<S, I, O, Self>> inter
 
     internal fun requireReadableErrors() {
         check(errorOutputs.none { output -> output.cases.any { c -> c.docs.any { it.streamed } } }) {
-            "$this: a raised error leaves the response scope, so its body cannot be a stream. Use an ordinary error codec."
+            "$this: a raised error leaves the response scope. Recover and collect its streamed body inside `exchange(http, …) { response -> … }`."
         }
     }
 
     internal fun requireWhole() {
+        requireReadableErrors()
         check(definition.whole) { "$this: a part of its response is a stream, and a stream is read in a block. Its client is `streaming(http)`, and not `client(http)`." }
     }
 

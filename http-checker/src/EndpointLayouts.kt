@@ -2,8 +2,19 @@
 package http.checker
 
 internal const val directErrorCapacity = 9
-internal data class DirectLayout(val secured: Boolean, val errors: List<Int>)
+internal data class DirectLayout(val secured: Boolean, val errors: List<Int>, val response: Boolean = false)
 internal val directLayouts = mapOf(
+    "http.ScopedResponse0" to DirectLayout(false, [], response = true),
+    "http.ScopedResponse1" to DirectLayout(false, [0], response = true),
+    "http.ScopedResponse2" to DirectLayout(false, [0, 1], response = true),
+    "http.ScopedResponse3" to DirectLayout(false, [0, 1, 2], response = true),
+    "http.ScopedResponse4" to DirectLayout(false, [0, 1, 2, 3], response = true),
+    "http.ScopedResponse5" to DirectLayout(false, [0, 1, 2, 3, 4], response = true),
+    "http.ScopedResponse6" to DirectLayout(false, [0, 1, 2, 3, 4, 5], response = true),
+    "http.ScopedResponse7" to DirectLayout(false, [0, 1, 2, 3, 4, 5, 6], response = true),
+    "http.ScopedResponse8" to DirectLayout(false, [0, 1, 2, 3, 4, 5, 6, 7], response = true),
+    "http.ScopedResponse9" to DirectLayout(false, [0, 1, 2, 3, 4, 5, 6, 7, 8], response = true),
+    "http.ScopedResponse10" to DirectLayout(false, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], response = true),
     "http.Endpoint0" to DirectLayout(false, []),
     "http.EndpointStream0" to DirectLayout(false, []),
     "http.GivenStream0" to DirectLayout(false, []),

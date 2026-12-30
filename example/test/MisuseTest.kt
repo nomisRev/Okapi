@@ -1078,6 +1078,151 @@ class MisuseTest {
         wrong("a source of keys of one's own", "anonymous object cannot extend a sealed class") {
             """val x = object : KeySource() {}"""
         }
+        right("scoped decoding recovers a stream while forwarding authentication and the other error") {
+            """
+            val endpoint = Endpoint.secured(Security.bearer()).errors(Status.Unauthorized).get("scoped")
+                .errors(Status.NotFound, case(Status.UnprocessableContent, json.lines<Int>())).returns(Status.NoContent)
+            context(_: Raise<Status.Unauthorized>, _: Raise<Status.NotFound>)
+            suspend fun run(http: HttpClient): Int = endpoint.exchange(http) { response ->
+                arrow.core.raise.recover({ response.decode(); 0 }) { problems: Flow<Int> -> problems.toList().size }
+            }
+            """
+        }
+        wrong("scoped decoding still requires the stream error context", "no context argument") {
+            """
+            val endpoint = Endpoint.secured(Security.bearer()).errors(Status.Unauthorized).get("scoped")
+                .errors(Status.NotFound, case(Status.UnprocessableContent, json.lines<Int>())).returns(Status.NoContent)
+            context(_: Raise<Status.Unauthorized>, _: Raise<Status.NotFound>)
+            suspend fun run(http: HttpClient) = endpoint.exchange(http) { response -> response.decode() }
+            """
+        }
+        wrong("scoped decoding still requires authentication even when business errors are handled", "no context argument") {
+            """
+            val endpoint = Endpoint.secured(Security.bearer()).errors(Status.Unauthorized).get("scoped")
+                .errors(Status.NotFound, case(Status.UnprocessableContent, json.lines<Int>())).returns(Status.NoContent)
+            context(_: Raise<Status.NotFound>, _: Raise<Flow<Int>>)
+            suspend fun run(http: HttpClient) = endpoint.exchange(http) { response -> response.decode() }
+            """
+        }
+        right("an exchange can leave the response unread without requiring Raise contexts") {
+            """
+            val endpoint = Endpoint.secured(Security.bearer()).errors(Status.Unauthorized).get("scoped")
+                .errors(Status.NotFound, case(Status.UnprocessableContent, json.lines<Int>())).returns(Status.NoContent)
+            suspend fun run(http: HttpClient): Int = endpoint.exchange(http) { 0 }
+            """
+        }
+
+        wrong("exchange checks overlapping errors on a supplied public endpoint", "overlapping error types", "business error #1", "business error #2") {
+            """
+            suspend fun bind(endpoint: Endpoint2<InputAbsent, Unit, String, String, Status.NoContent>, http: HttpClient) =
+                endpoint.exchange(http) { 0 }
+            """
+        }
+        wrong("exchange checks authentication against the business error on a supplied endpoint", "authentication error", "business error #1") {
+            """
+            suspend fun bind(endpoint: SecuredEndpoint1<String, InputAbsent, Unit, String, String, Status.NoContent>, http: HttpClient) =
+                endpoint.exchange(http) { 0 }
+            """
+        }
+        wrong("given exchange checks the wrapped endpoint error slots", "overlapping error types") {
+            """
+            suspend fun bind(endpoint: GivenValue<Int, InputAbsent, Unit, Status.NoContent, Endpoint2<InputAbsent, Unit, String, String, Status.NoContent>>, http: HttpClient) =
+                endpoint.exchange(http, given = { 7 }) { 0 }
+            """
+        }
+        wrong("member decode checks the error slots of a supplied response", "response error #1", "response error #2") {
+            """
+            context(_: Raise<String>)
+            suspend fun read(response: ScopedResponse2<String, String, Status.NoContent>) = response.decode()
+            """
+        }
+        wrong("member decode rejects subtype overlap", "overlapping error types") {
+            """
+            context(_: Raise<CharSequence>)
+            suspend fun read(response: ScopedResponse2<CharSequence, String, Status.NoContent>) = response.decode()
+            """
+        }
+        wrong("member decode rejects nullable error overlap", "overlapping error types") {
+            """
+            context(_: Raise<Int?>, _: Raise<String?>)
+            suspend fun read(response: ScopedResponse2<Int?, String?, Status.NoContent>) = response.decode()
+            """
+        }
+        wrong("generic response factories are checked after substitution", "response error #1", "response error #2") {
+            """
+            fun <A, B> forward(response: ScopedResponse2<A, B, Status.NoContent>) = response
+            fun bind(response: ScopedResponse2<String, String, Status.NoContent>) = forward(response)
+            """
+        }
+        wrong("decode checks all ten response slots", "response error #1", "response error #10") {
+            """
+            context(_: Raise<String>, _: Raise<Status.Unauthorized>, _: Raise<Status.NotFound>, _: Raise<Status.Conflict>, _: Raise<Status.Gone>,
+                _: Raise<Status.PreconditionFailed>, _: Raise<Status.TooManyRequests>, _: Raise<Status.InternalServerError>, _: Raise<Status.ServiceUnavailable>)
+            suspend fun read(response: ScopedResponse10<String, Status.Unauthorized, Status.NotFound, Status.Conflict, Status.Gone,
+                Status.PreconditionFailed, Status.TooManyRequests, Status.InternalServerError, Status.ServiceUnavailable, String, Status.NoContent>) = response.decode()
+            """
+        }
+        right("decode leaves payload generics alone") {
+            """
+            class Envelope<A, B>
+            context(_: Raise<Envelope<String, String>>, _: Raise<Status.NotFound>)
+            suspend fun read(response: ScopedResponse2<Envelope<String, String>, Status.NotFound, Status.NoContent>) = response.decode()
+            """
+        }
+        right("unrelated member decode is not an HTTP binding") {
+            """
+            class Local(val payload: ScopedResponse2<String, String, Status.NoContent>) { fun decode() = 0 }
+            fun read(local: Local) = local.decode()
+            """
+        }
+        right("given exchange recovers its streamed error within the callback") {
+            """
+            val endpoint = Endpoint.get { "scoped" / int("id") }.errors(Status.NotFound, case(Status.UnprocessableContent, json.lines<Int>()))
+                .returns(Status.NoContent).given(Header.int("Version"))
+            context(_: Raise<Status.NotFound>)
+            suspend fun read(http: HttpClient) = endpoint.exchange(http, 1, given = { 7 }) { response ->
+                arrow.core.raise.recover({ response.decode(); 0 }) { problems: Flow<Int> -> problems.toList().size }
+            }
+            """
+        }
+        right("scoped decode may return a streamed success inside the callback") {
+            """
+            val endpoint = Endpoint.get("scoped").returns(ok(json.lines<Int>()))
+            suspend fun read(http: HttpClient) = endpoint.exchange(http) { response -> response.decode().toList() }
+            """
+        }
+        right("given exchange with no input has no Unit argument") {
+            """
+            val endpoint = Endpoint.get(Path("scoped")).returns(Status.NoContent).given(Header.int("Version"))
+            suspend fun read(http: HttpClient) = endpoint.exchange(http, given = { 7 }) { response -> response.decode() }
+            """
+        }
+        wrong("exchange with explicit Unit input still requires that argument", "no value passed for parameter 'input'") {
+            """
+            val endpoint = Endpoint.get("scoped").parameters { fixed(Unit) }.returns(Status.NoContent)
+            suspend fun read(http: HttpClient) = endpoint.exchange(http, block = { response -> response.decode() })
+            """
+        }
+        wrong("given exchange with explicit Unit input still requires that argument", "no value passed for parameter 'input'") {
+            """
+            val endpoint = Endpoint.get("scoped").parameters { fixed(Unit) }.returns(Status.NoContent).given(Header.int("Version"))
+            suspend fun read(http: HttpClient) = endpoint.exchange(http, given = { 7 }, block = { response -> response.decode() })
+            """
+        }
+
+        right("a scoped success payload is not another error slot") {
+            """
+            context(_: Raise<String>, _: Raise<Status.NotFound>)
+            suspend fun read(response: ScopedResponse2<String, Status.NotFound, String>): String = response.decode()
+            """
+        }
+        right("a given field with an error payload type is not another error slot") {
+            """
+            val endpoint = Endpoint.get("scoped").errors(case(Status.NotFound, text()), Status.Gone)
+                .returns(Status.NoContent).given(Header.string("Tenant"))
+            suspend fun read(http: HttpClient) = endpoint.exchange(http, given = { "Ada" }) { 0 }
+            """
+        }
     }
 
     private val prelude = """

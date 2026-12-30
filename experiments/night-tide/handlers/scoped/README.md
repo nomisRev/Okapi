@@ -1,5 +1,10 @@
 # Scoped response decoding
 
+**Integrated into the library**, including `given` adapters and FIR overlap checks.
+This directory preserves the frozen prototype and its original validation evidence.
+See the [library documentation](../../../../docs/endpoint-as-a-value.md#recovering-a-streamed-error)
+for the current API.
+
 Prototype requested by Simon after reviewing the streamed-error restriction in
 `e872df5`. The runner takes committed library sources into a disposable checkout
 at `e872df5` and appends adapters beside the existing private decoders. No library API or
@@ -134,10 +139,12 @@ passed over Netty and the in-memory engine; the whole project suite also exercis
 the other engine modules. The 15 lifetime tests passed with JVM coroutine debug
 mode disabled as well. This is correctness evidence; no performance claim is made.
 
-## Integration remains a separate decision
+## Library integration
 
-The review is about `endpoint.exchange(http, input) { response -> ... }` and
-`response.decode()`. The prototype proves the behavior using the real library.
-It does not register a new public API in the root build. Adoption should move the
-adapters into the core generator, extend `given` adapters, and teach FIR about
-`exchange` and the response handle's error slots. KSP bound clients remain E3.
+Simon approved `endpoint.exchange(http, input) { response -> ... }` and
+`response.decode()`. The core generator now owns the response classes and endpoint
+and `given` adapters. FIR checks overlap at exchange bindings, generic factory
+results and member decode calls, leaving payload generics and unrelated methods
+alone. The runtime guards still reject collection after a live response closes.
+KSP bound clients remain E3. The runner above continues to use `e872df5` as its
+baseline; use the root suites to validate current library changes.

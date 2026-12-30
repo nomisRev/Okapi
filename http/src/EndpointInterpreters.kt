@@ -22,7 +22,7 @@ private fun <S, I, O> Endpoint0<S, I, O>.bindServer(handler: suspend (I) -> O): 
     }
 }
 
-private suspend fun <S, I, O> Endpoint0<S, I, O>.decodeValue(response: Response): O {
+internal suspend fun <S, I, O> Endpoint0<S, I, O>.decodeValue(response: Response): O {
     return output.decode(response)
 }
 
@@ -42,6 +42,14 @@ fun <I, O> Endpoint0<InputPresent, I, O>.client(http: HttpClient): suspend (I) -
         readValue(http, input) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint0Present")
+suspend fun <I, O, R> Endpoint0<InputPresent, I, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse0<O>) -> R,
+): R = http.exchange(encode(input)) { response ->
+    block(ScopedResponse0<O> { decodeValue(response) })
 }
 
 context(http: HttpClient)
@@ -67,6 +75,14 @@ fun <O> Endpoint0<InputAbsent, Unit, O>.client(http: HttpClient): suspend () -> 
         readValue(http, Unit) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint0Absent")
+suspend fun <O, R> Endpoint0<InputAbsent, Unit, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse0<O>) -> R,
+): R = http.exchange(encode(Unit)) { response ->
+    block(ScopedResponse0<O> { decodeValue(response) })
 }
 
 context(http: HttpClient)
@@ -113,7 +129,7 @@ private fun <S, I, E1, O> Endpoint1<S, I, E1, O>.bindServer(handler: suspend con
     }
 }
 
-private suspend fun <S, I, E1, O> Endpoint1<S, I, E1, O>.decodeValue(e1: Raise<E1>, response: Response): O {
+internal suspend fun <S, I, E1, O> Endpoint1<S, I, E1, O>.decodeValue(e1: Raise<E1>, response: Response): O {
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
     return output.decode(response)
 }
@@ -134,6 +150,14 @@ fun <I, E1, O> Endpoint1<InputPresent, I, E1, O>.client(http: HttpClient): suspe
         readValue(http, input, e1) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint1Present")
+suspend fun <I, E1, O, R> Endpoint1<InputPresent, I, E1, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse1<E1, O>) -> R,
+): R = http.exchange(encode(input)) { response ->
+    block(ScopedResponse1<E1, O> { e1 -> decodeValue(e1, response) })
 }
 
 context(http: HttpClient, e1: Raise<E1>)
@@ -159,6 +183,14 @@ fun <E1, O> Endpoint1<InputAbsent, Unit, E1, O>.client(http: HttpClient): suspen
         readValue(http, Unit, e1) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint1Absent")
+suspend fun <E1, O, R> Endpoint1<InputAbsent, Unit, E1, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse1<E1, O>) -> R,
+): R = http.exchange(encode(Unit)) { response ->
+    block(ScopedResponse1<E1, O> { e1 -> decodeValue(e1, response) })
 }
 
 context(http: HttpClient, e1: Raise<E1>)
@@ -211,7 +243,7 @@ private fun <S, I, E1, E2, O> Endpoint2<S, I, E1, E2, O>.bindServer(handler: sus
     }
 }
 
-private suspend fun <S, I, E1, E2, O> Endpoint2<S, I, E1, E2, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, response: Response): O {
+internal suspend fun <S, I, E1, E2, O> Endpoint2<S, I, E1, E2, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, response: Response): O {
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
     error2.decoder(response.status)?.let { e2.raise(it(response)) }
     return output.decode(response)
@@ -233,6 +265,14 @@ fun <I, E1, E2, O> Endpoint2<InputPresent, I, E1, E2, O>.client(http: HttpClient
         readValue(http, input, e1, e2) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint2Present")
+suspend fun <I, E1, E2, O, R> Endpoint2<InputPresent, I, E1, E2, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse2<E1, E2, O>) -> R,
+): R = http.exchange(encode(input)) { response ->
+    block(ScopedResponse2<E1, E2, O> { e1, e2 -> decodeValue(e1, e2, response) })
 }
 
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>)
@@ -258,6 +298,14 @@ fun <E1, E2, O> Endpoint2<InputAbsent, Unit, E1, E2, O>.client(http: HttpClient)
         readValue(http, Unit, e1, e2) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint2Absent")
+suspend fun <E1, E2, O, R> Endpoint2<InputAbsent, Unit, E1, E2, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse2<E1, E2, O>) -> R,
+): R = http.exchange(encode(Unit)) { response ->
+    block(ScopedResponse2<E1, E2, O> { e1, e2 -> decodeValue(e1, e2, response) })
 }
 
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>)
@@ -314,7 +362,7 @@ private fun <S, I, E1, E2, E3, O> Endpoint3<S, I, E1, E2, E3, O>.bindServer(hand
     }
 }
 
-private suspend fun <S, I, E1, E2, E3, O> Endpoint3<S, I, E1, E2, E3, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, response: Response): O {
+internal suspend fun <S, I, E1, E2, E3, O> Endpoint3<S, I, E1, E2, E3, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, response: Response): O {
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
     error2.decoder(response.status)?.let { e2.raise(it(response)) }
     error3.decoder(response.status)?.let { e3.raise(it(response)) }
@@ -337,6 +385,14 @@ fun <I, E1, E2, E3, O> Endpoint3<InputPresent, I, E1, E2, E3, O>.client(http: Ht
         readValue(http, input, e1, e2, e3) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint3Present")
+suspend fun <I, E1, E2, E3, O, R> Endpoint3<InputPresent, I, E1, E2, E3, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse3<E1, E2, E3, O>) -> R,
+): R = http.exchange(encode(input)) { response ->
+    block(ScopedResponse3<E1, E2, E3, O> { e1, e2, e3 -> decodeValue(e1, e2, e3, response) })
 }
 
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>)
@@ -362,6 +418,14 @@ fun <E1, E2, E3, O> Endpoint3<InputAbsent, Unit, E1, E2, E3, O>.client(http: Htt
         readValue(http, Unit, e1, e2, e3) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint3Absent")
+suspend fun <E1, E2, E3, O, R> Endpoint3<InputAbsent, Unit, E1, E2, E3, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse3<E1, E2, E3, O>) -> R,
+): R = http.exchange(encode(Unit)) { response ->
+    block(ScopedResponse3<E1, E2, E3, O> { e1, e2, e3 -> decodeValue(e1, e2, e3, response) })
 }
 
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>)
@@ -422,7 +486,7 @@ private fun <S, I, E1, E2, E3, E4, O> Endpoint4<S, I, E1, E2, E3, E4, O>.bindSer
     }
 }
 
-private suspend fun <S, I, E1, E2, E3, E4, O> Endpoint4<S, I, E1, E2, E3, E4, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, response: Response): O {
+internal suspend fun <S, I, E1, E2, E3, E4, O> Endpoint4<S, I, E1, E2, E3, E4, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, response: Response): O {
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
     error2.decoder(response.status)?.let { e2.raise(it(response)) }
     error3.decoder(response.status)?.let { e3.raise(it(response)) }
@@ -448,6 +512,14 @@ fun <I, E1, E2, E3, E4, O> Endpoint4<InputPresent, I, E1, E2, E3, E4, O>.client(
     return call
 }
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint4Present")
+suspend fun <I, E1, E2, E3, E4, O, R> Endpoint4<InputPresent, I, E1, E2, E3, E4, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse4<E1, E2, E3, E4, O>) -> R,
+): R = http.exchange(encode(input)) { response ->
+    block(ScopedResponse4<E1, E2, E3, E4, O> { e1, e2, e3, e4 -> decodeValue(e1, e2, e3, e4, response) })
+}
+
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>)
 @JvmName("invokeEndpoint4Present")
 suspend operator fun <I, E1, E2, E3, E4, O> Endpoint4<InputPresent, I, E1, E2, E3, E4, O>.invoke(input: I): O {
@@ -471,6 +543,14 @@ fun <E1, E2, E3, E4, O> Endpoint4<InputAbsent, Unit, E1, E2, E3, E4, O>.client(h
         readValue(http, Unit, e1, e2, e3, e4) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint4Absent")
+suspend fun <E1, E2, E3, E4, O, R> Endpoint4<InputAbsent, Unit, E1, E2, E3, E4, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse4<E1, E2, E3, E4, O>) -> R,
+): R = http.exchange(encode(Unit)) { response ->
+    block(ScopedResponse4<E1, E2, E3, E4, O> { e1, e2, e3, e4 -> decodeValue(e1, e2, e3, e4, response) })
 }
 
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>)
@@ -535,7 +615,7 @@ private fun <S, I, E1, E2, E3, E4, E5, O> Endpoint5<S, I, E1, E2, E3, E4, E5, O>
     }
 }
 
-private suspend fun <S, I, E1, E2, E3, E4, E5, O> Endpoint5<S, I, E1, E2, E3, E4, E5, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, response: Response): O {
+internal suspend fun <S, I, E1, E2, E3, E4, E5, O> Endpoint5<S, I, E1, E2, E3, E4, E5, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, response: Response): O {
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
     error2.decoder(response.status)?.let { e2.raise(it(response)) }
     error3.decoder(response.status)?.let { e3.raise(it(response)) }
@@ -562,6 +642,14 @@ fun <I, E1, E2, E3, E4, E5, O> Endpoint5<InputPresent, I, E1, E2, E3, E4, E5, O>
     return call
 }
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint5Present")
+suspend fun <I, E1, E2, E3, E4, E5, O, R> Endpoint5<InputPresent, I, E1, E2, E3, E4, E5, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse5<E1, E2, E3, E4, E5, O>) -> R,
+): R = http.exchange(encode(input)) { response ->
+    block(ScopedResponse5<E1, E2, E3, E4, E5, O> { e1, e2, e3, e4, e5 -> decodeValue(e1, e2, e3, e4, e5, response) })
+}
+
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>)
 @JvmName("invokeEndpoint5Present")
 suspend operator fun <I, E1, E2, E3, E4, E5, O> Endpoint5<InputPresent, I, E1, E2, E3, E4, E5, O>.invoke(input: I): O {
@@ -585,6 +673,14 @@ fun <E1, E2, E3, E4, E5, O> Endpoint5<InputAbsent, Unit, E1, E2, E3, E4, E5, O>.
         readValue(http, Unit, e1, e2, e3, e4, e5) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint5Absent")
+suspend fun <E1, E2, E3, E4, E5, O, R> Endpoint5<InputAbsent, Unit, E1, E2, E3, E4, E5, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse5<E1, E2, E3, E4, E5, O>) -> R,
+): R = http.exchange(encode(Unit)) { response ->
+    block(ScopedResponse5<E1, E2, E3, E4, E5, O> { e1, e2, e3, e4, e5 -> decodeValue(e1, e2, e3, e4, e5, response) })
 }
 
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>)
@@ -653,7 +749,7 @@ private fun <S, I, E1, E2, E3, E4, E5, E6, O> Endpoint6<S, I, E1, E2, E3, E4, E5
     }
 }
 
-private suspend fun <S, I, E1, E2, E3, E4, E5, E6, O> Endpoint6<S, I, E1, E2, E3, E4, E5, E6, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, response: Response): O {
+internal suspend fun <S, I, E1, E2, E3, E4, E5, E6, O> Endpoint6<S, I, E1, E2, E3, E4, E5, E6, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, response: Response): O {
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
     error2.decoder(response.status)?.let { e2.raise(it(response)) }
     error3.decoder(response.status)?.let { e3.raise(it(response)) }
@@ -681,6 +777,14 @@ fun <I, E1, E2, E3, E4, E5, E6, O> Endpoint6<InputPresent, I, E1, E2, E3, E4, E5
     return call
 }
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint6Present")
+suspend fun <I, E1, E2, E3, E4, E5, E6, O, R> Endpoint6<InputPresent, I, E1, E2, E3, E4, E5, E6, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse6<E1, E2, E3, E4, E5, E6, O>) -> R,
+): R = http.exchange(encode(input)) { response ->
+    block(ScopedResponse6<E1, E2, E3, E4, E5, E6, O> { e1, e2, e3, e4, e5, e6 -> decodeValue(e1, e2, e3, e4, e5, e6, response) })
+}
+
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>)
 @JvmName("invokeEndpoint6Present")
 suspend operator fun <I, E1, E2, E3, E4, E5, E6, O> Endpoint6<InputPresent, I, E1, E2, E3, E4, E5, E6, O>.invoke(input: I): O {
@@ -704,6 +808,14 @@ fun <E1, E2, E3, E4, E5, E6, O> Endpoint6<InputAbsent, Unit, E1, E2, E3, E4, E5,
         readValue(http, Unit, e1, e2, e3, e4, e5, e6) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint6Absent")
+suspend fun <E1, E2, E3, E4, E5, E6, O, R> Endpoint6<InputAbsent, Unit, E1, E2, E3, E4, E5, E6, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse6<E1, E2, E3, E4, E5, E6, O>) -> R,
+): R = http.exchange(encode(Unit)) { response ->
+    block(ScopedResponse6<E1, E2, E3, E4, E5, E6, O> { e1, e2, e3, e4, e5, e6 -> decodeValue(e1, e2, e3, e4, e5, e6, response) })
 }
 
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>)
@@ -776,7 +888,7 @@ private fun <S, I, E1, E2, E3, E4, E5, E6, E7, O> Endpoint7<S, I, E1, E2, E3, E4
     }
 }
 
-private suspend fun <S, I, E1, E2, E3, E4, E5, E6, E7, O> Endpoint7<S, I, E1, E2, E3, E4, E5, E6, E7, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, response: Response): O {
+internal suspend fun <S, I, E1, E2, E3, E4, E5, E6, E7, O> Endpoint7<S, I, E1, E2, E3, E4, E5, E6, E7, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, response: Response): O {
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
     error2.decoder(response.status)?.let { e2.raise(it(response)) }
     error3.decoder(response.status)?.let { e3.raise(it(response)) }
@@ -805,6 +917,14 @@ fun <I, E1, E2, E3, E4, E5, E6, E7, O> Endpoint7<InputPresent, I, E1, E2, E3, E4
     return call
 }
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint7Present")
+suspend fun <I, E1, E2, E3, E4, E5, E6, E7, O, R> Endpoint7<InputPresent, I, E1, E2, E3, E4, E5, E6, E7, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse7<E1, E2, E3, E4, E5, E6, E7, O>) -> R,
+): R = http.exchange(encode(input)) { response ->
+    block(ScopedResponse7<E1, E2, E3, E4, E5, E6, E7, O> { e1, e2, e3, e4, e5, e6, e7 -> decodeValue(e1, e2, e3, e4, e5, e6, e7, response) })
+}
+
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>)
 @JvmName("invokeEndpoint7Present")
 suspend operator fun <I, E1, E2, E3, E4, E5, E6, E7, O> Endpoint7<InputPresent, I, E1, E2, E3, E4, E5, E6, E7, O>.invoke(input: I): O {
@@ -828,6 +948,14 @@ fun <E1, E2, E3, E4, E5, E6, E7, O> Endpoint7<InputAbsent, Unit, E1, E2, E3, E4,
         readValue(http, Unit, e1, e2, e3, e4, e5, e6, e7) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint7Absent")
+suspend fun <E1, E2, E3, E4, E5, E6, E7, O, R> Endpoint7<InputAbsent, Unit, E1, E2, E3, E4, E5, E6, E7, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse7<E1, E2, E3, E4, E5, E6, E7, O>) -> R,
+): R = http.exchange(encode(Unit)) { response ->
+    block(ScopedResponse7<E1, E2, E3, E4, E5, E6, E7, O> { e1, e2, e3, e4, e5, e6, e7 -> decodeValue(e1, e2, e3, e4, e5, e6, e7, response) })
 }
 
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>)
@@ -904,7 +1032,7 @@ private fun <S, I, E1, E2, E3, E4, E5, E6, E7, E8, O> Endpoint8<S, I, E1, E2, E3
     }
 }
 
-private suspend fun <S, I, E1, E2, E3, E4, E5, E6, E7, E8, O> Endpoint8<S, I, E1, E2, E3, E4, E5, E6, E7, E8, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, response: Response): O {
+internal suspend fun <S, I, E1, E2, E3, E4, E5, E6, E7, E8, O> Endpoint8<S, I, E1, E2, E3, E4, E5, E6, E7, E8, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, response: Response): O {
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
     error2.decoder(response.status)?.let { e2.raise(it(response)) }
     error3.decoder(response.status)?.let { e3.raise(it(response)) }
@@ -934,6 +1062,14 @@ fun <I, E1, E2, E3, E4, E5, E6, E7, E8, O> Endpoint8<InputPresent, I, E1, E2, E3
     return call
 }
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint8Present")
+suspend fun <I, E1, E2, E3, E4, E5, E6, E7, E8, O, R> Endpoint8<InputPresent, I, E1, E2, E3, E4, E5, E6, E7, E8, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse8<E1, E2, E3, E4, E5, E6, E7, E8, O>) -> R,
+): R = http.exchange(encode(input)) { response ->
+    block(ScopedResponse8<E1, E2, E3, E4, E5, E6, E7, E8, O> { e1, e2, e3, e4, e5, e6, e7, e8 -> decodeValue(e1, e2, e3, e4, e5, e6, e7, e8, response) })
+}
+
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>)
 @JvmName("invokeEndpoint8Present")
 suspend operator fun <I, E1, E2, E3, E4, E5, E6, E7, E8, O> Endpoint8<InputPresent, I, E1, E2, E3, E4, E5, E6, E7, E8, O>.invoke(input: I): O {
@@ -957,6 +1093,14 @@ fun <E1, E2, E3, E4, E5, E6, E7, E8, O> Endpoint8<InputAbsent, Unit, E1, E2, E3,
         readValue(http, Unit, e1, e2, e3, e4, e5, e6, e7, e8) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint8Absent")
+suspend fun <E1, E2, E3, E4, E5, E6, E7, E8, O, R> Endpoint8<InputAbsent, Unit, E1, E2, E3, E4, E5, E6, E7, E8, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse8<E1, E2, E3, E4, E5, E6, E7, E8, O>) -> R,
+): R = http.exchange(encode(Unit)) { response ->
+    block(ScopedResponse8<E1, E2, E3, E4, E5, E6, E7, E8, O> { e1, e2, e3, e4, e5, e6, e7, e8 -> decodeValue(e1, e2, e3, e4, e5, e6, e7, e8, response) })
 }
 
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>)
@@ -1037,7 +1181,7 @@ private fun <S, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> Endpoint9<S, I, E1, E2
     }
 }
 
-private suspend fun <S, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> Endpoint9<S, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, e9: Raise<E9>, response: Response): O {
+internal suspend fun <S, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> Endpoint9<S, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>.decodeValue(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, e9: Raise<E9>, response: Response): O {
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
     error2.decoder(response.status)?.let { e2.raise(it(response)) }
     error3.decoder(response.status)?.let { e3.raise(it(response)) }
@@ -1068,6 +1212,14 @@ fun <I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> Endpoint9<InputPresent, I, E1, E2
     return call
 }
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint9Present")
+suspend fun <I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O, R> Endpoint9<InputPresent, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse9<E1, E2, E3, E4, E5, E6, E7, E8, E9, O>) -> R,
+): R = http.exchange(encode(input)) { response ->
+    block(ScopedResponse9<E1, E2, E3, E4, E5, E6, E7, E8, E9, O> { e1, e2, e3, e4, e5, e6, e7, e8, e9 -> decodeValue(e1, e2, e3, e4, e5, e6, e7, e8, e9, response) })
+}
+
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, e9: Raise<E9>)
 @JvmName("invokeEndpoint9Present")
 suspend operator fun <I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> Endpoint9<InputPresent, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>.invoke(input: I): O {
@@ -1091,6 +1243,14 @@ fun <E1, E2, E3, E4, E5, E6, E7, E8, E9, O> Endpoint9<InputAbsent, Unit, E1, E2,
         readValue(http, Unit, e1, e2, e3, e4, e5, e6, e7, e8, e9) { it }
     }
     return call
+}
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeEndpoint9Absent")
+suspend fun <E1, E2, E3, E4, E5, E6, E7, E8, E9, O, R> Endpoint9<InputAbsent, Unit, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse9<E1, E2, E3, E4, E5, E6, E7, E8, E9, O>) -> R,
+): R = http.exchange(encode(Unit)) { response ->
+    block(ScopedResponse9<E1, E2, E3, E4, E5, E6, E7, E8, E9, O> { e1, e2, e3, e4, e5, e6, e7, e8, e9 -> decodeValue(e1, e2, e3, e4, e5, e6, e7, e8, e9, response) })
 }
 
 context(http: HttpClient, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, e9: Raise<E9>)
@@ -1146,7 +1306,7 @@ private fun <C, P, S, I, A, O> SecuredEndpoint0<C, S, I, A, O>.bindServer(authen
     }
 }
 
-private suspend fun <C, S, I, A, O> SecuredEndpoint0<C, S, I, A, O>.decodeValue(a: Raise<A>, response: Response): O {
+internal suspend fun <C, S, I, A, O> SecuredEndpoint0<C, S, I, A, O>.decodeValue(a: Raise<A>, response: Response): O {
     checkStepUp(response)
     access.errors.decoder(response.status)?.let { a.raise(it(response)) }
     return output.decode(response)
@@ -1172,6 +1332,14 @@ fun <C, I, A, O> SecuredEndpoint0<C, InputPresent, I, A, O>.client(http: HttpCli
 
 @JvmName("clientSecuredEndpoint0PresentWithCredential")
 fun <C, I, A, O> SecuredEndpoint0<C, InputPresent, I, A, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>) (I) -> O = client(http.with(security, credential))
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint0Present")
+suspend fun <C, I, A, O, R> SecuredEndpoint0<C, InputPresent, I, A, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse1<A, O>) -> R,
+): R = securedExchange(this, http, { encode(input, it) }) { response ->
+    block(ScopedResponse1<A, O> { a -> decodeValue(a, response) })
+}
 
 context(http: HttpClient, a: Raise<A>)
 @JvmName("invokeSecuredEndpoint0Present")
@@ -1200,6 +1368,14 @@ fun <C, A, O> SecuredEndpoint0<C, InputAbsent, Unit, A, O>.client(http: HttpClie
 
 @JvmName("clientSecuredEndpoint0AbsentWithCredential")
 fun <C, A, O> SecuredEndpoint0<C, InputAbsent, Unit, A, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>) () -> O = client(http.with(security, credential))
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint0Absent")
+suspend fun <C, A, O, R> SecuredEndpoint0<C, InputAbsent, Unit, A, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse1<A, O>) -> R,
+): R = securedExchange(this, http, { encode(Unit, it) }) { response ->
+    block(ScopedResponse1<A, O> { a -> decodeValue(a, response) })
+}
 
 context(http: HttpClient, a: Raise<A>)
 @JvmName("invokeSecuredEndpoint0Absent")
@@ -1258,7 +1434,7 @@ private fun <C, P, S, I, A, E1, O> SecuredEndpoint1<C, S, I, A, E1, O>.bindServe
     }
 }
 
-private suspend fun <C, S, I, A, E1, O> SecuredEndpoint1<C, S, I, A, E1, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, response: Response): O {
+internal suspend fun <C, S, I, A, E1, O> SecuredEndpoint1<C, S, I, A, E1, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, response: Response): O {
     checkStepUp(response)
     access.errors.decoder(response.status)?.let { a.raise(it(response)) }
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
@@ -1285,6 +1461,14 @@ fun <C, I, A, E1, O> SecuredEndpoint1<C, InputPresent, I, A, E1, O>.client(http:
 
 @JvmName("clientSecuredEndpoint1PresentWithCredential")
 fun <C, I, A, E1, O> SecuredEndpoint1<C, InputPresent, I, A, E1, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>) (I) -> O = client(http.with(security, credential))
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint1Present")
+suspend fun <C, I, A, E1, O, R> SecuredEndpoint1<C, InputPresent, I, A, E1, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse2<A, E1, O>) -> R,
+): R = securedExchange(this, http, { encode(input, it) }) { response ->
+    block(ScopedResponse2<A, E1, O> { a, e1 -> decodeValue(a, e1, response) })
+}
 
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>)
 @JvmName("invokeSecuredEndpoint1Present")
@@ -1313,6 +1497,14 @@ fun <C, A, E1, O> SecuredEndpoint1<C, InputAbsent, Unit, A, E1, O>.client(http: 
 
 @JvmName("clientSecuredEndpoint1AbsentWithCredential")
 fun <C, A, E1, O> SecuredEndpoint1<C, InputAbsent, Unit, A, E1, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>) () -> O = client(http.with(security, credential))
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint1Absent")
+suspend fun <C, A, E1, O, R> SecuredEndpoint1<C, InputAbsent, Unit, A, E1, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse2<A, E1, O>) -> R,
+): R = securedExchange(this, http, { encode(Unit, it) }) { response ->
+    block(ScopedResponse2<A, E1, O> { a, e1 -> decodeValue(a, e1, response) })
+}
 
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>)
 @JvmName("invokeSecuredEndpoint1Absent")
@@ -1375,7 +1567,7 @@ private fun <C, P, S, I, A, E1, E2, O> SecuredEndpoint2<C, S, I, A, E1, E2, O>.b
     }
 }
 
-private suspend fun <C, S, I, A, E1, E2, O> SecuredEndpoint2<C, S, I, A, E1, E2, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, response: Response): O {
+internal suspend fun <C, S, I, A, E1, E2, O> SecuredEndpoint2<C, S, I, A, E1, E2, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, response: Response): O {
     checkStepUp(response)
     access.errors.decoder(response.status)?.let { a.raise(it(response)) }
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
@@ -1404,6 +1596,14 @@ fun <C, I, A, E1, E2, O> SecuredEndpoint2<C, InputPresent, I, A, E1, E2, O>.clie
 @JvmName("clientSecuredEndpoint2PresentWithCredential")
 fun <C, I, A, E1, E2, O> SecuredEndpoint2<C, InputPresent, I, A, E1, E2, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>) (I) -> O = client(http.with(security, credential))
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint2Present")
+suspend fun <C, I, A, E1, E2, O, R> SecuredEndpoint2<C, InputPresent, I, A, E1, E2, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse3<A, E1, E2, O>) -> R,
+): R = securedExchange(this, http, { encode(input, it) }) { response ->
+    block(ScopedResponse3<A, E1, E2, O> { a, e1, e2 -> decodeValue(a, e1, e2, response) })
+}
+
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>)
 @JvmName("invokeSecuredEndpoint2Present")
 suspend operator fun <C, I, A, E1, E2, O> SecuredEndpoint2<C, InputPresent, I, A, E1, E2, O>.invoke(input: I): O {
@@ -1431,6 +1631,14 @@ fun <C, A, E1, E2, O> SecuredEndpoint2<C, InputAbsent, Unit, A, E1, E2, O>.clien
 
 @JvmName("clientSecuredEndpoint2AbsentWithCredential")
 fun <C, A, E1, E2, O> SecuredEndpoint2<C, InputAbsent, Unit, A, E1, E2, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>) () -> O = client(http.with(security, credential))
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint2Absent")
+suspend fun <C, A, E1, E2, O, R> SecuredEndpoint2<C, InputAbsent, Unit, A, E1, E2, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse3<A, E1, E2, O>) -> R,
+): R = securedExchange(this, http, { encode(Unit, it) }) { response ->
+    block(ScopedResponse3<A, E1, E2, O> { a, e1, e2 -> decodeValue(a, e1, e2, response) })
+}
 
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>)
 @JvmName("invokeSecuredEndpoint2Absent")
@@ -1497,7 +1705,7 @@ private fun <C, P, S, I, A, E1, E2, E3, O> SecuredEndpoint3<C, S, I, A, E1, E2, 
     }
 }
 
-private suspend fun <C, S, I, A, E1, E2, E3, O> SecuredEndpoint3<C, S, I, A, E1, E2, E3, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, response: Response): O {
+internal suspend fun <C, S, I, A, E1, E2, E3, O> SecuredEndpoint3<C, S, I, A, E1, E2, E3, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, response: Response): O {
     checkStepUp(response)
     access.errors.decoder(response.status)?.let { a.raise(it(response)) }
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
@@ -1527,6 +1735,14 @@ fun <C, I, A, E1, E2, E3, O> SecuredEndpoint3<C, InputPresent, I, A, E1, E2, E3,
 @JvmName("clientSecuredEndpoint3PresentWithCredential")
 fun <C, I, A, E1, E2, E3, O> SecuredEndpoint3<C, InputPresent, I, A, E1, E2, E3, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>) (I) -> O = client(http.with(security, credential))
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint3Present")
+suspend fun <C, I, A, E1, E2, E3, O, R> SecuredEndpoint3<C, InputPresent, I, A, E1, E2, E3, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse4<A, E1, E2, E3, O>) -> R,
+): R = securedExchange(this, http, { encode(input, it) }) { response ->
+    block(ScopedResponse4<A, E1, E2, E3, O> { a, e1, e2, e3 -> decodeValue(a, e1, e2, e3, response) })
+}
+
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>)
 @JvmName("invokeSecuredEndpoint3Present")
 suspend operator fun <C, I, A, E1, E2, E3, O> SecuredEndpoint3<C, InputPresent, I, A, E1, E2, E3, O>.invoke(input: I): O {
@@ -1554,6 +1770,14 @@ fun <C, A, E1, E2, E3, O> SecuredEndpoint3<C, InputAbsent, Unit, A, E1, E2, E3, 
 
 @JvmName("clientSecuredEndpoint3AbsentWithCredential")
 fun <C, A, E1, E2, E3, O> SecuredEndpoint3<C, InputAbsent, Unit, A, E1, E2, E3, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>) () -> O = client(http.with(security, credential))
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint3Absent")
+suspend fun <C, A, E1, E2, E3, O, R> SecuredEndpoint3<C, InputAbsent, Unit, A, E1, E2, E3, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse4<A, E1, E2, E3, O>) -> R,
+): R = securedExchange(this, http, { encode(Unit, it) }) { response ->
+    block(ScopedResponse4<A, E1, E2, E3, O> { a, e1, e2, e3 -> decodeValue(a, e1, e2, e3, response) })
+}
 
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>)
 @JvmName("invokeSecuredEndpoint3Absent")
@@ -1624,7 +1848,7 @@ private fun <C, P, S, I, A, E1, E2, E3, E4, O> SecuredEndpoint4<C, S, I, A, E1, 
     }
 }
 
-private suspend fun <C, S, I, A, E1, E2, E3, E4, O> SecuredEndpoint4<C, S, I, A, E1, E2, E3, E4, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, response: Response): O {
+internal suspend fun <C, S, I, A, E1, E2, E3, E4, O> SecuredEndpoint4<C, S, I, A, E1, E2, E3, E4, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, response: Response): O {
     checkStepUp(response)
     access.errors.decoder(response.status)?.let { a.raise(it(response)) }
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
@@ -1655,6 +1879,14 @@ fun <C, I, A, E1, E2, E3, E4, O> SecuredEndpoint4<C, InputPresent, I, A, E1, E2,
 @JvmName("clientSecuredEndpoint4PresentWithCredential")
 fun <C, I, A, E1, E2, E3, E4, O> SecuredEndpoint4<C, InputPresent, I, A, E1, E2, E3, E4, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>) (I) -> O = client(http.with(security, credential))
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint4Present")
+suspend fun <C, I, A, E1, E2, E3, E4, O, R> SecuredEndpoint4<C, InputPresent, I, A, E1, E2, E3, E4, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse5<A, E1, E2, E3, E4, O>) -> R,
+): R = securedExchange(this, http, { encode(input, it) }) { response ->
+    block(ScopedResponse5<A, E1, E2, E3, E4, O> { a, e1, e2, e3, e4 -> decodeValue(a, e1, e2, e3, e4, response) })
+}
+
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>)
 @JvmName("invokeSecuredEndpoint4Present")
 suspend operator fun <C, I, A, E1, E2, E3, E4, O> SecuredEndpoint4<C, InputPresent, I, A, E1, E2, E3, E4, O>.invoke(input: I): O {
@@ -1682,6 +1914,14 @@ fun <C, A, E1, E2, E3, E4, O> SecuredEndpoint4<C, InputAbsent, Unit, A, E1, E2, 
 
 @JvmName("clientSecuredEndpoint4AbsentWithCredential")
 fun <C, A, E1, E2, E3, E4, O> SecuredEndpoint4<C, InputAbsent, Unit, A, E1, E2, E3, E4, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>) () -> O = client(http.with(security, credential))
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint4Absent")
+suspend fun <C, A, E1, E2, E3, E4, O, R> SecuredEndpoint4<C, InputAbsent, Unit, A, E1, E2, E3, E4, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse5<A, E1, E2, E3, E4, O>) -> R,
+): R = securedExchange(this, http, { encode(Unit, it) }) { response ->
+    block(ScopedResponse5<A, E1, E2, E3, E4, O> { a, e1, e2, e3, e4 -> decodeValue(a, e1, e2, e3, e4, response) })
+}
 
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>)
 @JvmName("invokeSecuredEndpoint4Absent")
@@ -1756,7 +1996,7 @@ private fun <C, P, S, I, A, E1, E2, E3, E4, E5, O> SecuredEndpoint5<C, S, I, A, 
     }
 }
 
-private suspend fun <C, S, I, A, E1, E2, E3, E4, E5, O> SecuredEndpoint5<C, S, I, A, E1, E2, E3, E4, E5, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, response: Response): O {
+internal suspend fun <C, S, I, A, E1, E2, E3, E4, E5, O> SecuredEndpoint5<C, S, I, A, E1, E2, E3, E4, E5, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, response: Response): O {
     checkStepUp(response)
     access.errors.decoder(response.status)?.let { a.raise(it(response)) }
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
@@ -1788,6 +2028,14 @@ fun <C, I, A, E1, E2, E3, E4, E5, O> SecuredEndpoint5<C, InputPresent, I, A, E1,
 @JvmName("clientSecuredEndpoint5PresentWithCredential")
 fun <C, I, A, E1, E2, E3, E4, E5, O> SecuredEndpoint5<C, InputPresent, I, A, E1, E2, E3, E4, E5, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>) (I) -> O = client(http.with(security, credential))
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint5Present")
+suspend fun <C, I, A, E1, E2, E3, E4, E5, O, R> SecuredEndpoint5<C, InputPresent, I, A, E1, E2, E3, E4, E5, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse6<A, E1, E2, E3, E4, E5, O>) -> R,
+): R = securedExchange(this, http, { encode(input, it) }) { response ->
+    block(ScopedResponse6<A, E1, E2, E3, E4, E5, O> { a, e1, e2, e3, e4, e5 -> decodeValue(a, e1, e2, e3, e4, e5, response) })
+}
+
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>)
 @JvmName("invokeSecuredEndpoint5Present")
 suspend operator fun <C, I, A, E1, E2, E3, E4, E5, O> SecuredEndpoint5<C, InputPresent, I, A, E1, E2, E3, E4, E5, O>.invoke(input: I): O {
@@ -1815,6 +2063,14 @@ fun <C, A, E1, E2, E3, E4, E5, O> SecuredEndpoint5<C, InputAbsent, Unit, A, E1, 
 
 @JvmName("clientSecuredEndpoint5AbsentWithCredential")
 fun <C, A, E1, E2, E3, E4, E5, O> SecuredEndpoint5<C, InputAbsent, Unit, A, E1, E2, E3, E4, E5, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>) () -> O = client(http.with(security, credential))
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint5Absent")
+suspend fun <C, A, E1, E2, E3, E4, E5, O, R> SecuredEndpoint5<C, InputAbsent, Unit, A, E1, E2, E3, E4, E5, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse6<A, E1, E2, E3, E4, E5, O>) -> R,
+): R = securedExchange(this, http, { encode(Unit, it) }) { response ->
+    block(ScopedResponse6<A, E1, E2, E3, E4, E5, O> { a, e1, e2, e3, e4, e5 -> decodeValue(a, e1, e2, e3, e4, e5, response) })
+}
 
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>)
 @JvmName("invokeSecuredEndpoint5Absent")
@@ -1893,7 +2149,7 @@ private fun <C, P, S, I, A, E1, E2, E3, E4, E5, E6, O> SecuredEndpoint6<C, S, I,
     }
 }
 
-private suspend fun <C, S, I, A, E1, E2, E3, E4, E5, E6, O> SecuredEndpoint6<C, S, I, A, E1, E2, E3, E4, E5, E6, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, response: Response): O {
+internal suspend fun <C, S, I, A, E1, E2, E3, E4, E5, E6, O> SecuredEndpoint6<C, S, I, A, E1, E2, E3, E4, E5, E6, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, response: Response): O {
     checkStepUp(response)
     access.errors.decoder(response.status)?.let { a.raise(it(response)) }
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
@@ -1926,6 +2182,14 @@ fun <C, I, A, E1, E2, E3, E4, E5, E6, O> SecuredEndpoint6<C, InputPresent, I, A,
 @JvmName("clientSecuredEndpoint6PresentWithCredential")
 fun <C, I, A, E1, E2, E3, E4, E5, E6, O> SecuredEndpoint6<C, InputPresent, I, A, E1, E2, E3, E4, E5, E6, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>) (I) -> O = client(http.with(security, credential))
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint6Present")
+suspend fun <C, I, A, E1, E2, E3, E4, E5, E6, O, R> SecuredEndpoint6<C, InputPresent, I, A, E1, E2, E3, E4, E5, E6, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse7<A, E1, E2, E3, E4, E5, E6, O>) -> R,
+): R = securedExchange(this, http, { encode(input, it) }) { response ->
+    block(ScopedResponse7<A, E1, E2, E3, E4, E5, E6, O> { a, e1, e2, e3, e4, e5, e6 -> decodeValue(a, e1, e2, e3, e4, e5, e6, response) })
+}
+
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>)
 @JvmName("invokeSecuredEndpoint6Present")
 suspend operator fun <C, I, A, E1, E2, E3, E4, E5, E6, O> SecuredEndpoint6<C, InputPresent, I, A, E1, E2, E3, E4, E5, E6, O>.invoke(input: I): O {
@@ -1953,6 +2217,14 @@ fun <C, A, E1, E2, E3, E4, E5, E6, O> SecuredEndpoint6<C, InputAbsent, Unit, A, 
 
 @JvmName("clientSecuredEndpoint6AbsentWithCredential")
 fun <C, A, E1, E2, E3, E4, E5, E6, O> SecuredEndpoint6<C, InputAbsent, Unit, A, E1, E2, E3, E4, E5, E6, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>) () -> O = client(http.with(security, credential))
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint6Absent")
+suspend fun <C, A, E1, E2, E3, E4, E5, E6, O, R> SecuredEndpoint6<C, InputAbsent, Unit, A, E1, E2, E3, E4, E5, E6, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse7<A, E1, E2, E3, E4, E5, E6, O>) -> R,
+): R = securedExchange(this, http, { encode(Unit, it) }) { response ->
+    block(ScopedResponse7<A, E1, E2, E3, E4, E5, E6, O> { a, e1, e2, e3, e4, e5, e6 -> decodeValue(a, e1, e2, e3, e4, e5, e6, response) })
+}
 
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>)
 @JvmName("invokeSecuredEndpoint6Absent")
@@ -2035,7 +2307,7 @@ private fun <C, P, S, I, A, E1, E2, E3, E4, E5, E6, E7, O> SecuredEndpoint7<C, S
     }
 }
 
-private suspend fun <C, S, I, A, E1, E2, E3, E4, E5, E6, E7, O> SecuredEndpoint7<C, S, I, A, E1, E2, E3, E4, E5, E6, E7, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, response: Response): O {
+internal suspend fun <C, S, I, A, E1, E2, E3, E4, E5, E6, E7, O> SecuredEndpoint7<C, S, I, A, E1, E2, E3, E4, E5, E6, E7, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, response: Response): O {
     checkStepUp(response)
     access.errors.decoder(response.status)?.let { a.raise(it(response)) }
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
@@ -2069,6 +2341,14 @@ fun <C, I, A, E1, E2, E3, E4, E5, E6, E7, O> SecuredEndpoint7<C, InputPresent, I
 @JvmName("clientSecuredEndpoint7PresentWithCredential")
 fun <C, I, A, E1, E2, E3, E4, E5, E6, E7, O> SecuredEndpoint7<C, InputPresent, I, A, E1, E2, E3, E4, E5, E6, E7, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>, Raise<E7>) (I) -> O = client(http.with(security, credential))
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint7Present")
+suspend fun <C, I, A, E1, E2, E3, E4, E5, E6, E7, O, R> SecuredEndpoint7<C, InputPresent, I, A, E1, E2, E3, E4, E5, E6, E7, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse8<A, E1, E2, E3, E4, E5, E6, E7, O>) -> R,
+): R = securedExchange(this, http, { encode(input, it) }) { response ->
+    block(ScopedResponse8<A, E1, E2, E3, E4, E5, E6, E7, O> { a, e1, e2, e3, e4, e5, e6, e7 -> decodeValue(a, e1, e2, e3, e4, e5, e6, e7, response) })
+}
+
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>)
 @JvmName("invokeSecuredEndpoint7Present")
 suspend operator fun <C, I, A, E1, E2, E3, E4, E5, E6, E7, O> SecuredEndpoint7<C, InputPresent, I, A, E1, E2, E3, E4, E5, E6, E7, O>.invoke(input: I): O {
@@ -2096,6 +2376,14 @@ fun <C, A, E1, E2, E3, E4, E5, E6, E7, O> SecuredEndpoint7<C, InputAbsent, Unit,
 
 @JvmName("clientSecuredEndpoint7AbsentWithCredential")
 fun <C, A, E1, E2, E3, E4, E5, E6, E7, O> SecuredEndpoint7<C, InputAbsent, Unit, A, E1, E2, E3, E4, E5, E6, E7, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>, Raise<E7>) () -> O = client(http.with(security, credential))
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint7Absent")
+suspend fun <C, A, E1, E2, E3, E4, E5, E6, E7, O, R> SecuredEndpoint7<C, InputAbsent, Unit, A, E1, E2, E3, E4, E5, E6, E7, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse8<A, E1, E2, E3, E4, E5, E6, E7, O>) -> R,
+): R = securedExchange(this, http, { encode(Unit, it) }) { response ->
+    block(ScopedResponse8<A, E1, E2, E3, E4, E5, E6, E7, O> { a, e1, e2, e3, e4, e5, e6, e7 -> decodeValue(a, e1, e2, e3, e4, e5, e6, e7, response) })
+}
 
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>)
 @JvmName("invokeSecuredEndpoint7Absent")
@@ -2182,7 +2470,7 @@ private fun <C, P, S, I, A, E1, E2, E3, E4, E5, E6, E7, E8, O> SecuredEndpoint8<
     }
 }
 
-private suspend fun <C, S, I, A, E1, E2, E3, E4, E5, E6, E7, E8, O> SecuredEndpoint8<C, S, I, A, E1, E2, E3, E4, E5, E6, E7, E8, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, response: Response): O {
+internal suspend fun <C, S, I, A, E1, E2, E3, E4, E5, E6, E7, E8, O> SecuredEndpoint8<C, S, I, A, E1, E2, E3, E4, E5, E6, E7, E8, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, response: Response): O {
     checkStepUp(response)
     access.errors.decoder(response.status)?.let { a.raise(it(response)) }
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
@@ -2217,6 +2505,14 @@ fun <C, I, A, E1, E2, E3, E4, E5, E6, E7, E8, O> SecuredEndpoint8<C, InputPresen
 @JvmName("clientSecuredEndpoint8PresentWithCredential")
 fun <C, I, A, E1, E2, E3, E4, E5, E6, E7, E8, O> SecuredEndpoint8<C, InputPresent, I, A, E1, E2, E3, E4, E5, E6, E7, E8, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>, Raise<E7>, Raise<E8>) (I) -> O = client(http.with(security, credential))
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint8Present")
+suspend fun <C, I, A, E1, E2, E3, E4, E5, E6, E7, E8, O, R> SecuredEndpoint8<C, InputPresent, I, A, E1, E2, E3, E4, E5, E6, E7, E8, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse9<A, E1, E2, E3, E4, E5, E6, E7, E8, O>) -> R,
+): R = securedExchange(this, http, { encode(input, it) }) { response ->
+    block(ScopedResponse9<A, E1, E2, E3, E4, E5, E6, E7, E8, O> { a, e1, e2, e3, e4, e5, e6, e7, e8 -> decodeValue(a, e1, e2, e3, e4, e5, e6, e7, e8, response) })
+}
+
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>)
 @JvmName("invokeSecuredEndpoint8Present")
 suspend operator fun <C, I, A, E1, E2, E3, E4, E5, E6, E7, E8, O> SecuredEndpoint8<C, InputPresent, I, A, E1, E2, E3, E4, E5, E6, E7, E8, O>.invoke(input: I): O {
@@ -2244,6 +2540,14 @@ fun <C, A, E1, E2, E3, E4, E5, E6, E7, E8, O> SecuredEndpoint8<C, InputAbsent, U
 
 @JvmName("clientSecuredEndpoint8AbsentWithCredential")
 fun <C, A, E1, E2, E3, E4, E5, E6, E7, E8, O> SecuredEndpoint8<C, InputAbsent, Unit, A, E1, E2, E3, E4, E5, E6, E7, E8, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>, Raise<E7>, Raise<E8>) () -> O = client(http.with(security, credential))
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint8Absent")
+suspend fun <C, A, E1, E2, E3, E4, E5, E6, E7, E8, O, R> SecuredEndpoint8<C, InputAbsent, Unit, A, E1, E2, E3, E4, E5, E6, E7, E8, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse9<A, E1, E2, E3, E4, E5, E6, E7, E8, O>) -> R,
+): R = securedExchange(this, http, { encode(Unit, it) }) { response ->
+    block(ScopedResponse9<A, E1, E2, E3, E4, E5, E6, E7, E8, O> { a, e1, e2, e3, e4, e5, e6, e7, e8 -> decodeValue(a, e1, e2, e3, e4, e5, e6, e7, e8, response) })
+}
 
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>)
 @JvmName("invokeSecuredEndpoint8Absent")
@@ -2334,7 +2638,7 @@ private fun <C, P, S, I, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> SecuredEndpoi
     }
 }
 
-private suspend fun <C, S, I, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> SecuredEndpoint9<C, S, I, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, e9: Raise<E9>, response: Response): O {
+internal suspend fun <C, S, I, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> SecuredEndpoint9<C, S, I, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>.decodeValue(a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, e9: Raise<E9>, response: Response): O {
     checkStepUp(response)
     access.errors.decoder(response.status)?.let { a.raise(it(response)) }
     error1.decoder(response.status)?.let { e1.raise(it(response)) }
@@ -2370,6 +2674,14 @@ fun <C, I, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> SecuredEndpoint9<C, InputPr
 @JvmName("clientSecuredEndpoint9PresentWithCredential")
 fun <C, I, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> SecuredEndpoint9<C, InputPresent, I, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>, Raise<E7>, Raise<E8>, Raise<E9>) (I) -> O = client(http.with(security, credential))
 
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint9Present")
+suspend fun <C, I, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O, R> SecuredEndpoint9<C, InputPresent, I, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>.exchange(
+    http: HttpClient, input: I, block: suspend (ScopedResponse10<A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>) -> R,
+): R = securedExchange(this, http, { encode(input, it) }) { response ->
+    block(ScopedResponse10<A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> { a, e1, e2, e3, e4, e5, e6, e7, e8, e9 -> decodeValue(a, e1, e2, e3, e4, e5, e6, e7, e8, e9, response) })
+}
+
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, e9: Raise<E9>)
 @JvmName("invokeSecuredEndpoint9Present")
 suspend operator fun <C, I, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> SecuredEndpoint9<C, InputPresent, I, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>.invoke(input: I): O {
@@ -2397,6 +2709,14 @@ fun <C, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> SecuredEndpoint9<C, InputAbsen
 
 @JvmName("clientSecuredEndpoint9AbsentWithCredential")
 fun <C, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> SecuredEndpoint9<C, InputAbsent, Unit, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>.client(http: HttpClient, credential: suspend () -> C): suspend context(Raise<A>, Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>, Raise<E7>, Raise<E8>, Raise<E9>) () -> O = client(http.with(security, credential))
+
+/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchangeSecuredEndpoint9Absent")
+suspend fun <C, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O, R> SecuredEndpoint9<C, InputAbsent, Unit, A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>.exchange(
+    http: HttpClient, block: suspend (ScopedResponse10<A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>) -> R,
+): R = securedExchange(this, http, { encode(Unit, it) }) { response ->
+    block(ScopedResponse10<A, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> { a, e1, e2, e3, e4, e5, e6, e7, e8, e9 -> decodeValue(a, e1, e2, e3, e4, e5, e6, e7, e8, e9, response) })
+}
 
 context(http: HttpClient, a: Raise<A>, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, e9: Raise<E9>)
 @JvmName("invokeSecuredEndpoint9Absent")

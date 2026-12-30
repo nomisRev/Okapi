@@ -59,18 +59,22 @@ The compiled sample is in `docs-samples/src/Errors.kt`.
   The tenth business error diagnostic requests an issue for higher arity support.
   Kotlin also emits its normal overload diagnostic. Unrelated interfaces that
   happen to share an implementation remain outside the checker's proof.
-- Streamed successes stay within `HttpClient.exchange`. A raised error cannot
-  carry a live response stream out of that scope; direct clients reject streamed
-  error codecs before sending. Servers and documentation can still describe them.
-  This is a resource-lifetime constraint, not a wire-status restriction.
-  The [scoped-response prototype](../scoped/README.md) explores recovery inside
-  the exchange so that streamed errors can be consumed before it closes.
+- Streamed successes and errors stay within `HttpClient.exchange`. The integrated
+  `endpoint.exchange(http, input) { response -> ... }` API moves error contexts to
+  `response.decode()`, so recovery and collection can run before cleanup. `given`
+  adapters add `given = { value }`; omitted input and explicit Unit remain distinct.
+  Value clients and success-only callbacks still reject streamed error codecs and
+  point to `exchange`. The [scoped-response prototype](../scoped/README.md) is the
+  frozen control for the approved API. FIR checks exchange receivers and decode
+  handles for error overlap; it does not statically prove stream ownership.
 
 ## Validation
 
 The generated matrix covers all 40 combinations of arity 0–9, public/secured and
-input/no-input. Every declared error is round-tripped, and client types are assigned
-explicitly. Additional fixtures cover explicit Unit, partial recovery, malformed
+input/no-input through both value clients and scoped exchanges. Another 20 generated
+cases cover each arity with given fields and input/no-input. Every declared error is
+round-tripped, and client/response types are assigned explicitly. Additional fixtures
+cover explicit Unit, partial recovery, malformed
 requests, header/domain/fixed codecs, examples, groups, scopes, cancellation,
 stream cleanup, codec overlap, capacity and documentation equivalence. The shared
 engine contract checks authentication and two independent business errors over the
@@ -78,11 +82,17 @@ real transports. The docs sample is compiled and executed.
 
 Run `./kotlin test` for the complete platform suite and
 `python3 scripts/generate-endpoints.py --check` for generated source consistency.
+The scoped integration passed the complete suite in an isolated checkout. Its JVM
+reports contain 466 core tests, 239 example/compiler tests and 16 docs tests. All 22
+scoped lifetime/given tests also passed with coroutine debugging disabled. The gated
+streamed-error fixture passed with Netty and the in-memory engine: recovery collects
+the first two records before the producer is allowed to finish.
+
 The old disposable experiment is historical evidence, not the library test runner.
 
 ## Next
 
 E3 is still open: teach KSP to generate bound clients for these endpoint families,
 retaining every error context and the absent-input marker. There must be no second
-arity ceiling in KSP. Application hosting and scoped streaming API design remain
+arity ceiling in KSP. Application hosting and the other stream/asset adapters remain
 separate work. Do not revive the older opt-in handler-effect proposal in issue 69.

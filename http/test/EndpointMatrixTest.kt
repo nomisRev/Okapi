@@ -129,6 +129,7 @@ class EndpointMatrixTest {
         val call: suspend (Int) -> Status.NoContent = endpoint.client(app)
         for (code in [204]) {
             assertEquals(code, call(selected).code)
+            assertEquals(code, endpoint.exchange(app, selected) { response -> response.decode().code })
             selected++
         }
 
@@ -142,6 +143,7 @@ class EndpointMatrixTest {
         val call: suspend () -> Status.NoContent = endpoint.client(app)
         for (code in [204]) {
             assertEquals(code, call().code)
+            assertEquals(code, endpoint.exchange(app) { response -> response.decode().code })
             selected++
         }
 
@@ -155,6 +157,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>) (Int) -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404]) {
             assertEquals(code, recover({ call(selected).code }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app, selected) { response -> recover({ response.decode().code }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -168,6 +171,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>) () -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404]) {
             assertEquals(code, recover({ call().code }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app) { response -> recover({ response.decode().code }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -181,6 +185,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>) (Int) -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409]) {
             assertEquals(code, recover({ recover({ call(selected).code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app, selected) { response -> recover({ recover({ response.decode().code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -194,6 +199,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>) () -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409]) {
             assertEquals(code, recover({ recover({ call().code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app) { response -> recover({ recover({ response.decode().code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -207,6 +213,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>) (Int) -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410]) {
             assertEquals(code, recover({ recover({ recover({ call(selected).code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app, selected) { response -> recover({ recover({ recover({ response.decode().code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -220,6 +227,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>) () -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410]) {
             assertEquals(code, recover({ recover({ recover({ call().code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app) { response -> recover({ recover({ recover({ response.decode().code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -233,6 +241,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>) (Int) -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410, 412]) {
             assertEquals(code, recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app, selected) { response -> recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -246,6 +255,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>) () -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410, 412]) {
             assertEquals(code, recover({ recover({ recover({ recover({ call().code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app) { response -> recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -259,6 +269,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>) (Int) -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410, 412, 429]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app, selected) { response -> recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -272,6 +283,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>) () -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410, 412, 429]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app) { response -> recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -285,6 +297,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>) (Int) -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410, 412, 429, 500]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -298,6 +311,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>) () -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410, 412, 429, 500]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app) { response -> recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -311,6 +325,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>, Raise<Status.ServiceUnavailable>) (Int) -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410, 412, 429, 500, 503]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -324,6 +339,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>, Raise<Status.ServiceUnavailable>) () -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410, 412, 429, 500, 503]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -337,6 +353,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>, Raise<Status.ServiceUnavailable>, Raise<Status.GatewayTimeout>) (Int) -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410, 412, 429, 500, 503, 504]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -350,6 +367,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>, Raise<Status.ServiceUnavailable>, Raise<Status.GatewayTimeout>) () -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410, 412, 429, 500, 503, 504]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -363,6 +381,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>, Raise<Status.ServiceUnavailable>, Raise<Status.GatewayTimeout>, Raise<Status.NotImplemented>) (Int) -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410, 412, 429, 500, 503, 504, 501]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -376,6 +395,7 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>, Raise<Status.ServiceUnavailable>, Raise<Status.GatewayTimeout>, Raise<Status.NotImplemented>) () -> Status.NoContent = endpoint.client(app)
         for (code in [204, 404, 409, 410, 412, 429, 500, 503, 504, 501]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 })
+            assertEquals(code, endpoint.exchange(app) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
             selected++
         }
 
@@ -389,11 +409,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>) (Int) -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204]) {
             assertEquals(code, recover({ call(selected).code }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ response.decode().code }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ call(selected).code }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ response.decode().code }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -405,11 +427,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>) () -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204]) {
             assertEquals(code, recover({ call().code }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ response.decode().code }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ call().code }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ response.decode().code }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -421,11 +445,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>) (Int) -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404]) {
             assertEquals(code, recover({ recover({ call(selected).code }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ response.decode().code }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ call(selected).code }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ response.decode().code }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -437,11 +463,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>) () -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404]) {
             assertEquals(code, recover({ recover({ call().code }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ response.decode().code }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ call().code }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ response.decode().code }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -453,11 +481,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>) (Int) -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409]) {
             assertEquals(code, recover({ recover({ recover({ call(selected).code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ response.decode().code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ call(selected).code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ response.decode().code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -469,11 +499,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>) () -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409]) {
             assertEquals(code, recover({ recover({ recover({ call().code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ response.decode().code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ call().code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ response.decode().code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -485,11 +517,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>) (Int) -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410]) {
             assertEquals(code, recover({ recover({ recover({ recover({ call(selected).code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ response.decode().code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ call(selected).code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ response.decode().code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -501,11 +535,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>) () -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410]) {
             assertEquals(code, recover({ recover({ recover({ recover({ call().code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ response.decode().code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ call().code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ response.decode().code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -517,11 +553,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>) (Int) -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410, 412]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -533,11 +571,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>) () -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410, 412]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -549,11 +589,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>) (Int) -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410, 412, 429]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -565,11 +607,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>) () -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410, 412, 429]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -581,11 +625,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>) (Int) -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410, 412, 429, 500]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -597,11 +643,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>) () -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410, 412, 429, 500]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -613,11 +661,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>, Raise<Status.ServiceUnavailable>) (Int) -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410, 412, 429, 500, 503]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -629,11 +679,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>, Raise<Status.ServiceUnavailable>) () -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410, 412, 429, 500, 503]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -645,11 +697,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>, Raise<Status.ServiceUnavailable>, Raise<Status.GatewayTimeout>) (Int) -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410, 412, 429, 500, 503, 504]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -661,11 +715,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>, Raise<Status.ServiceUnavailable>, Raise<Status.GatewayTimeout>) () -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410, 412, 429, 500, 503, 504]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -677,11 +733,13 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>, Raise<Status.ServiceUnavailable>, Raise<Status.GatewayTimeout>, Raise<Status.NotImplemented>) (Int) -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410, 412, 429, 500, 503, 504, 501]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call(selected).code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }, selected) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
     }
 
@@ -693,12 +751,314 @@ class EndpointMatrixTest {
         val call: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<MatrixDeclined>, Raise<MatrixExpired>, Raise<Status.PreconditionFailed>, Raise<Status.TooManyRequests>, Raise<Status.InternalServerError>, Raise<Status.ServiceUnavailable>, Raise<Status.GatewayTimeout>, Raise<Status.NotImplemented>) () -> Status.NoContent = endpoint.client(app.with(matrixSecurity) { credential })
         for (code in [204, 404, 409, 410, 412, 429, 500, 503, 504, 501]) {
             assertEquals(code, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+            assertEquals(code, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
             selected++
         }
 
         credential = "denied"
         assertEquals(401, recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ call().code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 })
+        assertEquals(401, endpoint.exchange(app.with(matrixSecurity) { credential }) { response -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } }) { error: Status.Unauthorized -> 401 } })
 
+    }
+
+    @Test fun `given arity 0 with input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given" / Path.int("key")).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version, key ->
+            assertEquals(7, version)
+            matrixResult0(key)
+        }))
+        for (code in [204]) {
+            assertEquals(code, endpoint.exchange(app, selected, given = { supplied++; 7 }) { response: ScopedResponse0<Status.NoContent> -> response.decode().code })
+            selected++
+        }
+        assertEquals(1, supplied)
+    }
+
+    @Test fun `given arity 0 without input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given").returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version ->
+            assertEquals(7, version)
+            matrixResult0(selected)
+        }))
+        for (code in [204]) {
+            assertEquals(code, endpoint.exchange(app, given = { supplied++; 7 }) { response: ScopedResponse0<Status.NoContent> -> response.decode().code })
+            selected++
+        }
+        assertEquals(1, supplied)
+    }
+
+    @Test fun `given arity 1 with input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given" / Path.int("key")).errors(matrix1).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version, key ->
+            assertEquals(7, version)
+            matrixResult1(key)
+        }))
+        for (code in [204, 404]) {
+            assertEquals(code, endpoint.exchange(app, selected, given = { supplied++; 7 }) { response: ScopedResponse1<Status.NotFound, Status.NoContent> -> recover({ response.decode().code }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(2, supplied)
+    }
+
+    @Test fun `given arity 1 without input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given").errors(matrix1).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version ->
+            assertEquals(7, version)
+            matrixResult1(selected)
+        }))
+        for (code in [204, 404]) {
+            assertEquals(code, endpoint.exchange(app, given = { supplied++; 7 }) { response: ScopedResponse1<Status.NotFound, Status.NoContent> -> recover({ response.decode().code }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(2, supplied)
+    }
+
+    @Test fun `given arity 2 with input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given" / Path.int("key")).errors(matrix1).errors(matrix2).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version, key ->
+            assertEquals(7, version)
+            matrixResult2(key)
+        }))
+        for (code in [204, 404, 409]) {
+            assertEquals(code, endpoint.exchange(app, selected, given = { supplied++; 7 }) { response: ScopedResponse2<Status.NotFound, MatrixDeclined, Status.NoContent> -> recover({ recover({ response.decode().code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(3, supplied)
+    }
+
+    @Test fun `given arity 2 without input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given").errors(matrix1).errors(matrix2).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version ->
+            assertEquals(7, version)
+            matrixResult2(selected)
+        }))
+        for (code in [204, 404, 409]) {
+            assertEquals(code, endpoint.exchange(app, given = { supplied++; 7 }) { response: ScopedResponse2<Status.NotFound, MatrixDeclined, Status.NoContent> -> recover({ recover({ response.decode().code }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(3, supplied)
+    }
+
+    @Test fun `given arity 3 with input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given" / Path.int("key")).errors(matrix1).errors(matrix2).errors(matrix3).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version, key ->
+            assertEquals(7, version)
+            matrixResult3(key)
+        }))
+        for (code in [204, 404, 409, 410]) {
+            assertEquals(code, endpoint.exchange(app, selected, given = { supplied++; 7 }) { response: ScopedResponse3<Status.NotFound, MatrixDeclined, MatrixExpired, Status.NoContent> -> recover({ recover({ recover({ response.decode().code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(4, supplied)
+    }
+
+    @Test fun `given arity 3 without input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given").errors(matrix1).errors(matrix2).errors(matrix3).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version ->
+            assertEquals(7, version)
+            matrixResult3(selected)
+        }))
+        for (code in [204, 404, 409, 410]) {
+            assertEquals(code, endpoint.exchange(app, given = { supplied++; 7 }) { response: ScopedResponse3<Status.NotFound, MatrixDeclined, MatrixExpired, Status.NoContent> -> recover({ recover({ recover({ response.decode().code }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(4, supplied)
+    }
+
+    @Test fun `given arity 4 with input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given" / Path.int("key")).errors(matrix1).errors(matrix2).errors(matrix3).errors(matrix4).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version, key ->
+            assertEquals(7, version)
+            matrixResult4(key)
+        }))
+        for (code in [204, 404, 409, 410, 412]) {
+            assertEquals(code, endpoint.exchange(app, selected, given = { supplied++; 7 }) { response: ScopedResponse4<Status.NotFound, MatrixDeclined, MatrixExpired, Status.PreconditionFailed, Status.NoContent> -> recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(5, supplied)
+    }
+
+    @Test fun `given arity 4 without input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given").errors(matrix1).errors(matrix2).errors(matrix3).errors(matrix4).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version ->
+            assertEquals(7, version)
+            matrixResult4(selected)
+        }))
+        for (code in [204, 404, 409, 410, 412]) {
+            assertEquals(code, endpoint.exchange(app, given = { supplied++; 7 }) { response: ScopedResponse4<Status.NotFound, MatrixDeclined, MatrixExpired, Status.PreconditionFailed, Status.NoContent> -> recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(5, supplied)
+    }
+
+    @Test fun `given arity 5 with input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given" / Path.int("key")).errors(matrix1).errors(matrix2).errors(matrix3).errors(matrix4).errors(matrix5).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version, key ->
+            assertEquals(7, version)
+            matrixResult5(key)
+        }))
+        for (code in [204, 404, 409, 410, 412, 429]) {
+            assertEquals(code, endpoint.exchange(app, selected, given = { supplied++; 7 }) { response: ScopedResponse5<Status.NotFound, MatrixDeclined, MatrixExpired, Status.PreconditionFailed, Status.TooManyRequests, Status.NoContent> -> recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(6, supplied)
+    }
+
+    @Test fun `given arity 5 without input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given").errors(matrix1).errors(matrix2).errors(matrix3).errors(matrix4).errors(matrix5).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version ->
+            assertEquals(7, version)
+            matrixResult5(selected)
+        }))
+        for (code in [204, 404, 409, 410, 412, 429]) {
+            assertEquals(code, endpoint.exchange(app, given = { supplied++; 7 }) { response: ScopedResponse5<Status.NotFound, MatrixDeclined, MatrixExpired, Status.PreconditionFailed, Status.TooManyRequests, Status.NoContent> -> recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(6, supplied)
+    }
+
+    @Test fun `given arity 6 with input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given" / Path.int("key")).errors(matrix1).errors(matrix2).errors(matrix3).errors(matrix4).errors(matrix5).errors(matrix6).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version, key ->
+            assertEquals(7, version)
+            matrixResult6(key)
+        }))
+        for (code in [204, 404, 409, 410, 412, 429, 500]) {
+            assertEquals(code, endpoint.exchange(app, selected, given = { supplied++; 7 }) { response: ScopedResponse6<Status.NotFound, MatrixDeclined, MatrixExpired, Status.PreconditionFailed, Status.TooManyRequests, Status.InternalServerError, Status.NoContent> -> recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(7, supplied)
+    }
+
+    @Test fun `given arity 6 without input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given").errors(matrix1).errors(matrix2).errors(matrix3).errors(matrix4).errors(matrix5).errors(matrix6).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version ->
+            assertEquals(7, version)
+            matrixResult6(selected)
+        }))
+        for (code in [204, 404, 409, 410, 412, 429, 500]) {
+            assertEquals(code, endpoint.exchange(app, given = { supplied++; 7 }) { response: ScopedResponse6<Status.NotFound, MatrixDeclined, MatrixExpired, Status.PreconditionFailed, Status.TooManyRequests, Status.InternalServerError, Status.NoContent> -> recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(7, supplied)
+    }
+
+    @Test fun `given arity 7 with input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given" / Path.int("key")).errors(matrix1).errors(matrix2).errors(matrix3).errors(matrix4).errors(matrix5).errors(matrix6).errors(matrix7).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version, key ->
+            assertEquals(7, version)
+            matrixResult7(key)
+        }))
+        for (code in [204, 404, 409, 410, 412, 429, 500, 503]) {
+            assertEquals(code, endpoint.exchange(app, selected, given = { supplied++; 7 }) { response: ScopedResponse7<Status.NotFound, MatrixDeclined, MatrixExpired, Status.PreconditionFailed, Status.TooManyRequests, Status.InternalServerError, Status.ServiceUnavailable, Status.NoContent> -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(8, supplied)
+    }
+
+    @Test fun `given arity 7 without input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given").errors(matrix1).errors(matrix2).errors(matrix3).errors(matrix4).errors(matrix5).errors(matrix6).errors(matrix7).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version ->
+            assertEquals(7, version)
+            matrixResult7(selected)
+        }))
+        for (code in [204, 404, 409, 410, 412, 429, 500, 503]) {
+            assertEquals(code, endpoint.exchange(app, given = { supplied++; 7 }) { response: ScopedResponse7<Status.NotFound, MatrixDeclined, MatrixExpired, Status.PreconditionFailed, Status.TooManyRequests, Status.InternalServerError, Status.ServiceUnavailable, Status.NoContent> -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(8, supplied)
+    }
+
+    @Test fun `given arity 8 with input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given" / Path.int("key")).errors(matrix1).errors(matrix2).errors(matrix3).errors(matrix4).errors(matrix5).errors(matrix6).errors(matrix7).errors(matrix8).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version, key ->
+            assertEquals(7, version)
+            matrixResult8(key)
+        }))
+        for (code in [204, 404, 409, 410, 412, 429, 500, 503, 504]) {
+            assertEquals(code, endpoint.exchange(app, selected, given = { supplied++; 7 }) { response: ScopedResponse8<Status.NotFound, MatrixDeclined, MatrixExpired, Status.PreconditionFailed, Status.TooManyRequests, Status.InternalServerError, Status.ServiceUnavailable, Status.GatewayTimeout, Status.NoContent> -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(9, supplied)
+    }
+
+    @Test fun `given arity 8 without input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given").errors(matrix1).errors(matrix2).errors(matrix3).errors(matrix4).errors(matrix5).errors(matrix6).errors(matrix7).errors(matrix8).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version ->
+            assertEquals(7, version)
+            matrixResult8(selected)
+        }))
+        for (code in [204, 404, 409, 410, 412, 429, 500, 503, 504]) {
+            assertEquals(code, endpoint.exchange(app, given = { supplied++; 7 }) { response: ScopedResponse8<Status.NotFound, MatrixDeclined, MatrixExpired, Status.PreconditionFailed, Status.TooManyRequests, Status.InternalServerError, Status.ServiceUnavailable, Status.GatewayTimeout, Status.NoContent> -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(9, supplied)
+    }
+
+    @Test fun `given arity 9 with input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given" / Path.int("key")).errors(matrix1).errors(matrix2).errors(matrix3).errors(matrix4).errors(matrix5).errors(matrix6).errors(matrix7).errors(matrix8).errors(matrix9).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version, key ->
+            assertEquals(7, version)
+            matrixResult9(key)
+        }))
+        for (code in [204, 404, 409, 410, 412, 429, 500, 503, 504, 501]) {
+            assertEquals(code, endpoint.exchange(app, selected, given = { supplied++; 7 }) { response: ScopedResponse9<Status.NotFound, MatrixDeclined, MatrixExpired, Status.PreconditionFailed, Status.TooManyRequests, Status.InternalServerError, Status.ServiceUnavailable, Status.GatewayTimeout, Status.NotImplemented, Status.NoContent> -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(10, supplied)
+    }
+
+    @Test fun `given arity 9 without input`() = runTest {
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get("given").errors(matrix1).errors(matrix2).errors(matrix3).errors(matrix4).errors(matrix5).errors(matrix6).errors(matrix7).errors(matrix8).errors(matrix9).returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server { version ->
+            assertEquals(7, version)
+            matrixResult9(selected)
+        }))
+        for (code in [204, 404, 409, 410, 412, 429, 500, 503, 504, 501]) {
+            assertEquals(code, endpoint.exchange(app, given = { supplied++; 7 }) { response: ScopedResponse9<Status.NotFound, MatrixDeclined, MatrixExpired, Status.PreconditionFailed, Status.TooManyRequests, Status.InternalServerError, Status.ServiceUnavailable, Status.GatewayTimeout, Status.NotImplemented, Status.NoContent> -> recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ recover({ response.decode().code }) { error: Status.NotImplemented -> 501 } }) { error: Status.GatewayTimeout -> 504 } }) { error: Status.ServiceUnavailable -> 503 } }) { error: Status.InternalServerError -> 500 } }) { error: Status.TooManyRequests -> 429 } }) { error: Status.PreconditionFailed -> 412 } }) { error: MatrixExpired -> 410 } }) { error: MatrixDeclined -> assertEquals("declined", error.reason); 409 } }) { error: Status.NotFound -> 404 } })
+            selected++
+        }
+        assertEquals(10, supplied)
     }
 
 }

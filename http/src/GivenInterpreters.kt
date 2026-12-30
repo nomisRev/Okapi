@@ -20,11 +20,19 @@ private fun <G, S, I, O> GivenValue<G, S, I, O, Endpoint0<S, I, O>>.givenServer(
 private suspend fun <G, S, I, O, R> GivenValue<G, S, I, O, Endpoint0<S, I, O>>.givenRead(http: HttpClient, input: I, given: suspend () -> G, block: suspend (O) -> R): R {
     endpoint.requireReadableErrors()
     return http.exchange(encode(input, given())) { response ->
-        block(endpoint.output.decode(response))
+        block(endpoint.decodeValue(response))
     }
 }
 class GivenStream0<G, S, I, O> internal constructor(internal val endpoint: GivenValue<G, S, I, O, Endpoint0<S, I, O>>, internal val http: HttpClient, internal val given: suspend () -> G)
 fun <G, S, I, O> GivenValue<G, S, I, O, Endpoint0<S, I, O>>.streaming(http: HttpClient, given: suspend () -> G): GivenStream0<G, S, I, O> = GivenStream0(this, http, given)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange0Present")
+suspend fun <G, I, O, R> GivenValue<G, InputPresent, I, O, Endpoint0<InputPresent, I, O>>.exchange(
+    http: HttpClient, input: I, given: suspend () -> G, block: suspend (ScopedResponse0<O>) -> R,
+): R = http.exchange(encode(input, given())) { response ->
+    block(ScopedResponse0<O> { endpoint.decodeValue(response) })
+}
 
 @JvmName("givenServer0Present")
 fun <G, I, O> GivenValue<G, InputPresent, I, O, Endpoint0<InputPresent, I, O>>.server(handler: suspend (G, I) -> O): Route = givenServer(handler)
@@ -40,6 +48,14 @@ fun <G, I, O> GivenValue<G, InputPresent, I, O, Endpoint0<InputPresent, I, O>>.c
 @JvmName("givenStream0Present")
 suspend fun <G, I, O, R> GivenStream0<G, InputPresent, I, O>.call(input: I, block: suspend (O) -> R): R =
     endpoint.givenRead(http, input, given, block)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange0Absent")
+suspend fun <G, O, R> GivenValue<G, InputAbsent, Unit, O, Endpoint0<InputAbsent, Unit, O>>.exchange(
+    http: HttpClient, given: suspend () -> G, block: suspend (ScopedResponse0<O>) -> R,
+): R = http.exchange(encode(Unit, given())) { response ->
+    block(ScopedResponse0<O> { endpoint.decodeValue(response) })
+}
 
 @JvmName("givenServer0Absent")
 fun <G, O> GivenValue<G, InputAbsent, Unit, O, Endpoint0<InputAbsent, Unit, O>>.server(handler: suspend (G) -> O): Route = givenServer({ given, _: Unit -> handler(given) })
@@ -74,12 +90,19 @@ private fun <G, S, I, E1, O> GivenValue<G, S, I, O, Endpoint1<S, I, E1, O>>.give
 private suspend fun <G, S, I, E1, O, R> GivenValue<G, S, I, O, Endpoint1<S, I, E1, O>>.givenRead(http: HttpClient, input: I, given: suspend () -> G, e1: Raise<E1>, block: suspend (O) -> R): R {
     endpoint.requireReadableErrors()
     return http.exchange(encode(input, given())) { response ->
-        endpoint.error1.decoder(response.status)?.let { e1.raise(it(response)) }
-        block(endpoint.output.decode(response))
+        block(endpoint.decodeValue(e1, response))
     }
 }
 class GivenStream1<G, S, I, E1, O> internal constructor(internal val endpoint: GivenValue<G, S, I, O, Endpoint1<S, I, E1, O>>, internal val http: HttpClient, internal val given: suspend () -> G)
 fun <G, S, I, E1, O> GivenValue<G, S, I, O, Endpoint1<S, I, E1, O>>.streaming(http: HttpClient, given: suspend () -> G): GivenStream1<G, S, I, E1, O> = GivenStream1(this, http, given)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange1Present")
+suspend fun <G, I, E1, O, R> GivenValue<G, InputPresent, I, O, Endpoint1<InputPresent, I, E1, O>>.exchange(
+    http: HttpClient, input: I, given: suspend () -> G, block: suspend (ScopedResponse1<E1, O>) -> R,
+): R = http.exchange(encode(input, given())) { response ->
+    block(ScopedResponse1<E1, O> { e1 -> endpoint.decodeValue(e1, response) })
+}
 
 @JvmName("givenServer1Present")
 fun <G, I, E1, O> GivenValue<G, InputPresent, I, O, Endpoint1<InputPresent, I, E1, O>>.server(handler: suspend context(Raise<E1>) (G, I) -> O): Route = givenServer(handler)
@@ -96,6 +119,14 @@ context(e1: Raise<E1>)
 @JvmName("givenStream1Present")
 suspend fun <G, I, E1, O, R> GivenStream1<G, InputPresent, I, E1, O>.call(input: I, block: suspend (O) -> R): R =
     endpoint.givenRead(http, input, given, e1, block)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange1Absent")
+suspend fun <G, E1, O, R> GivenValue<G, InputAbsent, Unit, O, Endpoint1<InputAbsent, Unit, E1, O>>.exchange(
+    http: HttpClient, given: suspend () -> G, block: suspend (ScopedResponse1<E1, O>) -> R,
+): R = http.exchange(encode(Unit, given())) { response ->
+    block(ScopedResponse1<E1, O> { e1 -> endpoint.decodeValue(e1, response) })
+}
 
 @JvmName("givenServer1Absent")
 fun <G, E1, O> GivenValue<G, InputAbsent, Unit, O, Endpoint1<InputAbsent, Unit, E1, O>>.server(handler: suspend context(Raise<E1>) (G) -> O): Route = givenServer({ given, _: Unit -> handler(given) })
@@ -134,13 +165,19 @@ private fun <G, S, I, E1, E2, O> GivenValue<G, S, I, O, Endpoint2<S, I, E1, E2, 
 private suspend fun <G, S, I, E1, E2, O, R> GivenValue<G, S, I, O, Endpoint2<S, I, E1, E2, O>>.givenRead(http: HttpClient, input: I, given: suspend () -> G, e1: Raise<E1>, e2: Raise<E2>, block: suspend (O) -> R): R {
     endpoint.requireReadableErrors()
     return http.exchange(encode(input, given())) { response ->
-        endpoint.error1.decoder(response.status)?.let { e1.raise(it(response)) }
-        endpoint.error2.decoder(response.status)?.let { e2.raise(it(response)) }
-        block(endpoint.output.decode(response))
+        block(endpoint.decodeValue(e1, e2, response))
     }
 }
 class GivenStream2<G, S, I, E1, E2, O> internal constructor(internal val endpoint: GivenValue<G, S, I, O, Endpoint2<S, I, E1, E2, O>>, internal val http: HttpClient, internal val given: suspend () -> G)
 fun <G, S, I, E1, E2, O> GivenValue<G, S, I, O, Endpoint2<S, I, E1, E2, O>>.streaming(http: HttpClient, given: suspend () -> G): GivenStream2<G, S, I, E1, E2, O> = GivenStream2(this, http, given)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange2Present")
+suspend fun <G, I, E1, E2, O, R> GivenValue<G, InputPresent, I, O, Endpoint2<InputPresent, I, E1, E2, O>>.exchange(
+    http: HttpClient, input: I, given: suspend () -> G, block: suspend (ScopedResponse2<E1, E2, O>) -> R,
+): R = http.exchange(encode(input, given())) { response ->
+    block(ScopedResponse2<E1, E2, O> { e1, e2 -> endpoint.decodeValue(e1, e2, response) })
+}
 
 @JvmName("givenServer2Present")
 fun <G, I, E1, E2, O> GivenValue<G, InputPresent, I, O, Endpoint2<InputPresent, I, E1, E2, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>) (G, I) -> O): Route = givenServer(handler)
@@ -157,6 +194,14 @@ context(e1: Raise<E1>, e2: Raise<E2>)
 @JvmName("givenStream2Present")
 suspend fun <G, I, E1, E2, O, R> GivenStream2<G, InputPresent, I, E1, E2, O>.call(input: I, block: suspend (O) -> R): R =
     endpoint.givenRead(http, input, given, e1, e2, block)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange2Absent")
+suspend fun <G, E1, E2, O, R> GivenValue<G, InputAbsent, Unit, O, Endpoint2<InputAbsent, Unit, E1, E2, O>>.exchange(
+    http: HttpClient, given: suspend () -> G, block: suspend (ScopedResponse2<E1, E2, O>) -> R,
+): R = http.exchange(encode(Unit, given())) { response ->
+    block(ScopedResponse2<E1, E2, O> { e1, e2 -> endpoint.decodeValue(e1, e2, response) })
+}
 
 @JvmName("givenServer2Absent")
 fun <G, E1, E2, O> GivenValue<G, InputAbsent, Unit, O, Endpoint2<InputAbsent, Unit, E1, E2, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>) (G) -> O): Route = givenServer({ given, _: Unit -> handler(given) })
@@ -198,14 +243,19 @@ private fun <G, S, I, E1, E2, E3, O> GivenValue<G, S, I, O, Endpoint3<S, I, E1, 
 private suspend fun <G, S, I, E1, E2, E3, O, R> GivenValue<G, S, I, O, Endpoint3<S, I, E1, E2, E3, O>>.givenRead(http: HttpClient, input: I, given: suspend () -> G, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, block: suspend (O) -> R): R {
     endpoint.requireReadableErrors()
     return http.exchange(encode(input, given())) { response ->
-        endpoint.error1.decoder(response.status)?.let { e1.raise(it(response)) }
-        endpoint.error2.decoder(response.status)?.let { e2.raise(it(response)) }
-        endpoint.error3.decoder(response.status)?.let { e3.raise(it(response)) }
-        block(endpoint.output.decode(response))
+        block(endpoint.decodeValue(e1, e2, e3, response))
     }
 }
 class GivenStream3<G, S, I, E1, E2, E3, O> internal constructor(internal val endpoint: GivenValue<G, S, I, O, Endpoint3<S, I, E1, E2, E3, O>>, internal val http: HttpClient, internal val given: suspend () -> G)
 fun <G, S, I, E1, E2, E3, O> GivenValue<G, S, I, O, Endpoint3<S, I, E1, E2, E3, O>>.streaming(http: HttpClient, given: suspend () -> G): GivenStream3<G, S, I, E1, E2, E3, O> = GivenStream3(this, http, given)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange3Present")
+suspend fun <G, I, E1, E2, E3, O, R> GivenValue<G, InputPresent, I, O, Endpoint3<InputPresent, I, E1, E2, E3, O>>.exchange(
+    http: HttpClient, input: I, given: suspend () -> G, block: suspend (ScopedResponse3<E1, E2, E3, O>) -> R,
+): R = http.exchange(encode(input, given())) { response ->
+    block(ScopedResponse3<E1, E2, E3, O> { e1, e2, e3 -> endpoint.decodeValue(e1, e2, e3, response) })
+}
 
 @JvmName("givenServer3Present")
 fun <G, I, E1, E2, E3, O> GivenValue<G, InputPresent, I, O, Endpoint3<InputPresent, I, E1, E2, E3, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>) (G, I) -> O): Route = givenServer(handler)
@@ -222,6 +272,14 @@ context(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>)
 @JvmName("givenStream3Present")
 suspend fun <G, I, E1, E2, E3, O, R> GivenStream3<G, InputPresent, I, E1, E2, E3, O>.call(input: I, block: suspend (O) -> R): R =
     endpoint.givenRead(http, input, given, e1, e2, e3, block)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange3Absent")
+suspend fun <G, E1, E2, E3, O, R> GivenValue<G, InputAbsent, Unit, O, Endpoint3<InputAbsent, Unit, E1, E2, E3, O>>.exchange(
+    http: HttpClient, given: suspend () -> G, block: suspend (ScopedResponse3<E1, E2, E3, O>) -> R,
+): R = http.exchange(encode(Unit, given())) { response ->
+    block(ScopedResponse3<E1, E2, E3, O> { e1, e2, e3 -> endpoint.decodeValue(e1, e2, e3, response) })
+}
 
 @JvmName("givenServer3Absent")
 fun <G, E1, E2, E3, O> GivenValue<G, InputAbsent, Unit, O, Endpoint3<InputAbsent, Unit, E1, E2, E3, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>) (G) -> O): Route = givenServer({ given, _: Unit -> handler(given) })
@@ -266,15 +324,19 @@ private fun <G, S, I, E1, E2, E3, E4, O> GivenValue<G, S, I, O, Endpoint4<S, I, 
 private suspend fun <G, S, I, E1, E2, E3, E4, O, R> GivenValue<G, S, I, O, Endpoint4<S, I, E1, E2, E3, E4, O>>.givenRead(http: HttpClient, input: I, given: suspend () -> G, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, block: suspend (O) -> R): R {
     endpoint.requireReadableErrors()
     return http.exchange(encode(input, given())) { response ->
-        endpoint.error1.decoder(response.status)?.let { e1.raise(it(response)) }
-        endpoint.error2.decoder(response.status)?.let { e2.raise(it(response)) }
-        endpoint.error3.decoder(response.status)?.let { e3.raise(it(response)) }
-        endpoint.error4.decoder(response.status)?.let { e4.raise(it(response)) }
-        block(endpoint.output.decode(response))
+        block(endpoint.decodeValue(e1, e2, e3, e4, response))
     }
 }
 class GivenStream4<G, S, I, E1, E2, E3, E4, O> internal constructor(internal val endpoint: GivenValue<G, S, I, O, Endpoint4<S, I, E1, E2, E3, E4, O>>, internal val http: HttpClient, internal val given: suspend () -> G)
 fun <G, S, I, E1, E2, E3, E4, O> GivenValue<G, S, I, O, Endpoint4<S, I, E1, E2, E3, E4, O>>.streaming(http: HttpClient, given: suspend () -> G): GivenStream4<G, S, I, E1, E2, E3, E4, O> = GivenStream4(this, http, given)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange4Present")
+suspend fun <G, I, E1, E2, E3, E4, O, R> GivenValue<G, InputPresent, I, O, Endpoint4<InputPresent, I, E1, E2, E3, E4, O>>.exchange(
+    http: HttpClient, input: I, given: suspend () -> G, block: suspend (ScopedResponse4<E1, E2, E3, E4, O>) -> R,
+): R = http.exchange(encode(input, given())) { response ->
+    block(ScopedResponse4<E1, E2, E3, E4, O> { e1, e2, e3, e4 -> endpoint.decodeValue(e1, e2, e3, e4, response) })
+}
 
 @JvmName("givenServer4Present")
 fun <G, I, E1, E2, E3, E4, O> GivenValue<G, InputPresent, I, O, Endpoint4<InputPresent, I, E1, E2, E3, E4, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>) (G, I) -> O): Route = givenServer(handler)
@@ -291,6 +353,14 @@ context(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>)
 @JvmName("givenStream4Present")
 suspend fun <G, I, E1, E2, E3, E4, O, R> GivenStream4<G, InputPresent, I, E1, E2, E3, E4, O>.call(input: I, block: suspend (O) -> R): R =
     endpoint.givenRead(http, input, given, e1, e2, e3, e4, block)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange4Absent")
+suspend fun <G, E1, E2, E3, E4, O, R> GivenValue<G, InputAbsent, Unit, O, Endpoint4<InputAbsent, Unit, E1, E2, E3, E4, O>>.exchange(
+    http: HttpClient, given: suspend () -> G, block: suspend (ScopedResponse4<E1, E2, E3, E4, O>) -> R,
+): R = http.exchange(encode(Unit, given())) { response ->
+    block(ScopedResponse4<E1, E2, E3, E4, O> { e1, e2, e3, e4 -> endpoint.decodeValue(e1, e2, e3, e4, response) })
+}
 
 @JvmName("givenServer4Absent")
 fun <G, E1, E2, E3, E4, O> GivenValue<G, InputAbsent, Unit, O, Endpoint4<InputAbsent, Unit, E1, E2, E3, E4, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>) (G) -> O): Route = givenServer({ given, _: Unit -> handler(given) })
@@ -338,16 +408,19 @@ private fun <G, S, I, E1, E2, E3, E4, E5, O> GivenValue<G, S, I, O, Endpoint5<S,
 private suspend fun <G, S, I, E1, E2, E3, E4, E5, O, R> GivenValue<G, S, I, O, Endpoint5<S, I, E1, E2, E3, E4, E5, O>>.givenRead(http: HttpClient, input: I, given: suspend () -> G, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, block: suspend (O) -> R): R {
     endpoint.requireReadableErrors()
     return http.exchange(encode(input, given())) { response ->
-        endpoint.error1.decoder(response.status)?.let { e1.raise(it(response)) }
-        endpoint.error2.decoder(response.status)?.let { e2.raise(it(response)) }
-        endpoint.error3.decoder(response.status)?.let { e3.raise(it(response)) }
-        endpoint.error4.decoder(response.status)?.let { e4.raise(it(response)) }
-        endpoint.error5.decoder(response.status)?.let { e5.raise(it(response)) }
-        block(endpoint.output.decode(response))
+        block(endpoint.decodeValue(e1, e2, e3, e4, e5, response))
     }
 }
 class GivenStream5<G, S, I, E1, E2, E3, E4, E5, O> internal constructor(internal val endpoint: GivenValue<G, S, I, O, Endpoint5<S, I, E1, E2, E3, E4, E5, O>>, internal val http: HttpClient, internal val given: suspend () -> G)
 fun <G, S, I, E1, E2, E3, E4, E5, O> GivenValue<G, S, I, O, Endpoint5<S, I, E1, E2, E3, E4, E5, O>>.streaming(http: HttpClient, given: suspend () -> G): GivenStream5<G, S, I, E1, E2, E3, E4, E5, O> = GivenStream5(this, http, given)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange5Present")
+suspend fun <G, I, E1, E2, E3, E4, E5, O, R> GivenValue<G, InputPresent, I, O, Endpoint5<InputPresent, I, E1, E2, E3, E4, E5, O>>.exchange(
+    http: HttpClient, input: I, given: suspend () -> G, block: suspend (ScopedResponse5<E1, E2, E3, E4, E5, O>) -> R,
+): R = http.exchange(encode(input, given())) { response ->
+    block(ScopedResponse5<E1, E2, E3, E4, E5, O> { e1, e2, e3, e4, e5 -> endpoint.decodeValue(e1, e2, e3, e4, e5, response) })
+}
 
 @JvmName("givenServer5Present")
 fun <G, I, E1, E2, E3, E4, E5, O> GivenValue<G, InputPresent, I, O, Endpoint5<InputPresent, I, E1, E2, E3, E4, E5, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>) (G, I) -> O): Route = givenServer(handler)
@@ -364,6 +437,14 @@ context(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5
 @JvmName("givenStream5Present")
 suspend fun <G, I, E1, E2, E3, E4, E5, O, R> GivenStream5<G, InputPresent, I, E1, E2, E3, E4, E5, O>.call(input: I, block: suspend (O) -> R): R =
     endpoint.givenRead(http, input, given, e1, e2, e3, e4, e5, block)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange5Absent")
+suspend fun <G, E1, E2, E3, E4, E5, O, R> GivenValue<G, InputAbsent, Unit, O, Endpoint5<InputAbsent, Unit, E1, E2, E3, E4, E5, O>>.exchange(
+    http: HttpClient, given: suspend () -> G, block: suspend (ScopedResponse5<E1, E2, E3, E4, E5, O>) -> R,
+): R = http.exchange(encode(Unit, given())) { response ->
+    block(ScopedResponse5<E1, E2, E3, E4, E5, O> { e1, e2, e3, e4, e5 -> endpoint.decodeValue(e1, e2, e3, e4, e5, response) })
+}
 
 @JvmName("givenServer5Absent")
 fun <G, E1, E2, E3, E4, E5, O> GivenValue<G, InputAbsent, Unit, O, Endpoint5<InputAbsent, Unit, E1, E2, E3, E4, E5, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>) (G) -> O): Route = givenServer({ given, _: Unit -> handler(given) })
@@ -414,17 +495,19 @@ private fun <G, S, I, E1, E2, E3, E4, E5, E6, O> GivenValue<G, S, I, O, Endpoint
 private suspend fun <G, S, I, E1, E2, E3, E4, E5, E6, O, R> GivenValue<G, S, I, O, Endpoint6<S, I, E1, E2, E3, E4, E5, E6, O>>.givenRead(http: HttpClient, input: I, given: suspend () -> G, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, block: suspend (O) -> R): R {
     endpoint.requireReadableErrors()
     return http.exchange(encode(input, given())) { response ->
-        endpoint.error1.decoder(response.status)?.let { e1.raise(it(response)) }
-        endpoint.error2.decoder(response.status)?.let { e2.raise(it(response)) }
-        endpoint.error3.decoder(response.status)?.let { e3.raise(it(response)) }
-        endpoint.error4.decoder(response.status)?.let { e4.raise(it(response)) }
-        endpoint.error5.decoder(response.status)?.let { e5.raise(it(response)) }
-        endpoint.error6.decoder(response.status)?.let { e6.raise(it(response)) }
-        block(endpoint.output.decode(response))
+        block(endpoint.decodeValue(e1, e2, e3, e4, e5, e6, response))
     }
 }
 class GivenStream6<G, S, I, E1, E2, E3, E4, E5, E6, O> internal constructor(internal val endpoint: GivenValue<G, S, I, O, Endpoint6<S, I, E1, E2, E3, E4, E5, E6, O>>, internal val http: HttpClient, internal val given: suspend () -> G)
 fun <G, S, I, E1, E2, E3, E4, E5, E6, O> GivenValue<G, S, I, O, Endpoint6<S, I, E1, E2, E3, E4, E5, E6, O>>.streaming(http: HttpClient, given: suspend () -> G): GivenStream6<G, S, I, E1, E2, E3, E4, E5, E6, O> = GivenStream6(this, http, given)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange6Present")
+suspend fun <G, I, E1, E2, E3, E4, E5, E6, O, R> GivenValue<G, InputPresent, I, O, Endpoint6<InputPresent, I, E1, E2, E3, E4, E5, E6, O>>.exchange(
+    http: HttpClient, input: I, given: suspend () -> G, block: suspend (ScopedResponse6<E1, E2, E3, E4, E5, E6, O>) -> R,
+): R = http.exchange(encode(input, given())) { response ->
+    block(ScopedResponse6<E1, E2, E3, E4, E5, E6, O> { e1, e2, e3, e4, e5, e6 -> endpoint.decodeValue(e1, e2, e3, e4, e5, e6, response) })
+}
 
 @JvmName("givenServer6Present")
 fun <G, I, E1, E2, E3, E4, E5, E6, O> GivenValue<G, InputPresent, I, O, Endpoint6<InputPresent, I, E1, E2, E3, E4, E5, E6, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>) (G, I) -> O): Route = givenServer(handler)
@@ -441,6 +524,14 @@ context(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5
 @JvmName("givenStream6Present")
 suspend fun <G, I, E1, E2, E3, E4, E5, E6, O, R> GivenStream6<G, InputPresent, I, E1, E2, E3, E4, E5, E6, O>.call(input: I, block: suspend (O) -> R): R =
     endpoint.givenRead(http, input, given, e1, e2, e3, e4, e5, e6, block)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange6Absent")
+suspend fun <G, E1, E2, E3, E4, E5, E6, O, R> GivenValue<G, InputAbsent, Unit, O, Endpoint6<InputAbsent, Unit, E1, E2, E3, E4, E5, E6, O>>.exchange(
+    http: HttpClient, given: suspend () -> G, block: suspend (ScopedResponse6<E1, E2, E3, E4, E5, E6, O>) -> R,
+): R = http.exchange(encode(Unit, given())) { response ->
+    block(ScopedResponse6<E1, E2, E3, E4, E5, E6, O> { e1, e2, e3, e4, e5, e6 -> endpoint.decodeValue(e1, e2, e3, e4, e5, e6, response) })
+}
 
 @JvmName("givenServer6Absent")
 fun <G, E1, E2, E3, E4, E5, E6, O> GivenValue<G, InputAbsent, Unit, O, Endpoint6<InputAbsent, Unit, E1, E2, E3, E4, E5, E6, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>) (G) -> O): Route = givenServer({ given, _: Unit -> handler(given) })
@@ -494,18 +585,19 @@ private fun <G, S, I, E1, E2, E3, E4, E5, E6, E7, O> GivenValue<G, S, I, O, Endp
 private suspend fun <G, S, I, E1, E2, E3, E4, E5, E6, E7, O, R> GivenValue<G, S, I, O, Endpoint7<S, I, E1, E2, E3, E4, E5, E6, E7, O>>.givenRead(http: HttpClient, input: I, given: suspend () -> G, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, block: suspend (O) -> R): R {
     endpoint.requireReadableErrors()
     return http.exchange(encode(input, given())) { response ->
-        endpoint.error1.decoder(response.status)?.let { e1.raise(it(response)) }
-        endpoint.error2.decoder(response.status)?.let { e2.raise(it(response)) }
-        endpoint.error3.decoder(response.status)?.let { e3.raise(it(response)) }
-        endpoint.error4.decoder(response.status)?.let { e4.raise(it(response)) }
-        endpoint.error5.decoder(response.status)?.let { e5.raise(it(response)) }
-        endpoint.error6.decoder(response.status)?.let { e6.raise(it(response)) }
-        endpoint.error7.decoder(response.status)?.let { e7.raise(it(response)) }
-        block(endpoint.output.decode(response))
+        block(endpoint.decodeValue(e1, e2, e3, e4, e5, e6, e7, response))
     }
 }
 class GivenStream7<G, S, I, E1, E2, E3, E4, E5, E6, E7, O> internal constructor(internal val endpoint: GivenValue<G, S, I, O, Endpoint7<S, I, E1, E2, E3, E4, E5, E6, E7, O>>, internal val http: HttpClient, internal val given: suspend () -> G)
 fun <G, S, I, E1, E2, E3, E4, E5, E6, E7, O> GivenValue<G, S, I, O, Endpoint7<S, I, E1, E2, E3, E4, E5, E6, E7, O>>.streaming(http: HttpClient, given: suspend () -> G): GivenStream7<G, S, I, E1, E2, E3, E4, E5, E6, E7, O> = GivenStream7(this, http, given)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange7Present")
+suspend fun <G, I, E1, E2, E3, E4, E5, E6, E7, O, R> GivenValue<G, InputPresent, I, O, Endpoint7<InputPresent, I, E1, E2, E3, E4, E5, E6, E7, O>>.exchange(
+    http: HttpClient, input: I, given: suspend () -> G, block: suspend (ScopedResponse7<E1, E2, E3, E4, E5, E6, E7, O>) -> R,
+): R = http.exchange(encode(input, given())) { response ->
+    block(ScopedResponse7<E1, E2, E3, E4, E5, E6, E7, O> { e1, e2, e3, e4, e5, e6, e7 -> endpoint.decodeValue(e1, e2, e3, e4, e5, e6, e7, response) })
+}
 
 @JvmName("givenServer7Present")
 fun <G, I, E1, E2, E3, E4, E5, E6, E7, O> GivenValue<G, InputPresent, I, O, Endpoint7<InputPresent, I, E1, E2, E3, E4, E5, E6, E7, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>, Raise<E7>) (G, I) -> O): Route = givenServer(handler)
@@ -522,6 +614,14 @@ context(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5
 @JvmName("givenStream7Present")
 suspend fun <G, I, E1, E2, E3, E4, E5, E6, E7, O, R> GivenStream7<G, InputPresent, I, E1, E2, E3, E4, E5, E6, E7, O>.call(input: I, block: suspend (O) -> R): R =
     endpoint.givenRead(http, input, given, e1, e2, e3, e4, e5, e6, e7, block)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange7Absent")
+suspend fun <G, E1, E2, E3, E4, E5, E6, E7, O, R> GivenValue<G, InputAbsent, Unit, O, Endpoint7<InputAbsent, Unit, E1, E2, E3, E4, E5, E6, E7, O>>.exchange(
+    http: HttpClient, given: suspend () -> G, block: suspend (ScopedResponse7<E1, E2, E3, E4, E5, E6, E7, O>) -> R,
+): R = http.exchange(encode(Unit, given())) { response ->
+    block(ScopedResponse7<E1, E2, E3, E4, E5, E6, E7, O> { e1, e2, e3, e4, e5, e6, e7 -> endpoint.decodeValue(e1, e2, e3, e4, e5, e6, e7, response) })
+}
 
 @JvmName("givenServer7Absent")
 fun <G, E1, E2, E3, E4, E5, E6, E7, O> GivenValue<G, InputAbsent, Unit, O, Endpoint7<InputAbsent, Unit, E1, E2, E3, E4, E5, E6, E7, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>, Raise<E7>) (G) -> O): Route = givenServer({ given, _: Unit -> handler(given) })
@@ -578,19 +678,19 @@ private fun <G, S, I, E1, E2, E3, E4, E5, E6, E7, E8, O> GivenValue<G, S, I, O, 
 private suspend fun <G, S, I, E1, E2, E3, E4, E5, E6, E7, E8, O, R> GivenValue<G, S, I, O, Endpoint8<S, I, E1, E2, E3, E4, E5, E6, E7, E8, O>>.givenRead(http: HttpClient, input: I, given: suspend () -> G, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, block: suspend (O) -> R): R {
     endpoint.requireReadableErrors()
     return http.exchange(encode(input, given())) { response ->
-        endpoint.error1.decoder(response.status)?.let { e1.raise(it(response)) }
-        endpoint.error2.decoder(response.status)?.let { e2.raise(it(response)) }
-        endpoint.error3.decoder(response.status)?.let { e3.raise(it(response)) }
-        endpoint.error4.decoder(response.status)?.let { e4.raise(it(response)) }
-        endpoint.error5.decoder(response.status)?.let { e5.raise(it(response)) }
-        endpoint.error6.decoder(response.status)?.let { e6.raise(it(response)) }
-        endpoint.error7.decoder(response.status)?.let { e7.raise(it(response)) }
-        endpoint.error8.decoder(response.status)?.let { e8.raise(it(response)) }
-        block(endpoint.output.decode(response))
+        block(endpoint.decodeValue(e1, e2, e3, e4, e5, e6, e7, e8, response))
     }
 }
 class GivenStream8<G, S, I, E1, E2, E3, E4, E5, E6, E7, E8, O> internal constructor(internal val endpoint: GivenValue<G, S, I, O, Endpoint8<S, I, E1, E2, E3, E4, E5, E6, E7, E8, O>>, internal val http: HttpClient, internal val given: suspend () -> G)
 fun <G, S, I, E1, E2, E3, E4, E5, E6, E7, E8, O> GivenValue<G, S, I, O, Endpoint8<S, I, E1, E2, E3, E4, E5, E6, E7, E8, O>>.streaming(http: HttpClient, given: suspend () -> G): GivenStream8<G, S, I, E1, E2, E3, E4, E5, E6, E7, E8, O> = GivenStream8(this, http, given)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange8Present")
+suspend fun <G, I, E1, E2, E3, E4, E5, E6, E7, E8, O, R> GivenValue<G, InputPresent, I, O, Endpoint8<InputPresent, I, E1, E2, E3, E4, E5, E6, E7, E8, O>>.exchange(
+    http: HttpClient, input: I, given: suspend () -> G, block: suspend (ScopedResponse8<E1, E2, E3, E4, E5, E6, E7, E8, O>) -> R,
+): R = http.exchange(encode(input, given())) { response ->
+    block(ScopedResponse8<E1, E2, E3, E4, E5, E6, E7, E8, O> { e1, e2, e3, e4, e5, e6, e7, e8 -> endpoint.decodeValue(e1, e2, e3, e4, e5, e6, e7, e8, response) })
+}
 
 @JvmName("givenServer8Present")
 fun <G, I, E1, E2, E3, E4, E5, E6, E7, E8, O> GivenValue<G, InputPresent, I, O, Endpoint8<InputPresent, I, E1, E2, E3, E4, E5, E6, E7, E8, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>, Raise<E7>, Raise<E8>) (G, I) -> O): Route = givenServer(handler)
@@ -607,6 +707,14 @@ context(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5
 @JvmName("givenStream8Present")
 suspend fun <G, I, E1, E2, E3, E4, E5, E6, E7, E8, O, R> GivenStream8<G, InputPresent, I, E1, E2, E3, E4, E5, E6, E7, E8, O>.call(input: I, block: suspend (O) -> R): R =
     endpoint.givenRead(http, input, given, e1, e2, e3, e4, e5, e6, e7, e8, block)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange8Absent")
+suspend fun <G, E1, E2, E3, E4, E5, E6, E7, E8, O, R> GivenValue<G, InputAbsent, Unit, O, Endpoint8<InputAbsent, Unit, E1, E2, E3, E4, E5, E6, E7, E8, O>>.exchange(
+    http: HttpClient, given: suspend () -> G, block: suspend (ScopedResponse8<E1, E2, E3, E4, E5, E6, E7, E8, O>) -> R,
+): R = http.exchange(encode(Unit, given())) { response ->
+    block(ScopedResponse8<E1, E2, E3, E4, E5, E6, E7, E8, O> { e1, e2, e3, e4, e5, e6, e7, e8 -> endpoint.decodeValue(e1, e2, e3, e4, e5, e6, e7, e8, response) })
+}
 
 @JvmName("givenServer8Absent")
 fun <G, E1, E2, E3, E4, E5, E6, E7, E8, O> GivenValue<G, InputAbsent, Unit, O, Endpoint8<InputAbsent, Unit, E1, E2, E3, E4, E5, E6, E7, E8, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>, Raise<E7>, Raise<E8>) (G) -> O): Route = givenServer({ given, _: Unit -> handler(given) })
@@ -666,20 +774,19 @@ private fun <G, S, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> GivenValue<G, S, I,
 private suspend fun <G, S, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O, R> GivenValue<G, S, I, O, Endpoint9<S, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>>.givenRead(http: HttpClient, input: I, given: suspend () -> G, e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5>, e6: Raise<E6>, e7: Raise<E7>, e8: Raise<E8>, e9: Raise<E9>, block: suspend (O) -> R): R {
     endpoint.requireReadableErrors()
     return http.exchange(encode(input, given())) { response ->
-        endpoint.error1.decoder(response.status)?.let { e1.raise(it(response)) }
-        endpoint.error2.decoder(response.status)?.let { e2.raise(it(response)) }
-        endpoint.error3.decoder(response.status)?.let { e3.raise(it(response)) }
-        endpoint.error4.decoder(response.status)?.let { e4.raise(it(response)) }
-        endpoint.error5.decoder(response.status)?.let { e5.raise(it(response)) }
-        endpoint.error6.decoder(response.status)?.let { e6.raise(it(response)) }
-        endpoint.error7.decoder(response.status)?.let { e7.raise(it(response)) }
-        endpoint.error8.decoder(response.status)?.let { e8.raise(it(response)) }
-        endpoint.error9.decoder(response.status)?.let { e9.raise(it(response)) }
-        block(endpoint.output.decode(response))
+        block(endpoint.decodeValue(e1, e2, e3, e4, e5, e6, e7, e8, e9, response))
     }
 }
 class GivenStream9<G, S, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> internal constructor(internal val endpoint: GivenValue<G, S, I, O, Endpoint9<S, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>>, internal val http: HttpClient, internal val given: suspend () -> G)
 fun <G, S, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> GivenValue<G, S, I, O, Endpoint9<S, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>>.streaming(http: HttpClient, given: suspend () -> G): GivenStream9<G, S, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> = GivenStream9(this, http, given)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange9Present")
+suspend fun <G, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O, R> GivenValue<G, InputPresent, I, O, Endpoint9<InputPresent, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>>.exchange(
+    http: HttpClient, input: I, given: suspend () -> G, block: suspend (ScopedResponse9<E1, E2, E3, E4, E5, E6, E7, E8, E9, O>) -> R,
+): R = http.exchange(encode(input, given())) { response ->
+    block(ScopedResponse9<E1, E2, E3, E4, E5, E6, E7, E8, E9, O> { e1, e2, e3, e4, e5, e6, e7, e8, e9 -> endpoint.decodeValue(e1, e2, e3, e4, e5, e6, e7, e8, e9, response) })
+}
 
 @JvmName("givenServer9Present")
 fun <G, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> GivenValue<G, InputPresent, I, O, Endpoint9<InputPresent, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>, Raise<E7>, Raise<E8>, Raise<E9>) (G, I) -> O): Route = givenServer(handler)
@@ -696,6 +803,14 @@ context(e1: Raise<E1>, e2: Raise<E2>, e3: Raise<E3>, e4: Raise<E4>, e5: Raise<E5
 @JvmName("givenStream9Present")
 suspend fun <G, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O, R> GivenStream9<G, InputPresent, I, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>.call(input: I, block: suspend (O) -> R): R =
     endpoint.givenRead(http, input, given, e1, e2, e3, e4, e5, e6, e7, e8, e9, block)
+
+/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange9Absent")
+suspend fun <G, E1, E2, E3, E4, E5, E6, E7, E8, E9, O, R> GivenValue<G, InputAbsent, Unit, O, Endpoint9<InputAbsent, Unit, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>>.exchange(
+    http: HttpClient, given: suspend () -> G, block: suspend (ScopedResponse9<E1, E2, E3, E4, E5, E6, E7, E8, E9, O>) -> R,
+): R = http.exchange(encode(Unit, given())) { response ->
+    block(ScopedResponse9<E1, E2, E3, E4, E5, E6, E7, E8, E9, O> { e1, e2, e3, e4, e5, e6, e7, e8, e9 -> endpoint.decodeValue(e1, e2, e3, e4, e5, e6, e7, e8, e9, response) })
+}
 
 @JvmName("givenServer9Absent")
 fun <G, E1, E2, E3, E4, E5, E6, E7, E8, E9, O> GivenValue<G, InputAbsent, Unit, O, Endpoint9<InputAbsent, Unit, E1, E2, E3, E4, E5, E6, E7, E8, E9, O>>.server(handler: suspend context(Raise<E1>, Raise<E2>, Raise<E3>, Raise<E4>, Raise<E5>, Raise<E6>, Raise<E7>, Raise<E8>, Raise<E9>) (G) -> O): Route = givenServer({ given, _: Unit -> handler(given) })

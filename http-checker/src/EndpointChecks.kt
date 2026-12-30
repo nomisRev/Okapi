@@ -34,8 +34,12 @@ private object DirectOverlap : FirFunctionCallChecker(MppCheckerKind.Common) {
         var errors = alternatives(expression.resolvedType, context.session)
         if (errors.isEmpty()) {
             val id = (expression.calleeReference.toResolvedCallableSymbol() as? FirFunctionSymbol<*>)?.callableId ?: return
-            if (id.packageName.asString() != "http" || id.callableName.asString() !in ["server", "client", "streaming", "invoke", "call"]) return
-            errors = alternatives(expression.extensionReceiver?.resolvedType ?: return, context.session)
+            if (id.packageName.asString() != "http") return
+            val decode = id.callableName.asString() == "decode" &&
+                directLayouts[id.classId?.asSingleFqName()?.asString()]?.response == true
+            if (!decode && id.callableName.asString() !in ["server", "client", "streaming", "invoke", "call", "exchange"]) return
+            val receiver = if (decode) expression.dispatchReceiver else expression.extensionReceiver
+            errors = alternatives(receiver?.resolvedType ?: return, context.session)
         }
         for ([i, first] in errors.withIndex()) {
             for (second in errors.drop(i + 1)) {
@@ -90,7 +94,11 @@ private object DirectOverlap : FirFunctionCallChecker(MppCheckerKind.Common) {
         for ([i, index] in layout.errors.withIndex()) {
             val type = root.typeArguments.getOrNull(index)?.type?.fullyExpandedType(session) ?: continue
             if (type.isNothing) continue
-            val position = if (layout.secured && i == 0) "authentication error" else "business error #${if (layout.secured) i else i + 1}"
+            val position = when {
+                layout.response -> "response error #${i + 1}"
+                layout.secured && i == 0 -> "authentication error"
+                else -> "business error #${if (layout.secured) i else i + 1}"
+            }
             add(Alternative(position, type))
         }
     }

@@ -41,7 +41,9 @@ def families():
     out = [HEADER+'package http\n\nimport arrow.core.raise.Raise\nimport arrow.core.raise.recover\nimport kotlin.jvm.JvmName\n']
     finish = [HEADER+'package http\n\nimport kotlin.jvm.JvmName\n']
     layouts = [HEADER+'package http.checker\n', f'internal const val directErrorCapacity = {MAX_ERRORS}',
-               'internal data class DirectLayout(val secured: Boolean, val errors: List<Int>)', 'internal val directLayouts = mapOf(']
+               'internal data class DirectLayout(val secured: Boolean, val errors: List<Int>, val response: Boolean = false)', 'internal val directLayouts = mapOf(']
+    for n in range(MAX_ERRORS+2):
+        layouts.append(f'    "http.ScopedResponse{n}" to DirectLayout(false, [{", ".join(str(i) for i in range(n))}], response = true),')
     for secured in [False, True]:
         for n in range(MAX_ERRORS+1):
             ts=[f'E{i}' for i in range(1,n+1)]
@@ -93,7 +95,7 @@ def families():
             params=', '.join(f'{t.lower()}: Raise<{t}>' for t in ctxs)
             params=(params+', ' if params else '')+'response: Response'
             decode=('    checkStepUp(response)\n' if secured else '')+''.join(f'    {x}.decoder(response.status)?.let {{ {t.lower()}.raise(it(response)) }}\n' for t,x in codecs)
-            out.append(f'''private suspend fun <{", ".join(ps)}> {typ}.decodeValue({params}): O {{
+            out.append(f'''internal suspend fun <{", ".join(ps)}> {typ}.decodeValue({params}): O {{
 {decode}    return output.decode(response)
 }}
 ''')
@@ -133,6 +135,16 @@ fun <{", ".join(gps)}> {recv}.client(http: HttpClient, credential: suspend () ->
 ''')
                 cdecl='context(http: HttpClient'+''.join(f', {t.lower()}: Raise<{t}>' for t in ctxs)+')'
                 passed='Unit' if absent else 'input'
+                scoped = f'ScopedResponse{len(ctxs)}<{", ".join(ctxs+["O"])}>'
+                send = f'securedExchange(this, http, {{ encode({passed}, it) }})' if secured else f'http.exchange(encode({passed}))'
+                out.append(f'''/** Decode and recover inside [block], while the response body belongs to this exchange. */
+@JvmName("exchange{name}{suf}")
+suspend fun <{", ".join(gps)}, R> {recv}.exchange(
+    http: HttpClient, {'' if absent else 'input: I, '}block: suspend ({scoped}) -> R,
+): R = {send} {{ response ->
+    block({scoped} {{ {', '.join(ctxnames)+' -> ' if ctxnames else ''}decodeValue({', '.join(ctxnames+['response'])}) }})
+}}
+''')
                 out.append(f'''{cdecl}
 @JvmName("invoke{name}{suf}")
 suspend operator fun <{", ".join(gps)}> {recv}.invoke({'' if absent else 'input: I'}): O {{
@@ -179,6 +191,26 @@ inline fun <{", ".join(ps[:-1])}, reified O : Status> {builder}.returns(status: 
 
 
 def pad(text, n): return '\n'.join(' '*n+line for line in text.splitlines())
+
+
+def scoped_responses():
+    out=[HEADER+'package http\n\nimport arrow.core.raise.Raise\n']
+    for n in range(MAX_ERRORS+2):
+        ts=[f'E{i}' for i in range(1,n+1)]
+        names=[t.lower() for t in ts]
+        context='context('+', '.join(f'{name}: Raise<{t}>' for name,t in zip(names,ts))+')\n    ' if ts else ''
+        out.append(f'''/**
+ * A typed response borrowed by an endpoint's `exchange` callback.
+ * Recover and collect live response streams inside that callback. Keeping this handle does not extend their lifetime.
+ */
+class ScopedResponse{n}<{', '.join(ts+['O'])}> internal constructor(
+    private val read: suspend ({', '.join('Raise<'+t+'>' for t in ts)}) -> O,
+) {{
+    /** Decode the success value or raise its declared error. This does not buffer a streamed body. */
+    {context}suspend fun decode(): O = read({', '.join(names)})
+}}
+''')
+    return '\n'.join(out)
 
 
 def combinations():
@@ -244,7 +276,7 @@ def given_adapters():
 private suspend fun <G, {generic}, R> {value}.givenRead(http: HttpClient, input: I, given: suspend () -> G, {''.join(f'{t.lower()}: Raise<{t}>, ' for t in ts)}block: suspend (O) -> R): R {{
     endpoint.requireReadableErrors()
     return http.exchange(encode(input, given())) {{ response ->
-{''.join(f'        endpoint.error{i}.decoder(response.status)?.let {{ {t.lower()}.raise(it(response)) }}'+chr(10) for i,t in enumerate(ts,1))}        block(endpoint.output.decode(response))
+        block(endpoint.decodeValue({''.join(t.lower()+', ' for t in ts)}response))
     }}
 }}
 class GivenStream{n}<G, {generic}> internal constructor(internal val endpoint: {value}, internal val http: HttpClient, internal val given: suspend () -> G)
@@ -257,6 +289,15 @@ fun <G, {generic}> {value}.streaming(http: HttpClient, given: suspend () -> G): 
             args='G' if absent else 'G, I'
             handler='{ given, _: Unit -> handler(given) }' if absent else 'handler'
             suffix='Absent' if absent else 'Present'
+            scoped=f'ScopedResponse{n}<{", ".join(ts+["O"])}>'
+            out.append(f'''/** Supply the shared field once, then decode and recover within the response's lifetime. */
+@JvmName("givenExchange{n}{suffix}")
+suspend fun <G, {', '.join(gps)}, R> {recv}.exchange(
+    http: HttpClient, {'' if absent else 'input: I, '}given: suspend () -> G, block: suspend ({scoped}) -> R,
+): R = http.exchange(encode({'Unit' if absent else 'input'}, given())) {{ response ->
+    block({scoped} {{ {', '.join(t.lower() for t in ts)+' -> ' if ts else ''}endpoint.decodeValue({''.join(t.lower()+', ' for t in ts)}response) }})
+}}
+''')
             out.append(f'''@JvmName("givenServer{n}{suffix}")
 fun <G, {', '.join(gps)}> {recv}.server(handler: suspend {ct}({args}) -> O): Route = givenServer({handler})
 @JvmName("givenClient{n}{suffix}")
@@ -327,6 +368,9 @@ private val matrixAuth = Authentication(matrixSecurity, unauthenticated = { Stat
                 for t,code in reversed(list(zip(ctxs,([401] if secured else [])+codes[:n]))):
                     check='assertEquals("declined", error.reason); ' if t=='MatrixDeclined' else ''
                     body=f'recover({{ {body} }}) {{ error: {t} -> {check}{code} }}'
+                decode=body.replace(invocation, 'response.decode()')
+                client='app.with(matrixSecurity) { credential }' if secured else 'app'
+                exchange=f'endpoint.exchange({client}{"" if absent else ", selected"}) {{ response -> {decode} }}'
                 out.append(f'''    @Test fun `{label}`() = runTest {{
         var selected = 0
         val endpoint = {access}.get({path}){description}.returns(Status.NoContent)
@@ -335,12 +379,36 @@ private val matrixAuth = Authentication(matrixSecurity, unauthenticated = { Stat
         val call: suspend {ct}({'' if absent else 'Int'}) -> Status.NoContent = endpoint.client({'app.with(matrixSecurity) { credential }' if secured else 'app'})
         for (code in [{', '.join(str(c) for c in [204]+codes[:n])}]) {{
             assertEquals(code, {body})
+            assertEquals(code, {exchange})
             selected++
         }}
 ''')
                 if secured:
-                    out.append(f'        credential = "denied"\n        assertEquals(401, {body})\n')
+                    out.append(f'        credential = "denied"\n        assertEquals(401, {body})\n        assertEquals(401, {exchange})\n')
                 out.append('    }\n')
+    for n in range(MAX_ERRORS+1):
+        for absent in [False,True]:
+            description='.'+'.'.join(f'errors(matrix{i})' for i in range(1,n+1)) if n else ''
+            body='response.decode().code'
+            for t,code in reversed(list(zip(types[:n],codes[:n]))):
+                check='assertEquals("declined", error.reason); ' if t=='MatrixDeclined' else ''
+                body=f'recover({{ {body} }}) {{ error: {t} -> {check}{code} }}'
+            scoped=f'ScopedResponse{n}<{", ".join(types[:n]+["Status.NoContent"])}>'
+            out.append(f'''    @Test fun `given arity {n} {'without' if absent else 'with'} input`() = runTest {{
+        var selected = 0
+        var supplied = 0
+        val endpoint = Endpoint.get({'"given"' if absent else '"given" / Path.int("key")'}){description}.returns(Status.NoContent).given(Header.int("Version"))
+        val app = HttpClient(routes(endpoint.server {{ version{'' if absent else ', key'} ->
+            assertEquals(7, version)
+            matrixResult{n}({'selected' if absent else 'key'})
+        }}))
+        for (code in [{', '.join(str(c) for c in [204]+codes[:n])}]) {{
+            assertEquals(code, endpoint.exchange(app{'' if absent else ', selected'}, given = {{ supplied++; 7 }}) {{ response: {scoped} -> {body} }})
+            selected++
+        }}
+        assertEquals({n+1}, supplied)
+    }}
+''')
     out.append('}\n')
     return '\n'.join(out)
 
@@ -369,7 +437,7 @@ class EndpointAccess<C, A> internal constructor(
         end+=1
     return {'http/src/Endpoint.kt':source[:a]+companion+source[end:],
             'http/src/EndpointAccess.kt':access, 'http/src/GivenInterpreters.kt':given_adapters(), 'http/test/EndpointMatrixTest.kt':matrix_tests(), 'http/src/EndpointInterpreters.kt':'\n'.join(line.rstrip() for line in families_text.split('\n')),
-            'http/src/EndpointFinishers.kt':finish, 'http/src/ErrorCombinations.kt':combinations(),
+            'http/src/EndpointFinishers.kt':finish, 'http/src/ErrorCombinations.kt':combinations(), 'http/src/ScopedResponse.kt':scoped_responses(),
             'http-checker/src/EndpointLayouts.kt':layouts}
 
 if __name__=='__main__':

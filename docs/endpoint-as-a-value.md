@@ -76,9 +76,51 @@ The finished value retains its real input, success and error codecs for
 examples and documents. Select an error example with
 `.errorExample(using = declaredCodec, value = error)`. A streaming success is
 read within `endpoint.streaming(http).call { value -> ... }`, or a scoped
-`endpoint(...) { value -> ... }` call with the client in context. Error codecs
-must decode ordinary values: raising a live response stream would leave the
-scope that owns its body. A client refuses that declaration before sending.
+`endpoint(...) { value -> ... }` call with the client in context.
+
+## Recovering a streamed error
+
+An error response may itself be a stream. Use `exchange` to recover and collect
+it while its response is open:
+
+```kotlin
+--8<-- "docs-samples/src/ScopedExchange.kt:scoped-declaration"
+```
+
+```kotlin
+--8<-- "docs-samples/src/ScopedExchange.kt:scoped-recovery"
+```
+
+Supply a client configured with `http.with(bearer) { token }`. Authentication
+and `NotFound` remain independent errors for this function's caller. They can
+also be recovered inside the same callback.
+
+`exchange` sends the request and passes a typed response to its callback, for
+both success and error responses. The `Raise` contexts are required by
+`response.decode()`. The callback can deliberately leave the body unread;
+cleanup then discards it. A decoded stream is not buffered implicitly.
+
+A shared field uses the same scoped form:
+
+```kotlin
+--8<-- "docs-samples/src/ScopedExchange.kt:scoped-given"
+```
+
+Omitted input gives `exchange(http) { ... }`. Explicit Unit gives
+`exchange(http, Unit) { ... }`. A `given` endpoint adds `given = { value }`,
+evaluated once for each exchange.
+
+Recover a live streamed error inside the callback. Recovering it outside,
+returning the stream, or retaining the response handle does not extend the
+body's lifetime: late collection fails at runtime. Cancellation, exceptions,
+early collection and unread responses release remaining resources before
+the exchange returns. A fully consumed body may release its transport at EOF.
+
+Value-returning clients and callbacks that receive only the success value
+cannot recover a streamed error before their exchange ends. They reject such
+error codecs before sending and point to `exchange` instead. The optional FIR
+checker checks error-type overlap at exchange bindings and decode calls;
+it does not statically prove that a stream stays inside its response scope.
 
 ## The input is a block
 

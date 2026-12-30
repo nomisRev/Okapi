@@ -8,10 +8,12 @@ updates typed statuses, response codecs and callers directly, without compatibil
 shims. The [library interpreter](handlers/interpreter/LIBRARY_INTEGRATION.md) now
 uses the actual response codecs and shared authentication dispatch.
 
-Simon requested a [scoped-response prototype](handlers/scoped/README.md) to review
-streamed errors. It keeps recovery and collection inside the response exchange,
-with independent business and authentication errors. This is a disposable
-experiment; adopting its public API remains a separate decision.
+The approved scoped exchange API is integrated into the library, including `given`
+adapters and FIR checks. `response.decode()` carries the independent error contexts,
+so streamed business and authentication errors can be recovered and collected
+inside the callback. Omitted input and explicit Unit retain their distinct call shapes.
+The [scoped-response prototype](handlers/scoped/README.md) remains a frozen historical
+control; current validation lives in the root library, compiler, engine and docs suites.
 
 Simon decided on 2026-12-29 that Toolchain must not block this work. Keep
 [single-module KSP visibility](#single-module-ksp-visibility) as a separate
