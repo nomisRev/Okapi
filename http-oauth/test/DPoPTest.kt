@@ -156,7 +156,7 @@ class DPoPTest {
         val dpop = oauth.dpop()
         val users = Endpoint(GET, "users", ok(text())).secured(dpop)
         val api = Asked { _, _ -> Response(Status.Ok, ["Content-Type" to "text/plain"], Content("hello")) }
-        suspend fun call(client: HttpClient): String? = either<Unit, String> { context(client) { users() } }.getOrNull()
+        suspend fun call(client: HttpClient): String? = either<Status.Unauthorized, String> { context(client) { users() } }.getOrNull()
 
         // A token that nothing proves is said as `DPoP`: the API refuses the call for its proof, and no bearer token was on its way (RFC 9449, 7.1).
         call(api.http.with(dpop) { "by-hand" })
@@ -173,7 +173,7 @@ class DPoPTest {
         // An API that takes both is written to as `Bearer`, and a token that is bound goes as `DPoP` with its proof.
         val both = oauth.dpop(orBearer = true)
         val either = Endpoint(GET, "users", ok(text())).secured(both)
-        either<Unit, String> { context(api.http.with(both, app.clientCredentialsTokens())) { either() } }
+        either<Status.Unauthorized, String> { context(api.http.with(both, app.clientCredentialsTokens())) { either() } }
         assertEquals(listOf("Bearer plain", null), listOf(api.requests.last().headers["Authorization"], api.proofs.last()))
     }
 
@@ -195,12 +195,12 @@ class DPoPTest {
             val tokens = listOf(a to app("a", keys[0]).clientCredentialsTokens(), b to app("b", keys[1]).clientCredentialsTokens())
             var client = api.http.with(plain) { "unrelated" }
             for (index in order) client = client.with(tokens[index].first, tokens[index].second)
-            either<Unit, String> { context(client) { ofA() } }.getOrNull()!!
+            either<Status.Unauthorized, String> { context(client) { ofA() } }.getOrNull()!!
             assertEquals(listOf("DPoP of-a", keys[0].thumbprint()), listOf(api.requests.last().headers["Authorization"], read(api.proofs.last()).thumbprint), "$order")
-            either<Unit, String> { context(client) { ofB() } }.getOrNull()!!
+            either<Status.Unauthorized, String> { context(client) { ofB() } }.getOrNull()!!
             assertEquals(listOf("DPoP of-b", keys[1].thumbprint()), listOf(api.requests.last().headers["Authorization"], read(api.proofs.last()).thumbprint), "$order")
             // A bearer token of another credential goes as it was written, by a client that was only ever given bound tokens.
-            either<Unit, String> { context(client) { other() } }.getOrNull()!!
+            either<Status.Unauthorized, String> { context(client) { other() } }.getOrNull()!!
             assertEquals(listOf("Bearer unrelated", null), listOf(api.requests.last().headers["Authorization"], api.proofs.last()), "$order")
         }
     }
@@ -216,7 +216,7 @@ class DPoPTest {
         val users = Endpoint(GET, "users", ok(text())).secured(oauth)
         var answer: suspend (Request, Int) -> Response = { _, _ -> Response(Status.Ok, ["Content-Type" to "text/plain"], Content("hello")) }
         val api = Asked { request, count -> answer(request, count) }
-        suspend fun call(client: HttpClient): String? = either<Unit, String> { context(client) { users() } }.getOrNull()
+        suspend fun call(client: HttpClient): String? = either<Status.Unauthorized, String> { context(client) { users() } }.getOrNull()
 
         val calling = api.http.with(oauth, app.clientCredentialsTokens(), Origin("https://api.example.com"))
         assertEquals("hello", call(calling))
@@ -244,7 +244,7 @@ class DPoPTest {
         // Where the API is, is said by the name of the API when the security has one (RFC 9728), and it has to be said somewhere.
         val named = oauth.protectedResource("https://files.example.com/v1")
         val files = Endpoint(GET, "files", ok(text())).secured(named)
-        either<Unit, String> { context(api.http.with(named, app.clientCredentialsTokens())) { files() } }.getOrNull()!!
+        either<Status.Unauthorized, String> { context(api.http.with(named, app.clientCredentialsTokens())) { files() } }.getOrNull()!!
         assertEquals("https://files.example.com/files", read(api.proofs.last()).claims.said("htu"))
         assertFailsWith<IllegalStateException> { call(api.http.with(oauth, app.clientCredentialsTokens())) }
 
@@ -276,7 +276,7 @@ class DPoPTest {
         val keys = mapOf("bound" to key.thumbprint(), "other" to SigningKey.generate(Algorithm.ES256).thumbprint(), "plain" to null)
         var scopes = setOf("read")
         fun authentication(security: http.DPoP) = Authentication(security, scopes = { _: String -> scopes }) { token: String ->
-            if (token in keys) Bound(token, keys[token]) else raise(Unit)
+            if (token in keys) Bound(token, keys[token]) else raise(Status.Unauthorized)
         }
         val users = Endpoint(GET, "users", ok(text()), case(Status.Unauthorized)).secured(dpop, "read")
         val api = HttpClient(routes(users.server(authentication(dpop)) { who -> who }))
@@ -360,6 +360,6 @@ class DPoPTest {
         val issuer = Asked { _, _ -> json("""{"access_token":"bound","token_type":"DPoP"}""") }
         val app = OAuthClient(issuer.http, basic, tokenUrl = "https://id.example.com/token", dpop = key, idTokens = IdTokenChecks(clock = clock))
         val calling = api.with(dpop, app.clientCredentialsTokens(clock = clock))
-        assertEquals(listOf("bound", "bound"), listOf(1, 2).map { either<Unit, String> { context(calling) { users() } }.getOrNull() })
+        assertEquals(listOf("bound", "bound"), listOf(1, 2).map { either<Status.Unauthorized, String> { context(calling) { users() } }.getOrNull() })
     }
 }

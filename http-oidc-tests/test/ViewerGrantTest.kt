@@ -39,11 +39,11 @@ class ViewerGrantTest {
             val oauth = Security.oauth2(authorizationCode("$base/auth", "$base/token"))
             val me = Endpoint(GET, "me", ok(text()), case(Status.Unauthorized)).secured(oauth, "profile")
             val auth = Authentication(oauth, granted = Introspection::scopes) { token ->
-                val about = either<OAuthProblem, _> { reader.introspect(token) }.getOrNull() ?: raise(Unit)
-                if (about.issuer != issuer || about.clientId != "docs" || "app" !in about.audiences) raise(Unit)
+                val about = either<OAuthProblem, _> { reader.introspect(token) }.getOrNull() ?: raise(Status.Unauthorized)
+                if (about.issuer != issuer || about.clientId != "docs" || "app" !in about.audiences) raise(Status.Unauthorized)
                 about
             }
-            val api = [me.server(auth) { principal -> principal.username ?: raise(Unit) }]
+            val api = [me.server(auth) { principal -> principal.username ?: raise(Status.Unauthorized) }]
             val info = ApiInfo("Account", "1")
             fun docs(path: String, viewer: Viewer) = documentation(path, info, api, viewer, serverPrefix = "/team/api")
             ready.complete(routes(api + docs("scalar", Viewer.Scalar) + docs("swagger", Viewer.SwaggerUI)))

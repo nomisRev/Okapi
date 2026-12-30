@@ -11,8 +11,8 @@ import http.Status
 import http.case
 import http.div
 import http.given
+import http.fixed
 import http.malformed
-import http.noContent
 import http.oneOf
 import http.secured
 import kotlinx.serialization.json.Json
@@ -37,7 +37,7 @@ class OperationTest {
         val paths = ["/", "/users", "/other"]
         // Interleave paths. A transposition of two methods or paths must change the result.
         val operations = methods.flatMapIndexed { i, method ->
-            paths.mapIndexed { j, path -> Endpoint(method, path, case(Status(250 + i * paths.size + j))) }
+            paths.mapIndexed { j, path -> Endpoint(method, path, case(Status(250 + i * paths.size + j), fixed(Unit))) }
         }
         val document = openApi(info, operations)
         assertEquals(document, openApi(info, operations.reversed()))
@@ -60,7 +60,7 @@ class OperationTest {
     @Test
     fun `duplicates are refused across wrappers and equivalent spellings of a path`() {
         for (method in [GET, QUERY, Method("PURGE"), Method("get")]) {
-            val read = Endpoint(method, "/users//active/", noContent()).given(Header.int("Version"))
+            val read = Endpoint(method, "/users//active/", case(Status.NoContent)).given(Header.int("Version"))
             val other = Endpoint(method, "users/active", case(Status.Ok)).secured(Security.bearer())
             assertFailsWith<IllegalArgumentException> { openApi(info, [read, read]) }
             val failure = assertFailsWith<IllegalArgumentException> { openApi(info, [read, other]) }
@@ -70,8 +70,8 @@ class OperationTest {
 
     @Test
     fun `the capture type cannot distinguish two operations with the same method and template`() {
-        val number = Endpoint(GET, "users" / Path.int("id"), noContent())
-        val text = Endpoint(GET, "users" / Path.string("id"), noContent())
+        val number = Endpoint(GET, "users" / Path.int("id"), case(Status.NoContent))
+        val text = Endpoint(GET, "users" / Path.string("id"), case(Status.NoContent))
         assertFailsWith<IllegalArgumentException> { openApi(info, [number, text]) }
     }
 
@@ -87,8 +87,8 @@ class OperationTest {
     @OptIn(GeneratedApi::class)
     @Test
     fun `all success and error cases are documented without choosing a response`() {
-        val success = oneOf([case(Status.Created), noContent(), case(Status.NotModified)]) { error("No success value") }
-        val errors = oneOf([case(Status.NotFound), case(Status.UnprocessableContent), case(Status(599))]) {
+        val success = oneOf([case(Status.Created), case(Status.NoContent), case(Status.NotModified)]) { error("No success value") }
+        val errors = oneOf([case(Status.NotFound), case(Status.UnprocessableContent), case(Status(599), fixed(Unit))]) {
             error("No error value")
         }.malformed { error("No request") }
         val update = Endpoint(PUT, "files", success, errors)
@@ -111,7 +111,7 @@ class OperationTest {
 
     @Test
     fun `each status from 100 through 599 keeps its code and reason`() {
-        val operations = (100..599).map { code -> Endpoint(GET, "status/$code", case(Status(code))) }
+        val operations = (100..599).map { code -> Endpoint(GET, "status/$code", case(Status(code), fixed(Unit))) }
         val paths = openApi(info, operations).getValue("paths").jsonObject
         assertEquals(500, paths.size)
         for (code in 100..599) {

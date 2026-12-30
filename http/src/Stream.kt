@@ -61,7 +61,7 @@ internal class Streamed<A>(
 
 /**
  * A body as the bytes that arrive, cut where the network cut them: a file, a download, an upload.
- * `Endpoint(PUT, "files" / Path.string("name"), noContent()) { name -> Parts.Pair(name, stream(MediaType.Image.Png)) }`.
+ * `Endpoint(PUT, "files" / Path.string("name"), case(Status.NoContent)) { name -> Parts.Pair(name, stream(MediaType.Image.Png)) }`.
  */
 fun stream(mediaType: MediaType = MediaType.Application.OctetStream): RawStream = RawStream(mediaType)
 

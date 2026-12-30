@@ -46,7 +46,7 @@ val writeNote = Endpoint(PUT, "notes", ok(text())) { json<Note>() }
 
 /** The app is a function of what it needs, as `example.app(issuer)` is: here a greeting and a store. */
 fun notes(hello: String, notes: Notes, afterResponse: AfterResponse): HttpHandler = routes(
-    readNote.server { id -> notes.get(id) ?: raise(Unit) },
+    readNote.server { id -> notes.get(id) ?: raise(Status.NotFound) },
     writeNote.server { [id, text] ->
         notes.put(id, text)
         // After the response: the platform keeps the Worker for it, through `ctx.waitUntil`.

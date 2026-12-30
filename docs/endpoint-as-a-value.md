@@ -23,6 +23,27 @@ For example, a path is a value too, so the endpoints of one resource share it.
 
 The capture `id` is declared once, in `user`, and both `get` and `delete` take an `Int` as their input.
 
+## A status-only response still has a value
+
+`case(Status.NoContent)` carries `Status.NoContent`. A handler must return that
+value, and its client receives it. An error declared as `case(Status.NotFound)`
+uses `Raise<Status.NotFound>`, so forwarding an unrelated status requires an
+explicit translation. Adding a description preserves the type.
+
+```kotlin
+--8<-- "docs-samples/src/Concepts.kt:status-values"
+```
+
+`fixed(Released)` says that an empty response represents our domain object.
+It also checks the value when writing. Headers and bodies still use
+`case(status, part)` with the value type of their codec.
+
+Custom singleton statuses extend `Status` with a numeric code. Equality compares
+codes; decoding a declared case recovers its own singleton. `Status(499)` looks
+up a numeric status and does not discover an application's custom objects.
+For a numeric status or an intentional Unit result, declare the value explicitly,
+such as `case(Status(299), fixed(Released))` or `case(Status.NoContent, fixed(Unit))`.
+
 ## The input is a block
 
 When an endpoint needs more than its captures, we describe the input in a block, as the last argument of `Endpoint`.

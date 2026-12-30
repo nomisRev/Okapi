@@ -12,6 +12,7 @@ import http.Authentication
 import http.HttpClient
 import http.HttpHandler
 import http.Route
+import http.Status
 import http.jwt.Jwks
 import http.routes
 import http.server
@@ -60,6 +61,7 @@ internal fun appRoutes(issuer: HttpClient): List<Route> {
         },
         UserApi.delete.server(sessions) { _, id ->
             db.remove(id) ?: raise(NotFound("user $id"))
+            Status.NoContent
         },
         UserApi.me.server(sessions) { admin -> User(0, admin.name) },
         UserApi.export.server { db.values.toList().asFlow() },

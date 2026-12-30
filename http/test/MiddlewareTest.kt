@@ -198,7 +198,7 @@ class MiddlewareTest {
     @Test
     fun `a middleware around a route reads what the operation declares`() = runTest {
         val oauth = Security.oauth2(clientCredentials("https://id.example.com/token"))
-        val remove = Endpoint(DELETE, "users" / Path.int("id"), noContent(), refusal).secured(oauth, "users:write")
+        val remove = Endpoint(DELETE, "users" / Path.int("id"), case(Status.NoContent), refusal).secured(oauth, "users:write")
         val users = Authentication(oauth, granted = { setOf("users:write") }, unauthenticated = { Refusal.Unauthorized }) { token -> token }
 
         // Only what asks for scopes is audited, and the audit says which: the middleware is made for each operation, once.
@@ -207,7 +207,7 @@ class MiddlewareTest {
             if (operation !is Secured<*, *, *, *> || operation.scopes.isEmpty()) { next -> next }
             else { next -> { request -> next(request).also { audit += "$operation ${operation.scopes} -> ${it.status}" } } }
 
-        val server = routes([hello, remove.server(users) { _, _ -> }].around(::audited))
+        val server = routes([hello, remove.server(users) { _, _ -> Status.NoContent }].around(::audited))
         val requests = [Request(GET, ["hello", "Ada"]), remove.encode(7, "token"), Request(DELETE, ["users", "7"])]
         assertEquals([Status.Ok, Status.NoContent, Status.Unauthorized], requests.map { server(it).status })
         assertEquals(["DELETE /users/{id} [users:write] -> 204", "DELETE /users/{id} [users:write] -> 401"], audit)

@@ -10,7 +10,6 @@ import http.Status
 import http.case
 import http.div
 import http.given
-import http.noContent
 import http.ok
 import http.secured
 import http.text
@@ -29,7 +28,7 @@ class OpenApiTest {
     fun `two endpoints share a path and keep their own responses`() {
         val user = "users" / Path.int("id")
         val read = Endpoint(GET, user, ok(text()), case(Status.NotFound)).given(Header.int("Version"))
-        val remove = Endpoint(DELETE, user, noContent(), case(Status.Forbidden)).secured(Security.bearer())
+        val remove = Endpoint(DELETE, user, case(Status.NoContent), case(Status.Forbidden)).secured(Security.bearer())
         val api = ApiInfo("Users", "1", "Directory")
         val expected = Json.parseToJsonElement(
             """
@@ -89,7 +88,7 @@ class OpenApiTest {
     @Test
     fun `pretty and compact JSON preserve user text and the same document`() {
         val api = ApiInfo("A \"directory\"", "v1\\2", "First line\n\tCafé 🐝")
-        val read = Endpoint(GET, "users", noContent())
+        val read = Endpoint(GET, "users", case(Status.NoContent))
         val pretty = openApiJson(api, [read])
         val compact = openApiJson(api, [read], json = Json)
         assertContains(pretty, '\n')

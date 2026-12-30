@@ -1,11 +1,11 @@
 # E2 overlap checks, arity and integration review
 
-2026-12-30. This is a tested experiment and a production integration plan.
-No production modules have been migrated. Simon accepted nine business errors
+2026-12-30. This is a tested experiment and a library integration plan.
+The typed response foundation is now implemented; direct interpreter integration remains open. Simon accepted nine business errors
 plus authentication; this is now the default. `--max-errors 3` retains the smaller
 control. Simon approved the open Status direction; the requested
 [Effect/http4s comparison](STATUS_COMPARISON.md) is complete. Next implement the
-[first production migration step](FIRST_MIGRATION.md).
+[typed response implementation](FIRST_MIGRATION.md).
 
 ## The explicit Unit input
 
@@ -178,19 +178,17 @@ named `returns`. The plugin does not prevent assembling a reusable description
 above capacity. Generic or erased descriptions whose length is unknown are not
 reported by this check.
 
-## Production integration order
+## Library integration order
 
-The production tree is still materially different from this overlay:
-[Status.kt](../../../../http/src/Status.kt) is a value class,
-[Output.kt](../../../../http/src/Output.kt) returns `Case<Unit>` from
-`case(status)`, and the KSP service file registers only `PartsProvider`.
-[Issue 69](../../../../issues/69-http-app.md#handler-decision) still describes
-the earlier Access/opt-in alternatives and Unit shorthand. Do not copy those
-older signatures into the migration.
+The library now has open typed statuses, `StatusCase<S>`, `fixed(value)` and
+typed generated object-branch codecs. Its core endpoint still has one error type
+and the KSP service file still registers only `PartsProvider`. Older Access/Unit
+examples in [issue 69](../../../../issues/69-http-app.md#handler-decision) are
+historical; use the agreed interpreter signatures for the remaining work.
 
-1. **Establish the E1 baseline and typed response foundation.** Preserve
+1. **Typed response foundation implemented; E1 remains shared work.** Preserve
    `Path<F>`, captures, IDs, delegation and groups from the shared E1 work.
-   Land the reviewed typed status/case behavior and `fixed(value)` with their
+   The reviewed typed status/case behavior and `fixed(value)` now include their
    affected call sites and domain-generator parameter types. This is a source
    and representation change: `case(Status.NotFound)` moves from `Case<Unit>`
    to `StatusCase<Status.NotFound>`, and `.returns(Status.NoContent)` returns

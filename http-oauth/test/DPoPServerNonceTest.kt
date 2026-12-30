@@ -55,7 +55,7 @@ class DPoPServerNonceTest {
         val keys = tokens.toMap()
         val security = oauth.protectedResource(at).dpop(orBearer = true, nonces = policy, seen = seen, clock = clock)
         val auth = Authentication(security, scopes = { _: String -> ["read"] }) { token ->
-            if (token !in keys) raise(Unit)
+            if (token !in keys) raise(Status.Unauthorized)
             Bound(token, keys[token])
         }
         val users = Endpoint(GET, "users", ok(text()), case(Status.Unauthorized)).secured(security, "read")

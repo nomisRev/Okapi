@@ -56,7 +56,7 @@ class LoginTest {
             login.start(),
             login.callback { tokens -> User("joe", tokens.scopes) },
             sessions.logout(),
-            me.server(sessions.authentication(Unit)) { user -> user },
+            me.server(sessions.authentication(Status.Unauthorized)) { user -> user },
         )
     }
 
@@ -273,7 +273,7 @@ class LoginTest {
             telling.gives = Login("urn:pwd", recently)
             telling.asked.clear()
             val login = OAuthLogin(telling, "https://app.example.com/callback", sessions)
-            val users = sessions.authentication(Unit)
+            val users = sessions.authentication(Status.Unauthorized)
             val inbox = Endpoint(GET, "inbox", ok(json<String>()), case(Status.Unauthorized)).secured(sessions.security)
             val settings = Endpoint(GET, "settings", ok(json<String>()), case(Status.Unauthorized)) { Query.string("tab") }.secured(sessions.security).stepUp(stepUp)
             val browser = Browser(
@@ -320,7 +320,7 @@ class LoginTest {
         // A client that cannot check a login does not start one that asks, and a session that was started by hand has no login behind it.
         val sessions = Sessions<User>(InMemorySessions(clock), clock = clock)
         val page = Endpoint(GET, "settings", ok(json<String>()), case(Status.Unauthorized)).secured(sessions.security).stepUp(stepUp)
-        val plain = Browser(routes(page.server(sessions.authentication(Unit)) { "in" }.around(OAuthLogin(client, "https://app.example.com/callback", sessions).orLogin())))
+        val plain = Browser(routes(page.server(sessions.authentication(Status.Unauthorized)) { "in" }.around(OAuthLogin(client, "https://app.example.com/callback", sessions).orLogin())))
         assertEquals(Status.BadGateway, plain.ask("/settings", html = true).status)
         plain.cookies["__Host-session"] = sessions.start(User("joe", emptySet())).value
         assertEquals(Status.Unauthorized, plain.ask("/settings").status)

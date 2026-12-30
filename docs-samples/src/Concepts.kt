@@ -17,8 +17,20 @@ import samples.start.User
 val user = "users" / Path.int("id")
 
 val get = Endpoint(GET, user, ok(json<User>()))
-val delete = Endpoint(DELETE, user, noContent())
+val delete = Endpoint(DELETE, user, case(Status.NoContent))
 // --8<-- [end:path]
+
+// --8<-- [start:status-values]
+val missing: StatusCase<Status.NotFound> = case(Status.NotFound)
+    .description("Unknown user")
+
+object Released
+val released: Case<Released> = case(Status.NoContent, fixed(Released))
+
+@OptIn(CustomStatusCode::class)
+object CustomRefusal : Status(499)
+val customRefusal: StatusCase<CustomRefusal> = case(CustomRefusal)
+// --8<-- [end:status-values]
 
 // --8<-- [start:input]
 @Parts
@@ -61,9 +73,9 @@ val examples = openApiJson(ApiInfo("Users", "1.0"), [lookup])
 
 // --8<-- [start:form-examples]
 val orderFields = Parts.Pair(Field.string("title"), Field.int("copies").list())
-val order = Endpoint(POST, "order", noContent()) { form(orderFields) }
+val order = Endpoint(POST, "order", case(Status.NoContent)) { form(orderFields) }
     .requestExample("Ada + tea" to [2, 7], name = "order")
-val upload = Endpoint(POST, "upload", noContent()) { multipart(orderFields) }
+val upload = Endpoint(POST, "upload", case(Status.NoContent)) { multipart(orderFields) }
     .requestExample("Ada + tea" to [2, 7])
 // --8<-- [end:form-examples]
 

@@ -81,7 +81,7 @@ class NettyWebSocketDPoPTest {
                 val key = SigningKey.generate(Algorithm.ES256)
                 val thumbprint = key.thumbprint()
                 val auth = Authentication(security, scopes = { _: String -> ["read"] }) { token ->
-                    if (token != "bound") raise(Unit)
+                    if (token != "bound") raise(Status.Unauthorized)
                     Bound("Ada", thumbprint)
                 }
                 val rooms = routes(room.server(auth) { name, id ->

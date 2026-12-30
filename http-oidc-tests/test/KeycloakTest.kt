@@ -114,11 +114,11 @@ class KeycloakTest {
         val dpop = oauth.dpop()
         val me = Endpoint(GET, "me", ok(text()), case(Status.Unauthorized)).secured(dpop)
         val authentication = Authentication(dpop, scopes = { _: String -> emptySet() }) { token: String ->
-            val said = either<OAuthProblem, _> { reader.introspect(token) }.getOrNull() ?: raise(Unit)
+            val said = either<OAuthProblem, _> { reader.introspect(token) }.getOrNull() ?: raise(Status.Unauthorized)
             Bound(said.clientId.orEmpty(), ((said.claims["cnf"] as? JsonObject)?.get("jkt") as? JsonPrimitive)?.content)
         }
         val api = HttpClient(routes(me.server(authentication) { who -> who }))
-        assertEquals("app", either<Unit, String> { context(api.with(dpop, app.clientCredentialsTokens())) { me() } }.getOrNull())
+        assertEquals("app", either<Status.Unauthorized, String> { context(api.with(dpop, app.clientCredentialsTokens())) { me() } }.getOrNull())
         // The same token without a proof, or as a bearer token, opens nothing (7.1, 7.2).
         assertEquals(Status.Unauthorized, api(Request(GET, ["me"], headers = ["Authorization" to "DPoP ${tokens.accessToken}"])).status)
         assertEquals(Status.Unauthorized, api(Request(GET, ["me"], headers = ["Authorization" to "Bearer ${tokens.accessToken}"])).status)

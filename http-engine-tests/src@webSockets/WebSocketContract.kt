@@ -105,7 +105,7 @@ abstract class WebSocketContract {
     fun `a typed socket authenticates before accepting a room`() = live {
         val bearer = Security.bearer()
         val chat = WebSocketEndpoint("rooms" / Path.int("id")).secured(bearer)
-        val auth = Authentication(bearer) { token -> if (token == "abc") "Ada" else raise(Unit) }
+        val auth = Authentication(bearer) { token -> if (token == "abc") "Ada" else raise(Status.Unauthorized) }
         val app = routes(chat.server(auth) { user, room -> send(Text("$user in $room")) })
         served(app) { client ->
             assertFailsWith<IOException> {

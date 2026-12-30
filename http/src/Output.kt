@@ -51,7 +51,7 @@ sealed class Output<O> {
 }
 
 /** One response: a status, and the part that carries the value. Alone it is the whole [Output]. */
-class Case<A> internal constructor(val status: Status, internal val part: Part<A, Anywhere>, internal val description: String? = null) : Output<A>() {
+open class Case<A> internal constructor(val status: Status, internal val part: Part<A, Anywhere>, internal val description: String? = null) : Output<A>() {
     init {
         part.docs.requireDistinct("The response $status")
         // An engine drops the body of such a response, and a client then reads the real one as `body: missing`.
@@ -63,7 +63,7 @@ class Case<A> internal constructor(val status: Status, internal val part: Part<A
 
     override val cases: List<CaseDoc> get() = [CaseDoc(status, part.docs, description)]
 
-    fun description(text: String): Case<A> = Case(status, part, text)
+    open fun description(text: String): Case<A> = Case(status, part, text)
 
     // A client reads all of a body that is read whole. Only the body itself can say that this is too much.
     private val whole: Long? = part.docs.firstOrNull { it.location == In.Body && !it.streamed }?.readLimit(request = false)
@@ -94,13 +94,32 @@ class Case<A> internal constructor(val status: Status, internal val part: Part<A
 fun <A> case(status: Status, part: Part<A, Anywhere>): Case<A> = Case(status, part)
 
 /** A response that is only its status: `case(Status.Unauthorized)`. */
-fun case(status: Status): Case<Unit> = Case(status, constant(Unit))
+inline fun <reified S : Status> case(status: S): StatusCase<S> {
+    require(S::class != Status::class && S::class == status::class) {
+        "Use the exact status object type, or case(status, fixed(value)) for a numeric code."
+    }
+    return StatusCase(status)
+}
+
+/** A status-only response. Descriptions preserve its exact type and absence of wire fields. */
+class StatusCase<S : Status> @PublishedApi internal constructor(
+    private val declared: S,
+    description: String? = null,
+) : Case<S>(declared, fixed(declared), description) {
+    override fun description(text: String): StatusCase<S> = StatusCase(declared, text)
+}
+
+/** A response value with no wire fields. Writing a different value is an error. */
+fun <A : Any> fixed(value: A): Part<A, Anywhere> = PartOf([], { value }, { actual, _ ->
+    // Status equality compares codes; an exact status codec promises the declared instance.
+    require(if (value is Status) actual === value else actual == value) {
+        "A fixed response can only write the declared value."
+    }
+})
 
 fun <A> ok(part: Part<A, Anywhere>): Case<A> = case(Status.Ok, part)
 
 fun <A> created(part: Part<A, Anywhere>): Case<A> = case(Status.Created, part)
-
-fun noContent(): Case<Unit> = case(Status.NoContent)
 
 // A status is a [Status], so a number is refused by the compiler. These say what to write instead.
 
@@ -170,7 +189,7 @@ fun <O> oneOf(cases: List<Case<out O>>, index: (O) -> Int): Output<O> = OneOf(ca
 
 /** The case of an object: the status alone stands for [value]. */
 @GeneratedApi
-fun <S> only(case: Case<Unit>, value: S): Case<S> = case.transform({ value }, { })
+fun <S : Any> only(case: StatusCase<*>, value: S): Case<S> = Case(case.status, fixed(value), case.description)
 
 /** The errors of an endpoint that cannot fail. */
 internal object Never : Output<Nothing>() {

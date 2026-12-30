@@ -98,7 +98,7 @@ class WireTest {
             if (invalid.isNotEmpty()) rejected[key] = JsonArray(invalid.map(Json::parseToJsonElement))
         }
         suspend fun <T> sample(key: String, body: Body<T>, value: T, input: Body<T> = body) {
-            exchange(key, body, Endpoint(POST, key, noContent()) { input }.encode(value))
+            exchange(key, body, Endpoint(POST, key, case(Status.NoContent)) { input }.encode(value))
         }
         suspend fun <T> raw(key: String, body: Body<T>, input: String, invalid: List<String> = []) {
             exchange(key, body, Request(POST, [key], body = http.Content(input)), invalid)

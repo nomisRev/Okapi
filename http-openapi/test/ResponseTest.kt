@@ -9,8 +9,8 @@ import kotlin.test.*
 class ResponseTest {
     @Test
     fun `automatic responses match the server for malformed oversized and unsupported requests`() = runTest {
-        val save = Endpoint(POST, "save", noContent()) { json<Int>().limit(3) }
-        val server = routes(save.server { _ -> Unit })
+        val save = Endpoint(POST, "save", case(Status.NoContent)) { json<Int>().limit(3) }
+        val server = routes(save.server { _ -> Status.NoContent })
         val responses = operationOf(save).at("responses")
         assertEquals(["204", "400", "413", "415"], responses.keys)
         for ([status, input] in [400 to "no", 413 to "1234", 415 to "3"]) {
@@ -23,9 +23,9 @@ class ResponseTest {
 
     @Test
     fun `malformed delegates all three failures to the declared cases`() = runTest {
-        val errors = case(Status.UnprocessableContent).malformed { Unit }
-        val save = Endpoint(POST, "save", noContent(), errors) { json<Int>().limit(3) }
-        val server = routes(save.server { _ -> Unit })
+        val errors = case(Status.UnprocessableContent).malformed { Status.UnprocessableContent }
+        val save = Endpoint(POST, "save", case(Status.NoContent), errors) { json<Int>().limit(3) }
+        val server = routes(save.server { _ -> Status.NoContent })
         assertEquals(["204", "422"], operationOf(save).at("responses").keys)
         for (input in ["no", "1234", "3"]) {
             val type = if (input == "3") "text/plain" else "application/json"
@@ -36,8 +36,8 @@ class ResponseTest {
 
     @Test
     fun `a declared error keeps its description alongside automatic malformed content`() = runTest {
-        val save = Endpoint(POST, "save", noContent(), case(Status.BadRequest, json<Int>()).description("Invalid")) { json<Int>() }
-        val response = routes(save.server { _ -> Unit })(Request(POST, ["save"], body = Content("x")))
+        val save = Endpoint(POST, "save", case(Status.NoContent), case(Status.BadRequest, json<Int>()).description("Invalid")) { json<Int>() }
+        val response = routes(save.server { _ -> Status.NoContent })(Request(POST, ["save"], body = Content("x")))
         assertEquals(Status.BadRequest, response.status)
         val responses = operationOf(save).at("responses")
         assertEquals(JsonPrimitive("Invalid"), responses.at("400")["description"])
@@ -48,9 +48,9 @@ class ResponseTest {
 
     @Test
     fun `a raw stream has no implicit read limit`() {
-        val save = Endpoint(POST, "save", noContent()) { stream() }
+        val save = Endpoint(POST, "save", case(Status.NoContent)) { stream() }
         assertEquals(["204", "400", "415"], operationOf(save).at("responses").keys)
-        val limited = Endpoint(POST, "save", noContent()) { stream().byteSize(max = 5) }
+        val limited = Endpoint(POST, "save", case(Status.NoContent)) { stream().byteSize(max = 5) }
         assertContains(operationOf(limited).at("responses").keys, "413")
     }
 }

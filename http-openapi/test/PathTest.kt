@@ -7,10 +7,11 @@ import http.Method.*
 import http.Pair
 import http.Parts
 import http.Path
+import http.Status
 import http.Query
 import http.Triple
 import http.div
-import http.noContent
+import http.case
 import http.target
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -50,7 +51,7 @@ class PathTest {
             "café/🐝" to "/caf%C3%A9/%F0%9F%90%9D",
         )
         for ([path, expected] in targets) {
-            val read = Endpoint(GET, path, noContent())
+            val read = Endpoint(GET, path, case(Status.NoContent))
             val paths = openApi(info, [read]).getValue("paths").jsonObject
             assertEquals(expected, paths.keys.single(), path)
             assertEquals(read.encode(Unit).target(), paths.keys.single(), path)
@@ -59,10 +60,10 @@ class PathTest {
 
     @Test
     fun `literal braces and captures at different positions are distinct paths`() {
-        val literal = Endpoint(GET, "café/{id}/{id}", noContent())
-        val first = Endpoint(GET, "café" / Path.int("id") / "{id}", noContent())
-        val second = Endpoint(GET, "café/{id}" / Path.int("id"), noContent())
-        val both = Endpoint(GET, "café" / Path.int("id") / Path.int("ID"), noContent())
+        val literal = Endpoint(GET, "café/{id}/{id}", case(Status.NoContent))
+        val first = Endpoint(GET, "café" / Path.int("id") / "{id}", case(Status.NoContent))
+        val second = Endpoint(GET, "café/{id}" / Path.int("id"), case(Status.NoContent))
+        val both = Endpoint(GET, "café" / Path.int("id") / Path.int("ID"), case(Status.NoContent))
         val paths = openApi(info, [first, second, literal, both]).getValue("paths").jsonObject
         val prefix = "/caf%C3%A9"
         assertEquals(
@@ -75,7 +76,7 @@ class PathTest {
     @Test
     fun `expanding a prefixed template agrees with the client even when inputs are reordered`() {
         val repo = "repos" / Path.string("owner") / Path.int("id")
-        val read = Endpoint(GET, "v1" / repo / "a b", noContent()) { owner, id ->
+        val read = Endpoint(GET, "v1" / repo / "a b", case(Status.NoContent)) { owner, id ->
             Parts.Triple(id, Parts.Pair(Query.string("id"), Header.string("owner")), owner)
         }
         val paths = openApi(info, [read]).getValue("paths").jsonObject
@@ -94,7 +95,7 @@ class PathTest {
         val path = "Items" / Path.string("itemId") / "Images" / Path.string("imageType") / Path.int("imageIndex") /
             Path.string("tag") / Path.string("format") / Path.int("maxWidth") / Path.int("maxHeight") /
             Path.double("percentPlayed") / Path.int("unplayedCount")
-        val operation = Endpoint(Method("PURGE"), path, noContent()) { a, b, c, d, e, f, g, h, i ->
+        val operation = Endpoint(Method("PURGE"), path, case(Status.NoContent)) { a, b, c, d, e, f, g, h, i ->
             Parts.Triple(Parts.Triple(a, b, c), Parts.Triple(d, e, f), Parts.Triple(g, h, i))
         }
         val template = "/Items/{itemId}/Images/{imageType}/{imageIndex}/{tag}/{format}" +
@@ -109,8 +110,8 @@ class PathTest {
 
     @Test
     fun `fixed and additional methods can share a template across capture types`() {
-        val read = Endpoint(GET, "users" / Path.int("id"), noContent())
-        val purge = Endpoint(Method("PURGE"), "users" / Path.string("id"), noContent())
+        val read = Endpoint(GET, "users" / Path.int("id"), case(Status.NoContent))
+        val purge = Endpoint(Method("PURGE"), "users" / Path.string("id"), case(Status.NoContent))
         val paths = openApi(info, [purge, read]).getValue("paths").jsonObject
         assertEquals(["/users/{id}"], paths.keys)
         val item = paths.getValue("/users/{id}").jsonObject
@@ -120,9 +121,9 @@ class PathTest {
 
     @Test
     fun `changing only the last capture conflicts across methods in either order`() {
-        val read = Endpoint(GET, "repos" / Path.string("owner") / Path.int("id"), noContent())
-        val remove = Endpoint(DELETE, "repos" / Path.string("owner") / Path.string("name"), noContent())
-        val other = Endpoint(GET, "repos/latest", noContent())
+        val read = Endpoint(GET, "repos" / Path.string("owner") / Path.int("id"), case(Status.NoContent))
+        val remove = Endpoint(DELETE, "repos" / Path.string("owner") / Path.string("name"), case(Status.NoContent))
+        val other = Endpoint(GET, "repos/latest", case(Status.NoContent))
         for (operations in [[read, other, remove], [remove, other, read]]) {
             val failure = assertFailsWith<IllegalArgumentException> { openApi(info, operations) }
             assertContains(failure.message.orEmpty(), "/repos/{owner}/{id}")
@@ -134,10 +135,10 @@ class PathTest {
     fun `a capture name may contain punctuation and Unicode including a slash`() {
         // OpenAPI 3.2, 4.8.2. The grammar for a name differs from that for its value.
         val name = "page-type/記事? #"
-        val read = Endpoint(GET, "pages" / Path.string(name), noContent())
+        val read = Endpoint(GET, "pages" / Path.string(name), case(Status.NoContent))
         val paths = Json.parseToJsonElement(openApiJson(info, [read])).jsonObject.getValue("paths").jsonObject
         assertCaptures(paths.getValue("/pages/{$name}").jsonObject.getValue("get").jsonObject, name)
-        val other = Endpoint(POST, "pages" / Path.string("id"), noContent())
+        val other = Endpoint(POST, "pages" / Path.string("id"), case(Status.NoContent))
         assertFailsWith<IllegalArgumentException> { openApi(info, [read, other]) }
     }
 
@@ -145,7 +146,7 @@ class PathTest {
     fun `empty names and embedded braces are invalid even in later captures`() {
         for (name in ["", "a{b", "a}b", "a}/{b"]) {
             // `Capture` refuses the name already (OpenAPI 3.2, 4.8.2), before an endpoint or a document holds it.
-            val failure = assertFailsWith<IllegalArgumentException> { Endpoint(GET, "users" / Path.int("id") / Path.string(name), noContent()) }
+            val failure = assertFailsWith<IllegalArgumentException> { Endpoint(GET, "users" / Path.int("id") / Path.string(name), case(Status.NoContent)) }
             assertContains(failure.message.orEmpty(), "`$name`")
         }
     }

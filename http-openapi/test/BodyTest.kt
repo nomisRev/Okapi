@@ -47,7 +47,7 @@ class BodyTest {
 
     @Test
     fun `encoded JSON includes required nullable fields and omits defaults`() = runTest {
-        val save = Endpoint(POST, "tree", noContent()) { json<Node>() }
+        val save = Endpoint(POST, "tree", case(Status.NoContent)) { json<Node>() }
         val value = Node(Id(1), null, ["root", null])
         val encoded = Json.parseToJsonElement(save.encode(value).body.decodeToString()).jsonObject
         val node = openApi(ApiInfo("Tree", "1"), [save]).at("components", "schemas", "Node")
@@ -162,11 +162,11 @@ class BodyTest {
     @Test
     fun `URL encoded forms and multipart files keep field counts and defaults`() {
         val fields = form(Parts.Pair(Field.string("name"), Field.int("copies").default(2)))
-        val send = operationOf(Endpoint(POST, "copy", noContent()) { fields })
+        val send = operationOf(Endpoint(POST, "copy", case(Status.NoContent)) { fields })
         val form = send.at("requestBody","content","application/x-www-form-urlencoded","schema")
         assertEquals(Json.parseToJsonElement("""["name"]"""), form["required"])
         assertEquals(JsonPrimitive(2), form.at("properties","copies")["default"])
-        val upload = operationOf(Endpoint(POST, "upload", noContent()) { multipart(Field.file("photos").list(1, 3)) })
+        val upload = operationOf(Endpoint(POST, "upload", case(Status.NoContent)) { multipart(Field.file("photos").list(1, 3)) })
         val photos = upload.at("requestBody","content","multipart/form-data","schema","properties","photos")
         assertEquals(JsonPrimitive(3), photos["maxItems"])
         assertEquals(JsonPrimitive("binary"), photos.at("items")["format"])
@@ -187,7 +187,7 @@ class BodyTest {
             Section.file("file").occurs(min = 1, max = 3).readAs { it },
         ]) { error("not written") }
         fun schema(body: Part<*, InRequest>) =
-            operationOf(Endpoint(POST, "upload", noContent()) { body }).at("requestBody", "content", "multipart/form-data", "schema")
+            operationOf(Endpoint(POST, "upload", case(Status.NoContent)) { body }).at("requestBody", "content", "multipart/form-data", "schema")
         val schema = schema(whole)
         assertEquals(schema, schema(multipartStream(sections)))
         assertEquals(Json.parseToJsonElement("""["title","file"]"""), schema["required"])

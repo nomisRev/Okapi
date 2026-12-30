@@ -120,7 +120,7 @@ class ExampleTest {
     }
 
     @Test fun `unsupported bodies fail without collecting a stream`() {
-        val upload = Endpoint(POST, "upload", noContent()) { bytes() }
+        val upload = Endpoint(POST, "upload", case(Status.NoContent)) { bytes() }
         assertFailsWith<IllegalArgumentException> { upload.requestExample(ByteString()) }
         val events = Endpoint(GET, "events", ok(stream()))
         assertFailsWith<IllegalArgumentException> { events.responseExample(flow { error("must never run") }) }

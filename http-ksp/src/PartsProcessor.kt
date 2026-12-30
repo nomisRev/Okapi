@@ -109,7 +109,7 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
         }
     }
 
-    /** An object has nothing on the wire, so its case is only a status: `Case<Unit>`. */
+    /** An object has nothing on the wire, so its case accepts only a bare status: `StatusCase<*>`. */
     private fun sum(type: KSClassDeclaration) {
         val visibility = visibility(type) ?: return logger.error("@Cases needs a type that generated code can see: public or internal.", type)
         if (type.typeParameters.isNotEmpty()) return logger.error("@Cases does not support a generic sealed type.", type)
@@ -128,7 +128,7 @@ class PartsProcessor(private val generator: CodeGenerator, private val logger: K
         val names = subclasses.map { it.qualifiedName!!.asString() }
         fun isObject(index: Int) = subclasses[index].classKind == ClassKind.OBJECT
         val signature = subclasses.indices.joinToString { index ->
-            "${parameters[index]}: http.Case<${if (isObject(index)) "kotlin.Unit" else names[index]}>"
+            "${parameters[index]}: ${if (isObject(index)) "http.StatusCase<*>" else "http.Case<${names[index]}>"}"
         }
         val cases = subclasses.indices.joinToString { index ->
             if (isObject(index)) "only(${parameters[index]}, Case$index)" else parameters[index]

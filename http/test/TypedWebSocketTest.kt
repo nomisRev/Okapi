@@ -17,7 +17,7 @@ class TypedWebSocketTest {
     fun `a secured socket retains the contract while both handshakes run the same middleware`() = runTest {
         val bearer = Security.bearer()
         val chat = WebSocketEndpoint("chat").messages(json<Int>(), text()).secured(bearer).documented(id = "chat")
-        val auth = Authentication(bearer) { token -> if (token == "abc") "Ada" else raise(Unit) }
+        val auth = Authentication(bearer) { token -> if (token == "abc") "Ada" else raise(Status.Unauthorized) }
         val methods = mutableListOf<Method>()
         val route = chat.server(auth) { name ->
             send("$name ${receive()}")

@@ -1,10 +1,12 @@
 # Night Tide handoff · E2 secured contracts
 
-**E2 interpreter design review is closed; next migrate the typed response foundation.**
+**E2 interpreter design review is closed; the typed response foundation is implemented.**
 Simon approved the open Status representation with custom singleton support on
 2026-12-30. The requested [Effect/http4s comparison](handlers/interpreter/STATUS_COMPARISON.md)
-is complete. Follow the [first migration plan](handlers/interpreter/FIRST_MIGRATION.md)
-in buildable commits. The production E2 roadmap item remains open until it lands.
+is complete. The [library implementation](handlers/interpreter/FIRST_MIGRATION.md)
+updates typed statuses, response codecs and callers directly, without compatibility
+shims. Next integrate the direct multi-error interpreter. The E2 roadmap item
+remains open until that integration lands.
 
 Simon decided on 2026-12-29 that Toolchain must not block this work. Keep
 [single-module KSP visibility](#single-module-ksp-visibility) as a separate
@@ -32,7 +34,7 @@ client signatures. The tenth-error diagnostic names the limit and says to open
 an issue for higher arity support. Kotlin also emits its ordinary overload error.
 The limit belongs to the pre-generated core library adapters, not KSP. Bound-client
 generation must support every core arity without a separate restriction.
-Next implement the approved [typed response foundation](handlers/interpreter/FIRST_MIGRATION.md).
+The approved [typed response foundation](handlers/interpreter/FIRST_MIGRATION.md) is implemented.
 The later interpreter integration must replace the prototype response-codec bridge.
 
 The [domain mapping decisions](#domain-mappings) are recorded in `4e09589`.
@@ -89,6 +91,7 @@ and FIR overlap diagnostics using the earlier Unit success model.
 | [Direct interpreter](handlers/interpreter/README.md) | 2026-12-30: 33 JVM tests; Festival Wasm JS compilation with precise client signatures; 19 direct negative expressions plus two composition and 12/8 domain expressions. Root all-platform suite passed separately. All 16 arity/security/input combinations covered. Initial 28-test run had seven executed direct tests; the omitted unexpected-status test now returns Unit so JUnit executes it |
 | [FIR and capacity review](handlers/interpreter/REVIEW.md) | Nine-error candidate: 34 JVM tests and Wasm signatures, tenth-error rejection, existing negative fixtures. New FIR: 20 expected diagnostics at three errors, 22 at nine, and accepted consumers compile. Corpus: 100,980 operations in 2,528 documents; capacity proposal and production integration order recorded. Root all-platform suite passed separately |
 | [Accepted nine-plus-auth capacity](handlers/interpreter/README.md#capacity-and-next-slice) | 2026-12-30: 39 JVM tests with none skipped; every arity 0–9 has all four security/input shapes. Arity 4–8 fixtures preserve JSON, fixed domain values and a response header. JVM/Wasm precise signatures; 22 overlap diagnostics; four capacity diagnostics with issue invitation; accepted consumers compile. Tenth rejection without plugin and existing negative checks pass. Root all-platform suite passed separately. First production step documented for review |
+| [Library typed response foundation](handlers/interpreter/FIRST_MIGRATION.md) | 2026-12-30: typed status objects, custom singleton recovery, `StatusCase<S>`, checked `fixed(value)`, generator/body-check adaptations and all affected callers. Final root all-platform suite passed in both the shared checkout and an isolated `46f540d` archive plus only this patch. Concurrent E1 work stays separate. Historical overlays were not rerun; direct interpreter integration is next. |
 | Root `./kotlin test` | Passed on `4e09589` plus local changes. The root suite does not run Night Tide |
 
 ### Single-module KSP visibility
@@ -437,10 +440,10 @@ protection to consumers without the plugin.
    [direct slice](handlers/interpreter/README.md) covers public and secured
    operations, with and without input, at every arity. The accepted nine-plus-auth
    capacity and its diagnostic are in the [integration review](handlers/interpreter/REVIEW.md).
-   The [first production step](handlers/interpreter/FIRST_MIGRATION.md) is approved
-   and next to implement. Explicit Unit input retains an argument; absent input does not.
+   The [typed response foundation](handlers/interpreter/FIRST_MIGRATION.md) is implemented.
+   Direct interpreter integration is next. Explicit Unit input retains an argument; absent input does not.
    Named references with error contexts currently fail; a typed lambda adapter works.
-4. **Migration.** Reconcile the handler section in issue 69, preserve the
+4. **Library integration.** Reconcile the handler section in issue 69, preserve the
    full sample and check a clean checkout. Land E2 in small tested commits.
    Follow E3 for generated clients and E4 for streams and assets. Keep
    H1–H4 and I1–I3 in [issue 69](../../issues/69-http-app.md#host-track).

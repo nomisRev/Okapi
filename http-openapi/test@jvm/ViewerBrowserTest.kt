@@ -12,7 +12,7 @@ class ViewerBrowserTest {
     @Test
     fun `Swagger UI can send the exact framed request text`() {
         for ([key, body] in ["lines" to json.lines<String>(), "events-in" to json.events<String>()]) {
-            val save = Endpoint(Method.POST, key, noContent()) { body }
+            val save = Endpoint(Method.POST, key, case(Status.NoContent)) { body }
                 .requestExample(exampleFlow(["Ada + 茶", "second\nline"]))
             val document = openApi(ApiInfo("Streams", "1"), [save])
             val page = Viewer.SwaggerUI.render(document, assets = "./assets")
@@ -28,7 +28,7 @@ class ViewerBrowserTest {
         val fields = Parts.Triple(Field.string("title"), Field.int("copies").list(),
             Parts.Pair(Field.boolean("gift").default(true), Field.string("note").nullable()))
         for ([key, body] in ["order" to form(fields), "multi" to multipart(fields)]) {
-            val save = Endpoint(Method.POST, key, noContent()) { body }
+            val save = Endpoint(Method.POST, key, case(Status.NoContent)) { body }
                 .requestExample(Triple("Ada + tea & 茶", [2, 7], false to null), "first")
                 .requestExample(Triple("Another", [3], true to "later"), "second")
             val document = openApi(ApiInfo("Forms", "1"), [save])

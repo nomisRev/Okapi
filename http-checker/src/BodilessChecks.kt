@@ -75,16 +75,17 @@ private object BodilessCase : FirFunctionCallChecker(MppCheckerKind.Common) {
 /** `Status.NoContent` or `Status(204)` as it is written, or `null` when the status may have a body or is not known here. */
 private fun bodiless(status: FirExpression): String? {
     val expression = status.unwrapArgument()
-    if (expression.resolvedType.classId != STATUS) return null
+    val type = expression.resolvedType.classId
+    // Named statuses are singleton classes, including when a value has been given a local name.
+    if (type?.outerClassId == STATUS) {
+        val name = type.shortClassName.asString()
+        return if (name in BODILESS) "Status.$name" else null
+    }
+    if (type != STATUS) return null
     return when (expression) {
-        is FirPropertyAccessExpression -> {
-            val property = expression.calleeReference.toResolvedCallableSymbol() as? FirPropertySymbol ?: return null
-            val name = property.name.asString()
-            // A member of the companion block of `Status`, or of a companion object.
-            val owner = property.callableId?.classId
-            if ((owner == STATUS || owner?.outerClassId == STATUS) && name in BODILESS) "Status.$name" else null
-        }
         is FirFunctionCall -> {
+            val id = expression.calleeReference.toResolvedCallableSymbol()?.callableId ?: return null
+            if (id.callableName.asString() != "invoke" || id.classId?.outerClassId != STATUS) return null
             val code = (expression.arguments.singleOrNull()?.unwrapArgument() as? FirLiteralExpression)
                 ?.takeIf { it.kind == ConstantValueKind.Int }?.value as? Number ?: return null
             if (code.toInt() in BODILESS.values) "Status(${code.toInt()})" else null

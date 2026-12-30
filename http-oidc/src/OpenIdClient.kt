@@ -331,12 +331,12 @@ class OpenIdClient<C> private constructor(
         // The claims as JSON, or as a token that the provider signed (5.3.2): the type of the answer says which.
         val claims = bytes(MediaType.Application.Json).transform({ it to false }, { it.first }) or
             bytes(MediaType("application/jwt")).transform({ it to true }, { it.first })
-        val ask: suspend Raise<Unit>.(String) -> Pair<ByteString, Boolean> =
+        val ask: suspend Raise<Status.Unauthorized>.(String) -> Pair<ByteString, Boolean> =
             Endpoint(GET, "", ok(claims.limit(USERINFO_LIMIT)), case(Status.Unauthorized)) { Header.string("Authorization") }
                 .client(raise.endpoint("userinfo_endpoint", url, oauth.proving(http)))
         val notClaims = BadResponse("The answer of the UserInfo endpoint is not the JSON of claims (OpenID Connect Core, 5.3.2).")
         val [body, signed] = try {
-            recover<Unit, Pair<ByteString, Boolean>>({ ask("${if (tokenType.equals("DPoP", ignoreCase = true)) "DPoP" else "Bearer"} $accessToken") }) { raise.raise(OAuthError("invalid_token")) }
+            recover<Status.Unauthorized, Pair<ByteString, Boolean>>({ ask("${if (tokenType.equals("DPoP", ignoreCase = true)) "DPoP" else "Bearer"} $accessToken") }) { raise.raise(OAuthError("invalid_token")) }
         } catch (e: UnexpectedStatus) {
             raise.raise(BadResponse("The UserInfo endpoint answered ${e.status.code}."))
         } catch (_: Rejected) {

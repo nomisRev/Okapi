@@ -17,7 +17,7 @@ class ParameterTest {
     @Test
     fun `parameters describe wire types after transforms and preserve repeated field constraints`() {
         val path = "repos" / Path.int("id").description("Number").range(1..10).transform(Int::toString, String::toInt)
-        val read = Endpoint(GET, path, noContent()) { id ->
+        val read = Endpoint(GET, path, case(Status.NoContent)) { id ->
             Parts.Triple(id, Query.enum<State>("state").set(1, 2), Header.string("X-Name").length(2).pattern("^a").list())
         }.given(Query.int("page").description("Page number").default(1))
         val expected = Json.parseToJsonElement("""
@@ -38,7 +38,7 @@ class ParameterTest {
 
     @Test
     fun `default values retain JSON types and unsigned precision`() {
-        val read = Endpoint(GET, "/", noContent()) {
+        val read = Endpoint(GET, "/", case(Status.NoContent)) {
             Parts.Triple(Query.boolean("ok").default(false), Query.string("name").default("123"), Query.ulong("n").default(ULong.MAX_VALUE))
         }
         val fields = operationOf(read).getValue("parameters").jsonArray.map { it.jsonObject.getValue("schema") }
@@ -56,19 +56,19 @@ class ParameterTest {
             Scalar.uuid to "uuid", Scalar.instant to "date-time", Scalar.duration to "duration",
         )
         for ([scalar, format] in formats) {
-            val read = Endpoint(GET, "items" / Path("id", scalar), noContent())
+            val read = Endpoint(GET, "items" / Path("id", scalar), case(Status.NoContent))
             val parameter = operationOf(read).getValue("parameters").jsonArray.single().jsonObject
             assertEquals(JsonPrimitive(format), parameter.at("schema")["format"])
         }
         val code = Scalar("points", { it.removeSuffix("pt").toInt() }, { "${it}pt" })
-        val read = Endpoint(GET, "/", noContent()) { Query("score", code).default(12) }
+        val read = Endpoint(GET, "/", case(Status.NoContent)) { Query("score", code).default(12) }
         val parameter = operationOf(read).getValue("parameters").jsonArray.single().jsonObject
         assertEquals(Json.parseToJsonElement("""{"type":"string","default":"12pt"}"""), parameter["schema"])
     }
 
     @Test
     fun `reserved headers are skipped and a query of the same name is retained`() {
-        val read = Endpoint(GET, "/", noContent()) {
+        val read = Endpoint(GET, "/", case(Status.NoContent)) {
             Parts.Pair(Parts.Triple(Header.string("Accept"), Header.string("CONTENT-Type"), Header.string("authorization")),
                 Query.uuid("Accept").optional())
         }

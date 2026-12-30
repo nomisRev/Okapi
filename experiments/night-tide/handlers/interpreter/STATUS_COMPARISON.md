@@ -2,7 +2,8 @@
 
 Checked 2026-12-30 to close the E2 design review. Simon approved the tested open
 Status representation with custom singleton support. This comparison does not
-change that decision. Production implementation is next; it has not landed.
+change that decision. The typed status and response-codec foundation is now
+implemented in the library; direct interpreter integration remains next.
 
 ## Effect
 
@@ -54,14 +55,15 @@ a value. [Response generator source](https://github.com/http4s/http4s/blob/v0.23
 
 One separate difference: http4s 0.23 deprecates custom reason phrases and the
 1.0 milestone removes that constructor support. This does not change numeric
-custom-code support. Our approved prototype also supports custom reasons; carry
-its validation and engine tests into migration rather than assuming parity with
-http4s. [Status source and deprecation](https://github.com/http4s/http4s/blob/v0.23.39/core/shared/src/main/scala/org/http4s/Status.scala).
+custom-code support. Our prototype explored custom reasons, but the subsequent
+review deferred that API: the library keeps canonical reasons and accepts only
+a numeric code when declaring a custom singleton. [Status source and deprecation](https://github.com/http4s/http4s/blob/v0.23.39/core/shared/src/main/scala/org/http4s/Status.scala).
 
 ## Consequence for typed-http
 
 Keep the approved open Status design. A declared status object supplies both
 the wire code and an exact Kotlin value type, including for custom singleton
 statuses. Endpoint codecs recover the declared object. Numeric equality and
-lookup remain separate from this type identity. The [migration plan](FIRST_MIGRATION.md)
-records the affected production APIs and required validation.
+lookup remain separate from this type identity. The [implementation notes](FIRST_MIGRATION.md)
+record the affected library APIs and validation. The library is unpublished;
+callers are updated directly without compatibility aliases.

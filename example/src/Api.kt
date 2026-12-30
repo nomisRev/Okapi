@@ -93,7 +93,7 @@ object UserApi {
     // Two things and no class for them: a pair is a class too, and the library has `Parts.Pair` for it.
     val rename = Endpoint(PATCH, user, ok(json<User>()), apiError) { id -> Parts.Pair(id, json<NewUser>()) }
 
-    val delete = Endpoint(DELETE, user, noContent(), apiError).secured(bearer)
+    val delete = Endpoint(DELETE, user, case(Status.NoContent), apiError).secured(bearer)
 
     // No input: the server knows the user from the credential.
     val me = Endpoint(GET, "me", ok(json<User>()), apiError).secured(bearer)

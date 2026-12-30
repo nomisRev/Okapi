@@ -169,7 +169,7 @@ internal fun tokenAnswers(path: String): Secured<BasicCredentials?, ClientForm, 
     Endpoint(POST, path, ok(oauthJson<TokenAnswer>()), anyRefusal) { form(clientFields) }.secured(clientBasic)
 
 /** A 200 says that the token is of no use now, also when it was not known (RFC 7009, 2.2). What comes with it is not read. */
-internal fun revocations(path: String): Secured<BasicCredentials?, ClientForm, OAuthError, Unit> =
+internal fun revocations(path: String): Secured<BasicCredentials?, ClientForm, OAuthError, Status.Ok> =
     Endpoint(POST, path, case(Status.Ok), anyRefusal) { form(clientFields) }.secured(clientBasic)
 
 internal fun deviceAuthorizations(path: String): Secured<BasicCredentials?, ClientForm, OAuthError, DeviceAnswer> =

@@ -15,11 +15,11 @@ class ExchangeTest {
         val body = text().length(min = 5) or json<String>().length(max = 2)
         val echo = Endpoint(POST, "echo", ok(body), case(Status.BadRequest, json<Int>())) { body }
         val server = routes(echo.server { it })
-        val read = Endpoint(GET, "n", noContent()) {
+        val read = Endpoint(GET, "n", case(Status.NoContent)) {
             Query.int("n").min(0).transform({ it + 100 }, { it - 100 }).min(101)
         }
         val request = read.encode(101)
-        assertEquals(Status.NoContent, routes(read.server { _ -> Unit })(request).status)
+        assertEquals(Status.NoContent, routes(read.server { _ -> Status.NoContent })(request).status)
         val events = Endpoint(POST, "events", ok(json<User>())) { json.serverSentEvents<User>() }
         val input = """{"name":"Sam","state":"live"}"""
         val received = routes(events.server { it.single().data })(Request(

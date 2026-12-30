@@ -47,12 +47,12 @@ class RepresentationTest {
     }
 
     @Test fun `a query rule in transformed units does not overwrite the wire minimum`() = runTest {
-        val read = Endpoint(GET, "n", noContent()) {
+        val read = Endpoint(GET, "n", case(Status.NoContent)) {
             Query.int("n").min(0).transform({ it + 100 }, { it - 100 }).min(101)
         }
         val request = read.encode(101)
         assertEquals("/n?n=1", request.target())
-        assertEquals(Status.NoContent, routes(read.server { _ -> Unit })(request).status)
+        assertEquals(Status.NoContent, routes(read.server { _ -> Status.NoContent })(request).status)
         assertFailsWith<Rejected> { read.encode(100) }
         val schema = operationOf(read).getValue("parameters").jsonArray.single().jsonObject.at("schema")
         assertEquals(JsonPrimitive(0), schema["minimum"])

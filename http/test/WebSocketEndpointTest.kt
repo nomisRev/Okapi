@@ -21,7 +21,7 @@ class WebSocketEndpointTest {
 
     @Test
     fun `authentication and middleware see the negotiated method before a socket opens`() = runTest {
-        val auth = Authentication(bearer) { token -> if (token == "abc") "Ada" else raise(Unit) }
+        val auth = Authentication(bearer) { token -> if (token == "abc") "Ada" else raise(Status.Unauthorized) }
         val seen = mutableListOf<Method>()
         val route = chat.server(auth) { name -> assertEquals("Ada", name) }.around { operation ->
             { next -> { request -> seen += operation.method; next(request) } }
@@ -36,7 +36,7 @@ class WebSocketEndpointTest {
             assertEquals([method, method, method], seen)
             seen.clear()
         }
-        assertFailsWith<IllegalStateException> { routes(route, Endpoint(Method.CONNECT, "chat", case(Status.Ok)).server {}) }
+        assertFailsWith<IllegalStateException> { routes(route, Endpoint(Method.CONNECT, "chat", case(Status.Ok)).server { Status.Ok }) }
     }
 
     @Test

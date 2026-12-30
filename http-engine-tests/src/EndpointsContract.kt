@@ -55,6 +55,9 @@ import kotlinx.serialization.Serializable
  * In memory there is none, and the same tests run there: an engine adds nothing to what an endpoint means.
  */
 abstract class EndpointsContract : HttpContract() {
+    @OptIn(http.CustomStatusCode::class)
+    private object CustomRefusal : Status(499)
+
     /** Serves [handler], and gives [block] a client for it. */
     abstract suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A
 
@@ -91,6 +94,20 @@ abstract class EndpointsContract : HttpContract() {
     private val refusal: Output<Refusal> = oneOf([only(case(Status.Unauthorized), Refusal.Unauthorized), only(case(Status.Forbidden), Refusal.Forbidden)]) { it.ordinal }
 
     private val me = Endpoint(GET, "me", ok(json<String>()), refusal).secured(Security.bearer())
+
+    @Test
+    fun `exact success and custom error objects survive the wire`() = live {
+        val endpoint = Endpoint(GET, "typed" / Path.int("id"), case(Status.NoContent), case(CustomRefusal))
+        val server = routes(endpoint.server { id ->
+            if (id == 0) raise(CustomRefusal)
+            Status.NoContent
+        })
+        served(server) { http ->
+            val call: suspend arrow.core.raise.Raise<CustomRefusal>.(Int) -> Status.NoContent = endpoint.client(http)
+            assertEquals(Either.Right(Status.NoContent), either<CustomRefusal, Status.NoContent> { call(1) })
+            kotlin.test.assertSame(CustomRefusal, either<CustomRefusal, Status.NoContent> { call(0) }.leftOrNull())
+        }
+    }
 
     @Test
     fun `the client of the server of a function is that function`() = live {

@@ -808,7 +808,7 @@ private class Endpoints(
     val metadata: IssuerMetadata? = null,
     /** Whom a `private_key_jwt` is for: what the client said, or the token endpoint. */
     val audience: String? = null,
-    val revoke: (suspend Raise<OAuthError>.(ClientForm) -> Unit)? = null,
+    val revoke: (suspend Raise<OAuthError>.(ClientForm) -> http.Status.Ok)? = null,
     val device: (suspend Raise<OAuthError>.(ClientForm) -> DeviceAnswer)? = null,
     val introspect: (suspend Raise<OAuthError>.(ClientForm) -> JsonObject)? = null,
     /** Takes the request of a login before the user is sent to the issuer (RFC 9126, 2). */

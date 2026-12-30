@@ -29,7 +29,7 @@ class FormExampleTest {
 
     @Test fun `both forms describe repeated text fields and keep named examples separate`() {
         for (body in [form(fields), multipart(fields)]) {
-            val save = Endpoint(POST, "order", noContent()) { body }
+            val save = Endpoint(POST, "order", case(Status.NoContent)) { body }
                 .requestExample(order, "first")
                 .requestExample(Triple("other", [], true), "second")
             val content = media(operationOf(save))
@@ -43,20 +43,20 @@ class FormExampleTest {
     }
 
     @Test fun `empty forms still have an object example`() {
-        val empty = Endpoint(POST, "empty", noContent()) { form(Field.string("note").nullable()) }
+        val empty = Endpoint(POST, "empty", case(Status.NoContent)) { form(Field.string("note").nullable()) }
         val example = media(operationOf(empty.requestExample(null))).at("examples", "default")
         assertEquals(Json.parseToJsonElement("""{"dataValue":{},"serializedValue":""}"""), example)
     }
 
     @Test fun `multipart leaves out the boundary and refuses any actual file`() {
-        val upload = Endpoint(POST, "upload", noContent()) {
+        val upload = Endpoint(POST, "upload", case(Status.NoContent)) {
             multipart(Parts.Pair(Field.string("title"), Field.file("cover").nullable()))
         }
         val sample = media(operationOf(upload.requestExample("Ada" to null))).at("examples", "default")
         assertEquals(Json.parseToJsonElement("""{"dataValue":{"title":"Ada"}}"""), sample)
         val file = Upload("cover.bin", null, ByteString(0, -1))
         assertFailsWith<IllegalArgumentException> { upload.requestExample("Ada" to file) }
-        val files = Endpoint(POST, "files", noContent()) { multipart(Field.file("cover").list()) }
+        val files = Endpoint(POST, "files", case(Status.NoContent)) { multipart(Field.file("cover").list()) }
         assertFailsWith<IllegalArgumentException> { files.requestExample([file]) }
         assertFalse("encoding" in media(operationOf(files)))
     }
@@ -64,10 +64,10 @@ class FormExampleTest {
     @Test fun `normal byte and section limits and read rules also apply to examples`() {
         val positive = Field.int("n").transform({ require(it > 0); it }, { it })
         for (body in [form(positive), multipart(positive)]) {
-            assertFailsWith<Rejected> { Endpoint(POST, "n", noContent()) { body }.requestExample(-1) }
-            assertFailsWith<Rejected> { Endpoint(POST, "n", noContent()) { body.limit(2) }.requestExample(1) }
+            assertFailsWith<Rejected> { Endpoint(POST, "n", case(Status.NoContent)) { body }.requestExample(-1) }
+            assertFailsWith<Rejected> { Endpoint(POST, "n", case(Status.NoContent)) { body.limit(2) }.requestExample(1) }
         }
-        val limited = Endpoint(POST, "limited", noContent()) { multipart(fields, MultipartLimits(maxParts = 2)) }
+        val limited = Endpoint(POST, "limited", case(Status.NoContent)) { multipart(fields, MultipartLimits(maxParts = 2)) }
         assertFailsWith<Rejected> { limited.requestExample(order) }
     }
 }

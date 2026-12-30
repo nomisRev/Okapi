@@ -87,7 +87,7 @@ class StreamExampleTest {
 
     @Test fun `the line ceiling counts encoded bytes and does not limit the whole sequence`() {
         val line = "茶".repeat((Body.DEFAULT_LIMIT / 3).toInt())
-        val upload = Endpoint(POST, "lines", noContent()) { json.lines<String>() }
+        val upload = Endpoint(POST, "lines", case(Status.NoContent)) { json.lines<String>() }
         assertFailsWith<Rejected> { upload.requestExample(exampleFlow([line])) }
         val half = line.take(line.length / 2 + 1)
         val accepted = upload.requestExample(exampleFlow([half, half]))
@@ -97,10 +97,10 @@ class StreamExampleTest {
     @Test fun `example flows are lazy when sent through the ordinary client`() = runTest {
         var seen = 0
         val body = json.lines<Book>().items { seen++; true }
-        val save = Endpoint(POST, "save", noContent()) { body }
+        val save = Endpoint(POST, "save", case(Status.NoContent)) { body }
         val request = save.encode(exampleFlow(books))
         assertEquals(0, seen)
-        val server = routes(save.server { values -> assertEquals(books, values.toList()) })
+        val server = routes(save.server { values -> assertEquals(books, values.toList()); Status.NoContent })
         assertEquals(Status.NoContent, server(request).status)
         assertEquals(4, seen)
     }

@@ -76,7 +76,7 @@ class ViewerTest {
 
     @Test
     fun `a root page and a static export can use sibling files`() = runTest {
-        val document = openApi(info, [users, Endpoint(Method("PURGE"), "users", noContent())])
+        val document = openApi(info, [users, Endpoint(Method("PURGE"), "users", case(Status.NoContent))])
         for (viewer in viewers) {
             val server = routes(documentation("", document, viewer))
             val page = server(Request(GET, [])).body.decodeToString()

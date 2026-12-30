@@ -2,17 +2,23 @@ package http
 
 import kotlin.jvm.JvmInline
 
+/** Opt in when declaring a custom status type. HTTP contracts remain ordinary values. */
+@RequiresOptIn("Declare a custom status deliberately. Use an object for an exact response type.")
+@Retention(AnnotationRetention.BINARY)
+annotation class CustomStatusCode
+
 /**
  * The status of a response: `Status.Ok`, `Status.NotFound`, or `Status(299)` for one that has no name here.
  *
- * It is an `Int` at run time: a response holds the number and nothing else, and a comparison is one of numbers.
+ * Named objects have their own Kotlin types. Equality and hashing compare the numeric wire code.
  *
  * The statuses are not a closed set. HTTP lets a server answer with any number from 100 to 599 (RFC 9110, 15),
  * and a client that does not know it reads it as the class it is in: a 299 is a success. So a `when` over the statuses
  * needs an `else`, and a `when` over their [kind] does not: that set is closed.
  */
-@JvmInline
-value class Status(val code: Int) {
+@OptIn(CustomStatusCode::class)
+@SubclassOptInRequired(CustomStatusCode::class)
+open class Status protected constructor(val code: Int) {
     init {
         require(valid(code)) { "$code is not an HTTP status: a status is a number from 100 to 599." }
     }
@@ -100,7 +106,9 @@ value class Status(val code: Int) {
         }
 
     /** The number, as it is on the wire and in a log: `404`. The [reason] is not in it, so a text that held a number holds the same. */
-    override fun toString(): String = code.toString()
+    final override fun toString(): String = code.toString()
+    final override fun equals(other: Any?): Boolean = other is Status && code == other.code
+    final override fun hashCode(): Int = code
 
     /** The statuses that the registry of IANA names, by the names of RFC 9110 where it has them. */
     companion object {
@@ -110,75 +118,151 @@ value class Status(val code: Int) {
          */
         fun valid(code: Int): Boolean = code in 100..599
 
-        // 1xx
-        val Continue: Status = Status(100)
-        val SwitchingProtocols: Status = Status(101)
-        val Processing: Status = Status(102)
-        val EarlyHints: Status = Status(103)
-
-        // 2xx
-        val Ok: Status = Status(200)
-        val Created: Status = Status(201)
-        val Accepted: Status = Status(202)
-        val NonAuthoritativeInformation: Status = Status(203)
-        val NoContent: Status = Status(204)
-        val ResetContent: Status = Status(205)
-        val PartialContent: Status = Status(206)
-        val MultiStatus: Status = Status(207)
-        val AlreadyReported: Status = Status(208)
-        val ImUsed: Status = Status(226)
-
-        // 3xx
-        val MultipleChoices: Status = Status(300)
-        val MovedPermanently: Status = Status(301)
-        val Found: Status = Status(302)
-        val SeeOther: Status = Status(303)
-        val NotModified: Status = Status(304)
-        val TemporaryRedirect: Status = Status(307)
-        val PermanentRedirect: Status = Status(308)
-
-        // 4xx
-        val BadRequest: Status = Status(400)
-        val Unauthorized: Status = Status(401)
-        val PaymentRequired: Status = Status(402)
-        val Forbidden: Status = Status(403)
-        val NotFound: Status = Status(404)
-        val MethodNotAllowed: Status = Status(405)
-        val NotAcceptable: Status = Status(406)
-        val ProxyAuthenticationRequired: Status = Status(407)
-        val RequestTimeout: Status = Status(408)
-        val Conflict: Status = Status(409)
-        val Gone: Status = Status(410)
-        val LengthRequired: Status = Status(411)
-        val PreconditionFailed: Status = Status(412)
-        val ContentTooLarge: Status = Status(413)
-        val UriTooLong: Status = Status(414)
-        val UnsupportedMediaType: Status = Status(415)
-        val RangeNotSatisfiable: Status = Status(416)
-        val ExpectationFailed: Status = Status(417)
-        val MisdirectedRequest: Status = Status(421)
-        val UnprocessableContent: Status = Status(422)
-        val Locked: Status = Status(423)
-        val FailedDependency: Status = Status(424)
-        val TooEarly: Status = Status(425)
-        val UpgradeRequired: Status = Status(426)
-        val PreconditionRequired: Status = Status(428)
-        val TooManyRequests: Status = Status(429)
-        val RequestHeaderFieldsTooLarge: Status = Status(431)
-        val UnavailableForLegalReasons: Status = Status(451)
-
-        // 5xx
-        val InternalServerError: Status = Status(500)
-        val NotImplemented: Status = Status(501)
-        val BadGateway: Status = Status(502)
-        val ServiceUnavailable: Status = Status(503)
-        val GatewayTimeout: Status = Status(504)
-        val HttpVersionNotSupported: Status = Status(505)
-        val VariantAlsoNegotiates: Status = Status(506)
-        val InsufficientStorage: Status = Status(507)
-        val LoopDetected: Status = Status(508)
-        val NetworkAuthenticationRequired: Status = Status(511)
+        /** A canonical numeric status. A custom singleton is recovered by its endpoint codec. */
+        operator fun invoke(code: Int): Status {
+            require(valid(code)) { "$code is not an HTTP status: a status is a number from 100 to 599." }
+            return Codes.byNumber[code - 100]
+        }
     }
+
+    private class Other(code: Int) : Status(code)
+
+    private object Codes {
+        val byNumber: Array<Status> = Array(500) { offset ->
+            val code = offset + 100
+            when (code) {
+                100 -> Continue
+                101 -> SwitchingProtocols
+                102 -> Processing
+                103 -> EarlyHints
+                200 -> Ok
+                201 -> Created
+                202 -> Accepted
+                203 -> NonAuthoritativeInformation
+                204 -> NoContent
+                205 -> ResetContent
+                206 -> PartialContent
+                207 -> MultiStatus
+                208 -> AlreadyReported
+                226 -> ImUsed
+                300 -> MultipleChoices
+                301 -> MovedPermanently
+                302 -> Found
+                303 -> SeeOther
+                304 -> NotModified
+                307 -> TemporaryRedirect
+                308 -> PermanentRedirect
+                400 -> BadRequest
+                401 -> Unauthorized
+                402 -> PaymentRequired
+                403 -> Forbidden
+                404 -> NotFound
+                405 -> MethodNotAllowed
+                406 -> NotAcceptable
+                407 -> ProxyAuthenticationRequired
+                408 -> RequestTimeout
+                409 -> Conflict
+                410 -> Gone
+                411 -> LengthRequired
+                412 -> PreconditionFailed
+                413 -> ContentTooLarge
+                414 -> UriTooLong
+                415 -> UnsupportedMediaType
+                416 -> RangeNotSatisfiable
+                417 -> ExpectationFailed
+                421 -> MisdirectedRequest
+                422 -> UnprocessableContent
+                423 -> Locked
+                424 -> FailedDependency
+                425 -> TooEarly
+                426 -> UpgradeRequired
+                428 -> PreconditionRequired
+                429 -> TooManyRequests
+                431 -> RequestHeaderFieldsTooLarge
+                451 -> UnavailableForLegalReasons
+                500 -> InternalServerError
+                501 -> NotImplemented
+                502 -> BadGateway
+                503 -> ServiceUnavailable
+                504 -> GatewayTimeout
+                505 -> HttpVersionNotSupported
+                506 -> VariantAlsoNegotiates
+                507 -> InsufficientStorage
+                508 -> LoopDetected
+                511 -> NetworkAuthenticationRequired
+                else -> Other(code)
+            }
+        }
+    }
+
+    // 1xx
+    object Continue : Status(100)
+    object SwitchingProtocols : Status(101)
+    object Processing : Status(102)
+    object EarlyHints : Status(103)
+
+    // 2xx
+    object Ok : Status(200)
+    object Created : Status(201)
+    object Accepted : Status(202)
+    object NonAuthoritativeInformation : Status(203)
+    object NoContent : Status(204)
+    object ResetContent : Status(205)
+    object PartialContent : Status(206)
+    object MultiStatus : Status(207)
+    object AlreadyReported : Status(208)
+    object ImUsed : Status(226)
+
+    // 3xx
+    object MultipleChoices : Status(300)
+    object MovedPermanently : Status(301)
+    object Found : Status(302)
+    object SeeOther : Status(303)
+    object NotModified : Status(304)
+    object TemporaryRedirect : Status(307)
+    object PermanentRedirect : Status(308)
+
+    // 4xx
+    object BadRequest : Status(400)
+    object Unauthorized : Status(401)
+    object PaymentRequired : Status(402)
+    object Forbidden : Status(403)
+    object NotFound : Status(404)
+    object MethodNotAllowed : Status(405)
+    object NotAcceptable : Status(406)
+    object ProxyAuthenticationRequired : Status(407)
+    object RequestTimeout : Status(408)
+    object Conflict : Status(409)
+    object Gone : Status(410)
+    object LengthRequired : Status(411)
+    object PreconditionFailed : Status(412)
+    object ContentTooLarge : Status(413)
+    object UriTooLong : Status(414)
+    object UnsupportedMediaType : Status(415)
+    object RangeNotSatisfiable : Status(416)
+    object ExpectationFailed : Status(417)
+    object MisdirectedRequest : Status(421)
+    object UnprocessableContent : Status(422)
+    object Locked : Status(423)
+    object FailedDependency : Status(424)
+    object TooEarly : Status(425)
+    object UpgradeRequired : Status(426)
+    object PreconditionRequired : Status(428)
+    object TooManyRequests : Status(429)
+    object RequestHeaderFieldsTooLarge : Status(431)
+    object UnavailableForLegalReasons : Status(451)
+
+    // 5xx
+    object InternalServerError : Status(500)
+    object NotImplemented : Status(501)
+    object BadGateway : Status(502)
+    object ServiceUnavailable : Status(503)
+    object GatewayTimeout : Status(504)
+    object HttpVersionNotSupported : Status(505)
+    object VariantAlsoNegotiates : Status(506)
+    object InsufficientStorage : Status(507)
+    object LoopDetected : Status(508)
+    object NetworkAuthenticationRequired : Status(511)
 }
 
 /**

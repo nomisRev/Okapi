@@ -62,7 +62,7 @@ class WebSocketDPoPTest {
         for (security in [oauth.dpop(), oauth.dpop(orBearer = true)]) {
             val chat = WebSocketEndpoint("rooms" / Path.int("id")).secured(security, "read")
             val auth = Authentication(security, scopes = { _: String -> ["read"] }) { token ->
-                if (token != "bound") raise(Unit)
+                if (token != "bound") raise(Status.Unauthorized)
                 Bound("Ada", key.thumbprint())
             }
             val server = routes(chat.server(auth) { name, room ->

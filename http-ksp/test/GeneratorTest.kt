@@ -120,10 +120,24 @@ class GeneratorTest {
         }
 
         val page = Parts.Page(number = Query.int("page"))
+        val saved = Cases.Saved(created = case(Status.Created, Parts.Saved.Created(id = Header.int("Id"))), gone = case(Status.Gone).description("Removed"))
         """,
     )
 
     // ───────────── issue 13 ─────────────
+
+    @Test
+    fun `object branches require a bare status even when a codec has a status value type`() {
+        val result = generate("""
+            @Cases sealed interface Result { data object Missing : Result }
+            val header = case(Status.NotFound, Header.string("Reason"))
+                .transform({ Status.NotFound }, { _: Status.NotFound -> "missing" })
+            val result = Cases.Result(missing = header)
+        """)
+        assertEquals([], result.refused)
+        assertTrue(result.written.values.any { "missing: http.StatusCase<*>" in it })
+        assertTrue(result.compiled.any { "StatusCase<*>" in it }, result.compiled.joinToString("\n"))
+    }
 
     @Test
     fun `a generic sealed type is refused`() = refused(

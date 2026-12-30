@@ -1,17 +1,18 @@
-# First production migration: typed response values
+# Library implementation: typed response values
 
 Direction approved by Simon, 2026-12-30, including the open Status representation
 with custom singleton support. The requested [Effect/http4s comparison](STATUS_COMPARISON.md)
-is complete. The experiment is complete through nine business errors plus
-authentication; the production changes below are the next implementation step.
-They have not yet been applied.
+is complete. The experiment covers nine business errors plus authentication.
+The typed response foundation below is now implemented in the library and its
+callers. This is direct development of an unpublished `0.0.0-dev` library, with
+no compatibility shims. The multi-error interpreter remains the next step.
 
-## Intended result
+## Result
 
-Make a status-only response carry its exact status type. Today both a bare 401
-and a bare 404 carry Unit, so forwarding a raised Unit between contracts can
-silently translate the wire status. Distinct status types require an explicit
-translation. A typed success also prevents Kotlin from discarding a wrong final
+A status-only response now carries its exact status type. Previously both a
+bare 401 and a bare 404 carried Unit, so forwarding a raised Unit between
+contracts could silently translate the wire status. Distinct status types require
+an explicit translation. A typed success also prevents Kotlin from discarding a wrong final
 status expression in a Unit-returning handler.
 
 ```kotlin
@@ -25,9 +26,10 @@ The E1 builder spelling stays intact. A one-error endpoint is enough to adopt
 the typed foundation before introducing the generated interpreter families:
 
 ```kotlin
-val release by Endpoint.delete { "holds" / int("key") }
-    .errors(Status.NotFound)
-    .returns(Status.NoContent)
+val release = Endpoint(
+    Method.DELETE, "holds" / Path.int("key"),
+    case(Status.NoContent), case(Status.NotFound),
+)
 
 release.server { key ->
     inventory.release(key) // may raise Status.NotFound
@@ -38,74 +40,64 @@ release.server { key ->
 Its endpoint-level client type becomes:
 
 ```kotlin
-suspend context(Raise<Status.NotFound>) (Int) -> Status.NoContent
+suspend Raise<Status.NotFound>.(Int) -> Status.NoContent
 ```
 
 Returning Unit or `Status.Accepted`, or forwarding an unhandled
 `Status.Unauthorized`, must fail compilation. Deliberate translation stays explicit:
 
 ```kotlin
-attempt({ upstream() }, { _: Status.Unauthorized -> raise(Status.NotFound) })
+recover({ upstream() }) { _: Status.Unauthorized -> raise(Status.NotFound) }
 ```
 
-## Buildable scope
+## Implemented scope
 
-1. **Typed statuses.** Replace the root value-class representation with distinct
-   status objects. Preserve numeric equality, hashing, range validation, kind,
-   bodiless behavior and `Status(code)` lookup. The tested open-class prototype
-   supplies the implementation reference; custom status instances are decoded
-   from the declared codec, without an application-wide registry.
-2. **Typed cases and mappings.** Promote `StatusCase<S>`, preserving its type
-   through `.description`, and `fixed(value)`. The one-argument `case` returns
-   `StatusCase<S>`; the existing `case(status, part)` keeps the part's value type.
-   `fixed` checks equality on write and instance identity for status values,
-   since two distinct status objects can share a numeric code.
-3. **Builder shorthand.** Make the existing single-error `.errors(status)` and
-   `.returns(status)` preserve `S : Status`. Remove `noContent()` as already
-   agreed. The real E1 builder remains the entry point; no experimental import
-   is introduced into production samples.
-4. **Affected consumers in the same commit.** Update handlers, clients, tests,
-   examples and docs to return or raise the declared status. Review OAuth
-   revocation and OIDC user-info status results. Where Unit is intentional in a
-   low-level codec, write `case(status, fixed(Unit))`; do not add a public
-   `empty`/`unitCase` compatibility factory. Preserve WebSocket and conditional
-   response behavior while adapting their codecs.
+1. **Typed statuses.** Named status objects replace the value class. Numeric
+   equality, hashing, range validation, kind, bodiless behavior and `Status(code)`
+   lookup are preserved. Custom values are recovered from their declared codec,
+   without an application-wide registry.
+2. **Typed cases and mappings.** `case(status)` returns `StatusCase<S>` and
+   `.description` preserves that type. `case(status, part)` keeps the part's
+   value type. `fixed(value)` checks equality on write and instance identity for
+   status values, since distinct status objects can share a numeric code.
+3. **Builder shorthand.** The shared E1 builder's single-error `.errors(status)`
+   and `.returns(status)` preserve `S : Status`. `noContent()` is removed.
+4. **Affected consumers.** Handlers, clients, tests, examples and docs return or
+   raise the declared status. OAuth revocation yields `Status.Ok` internally;
+   OIDC user-info and default WebSocket authentication errors use
+   `Status.Unauthorized`. An intentional Unit codec uses
+   `case(status, fixed(Unit))`; there is no replacement Unit factory.
 5. **Existing generator integration.** Generated object branches take
    `StatusCase<*>`, which guarantees no header/body fields, and attach their
    known domain object with `fixed`. Data branches still take their own codec.
-   Update generator expectations and consumers with the API change. This does
-   not require generated bound clients or solving common KSP visibility first.
+   Generator fixtures reject a header codec whose value type is a status.
+   Bound clients and same-module common KSP visibility remain separate work.
 
-Check the shared E1 changes and commit boundaries before beginning: parts of
-that work are still untracked/modified in this checkout. Do not silently include
-another contributor's builder changes in this migration commit. If the combined
-foundation is too large, land the Status representation first, with its tests;
-land typed cases, builders and all affected callers together next. Each commit
-must build on every configured platform.
+The E1 builder is still separate shared work in this checkout. Its status
+shorthands and affected tests have been updated, but its pre-existing changes
+are not included in the typed-response commit.
 
 ## Approved representation
 
-Promote the tested open `Status` representation, including deliberate custom
-singleton subclasses, numeric lookup caching and optional custom reason phrases.
-These already have an experiment and avoid a second representation change when
-an application needs a custom status. Keep the existing production set of named
-statuses for this first step; additional names in the prototype are independent
-API additions and can be reviewed separately.
+Use the tested open `Status` representation with deliberate custom singleton
+subclasses and numeric lookup caching. Keep the existing set of named statuses
+and canonical reason phrases. After the comparison review, custom reason phrase
+APIs were deferred; the custom constructor accepts a numeric code only. Additional
+status names in the prototype remain separate API additions.
 
 The opt-in is on declaring a custom status class, not on declaring an endpoint:
 
 ```kotlin
 @OptIn(CustomStatusCode::class)
-object ApplicationFailure : Status(499, "Application Failure")
+object ApplicationFailure : Status(499)
 
 val applicationFailure = case(ApplicationFailure)
 ```
 
-This changes JVM representation and source signatures. The proposal does not add
-deprecated aliases merely to retain the old Unit behavior. Preserve the existing
-wire contract and document intentional public result-type changes.
+The JVM representation and source signatures change directly. Existing wire
+contracts are preserved; deprecated aliases for the old Unit behavior are absent.
 
-## Acceptance evidence required for the migration
+## Acceptance checks
 
 - Status numeric equality/hash/lookup, custom-instance recovery, reasons and
   validation; Netty encoding and shared engine behavior after the representation
@@ -116,8 +108,31 @@ wire contract and document intentional public result-type changes.
   matching forwarding and explicit translation must compile.
 - Object-branch generator checks reject a header/body codec even when its value
   type is a status. Retain the separate model/API KMP control.
-- Production conditional/WebSocket, OAuth/OIDC, OpenAPI and example tests,
+- Library conditional/WebSocket, OAuth/OIDC, OpenAPI and example tests,
   followed by the required root all-platform suite and a clean-checkout build.
+
+## Verification · 2026-12-30
+
+The required `./kotlin test >build/test.log 2>&1; echo $?` returned **0** both
+in the shared checkout and in a clean archive of `46f540d` with only the staged
+status/codec patch applied. This runs all configured test platforms, including
+the engine, OAuth/OIDC, compiler-fixture and generator suites. The clean run
+excludes the concurrent E1 builder and other unrelated working-tree changes.
+
+Earlier runs exposed dynamic-code OpenAPI fixtures and a Cloudflare Worker
+handler still raising Unit; both are updated. Separate earlier full runs also
+hit the unchanged Netty slow-reader assertion and an iOS simulator crash in
+`kmp-jwt`. The isolated Netty rerun and both final full suites passed; neither
+unrelated test was changed.
+
+The historical Night Tide overlay runners were not rerun against the new library.
+They still rewrite the old status/codec sources; their recorded results describe
+the pre-foundation controls. The direct interpreter integration should replace
+those overlays as its library tests land.
+
+The current endpoint-level client retains its `Raise<E>` extension receiver.
+The accepted multiple-context signatures arrive with the next interpreter step,
+not with this response-codec change.
 
 The following step integrates the direct interpreter and shared response dispatch
 into the real builder. It will add the accepted comma/chained/reusable error

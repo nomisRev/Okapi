@@ -125,7 +125,7 @@ private suspend fun WebSocketContract.challengeSocket(key: SigningKey) {
                 val security = Security.oauth2(clientCredentials(issuer)).protectedResource(origin.toString())
                     .dpop(nonces = DPoPNonces.inMemory())
                 val auth = Authentication(security, scopes = { _: String -> ["read"] }) { token ->
-                    if (token != "bound") raise(Unit)
+                    if (token != "bound") raise(Status.Unauthorized)
                     Bound("Ada", thumbprint)
                 }
                 routes(WebSocketEndpoint("chat").secured(security, "read").server(auth) { name -> send(Text(name)) })

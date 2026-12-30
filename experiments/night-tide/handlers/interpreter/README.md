@@ -3,19 +3,23 @@
 Simon accepted **nine independent business errors plus authentication** on
 2026-12-30. This is now the experiment's default. The [integration review](REVIEW.md)
 records the checks. Simon approved the open Status direction; the
-[first production step](FIRST_MIGRATION.md) is next. The requested
-[Effect/http4s comparison](STATUS_COMPARISON.md) is complete. No production
-modules have been migrated.
+[typed response foundation](FIRST_MIGRATION.md) is implemented in the library. The requested
+[Effect/http4s comparison](STATUS_COMPARISON.md) is complete. Direct multi-error interpreter integration remains next.
 
 This slice interprets zero through nine business errors directly through `Raise`
 and `recover`, for both public and secured operations, with and without input.
 Secured operations retain a separate authentication error. It keeps the agreed
 comma/chained syntax and reusable descriptions. It changes only disposable
-sources assembled by the runner; no production migration is included.
+sources assembled by the runner. The library response-codec implementation is
+separate from this historical overlay.
 
 ```sh
 python3 -B experiments/night-tide/handlers/interpreter/run.py
 ```
+
+The recorded runner evidence predates the library foundation change. These
+overlays rewrite the old status and codec sources and have not been revalidated
+against the new library; use the pre-foundation checkout for historical controls.
 
 Use `--keep` to retain the project and its logs. Like the reusable control, this
 depends on the shared Night Tide base, including files still untracked in this
@@ -210,6 +214,7 @@ header as well as status values. All precise generated client signatures also
 compile on JVM and Wasm. Together with the original matrix and nine-error fixture,
 every supported arity has runtime coverage of all four shapes.
 
-Next migrate the approved [typed response foundation](FIRST_MIGRATION.md).
+The approved [typed response foundation](FIRST_MIGRATION.md) is now implemented.
+Next integrate direct handlers and shared response dispatch into the real builder.
 Streaming and assets remain separate work; common KSP visibility
 remains a build-integration task rather than a gate on these experiments.

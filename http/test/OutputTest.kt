@@ -8,13 +8,60 @@ import kotlinx.io.bytestring.ByteString
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 
 class OutputTest {
+    @OptIn(CustomStatusCode::class)
+    private object CustomStatus : Status(299)
+
+    @OptIn(CustomStatusCode::class)
+    private object AnotherStatus : Status(299)
+
     private sealed interface Shape
 
     private data class Circle(val radius: Int) : Shape
 
     private data object Dot : Shape
+
+    @Test
+    fun `status-only cases retain exact values and descriptions`() = runTest {
+        val success: StatusCase<Status.NoContent> = case(Status.NoContent).description("Removed")
+        assertSame(Status.NoContent, success.decode(success.encode(Status.NoContent)))
+        assertEquals("Removed", success.cases.single().description)
+        assertEquals([], success.cases.single().docs)
+        val custom: StatusCase<CustomStatus> = case(CustomStatus)
+        assertSame(CustomStatus, custom.decode(Response(Status(299))))
+        assertEquals(299, custom.encode(CustomStatus).status.code)
+        assertFailsWith<UnexpectedStatus> { custom.decode(Response(Status.Ok)) }
+    }
+
+    @Test
+    fun `fixed responses preserve objects and reject a different value`() = runTest {
+        val fixedDot = case(Status(299), fixed<Shape>(Dot))
+        assertSame(Dot, fixedDot.decode(fixedDot.encode(Dot)))
+        assertFailsWith<IllegalArgumentException> { fixedDot.encode(Circle(2)) }
+        val status = case(Status(299), fixed<Status>(CustomStatus))
+        assertSame(CustomStatus, status.decode(status.encode(CustomStatus)))
+        assertFailsWith<IllegalArgumentException> { status.encode(AnotherStatus) }
+        assertFailsWith<IllegalArgumentException> { status.encode(Status(299)) }
+        val explicitUnit = case(Status.NoContent, fixed(Unit))
+        assertEquals(Unit, explicitUnit.decode(explicitUnit.encode(Unit)))
+    }
+
+    @Test
+    fun `bare numeric and widened statuses require an explicit value codec`() {
+        assertFailsWith<IllegalArgumentException> { case(Status(299)) }
+        val widened: Status = Status.NotFound
+        assertFailsWith<IllegalArgumentException> { case(widened) }
+    }
+
+    @Test
+    fun `a fixed domain object retains its described bare status`() {
+        @OptIn(GeneratedApi::class)
+        val described = only(case(Status.NotFound).description("No shape"), Dot)
+        assertEquals("No shape", described.cases.single().description)
+        assertEquals(Response(Status.NotFound), described.encode(Dot))
+    }
 
     @OptIn(GeneratedApi::class)
     private val shape: Output<Shape> = oneOf([case(Status.Ok, json<Int>()).transform(::Circle, Circle::radius), only(case(Status.NoContent), Dot)]) {

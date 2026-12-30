@@ -289,16 +289,16 @@ class AccessTokensTest {
             sent += request.headers["Authorization"]
             if (request.headers["Authorization"] == "Bearer $good") Response(Status.Ok, ["Content-Type" to "text/plain"], Content("hello")) else Response(Status.Unauthorized)
         }.with(oauth, tokens)
-        assertEquals(Either.Right("hello"), either<Unit, String> { context(api) { secret() } })
+        assertEquals(Either.Right("hello"), either<Status.Unauthorized, String> { context(api) { secret() } })
         assertEquals(listOf<String?>("Bearer token-1", "Bearer token-2"), sent)
         assertEquals(2, issuer.asked)
         // The token that was renewed is the one that is kept.
-        assertEquals(Either.Right("hello"), either<Unit, String> { context(api) { secret() } })
+        assertEquals(Either.Right("hello"), either<Status.Unauthorized, String> { context(api) { secret() } })
         assertEquals(2, issuer.asked)
         // An API that takes no token of this client is asked twice, and its answer is given.
         good = "none"
         sent.clear()
-        assertEquals(Either.Left(Unit), either<Unit, String> { context(api) { secret() } })
+        assertEquals(Either.Left(Status.Unauthorized), either<Status.Unauthorized, String> { context(api) { secret() } })
         assertEquals(listOf<String?>("Bearer token-2", "Bearer token-3"), sent)
     }
 
@@ -324,7 +324,7 @@ class AccessTokensTest {
         val asking = "Bearer error=\"insufficient_user_authentication\", max_age=\"300\""
         val api = HttpClient { request -> sent += request.headers["Authorization"]; Response(Status.Unauthorized, headers = ["WWW-Authenticate" to asking]) }
             .with(oauth, tokens)
-        assertEquals("300", assertFailsWith<StepUpRequired> { either<Unit, String> { context(api) { secret() } } }.stepUp.maxAge?.inWholeSeconds?.toString())
+        assertEquals("300", assertFailsWith<StepUpRequired> { either<Status.Unauthorized, String> { context(api) { secret() } } }.stepUp.maxAge?.inWholeSeconds?.toString())
         assertEquals(listOf<String?>("Bearer token-1"), sent)
         assertEquals(1, issuer.asked)
     }
@@ -334,7 +334,7 @@ class AccessTokensTest {
         // The tokens of a user without a refresh token: nothing renews them.
         val tokens = app.userTokens(Tokens("only", "Bearer"), clock.now(), clock = clock)
         val api = HttpClient { Response(Status.Unauthorized) }.with(oauth, tokens)
-        assertEquals(Either.Left(Unit), either<Unit, String> { context(api) { secret() } })
+        assertEquals(Either.Left(Status.Unauthorized), either<Status.Unauthorized, String> { context(api) { secret() } })
     }
 
     @Test
@@ -345,7 +345,7 @@ class AccessTokensTest {
         val wire = HttpClient { request -> reached += request.method.toString(); Response(Status.Ok, ["Content-Type" to "text/plain"], Content("hello")) }
         val answer: Either<OAuthProblem, String> = attempt {
             val api = wire.with(oauth) { tokens.token() }
-            recover({ context(api) { secret() } }) { _: Unit -> "refused" }
+            recover({ context(api) { secret() } }) { _: Status.Unauthorized -> "refused" }
         }
         assertEquals(Either.Left(OAuthError("invalid_client")), answer)
         assertEquals(emptyList(), reached)

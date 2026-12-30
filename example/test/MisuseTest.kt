@@ -275,6 +275,62 @@ class MisuseTest {
 
         // ───────────── responses: `Cases.TheType(…)` ─────────────
 
+        right("exact statuses and fixed domain values keep their types") {
+            """
+            @OptIn(CustomStatusCode::class)
+            object Custom : Status(299)
+            object Missing
+            val custom: StatusCase<Custom> = case(Custom).description("Custom success")
+            val missing: Case<Missing> = case(Status.NotFound, fixed(Missing))
+            val unit: Case<Unit> = case(Status.NoContent, fixed(Unit))
+            val endpoint = Endpoint(GET, "custom", custom, case(Status.NotFound))
+            val route = endpoint.server { if (false) raise(Status.NotFound); Custom }
+            val client: suspend Raise<Status.NotFound>.() -> Custom = endpoint.client(HttpClient(routes(route)))
+            """
+        }
+        wrong("a typed success refuses Unit", "Status.NoContent") {
+            """val x = Endpoint(GET, "health", case(Status.NoContent)).server { Unit }"""
+        }
+        wrong("a typed success refuses another status", "expected 'Status.NoContent', actual 'Status.Accepted'") {
+            """val x = Endpoint(GET, "health", case(Status.NoContent).description("Healthy")).server { Status.Accepted }"""
+        }
+        wrong("a typed error refuses another status", "Status.Unauthorized", "Status.NotFound") {
+            """val x = Endpoint(GET, "item", case(Status.NoContent), case(Status.NotFound)).server { raise(Status.Unauthorized) }"""
+        }
+        wrong("forwarding a different status needs an explicit translation", "no context argument") {
+            """
+            val upstream = Endpoint(GET, "upstream", case(Status.NoContent), case(Status.Unauthorized))
+            val call = upstream.client(HttpClient(routes()))
+            val downstream = Endpoint(GET, "downstream", case(Status.NoContent), case(Status.NotFound))
+            val route = downstream.server { call() }
+            """
+        }
+        right("forwarding the same status and explicitly translating another status") {
+            """
+            val upstream = Endpoint(GET, "upstream", case(Status.NoContent), case(Status.Unauthorized))
+            val call = upstream.client(HttpClient(routes()))
+            val same = Endpoint(GET, "same", case(Status.NoContent), case(Status.Unauthorized)).server { call() }
+            val mapped = Endpoint(GET, "mapped", case(Status.NoContent), case(Status.NotFound)).server {
+                arrow.core.raise.recover({ call() }) { _: Status.Unauthorized -> raise(Status.NotFound) }
+            }
+            """
+        }
+        wrong("a generated object branch refuses a status codec carrying a header", "StatusCase<*>") {
+            """
+            val header = case(Status.Unauthorized, Header.string("Reason")).transform({ Status.Unauthorized }, { _: Status.Unauthorized -> "denied" })
+            val x = Cases.ApiError(notFound = case(Status.NotFound, json()), invalid = case(Status.UnprocessableContent, json()), unauthorized = header, forbidden = case(Status.Forbidden))
+            """
+        }
+        wrong("a named status value still cannot carry a body", "a response of Status.NoContent has no body") {
+            """val status = Status.NoContent; val x = case(status, json<Int>())"""
+        }
+        right("a user factory argument is not mistaken for its returned status code") {
+            """fun custom(ignored: Int): Status = Status(299); val x = case(custom(204), json<Int>())"""
+        }
+        wrong("noContent is removed", "unresolved reference 'noContent'") {
+            """val x = noContent()"""
+        }
+
         right("a header in a response") {
             """val x = case(Status.Created, Parts.Saved.Created(user = json(), location = Header.string("Location")))"""
         }
@@ -299,7 +355,7 @@ class MisuseTest {
             val x = Cases.Saved(updated = case(Status.Ok, created), created = case(Status.Created, created))
             """
         }
-        wrong("a body for an object", "actual type is 'Case<String>', but 'Case<Unit>' was expected") {
+        wrong("a body for an object", "actual type is 'Case<String>', but 'StatusCase<*>' was expected") {
             """val x = Cases.ApiError(notFound = case(Status.NotFound, json()), invalid = case(Status.UnprocessableContent, json()), unauthorized = case(Status.Unauthorized, json<String>()), forbidden = case(Status.Forbidden))"""
         }
 
@@ -465,7 +521,7 @@ class MisuseTest {
             """
             val owner = Path.string("owner").length(1).pattern("[a-z]").validate("nonblank") { it.isNotBlank() }
             val repository = "repos" / owner / Path.string("name")
-            val x = Endpoint(GET, repository, noContent()) { name, owner -> Parts.Pair(owner, name) }
+            val x = Endpoint(GET, repository, case(Status.NoContent)) { name, owner -> Parts.Pair(owner, name) }
             """
         }
         wrong(
@@ -474,7 +530,7 @@ class MisuseTest {
         ) {
             """
             val path = "dates" / Path.int("start").min(1).max(31) / Path.int("end").range(1..31)
-            val x = Endpoint(GET, path, noContent()) { end, start -> Parts.Pair(start, end) }
+            val x = Endpoint(GET, path, case(Status.NoContent)) { end, start -> Parts.Pair(start, end) }
             """
         }
         right("parameters of other names, in the order of the path") {
@@ -686,7 +742,7 @@ class MisuseTest {
             val tokens = Authentication(oauth, granted = { emptySet() }, unauthenticated = { Unauthorized }) { token -> token }
             val served = routes(
                 report.server(known) { key -> key.length },
-                UserApi.delete.server(Authentication(bearer, unauthenticated = { Unauthorized }) { token -> token }) { _, id -> },
+                UserApi.delete.server(Authentication(bearer, unauthenticated = { Unauthorized }) { token -> token }) { _, id -> Status.NoContent },
                 purge.server(tokens) { _, id -> id },
             )
             val call: suspend Raise<ApiError>.() -> Int = report.client(HttpClient(served)) { "k1" }
@@ -736,7 +792,7 @@ class MisuseTest {
             val open = Endpoint(GET, "open", ok(json<String>())).secured(bearer)
             val x = open.server(Authentication(bearer) { it }) { who -> who }
             val sessions = Authentication(bearer) { token -> if (token.isEmpty()) raise(Forbidden) else token }
-            val y = UserApi.delete.server(sessions) { _, id -> }
+            val y = UserApi.delete.server(sessions) { _, id -> Status.NoContent }
             val z = Authentication(oauth, granted = { emptySet() }) { token -> if (token.isEmpty()) raise(Forbidden) else token }
             """
         }

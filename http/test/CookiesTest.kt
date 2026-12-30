@@ -67,12 +67,12 @@ class CookiesTest {
     fun `an endpoint is secured with a cookie`() = runTest {
         val session = Security.apiKey(Cookie.string("session"))
         val me = Endpoint(GET, "me", ok(text()), case(Status.Unauthorized)).secured(session)
-        val app = routes(me.server(Authentication(session, { }) { id -> if (id == "s-1") "joe" else raise(Unit) }) { user -> user })
+        val app = routes(me.server(Authentication(session, { Status.Unauthorized }) { id -> if (id == "s-1") "joe" else raise(Status.Unauthorized) }) { user -> user })
         assertEquals(Status.Unauthorized, app(requestOrNull(GET, "/me")!!).status)
         assertEquals(Status.Unauthorized, app(requestOrNull(GET, "/me", ["Cookie" to "session=s-2"])!!).status)
         assertEquals("joe", app(requestOrNull(GET, "/me", ["Cookie" to "a=b; session=s-1"])!!).body.decodeToString())
         val client = HttpClient(app).with(session) { "s-1" }
-        assertEquals(Either.Right("joe"), either<Unit, String> { context(client) { me() } })
+        assertEquals(Either.Right("joe"), either<Status.Unauthorized, String> { context(client) { me() } })
         assertEquals("apiKey in cookie session", session.toString())
     }
 

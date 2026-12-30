@@ -6,7 +6,7 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class DocumentationTest {
-    private val read = Endpoint(GET, "users" / Path.int("id"), noContent())
+    private val read = Endpoint(GET, "users" / Path.int("id"), case(Status.NoContent))
 
     @Test
     fun `metadata survives wrapping in either order and leaves the original unchanged`() {
@@ -29,8 +29,8 @@ class DocumentationTest {
     @Test
     fun `explicit and generated operation IDs share a single namespace`() {
         val info = ApiInfo("Test","1")
-        val collision = Endpoint(GET, "users/id", noContent())
-        val explicit = Endpoint(POST, "other", noContent()).documented(id = "getUsersId")
+        val collision = Endpoint(GET, "users/id", case(Status.NoContent))
+        val explicit = Endpoint(POST, "other", case(Status.NoContent)).documented(id = "getUsersId")
         for (other in [collision, explicit]) {
             val failure = assertFailsWith<IllegalArgumentException> { openApi(info, [read, other]) }
             assertContains(failure.message.orEmpty(), "getUsersId")

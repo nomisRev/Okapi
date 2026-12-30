@@ -15,9 +15,9 @@ class WebSocketEndpoint<I, E> internal constructor(internal val get: Endpoint<I,
 /** The server checks the credential before opening the session. [E] describes a refusal by authentication. */
 class SecuredWebSocketEndpoint<C, I, E> internal constructor(internal val get: Secured<C, I, E, Response>)
 
-fun WebSocketEndpoint(path: String): WebSocketEndpoint<Unit, Unit> = WebSocketEndpoint(path, case(Status.Unauthorized))
+fun WebSocketEndpoint(path: String): WebSocketEndpoint<Unit, Status.Unauthorized> = WebSocketEndpoint(path, case(Status.Unauthorized))
 
-fun <I> WebSocketEndpoint(path: Captures<*, I>): WebSocketEndpoint<I, Unit> = WebSocketEndpoint(path, case(Status.Unauthorized))
+fun <I> WebSocketEndpoint(path: Captures<*, I>): WebSocketEndpoint<I, Status.Unauthorized> = WebSocketEndpoint(path, case(Status.Unauthorized))
 
 fun <E> WebSocketEndpoint(path: String, errors: Output<E>): WebSocketEndpoint<Unit, E> =
     WebSocketEndpoint(Endpoint(Method.GET, path, Upgrade, errors))

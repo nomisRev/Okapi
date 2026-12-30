@@ -26,7 +26,7 @@ private val feed = Endpoint(GET, "books" / Path.int("shelf").min(1) / "feed",
     .documented(id = "updates", summary = "Watch a shelf", tags = ["books"])
     .secured(Security.bearer())
 
-private val ingest = Endpoint(POST, "import", noContent()) {
+private val ingest = Endpoint(POST, "import", case(Status.NoContent)) {
     format.lines<Update>().items(min = 2, max = 10)
 }.requestExample(exampleFlow(updates), "batch").given(Query.boolean("dryRun").default(false))
 
