@@ -4,8 +4,6 @@ import arrow.fx.coroutines.resourceScope
 import http.*
 import http.Method.GET
 import http.Method.POST
-import http.engine.TestCertificates
-import io.netty.channel.Channel
 import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelInboundHandlerAdapter
 import kotlin.test.*
@@ -17,47 +15,6 @@ import testing.scenario
 /** Pilot tests: each iteration has fresh events and real Netty event loops. */
 class EventControlledTest {
     private val repeats = (System.getenv("EVENT_TEST_REPEATS")?.toInt() ?: 10).also { require(it > 0) }
-
-    @Test fun `closure is observed before the first HTTP2 reservation`() = runBlocking(Dispatchers.Default) {
-        for (tls in [false, true]) repeat(repeats) { iteration ->
-            scenario {
-                val reservation = gate("first reservation")
-                val inactive = event("client observed channelInactive")
-                val channel = CompletableDeferred<Channel>()
-                resourceScope {
-                    val server = nettyServer({ error("No request may be sent") }, host = "127.0.0.1",
-                        tls = if (tls) TestCertificates.localhost else null, h2c = !tls)
-                    val scheme = if (tls) "https" else "http"
-                    val http = nettyClient("$scheme://127.0.0.1:${server.port}",
-                        trust = [TestCertificates.authority], h2c = !tls)
-                    val probe = BeforeReservation { connected ->
-                        // Last in the parent pipeline: Http2ClientConnection has handled inactivity before we signal.
-                        connected.pipeline().addLast(object : ChannelInboundHandlerAdapter() {
-                            override fun channelInactive(ctx: ChannelHandlerContext) {
-                                ctx.fireChannelInactive()
-                                inactive.signal()
-                            }
-                        })
-                        channel.complete(connected)
-                        reservation.pause()
-                    }
-                    val request = async(probe) {
-                        assertFailsWith<ConnectionFailed> { http(Request(GET, ["never"])) }
-                    }
-                    reservation.awaitArrival()
-                    // Vary scheduling without relying on elapsed time for correctness.
-                    repeat(iteration % 7) { yield() }
-                    val connected = channel.await()
-                    assertTrue(connected.isActive)
-                    connected.close()
-                    inactive.await()
-                    assertFalse(connected.isActive)
-                    reservation.release()
-                    assertContains(request.await().message!!, "No stream is available on the new HTTP/2 connection")
-                }
-            }
-        }
-    }
 
     @Test fun `upload failure happens after the response block begins`() = runBlocking(Dispatchers.Default) {
         repeat(repeats) { iteration ->

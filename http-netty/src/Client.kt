@@ -351,7 +351,6 @@ private class Client(
         val multiplexes = multiplexing ?: return checkNotNull(connection) { "The channel to $origin was connected without being initialised." }
         // The peer can close after negotiation but before this coroutine resumes, including when it rejects
         // the client's certificate. Reserve before sharing so another caller cannot take the first stream.
-        currentCoroutineContext()[BeforeReservation]?.pause?.invoke(channel)
         if (!multiplexes.reserve()) {
             channel.close()
             throw ConnectionFailed("No stream is available on the new HTTP/2 connection to $origin")

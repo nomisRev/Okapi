@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run only in the prototype worktree. Restore each mutation even when a test fails."""
+"""Mutate only test code in the prototype worktree and restore it even when the test fails."""
 from pathlib import Path
 import subprocess
 
@@ -7,18 +7,10 @@ root = Path(__file__).resolve().parents[2]
 logs = root / 'build/event-controls'
 logs.mkdir(parents=True, exist_ok=True)
 cases = [
-    ('closed-reservation', 'http-netty/src/Client.kt',
-     '            if (gone || !ctx.channel().isActive) return false',
-     '            // Negative control: reserve even after closure.',
-     'closure is observed before the first HTTP2 reservation'),
     ('early-upload-failure', 'http-netty/test/EventControlledTest.kt',
      '                        responseStarted.await()',
      '                        // Negative control: fail before the response is observed.',
      'upload failure happens after the response block begins'),
-    ('cancel-before-grace', 'http-netty/src/Server.kt',
-     '        stopping.set(true)\n        acceptor.close().done()',
-     '        stopping.set(true)\n        exchanges.cancel() // Negative control: do not grant grace.\n        acceptor.close().done()',
-     'shutdown starts while a handler is held and lets it finish'),
 ]
 for name, filename, old, new, test in cases:
     path = root / filename

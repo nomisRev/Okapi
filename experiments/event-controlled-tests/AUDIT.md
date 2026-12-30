@@ -1,8 +1,9 @@
 # Timing audit and reproduced failures
 
 Work stays on `prototype/event-controlled-tests`. Main checkout and main branch are not edited.
-The original prototype added production source instrumentation (`BeforeReservation` and one call in
-`Client.kt`) on this branch. This follow-up adds no production instrumentation or behavior changes.
+The original prototype added a reservation hook, which has now been removed along with its pilot
+test. The branch has no production-library source changes relative to its base. The DSL and all
+three repaired existing tests remain. Replay scripts now change only test fixtures.
 `http-netty/test/DelayedStart.kt` is a test-only dispatcher used by the reproduction scripts.
 
 ## What the evidence establishes
@@ -53,7 +54,7 @@ not a claim to enumerate every possible source of flakiness (ports, external ser
 | `http-netty/test/Http2Test.kt` | 8 | One site fixed with reproduced failure. Cleanup and reset waits are candidates; idle-timeout and flow-control tests also deliberately exercise real time. |
 | `http-netty/test/EarlyAnswerTest.kt` | 6 | One site fixed with demonstrated false pass. Response segmentation and close timing remain candidates; linger/progress tests deliberately pace reads. |
 | `http-netty/test/FullDuplexTest.kt` | 2 | Upload pacing does not prove overlap. Candidate for explicit response observation; endless-producer pacing is not itself a completion assertion. |
-| `http-netty/test/ClientClosedTest.kt` | 1 | `Late` biases scheduling across four methods. No spontaneous failure reproduced. Separate prototype reservation test guarantees one ordering, but does not replace certificate coverage. |
+| `http-netty/test/ClientClosedTest.kt` | 1 | `Late` biases scheduling across four methods. No spontaneous failure reproduced. The reservation pilot has been removed; no deterministic replacement for this coverage is claimed. |
 | `http-netty/test/DescriptorsTest.kt` | 3 | External-process retry/backoff plus a settling sleep. Requires process-level observability before claiming a deterministic replacement. |
 | `http-netty/test/NettyConfigurationTest.kt` | 8 | Real flush/idle/linger timing is under test. Replacing these waits with events would change the behavior tested. Tight timing margins remain a possible infrastructure risk. |
 | `http-engine-tests/src/EngineContract.kt` | 7 | Cleanup, overlap and after-response failure are candidates; producer pacing and backpressure observation also use time. Shared contracts require preserving cross-process `Progress` and testing all engines before migration. |
@@ -72,11 +73,10 @@ All registered events are mandatory. Duplicate signals/releases are errors even 
 the thrown assertion. A scenario borrows the caller's dispatcher/clock and owns child coroutines.
 Real engine scenarios use a real dispatcher; their timeout is a failure bound, not synchronization.
 
-The reservation hook is separate from this DSL. Its only purpose is to expose the exact internal
-boundary before the first HTTP/2 reservation. Existing client pipeline configuration runs for HTTP/1
-connections or individual HTTP/2 streams; stream creation is already after this boundary. A sleep or
-counting dispatcher resumes would not identify it reliably. The hook remains a review choice, and is
-not required by any of the three repaired existing tests. The fixes add no new production-source diff.
+The reservation hook and the pilot that depended on it have been removed at review. Existing
+library source is unchanged relative to the branch base. The DSL is used through test dependencies;
+the repaired tests synchronize through their handlers and existing Netty lifecycle callbacks.
+The remaining negative control and historical scheduling replays edit test files only.
 
 IDE static diagnostics remain unavailable (`noBuildSystemFound`). Compilation and executed tests
 are the checks used here. Diagnostic archive:
@@ -97,3 +97,8 @@ these cases, not a measured zero flake probability for the entire codebase.
 Final validation: the required unfiltered `./kotlin test` exited **0** with the repaired files restored.
 Log: `build/audit-full-test.log`. The earlier simulator cleanup error did not recur in this run.
 No merge or push was performed.
+
+
+After removal of the production reservation hook and dependent pilot, the full `./kotlin test`
+passed again (exit 0; `build/test-only-full.log`). All three repairs remain. Library source matches
+`84ec398`; replay scripts edit test fixtures only.
