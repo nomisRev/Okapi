@@ -27,4 +27,5 @@ fun securedSignatures(client: BoundBookingsClient) {
     val noOne: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>) () -> Status.NoContent = client.noOne
     val noTwo: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<Declined>) () -> Status.NoContent = client.noTwo
     val noThree: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<Declined>, Raise<Expired>) () -> Status.NoContent = client.noThree
+    val unitInput: suspend context(Raise<Status.Unauthorized>, Raise<Status.NotFound>, Raise<Declined>) (Unit) -> Status.NoContent = client.unitInput
 }

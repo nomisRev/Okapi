@@ -1,5 +1,9 @@
 # Direct E2 interpreter
 
+The latest [FIR, arity and production integration review](REVIEW.md) adds named
+overlap diagnostics and a tested nine-error candidate. The default below remains
+zero through three; no production capacity has been adopted.
+
 This slice interprets zero through three business errors directly through `Raise`
 and `recover`, for both public and secured operations, with and without input.
 Secured operations retain a separate authentication error. It keeps the agreed
@@ -170,10 +174,25 @@ Retained coverage:
 
 ## Next slices
 
-This direct interpreter covers whole-response operations with zero through
-three business errors, public and secured, with and without input. It does not
-establish a public arity maximum or finish E2. Choose and test the maximum while
-preserving both declaration forms, reusable descriptions and precise contexts.
-Adapt the FIR overlap check to the new endpoint layout and verify generic substitutions.
-Streaming and assets remain separate work. Review these handler/client
-signatures before migrating `http` or the production generator.
+Run the capacity and checker candidates separately:
+
+```sh
+python3 -B experiments/night-tide/handlers/interpreter/run.py --max-errors 9 --keep
+python3 -B experiments/night-tide/handlers/interpreter/checker.py --max-errors 9 --keep
+```
+
+The nine-error candidate passes 34 JVM tests, Wasm client-signature compilation,
+the 19 direct negative expressions, the tenth-error rejection and the retained
+composition/domain checks. The checker verifies 20 named overlap diagnostics at
+the default capacity and 22 at nine, then successfully builds the accepted
+consumer. Its layout table comes from the same generator as the interpreter.
+The explicit secured Unit signature discussed with Simon also compiles and
+round-trips. The separate root all-platform suite passed on 2026-12-30.
+
+The [review](REVIEW.md) recommends nine independent business contexts plus auth,
+using the local corpus measurement and generated-code counts. This remains a
+proposal. Review the typed-status foundation, public input shape and extraction
+of shared dispatch helpers before production integration. Add a useful capacity
+diagnostic and per-arity runtime fixtures for four through eight. Streaming and
+assets remain separate work; common KSP visibility remains a build-integration
+task rather than a gate on these experiments.

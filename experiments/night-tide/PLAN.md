@@ -18,8 +18,13 @@ Kotlin tries to bind contexts at a direct function reference. No public maximum
 has been chosen. The matrix compiles the precise generated signatures and
 distinguishes absent input to avoid ambiguous no-argument lambdas. Explicit
 `.parameters { fixed(Unit) }` retains a Unit argument; this is a choice to review.
-Next adapt the FIR overlap check, choose the remaining arity policy and review
-the production integration before migrating code.
+The [new review](handlers/interpreter/REVIEW.md) adapts FIR to the generated
+layouts, generic factory results and server/client bindings. A nine-business-error
+candidate passes JVM round trips and Wasm compilation; nine plus authentication
+is the recommendation for review, backed by the local corpus and source-size
+counts. The default remains three. Next review the proposed capacity and core
+integration order, including replacing the prototype response-codec bridge,
+before migrating production code.
 
 The [domain mapping decisions](#domain-mappings) are recorded in `4e09589`.
 Keep typed `case(status)`, use `fixed(value)` for standalone mappings and
@@ -74,6 +79,7 @@ and FIR overlap diagnostics using the earlier Unit success model.
 | [Domain comparison](handlers/domain/run.py) | 12 JVM tests passed including Festival. Festival compiled for Wasm JS. The compiler rejected 12 expressions without the generic value overload and eight with it |
 | [Reusable comparison](handlers/reusable/README.md) | Flat: 18 JVM tests. Reusable: 21. Both compiled Festival for Wasm JS and rejected two composition expressions plus the 12/8 domain fixtures. Agreed comma/chained syntax. Root all-platform rerun passed after an intermittent Netty certificate test failure; details in the comparison README |
 | [Direct interpreter](handlers/interpreter/README.md) | 2026-12-30: 33 JVM tests; Festival Wasm JS compilation with precise client signatures; 19 direct negative expressions plus two composition and 12/8 domain expressions. Root all-platform suite passed separately. All 16 arity/security/input combinations covered. Initial 28-test run had seven executed direct tests; the omitted unexpected-status test now returns Unit so JUnit executes it |
+| [FIR and capacity review](handlers/interpreter/REVIEW.md) | Nine-error candidate: 34 JVM tests and Wasm signatures, tenth-error rejection, existing negative fixtures. New FIR: 20 expected diagnostics at three errors, 22 at nine, and accepted consumers compile. Corpus: 100,980 operations in 2,528 documents; capacity proposal and production integration order recorded. Root all-platform suite passed separately |
 | Root `./kotlin test` | Passed on `4e09589` plus local changes. The root suite does not run Night Tide |
 
 ### Single-module KSP visibility
@@ -385,7 +391,7 @@ There are three different questions.
 | Question | Current evidence | Next action |
 | --- | --- | --- |
 | Can a response be decoded unambiguously? | The same wire status twice is rejected at run time, including nonadjacent alternatives. | Preserve across auth, operation, success, descriptions and composed outputs. |
-| Can one declaration supply independent Raise contexts? | The [FIR probe](handlers/composition/Overlap.kt) compares fully expanded types in both subtype directions at `.returns`. | Check use sites and generic substitution. Improve the diagnostic to name the two types and their declarations. |
+| Can one declaration supply independent Raise contexts? | The [direct FIR probe](handlers/interpreter/Overlap.kt) expands aliases and compares error slots at resolved factory results and server/client bindings. It also checks two explicitly nullable types. Diagnostics name both types and error positions. | Review the optional diagnostic's limits, test compiled-library consumers and add a useful capacity diagnostic before publishing a limit. |
 | Does forwarding between declarations preserve meaning? | Distinct types force an explicit mapping. Shared Unit or a shared domain type permits translation. | Prefer exact status types. Preserve deliberate domain mapping and broad recovery. |
 
 [Compiler fixtures](handlers/composition/OverlapProbe.kt) reject equal types,
@@ -393,10 +399,13 @@ aliases, parent/child in both orders, covariance, star projections, nullable
 and non-null versions of the same type, broad status types and hidden
 auth/business collisions. They accept sibling objects, invariant boxes and
 different list element types. Two unrelated interfaces may have a common
-implementor. Two unrelated nullable types share null. A generic factory can
-later receive the same type twice. The current check accepts all three.
-It is an optional diagnostic for known endpoint layouts, not a proof of
-disjointness. It adds no runtime protection to consumers without the plugin.
+implementor. The earlier composition check accepted unrelated nullable pairs
+and generic factories whose substitutions merge error types. The new
+[direct fixtures](handlers/interpreter/OverlapProbe.kt) reject both, and check
+server/client bindings of supplied endpoint values. Unrelated interfaces and
+other shared-value cases remain possible. This is an optional diagnostic for
+known endpoint layouts, not a proof of disjointness. It adds no runtime
+protection to consumers without the plugin.
 
 ### Ordered work and exit criteria
 
@@ -417,8 +426,10 @@ disjointness. It adds no runtime protection to consumers without the plugin.
    negative fixtures, cancellation and credential isolation. Settle the
    handler signatures with Simon before changing `http`. The zero-through-three
    [direct slice](handlers/interpreter/README.md) covers public and secured
-   operations, with and without input. A chosen maximum, FIR adaptation and
-   production integration review remain. Explicit Unit input retains an argument
+   operations, with and without input. FIR adaptation and a tested nine-error
+   capacity proposal are in the [integration review](handlers/interpreter/REVIEW.md).
+   A production capacity, its diagnostic and the integration decisions remain.
+   Explicit Unit input retains an argument
    in this slice; absent input does not. Review this distinction before migration.
    Named references with error contexts currently fail; a typed lambda adapter works.
 4. **Migration.** Reconcile the handler section in issue 69, preserve the

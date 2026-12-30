@@ -39,4 +39,6 @@ object BoundBookings : Group() {
         .errors(commonErrors).returns(Status.NoContent)
     val noThree by Endpoint.secured(bearer).errors(Status.Unauthorized).get("secure-no-three")
         .errors(missingHold).errors(declinedHold).errors(expiredBooking).returns(Status.NoContent)
+    val unitInput by Endpoint.secured(bearer).errors(Status.Unauthorized).post("secure-unit")
+        .parameters { fixed(Unit) }.errors(commonErrors).returns(Status.NoContent)
 }

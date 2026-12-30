@@ -2,17 +2,17 @@
 
 
 def shape(size, secured):
-    types = ["X", "Y", "Z"][:size]
-    names = ["first", "second", "third"][:size]
+    types = (["X", "Y", "Z"] + [f"E{n}" for n in range(4, size + 1)])[:size]
+    names = (["first", "second", "third"] + [f"error{n}" for n in range(4, size + 1)])[:size]
     params = (["C", "S", "I", "A"] if secured else ["S", "I"]) + types + ["O"]
     name = "DirectEndpoint" if secured and size == 3 else f"Direct{'Secured' if secured else 'Public'}{size}"
     return types, names, params, name
 
 
-def interpreters():
+def interpreters(max_errors=3):
     result = ["package http\n\nimport arrow.core.raise.Raise\nimport arrow.core.raise.recover\nimport kotlin.jvm.JvmName\nimport kotlin.reflect.KProperty\n"]
     for secured in [False, True]:
-        for size in range(4):
+        for size in range(max_errors + 1):
             types, names, params, name = shape(size, secured)
             generic = ", ".join(params)
             receiver = f"{name}<{generic}>"
@@ -133,10 +133,10 @@ def indent(text, spaces):
     return "\n".join(" " * spaces + line for line in text.splitlines())
 
 
-def finishers():
+def finishers(max_errors=3):
     result = ["package http.direct\n\nimport http.*\nimport kotlin.jvm.JvmName\n"]
     for secured in [False, True]:
-        for size in range(4):
+        for size in range(max_errors + 1):
             types, names, params, name = shape(size, secured)
             start = "Request<C, S, I, A>" if secured else "PublicRequest<S, I>"
             descriptor = "ErrorOne<X>"
@@ -164,3 +164,15 @@ fun <{", ".join(params)}> {receiver}.returns(output: Output<O>): {name}<{", ".jo
 inline fun <{", ".join(params[:-1])}, reified O : Status> {receiver}.returns(status: O) = returns(case(status))
 ''')
     return "\n".join(result)
+
+
+def layouts(max_errors=3):
+    result = ["package http.checker\n", "internal data class DirectLayout(val secured: Boolean, val errors: List<Int>)\n",
+              "internal val directLayouts = mapOf("]
+    for secured in [False, True]:
+        for size in range(max_errors + 1):
+            types, _, params, name = shape(size, secured)
+            errors = (["A"] if secured else []) + types
+            indexes = ", ".join(str(params.index(t)) for t in errors)
+            result.append(f'    "http.{name}" to DirectLayout({str(secured).lower()}, [{indexes}]),')
+    return "\n".join(result + [")\n"])

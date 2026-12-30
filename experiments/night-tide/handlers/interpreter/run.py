@@ -13,12 +13,12 @@ edit = control["domain"]["edit"]
 generate = runpy.run_path(str(here / "generate.py"))
 
 
-def prepare(root):
+def prepare(root, max_errors=3):
     control["prepare"](root, True)
     for name in ["Direct.kt", "Dsl.kt"]:
         shutil.copy2(here / name, root / "http/src" / ("Direct" + name))
-    (root / "http/src/DirectInterpreters.kt").write_text(generate["interpreters"]())
-    (root / "http/src/DirectFinishers.kt").write_text(generate["finishers"]())
+    (root / "http/src/DirectInterpreters.kt").write_text(generate["interpreters"](max_errors))
+    (root / "http/src/DirectFinishers.kt").write_text(generate["finishers"](max_errors))
     edit(root / "http/src/Output.kt", ("    /** Whether the declared cases", """    internal open fun malformedResponse(problems: List<Problem>, accept: List<String>): Response? =
         unreadable?.let { encode(it(problems), accept) }
 
@@ -28,8 +28,8 @@ def prepare(root):
     edit(root / "http/src/Security.kt",
          ("private fun <C, P, I, E, O> Secured<C, I, E, O>.route(", "internal fun <C, P, I, E, O> Secured<C, I, E, O>.route("),
          ("private suspend fun <C, I, A> Secured<C, I, *, *>.exchange(", "internal suspend fun <C, I, A> Secured<C, I, *, *>.exchange("))
-    public = ", ".join(f'"http.DirectPublic{n}"' for n in range(4))
-    secured = ", ".join(f'"http.DirectSecured{n}"' for n in range(3))
+    public = ", ".join(f'"http.DirectPublic{n}"' for n in range(max_errors + 1))
+    secured = ", ".join(f'"http.DirectSecured{n}"' for n in range(max_errors + 1) if n != 3)
     edit(root / "http-ksp/src/ClientProcessor.kt",
          ('"http.Endpoint" ->', f'"http.Endpoint", {public} ->'),
          ('"http.AuthenticatedEndpoint",', f'"http.AuthenticatedEndpoint", "http.DirectEndpoint", {secured},'))
@@ -44,6 +44,10 @@ def prepare(root):
     shutil.copy2(here / "MatrixSignatures.kt", root / "festival/src")
     shutil.copy2(here / "InterpreterTest.kt", root / "night/test")
     shutil.copy2(here / "MatrixTest.kt", root / "night/test")
+    if max_errors == 9:
+        shutil.copy2(here / "Nine.kt", root / "api/src")
+        shutil.copy2(here / "NineTest.kt", root / "night/test")
+        shutil.copy2(here / "NineSignatures.kt", root / "festival/src")
 
 
 def check_types(root):
@@ -74,18 +78,41 @@ def check_types(root):
     print(f"Verified {len(expected)} direct negative expressions for handlers, inputs, contexts, credentials and references.", flush=True)
 
 
+def check_capacity(root):
+    source = root / "festival/src/CapacityCheck.kt"
+    source.write_text('''package tickets
+import http.*
+import http.direct.Endpoint
+import http.direct.returns
+private val ten = Endpoint.get("ten").errors(nineErrors).errors(case(Status.BadGateway)).returns(Status.NoContent)
+''')
+    result = subprocess.run(["./kotlin", "build", "-m", "festival", "-p", "jvm"], cwd=root,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    (root / "direct-capacity.log").write_text(result.stdout)
+    errors = [message for message in result.stdout.split("ERROR: ")[1:] if not message.startswith("Task ")]
+    assert result.returncode and len(errors) == 1, result.stdout
+    assert "festival/src/CapacityCheck.kt:5:" in errors[0] and "returns" in errors[0], result.stdout
+    assert errors[0].startswith("None of the following candidates is applicable:"), result.stdout
+    assert "receiver type mismatch" in errors[0] and "Status.BadGateway" in errors[0], result.stdout
+    source.unlink()
+    print("Verified the candidate rejects a tenth independent error; its compiler message still needs a production diagnostic.", flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--max-errors", type=int, choices=[3, 9], default=3)
     args = parser.parse_args()
     root = Path(tempfile.mkdtemp(prefix="night-tide-interpreter-"))
     print(root, flush=True)
     try:
-        prepare(root)
+        prepare(root, args.max_errors)
         control["run"](root, "test", "-m", "night", "-p", "jvm")
         test_log = (root / "test--m-night--p-jvm.log").read_text()
         assert "will not be executed" not in test_log, test_log
         control["run"](root, "build", "-m", "festival", "-p", "wasmJs")
+        if args.max_errors == 9:
+            check_capacity(root)
         check_types(root)
         control["check_types"](root)
         control["domain"]["check_types"](root, False)

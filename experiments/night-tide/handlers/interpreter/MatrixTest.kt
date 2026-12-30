@@ -92,6 +92,11 @@ class MatrixTest {
             BoundBookings.noOne.server(auth) { principal -> buyer(principal, key); oneResult(key) },
             BoundBookings.noTwo.server(auth) { principal -> buyer(principal, key); twoResult(key) },
             BoundBookings.noThree.server(auth) { principal -> buyer(principal, key); threeResult(key) },
+            BoundBookings.unitInput.server(auth) { principal, input ->
+                assertEquals("Ada", principal)
+                assertEquals(Unit, input)
+                Status.NoContent
+            },
         ))
         val unbound = BoundBookings.client(http)
         assertEquals(Status.NoContent, unbound.health())
@@ -104,6 +109,7 @@ class MatrixTest {
         }
         assertTrue(seen.isEmpty())
         val client = unbound.with(OfficeToken("Ada"))
+        assertEquals("204", result { client.unitInput(Unit) })
         assertEquals(Status.NoContent, client.health())
         for (next in 0..4) {
             key = next
