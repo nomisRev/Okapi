@@ -78,10 +78,14 @@ def main():
     mode.add_argument("--walkthrough", action="store_true", help="only run the live JVM catalogue example")
     mode.add_argument("--products", action="store_true", help="run the product GET and conditional PUT from slides 102–107")
     parser.add_argument("--check-overload", action="store_true", help="also reproduce the competing server overload errors")
+    parser.add_argument("--conditions", action="store_true", help="compare individual and aggregate write conditions")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="conditional-") as directory:
         root = Path(directory)
         stage(root)
+        if args.conditions:
+            conditions = runpy.run_path(str(HERE / "conditions/stage.py"))
+            conditions["install"](root)
         for target in (["jvm", "wasmJs"] if args.wasm else ["jvm"]):
             tests = []
             if args.walkthrough:
@@ -89,6 +93,8 @@ def main():
             if args.products:
                 tests.append("--include-classes=products.ProductTest")
             subprocess.run(["./kotlin", "test", "-m", "comparison", "-p", target, *tests], cwd=root, check=True)
+        if args.conditions:
+            conditions["check_required"](root)
         if args.check_overload:
             runpy.run_path(str(HERE / "versioned/stage.py"))["check_overload"](root)
 
