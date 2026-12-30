@@ -1,6 +1,7 @@
 """Exercise the API candidates against a pinned disposable copy of typed-http."""
 import argparse
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -66,6 +67,8 @@ internal fun Response.compressed(best: ContentCoding): Response {
             shutil.copy2(HERE / file, root / target)
     for file in (HERE / "walkthrough").glob("*.kt"):
         shutil.copy2(file, root / "comparison/test@jvm")
+    for probe in ("versioned", "ifmatch"):
+        runpy.run_path(str(HERE / probe / "stage.py"))["install"](root)
 
 
 def main():
@@ -74,6 +77,7 @@ def main():
     mode.add_argument("--wasm", action="store_true", help="also run browser tests")
     mode.add_argument("--walkthrough", action="store_true", help="only run the live JVM catalogue example")
     mode.add_argument("--products", action="store_true", help="run the product GET and conditional PUT from slides 102–107")
+    parser.add_argument("--check-overload", action="store_true", help="also reproduce the competing server overload errors")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="conditional-") as directory:
         root = Path(directory)
@@ -85,6 +89,8 @@ def main():
             if args.products:
                 tests.append("--include-classes=products.ProductTest")
             subprocess.run(["./kotlin", "test", "-m", "comparison", "-p", target, *tests], cwd=root, check=True)
+        if args.check_overload:
+            runpy.run_path(str(HERE / "versioned/stage.py"))["check_overload"](root)
 
 
 if __name__ == "__main__":

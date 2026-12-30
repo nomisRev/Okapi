@@ -1,0 +1,10 @@
+package overload
+
+import http.*
+import http.cache.*
+import http.cache.experiment.direct.*
+import versioned.*
+
+fun <I, E, A> ConditionalEndpoint<I, E, A>.server(
+    handler: suspend VersionScope<E, A, Conditional<A>>.(I) -> Conditional<A>,
+): Route = versionedServer(handler)

@@ -1,0 +1,16 @@
+package clientprobe
+
+import http.*
+import http.cache.*
+import overload.*
+import products.*
+
+fun automaticProbe(products: Products) = getProduct.server { id ->
+    val product = products.find(id) ?: raise(Missing)
+    versioned(EntityTag.strong("v${product.version}"), CacheControl.NoCache) { product }
+}
+
+fun explicitProbe(products: Products) = getProduct.server { [id, conditions] ->
+    val product = products.find(id) ?: raise(Missing)
+    conditions.respond(CacheMetadata(Validators(EntityTag.strong("v${product.version}")))) { product }
+}
