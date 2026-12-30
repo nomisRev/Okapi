@@ -8,6 +8,11 @@ updates typed statuses, response codecs and callers directly, without compatibil
 shims. The [library interpreter](handlers/interpreter/LIBRARY_INTEGRATION.md) now
 uses the actual response codecs and shared authentication dispatch.
 
+Simon requested a [scoped-response prototype](handlers/scoped/README.md) to review
+streamed errors. It keeps recovery and collection inside the response exchange,
+with independent business and authentication errors. This is a disposable
+experiment; adopting its public API remains a separate decision.
+
 Simon decided on 2026-12-29 that Toolchain must not block this work. Keep
 [single-module KSP visibility](#single-module-ksp-visibility) as a separate
 build-integration limitation. The temporary model module is an experiment

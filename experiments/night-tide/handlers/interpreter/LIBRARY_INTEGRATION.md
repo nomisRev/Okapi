@@ -63,6 +63,8 @@ The compiled sample is in `docs-samples/src/Errors.kt`.
   carry a live response stream out of that scope; direct clients reject streamed
   error codecs before sending. Servers and documentation can still describe them.
   This is a resource-lifetime constraint, not a wire-status restriction.
+  The [scoped-response prototype](../scoped/README.md) explores recovery inside
+  the exchange so that streamed errors can be consumed before it closes.
 
 ## Validation
 
