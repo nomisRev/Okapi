@@ -143,28 +143,38 @@ private fun sameBytes(one: ByteArray, other: ByteArray): Boolean {
     return difference == 0
 }
 
-private fun SignatureVerifier.check(): Check = { signed, signature -> tryVerifySignature(signed, signature) }
+// Apple provider operations borrow the native key pointer. Keep the decoded key in
+// the cached closure: retaining only a verifier or generator lets its owner be cleaned up.
+private fun <K> K.check(verifier: K.() -> SignatureVerifier): Check =
+    { signed, signature -> verifier().tryVerifySignature(signed, signature) }
+
+internal fun interface Sign {
+    suspend fun generateSignature(data: ByteArray): ByteArray
+}
+
+private fun <K> K.sign(generator: K.() -> SignatureGenerator): Sign =
+    Sign { data -> generator().generateSignature(data) }
 
 private suspend fun check(algorithm: Algorithm, key: ByteArray): Check = when (algorithm.family) {
     // The HMAC is made here and compared here: the JDK provider compares with `Arrays.equals`, which stops at the first difference.
-    Family.Hmac -> provider.get(HMAC).keyDecoder(algorithm.digest).decodeFromByteArray(HMAC.Key.Format.RAW, key).signatureGenerator().let { generator ->
+    Family.Hmac -> provider.get(HMAC).keyDecoder(algorithm.digest).decodeFromByteArray(HMAC.Key.Format.RAW, key).sign { signatureGenerator() }.let { generator ->
         { signed, signature -> sameBytes(generator.generateSignature(signed), signature) }
     }
-    Family.RsaPkcs1 -> provider.get(RSA.PKCS1).publicKeyDecoder(algorithm.digest).decodeFromByteArray(RSA.PublicKey.Format.JWK, key).signatureVerifier().check()
-    Family.RsaPss -> provider.get(RSA.PSS).publicKeyDecoder(algorithm.digest).decodeFromByteArray(RSA.PublicKey.Format.JWK, key).signatureVerifier().check()
+    Family.RsaPkcs1 -> provider.get(RSA.PKCS1).publicKeyDecoder(algorithm.digest).decodeFromByteArray(RSA.PublicKey.Format.JWK, key).check { signatureVerifier() }
+    Family.RsaPss -> provider.get(RSA.PSS).publicKeyDecoder(algorithm.digest).decodeFromByteArray(RSA.PublicKey.Format.JWK, key).check { signatureVerifier() }
     // A JWS has the signature as R and S after each other, and not as DER.
     Family.Ecdsa -> provider.get(ECDSA).publicKeyDecoder(algorithm.curve).decodeFromByteArray(EC.PublicKey.Format.JWK, key)
-        .signatureVerifier(algorithm.digest, ECDSA.SignatureFormat.RAW).check()
-    Family.EdDsa -> provider.get(EdDSA).publicKeyDecoder(EdDSA.Curve.Ed25519).decodeFromByteArray(EdDSA.PublicKey.Format.JWK, key).signatureVerifier().check()
+        .check { signatureVerifier(algorithm.digest, ECDSA.SignatureFormat.RAW) }
+    Family.EdDsa -> provider.get(EdDSA).publicKeyDecoder(EdDSA.Curve.Ed25519).decodeFromByteArray(EdDSA.PublicKey.Format.JWK, key).check { signatureVerifier() }
 }
 
-private suspend fun generator(algorithm: Algorithm, key: ByteArray): SignatureGenerator = when (algorithm.family) {
-    Family.Hmac -> provider.get(HMAC).keyDecoder(algorithm.digest).decodeFromByteArray(HMAC.Key.Format.RAW, key).signatureGenerator()
-    Family.RsaPkcs1 -> provider.get(RSA.PKCS1).privateKeyDecoder(algorithm.digest).decodeFromByteArray(RSA.PrivateKey.Format.JWK, key).signatureGenerator()
-    Family.RsaPss -> provider.get(RSA.PSS).privateKeyDecoder(algorithm.digest).decodeFromByteArray(RSA.PrivateKey.Format.JWK, key).signatureGenerator()
+private suspend fun generator(algorithm: Algorithm, key: ByteArray): Sign = when (algorithm.family) {
+    Family.Hmac -> provider.get(HMAC).keyDecoder(algorithm.digest).decodeFromByteArray(HMAC.Key.Format.RAW, key).sign { signatureGenerator() }
+    Family.RsaPkcs1 -> provider.get(RSA.PKCS1).privateKeyDecoder(algorithm.digest).decodeFromByteArray(RSA.PrivateKey.Format.JWK, key).sign { signatureGenerator() }
+    Family.RsaPss -> provider.get(RSA.PSS).privateKeyDecoder(algorithm.digest).decodeFromByteArray(RSA.PrivateKey.Format.JWK, key).sign { signatureGenerator() }
     Family.Ecdsa -> provider.get(ECDSA).privateKeyDecoder(algorithm.curve).decodeFromByteArray(EC.PrivateKey.Format.JWK, key)
-        .signatureGenerator(algorithm.digest, ECDSA.SignatureFormat.RAW)
-    Family.EdDsa -> provider.get(EdDSA).privateKeyDecoder(EdDSA.Curve.Ed25519).decodeFromByteArray(EdDSA.PrivateKey.Format.JWK, key).signatureGenerator()
+        .sign { signatureGenerator(algorithm.digest, ECDSA.SignatureFormat.RAW) }
+    Family.EdDsa -> provider.get(EdDSA).privateKeyDecoder(EdDSA.Curve.Ed25519).decodeFromByteArray(EdDSA.PrivateKey.Format.JWK, key).sign { signatureGenerator() }
 }
 
 private val Algorithm.isRsa: Boolean get() = family == Family.RsaPkcs1 || family == Family.RsaPss
@@ -354,7 +364,7 @@ fun KeySource(keys: List<Key>): KeySource = Static(keys.toList())
 class SigningKey internal constructor(
     val algorithm: Algorithm,
     val kid: String?,
-    internal val generator: Memo<SignatureGenerator>,
+    internal val generator: Memo<Sign>,
     val verifyingKey: Key,
     /** The public key as a JWK, with its `kid` and its `alg`. A secret has none: it is not published. */
     val jwk: JsonObject?,
@@ -401,21 +411,21 @@ class SigningKey internal constructor(
         suspend fun generate(algorithm: Algorithm, kid: String? = null): SigningKey = when (algorithm.family) {
             Family.Hmac -> secret(algorithm, provider.get(HMAC).keyGenerator(algorithm.digest).generateKey().encodeToByteArray(HMAC.Key.Format.RAW), kid)
             Family.RsaPkcs1 -> provider.get(RSA.PKCS1).keyPairGenerator(RSA_BITS.bits, algorithm.digest).generateKey().let { pair ->
-                of(algorithm, kid, parse(pair.publicKey.encodeToByteArray(RSA.PublicKey.Format.JWK).decodeToString()), Memo { pair.privateKey.signatureGenerator() })
+                of(algorithm, kid, parse(pair.publicKey.encodeToByteArray(RSA.PublicKey.Format.JWK).decodeToString()), Memo { pair.privateKey.sign { signatureGenerator() } })
             }
             Family.RsaPss -> provider.get(RSA.PSS).keyPairGenerator(RSA_BITS.bits, algorithm.digest).generateKey().let { pair ->
-                of(algorithm, kid, parse(pair.publicKey.encodeToByteArray(RSA.PublicKey.Format.JWK).decodeToString()), Memo { pair.privateKey.signatureGenerator() })
+                of(algorithm, kid, parse(pair.publicKey.encodeToByteArray(RSA.PublicKey.Format.JWK).decodeToString()), Memo { pair.privateKey.sign { signatureGenerator() } })
             }
             Family.Ecdsa -> provider.get(ECDSA).keyPairGenerator(algorithm.curve).generateKey().let { pair ->
                 val public = parse(pair.publicKey.encodeToByteArray(EC.PublicKey.Format.JWK).decodeToString())
-                of(algorithm, kid, public, Memo { pair.privateKey.signatureGenerator(algorithm.digest, ECDSA.SignatureFormat.RAW) })
+                of(algorithm, kid, public, Memo { pair.privateKey.sign { signatureGenerator(algorithm.digest, ECDSA.SignatureFormat.RAW) } })
             }
             Family.EdDsa -> provider.get(EdDSA).keyPairGenerator(EdDSA.Curve.Ed25519).generateKey().let { pair ->
-                of(algorithm, kid, parse(pair.publicKey.encodeToByteArray(EdDSA.PublicKey.Format.JWK).decodeToString()), Memo { pair.privateKey.signatureGenerator() })
+                of(algorithm, kid, parse(pair.publicKey.encodeToByteArray(EdDSA.PublicKey.Format.JWK).decodeToString()), Memo { pair.privateKey.sign { signatureGenerator() } })
             }
         }
 
-        private fun of(algorithm: Algorithm, kid: String?, public: JsonObject, generator: Memo<SignatureGenerator>): SigningKey {
+        private fun of(algorithm: Algorithm, kid: String?, public: JsonObject, generator: Memo<Sign>): SigningKey {
             val published = buildJsonObject {
                 put("kty", public.string("kty"))
                 kid?.let { put("kid", it) }

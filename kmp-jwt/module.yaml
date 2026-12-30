@@ -22,6 +22,7 @@ product:
     - androidNativeX86
 
 aliases:
+  - appleTests: [macosArm64, iosArm64, iosSimulatorArm64, iosX64]
   # Toolchain aliases require leaf platforms. The WASI application supplies its provider.
   - withOptimal: [jvm, js, wasmJs, macosArm64, iosArm64, iosSimulatorArm64, iosX64, linuxX64, linuxArm64,
                   mingwX64, androidNativeArm32, androidNativeArm64, androidNativeX64, androidNativeX86]
