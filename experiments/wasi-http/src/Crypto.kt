@@ -50,7 +50,7 @@ private enum class Refusal(val status: Status) {
 }
 
 @OptIn(GeneratedApi::class)
-private val refusal: Output<Refusal> = oneOf(Refusal.entries.map { only(case(it.status), it) }) { it.ordinal }
+private val refusal: Output<Refusal> = oneOf(Refusal.entries.map { case(it.status, fixed(it)) }) { it.ordinal }
 
 @Serializable
 private class Access(val sub: String, val scope: String = "") {

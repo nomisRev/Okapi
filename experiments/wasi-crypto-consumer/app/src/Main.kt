@@ -12,7 +12,7 @@ private enum class Refusal(val status: Status) {
 }
 
 @OptIn(GeneratedApi::class)
-private val refusal: Output<Refusal> = oneOf(Refusal.entries.map { only(case(it.status), it) }) { it.ordinal }
+private val refusal: Output<Refusal> = oneOf(Refusal.entries.map { case(it.status, fixed(it)) }) { it.ordinal }
 
 private val oauth = Security.oauth2(clientCredentials("https://issuer.example/token"))
 private val me = Endpoint(Method.GET, "me", ok(text()), refusal).secured(oauth, "profile")
