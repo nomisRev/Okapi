@@ -1,6 +1,6 @@
 # Night Tide handoff · E2 secured contracts
 
-**E2 is integrated into the library builder; E3 bound-client generation is next.**
+**E2 and E3 are integrated: independent-error endpoints and generated bound clients.**
 Simon approved the open Status representation with custom singleton support on
 2026-12-30. The requested [Effect/http4s comparison](handlers/interpreter/STATUS_COMPARISON.md)
 is complete. The [library implementation](handlers/interpreter/FIRST_MIGRATION.md)
@@ -14,6 +14,23 @@ so streamed business and authentication errors can be recovered and collected
 inside the callback. Omitted input and explicit Unit retain their distinct call shapes.
 The [scoped-response prototype](handlers/scoped/README.md) remains a frozen historical
 control; current validation lives in the root library, compiler, engine and docs suites.
+
+E3 registers `ClientProvider` alongside parts/cases generation. Finished builder
+values in delegated groups become callable operation objects: `buyer.release(id)`
+and `buyer.release.exchange(id) { response -> ... }`. Public and authenticated
+views remain distinct, nested groups preserve that split, and suppliers run per
+protected call. All core error arities, given fields, absent input and explicit
+Unit are retained. The generated methods delegate to the library adapters.
+Known streamed successes expose callback calls and exchanges, without a
+value-returning invoke. Streamed errors are recovered through exchange.
+
+Generator tests execute every status through all 60 arity/access/input shapes;
+example misuse tests check the compiled generated API. Run
+`python3 -B scripts/check-bound-clients.py` for real KSP output consumed by JVM,
+Wasm and macOS modules, including streaming, cancellation and maximum arity.
+This downstream-module probe keeps same-module KMP visibility separate; it does
+not copy generated code into common sources. E4 streams/assets and the host track
+remain separate work.
 
 Simon decided on 2026-12-29 that Toolchain must not block this work. Keep
 [single-module KSP visibility](#single-module-ksp-visibility) as a separate
@@ -449,7 +466,7 @@ protection to consumers without the plugin.
    operations, with and without input, at every arity. The accepted nine-plus-auth
    capacity and its diagnostic are in the [integration review](handlers/interpreter/REVIEW.md).
    The [typed response foundation](handlers/interpreter/FIRST_MIGRATION.md) is implemented.
-   Direct interpreter integration is next. Explicit Unit input retains an argument; absent input does not.
+   The interpreter and generated bound clients are integrated. Explicit Unit input retains an argument; absent input does not.
    Named references with error contexts currently fail; a typed lambda adapter works.
 4. **Library integration.** Reconcile the handler section in issue 69, preserve the
    full sample and check a clean checkout. Land E2 in small tested commits.

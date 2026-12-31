@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Tide · Afterhours</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/show.css">
+<script src="/show.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="35" height="32" viewBox="0 0 35 32" aria-hidden="true"><path d="M3 19V13M10 25V7M17 29V3M24 25V7M31 19V13" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>afterhours</div>
+  <nav><button id="help">Booking info</button><a href="/login" id="login">Sign in ↗</a>
+    <form method="post" action="/logout" id="logout" hidden><span id="user"></span><button>Sign out</button></form>
+  </nav>
+</header>
+<main>
+  <div class="poster">
+    <svg viewBox="0 0 600 700" role="img" aria-label="Night Tide concert poster. A setting sun reflected in a sea of turquoise sound waves.">
+      <defs>
+        <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffbe72"/><stop offset="1" stop-color="#ff613b"/></linearGradient>
+        <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#102636"/><stop offset="1" stop-color="#1b5862"/></linearGradient>
+        <path id="wave" d="M-120 0 Q-60 -34 0 0 T120 0 T240 0 T360 0 T480 0 T600 0 T720 0" fill="none"/>
+        <path id="spark" d="M0 -12 Q0 0 9 0 Q0 0 0 12 Q0 0 -9 0 Q0 0 0 -12" fill="#ffefc3"/>
+        <filter id="paper"><feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+        <clipPath id="glow"><path d="M302 401 L455 646 L150 646Z"/></clipPath>
+        <g id="water"></g>
+      </defs>
+      <rect width="600" height="700" fill="url(#sky)"/>
+      <g fill="#fff1ce" font-family="monospace" font-size="14" letter-spacing="2">
+        <text x="34" y="46">AFTERHOURS PRESENTS</text><text x="566" y="46" text-anchor="end">VOL. 01</text>
+      </g>
+      <path d="M34 65H566" stroke="#fff1ce" opacity=".6"/>
+      <g font-family="Helvetica Neue,Arial,sans-serif" font-weight="900" font-size="108" fill="#fff1ce" letter-spacing="-8">
+        <text x="28" y="171" textLength="533" lengthAdjust="spacingAndGlyphs">NIGHT TIDE</text>
+      </g>
+      <g id="grooves" fill="none" stroke="#81ccb9" stroke-width=".92" opacity=".57"></g>
+      <use href="#spark" x="85" y="230"/><use href="#spark" x="494" y="277"/><use href="#spark" x="540" y="213"/>
+      <use href="#spark" x="50" y="380"/><use href="#spark" x="123" y="315"/><use href="#spark" x="551" y="362"/>
+      <circle cx="300" cy="413" r="151" fill="url(#sun)"/>
+      <path d="M0 437Q60 403 120 437T240 437 T360 437 T480 437 T600 437V700H0Z" fill="#112d3b"/>
+      <use href="#water" stroke="#75dfca"/><use href="#water" clip-path="url(#glow)" stroke="#ff9262"/>
+      <rect width="600" height="700" filter="url(#paper)" opacity=".15" style="mix-blend-mode:screen"/>
+      <rect y="627" width="600" height="73" fill="#112d3b"/>
+      <path d="M34 634H566" stroke="#fff1ce" opacity=".6"/>
+      <g fill="#fff1ce" font-family="monospace" font-size="19" letter-spacing="1.5">
+        <text x="34" y="676">12 JUN 2027</text><text x="566" y="676" text-anchor="end">BRUSSELS, BE</text>
+      </g>
+    </svg>
+  </div>
+  <article>
+    <div class="eyebrow">Live music &nbsp; / &nbsp; Jazz &amp; electronica</div>
+    <h1>Night Tide</h1>
+    <p class="intro">An intimate night of improvised jazz and analogue synths by the Brussels canal.</p>
+    <div class="detail">
+      <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18"/></svg>
+      <div>Saturday, 12 June 2027<small>Doors 19:00 · Show 20:00</small></div>
+    </div>
+    <div class="detail">
+      <svg viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+      <div>Canal Room<small>Quai des Péniches, Brussels</small></div>
+    </div>
+    <section>
+      <div class="row"><h2 id="heading">General admission</h2><span id="live" role="status">Connecting</span></div>
+      <div id="select" class="row">
+        <div id="price">Loading price…</div>
+        <div class="step"><button id="less" aria-label="Remove one ticket">−</button><output id="count">1</output><button id="more" aria-label="Add one ticket">+</button></div>
+      </div>
+      <div id="receipt" hidden><strong id="summary"></strong><p id="expires"></p></div>
+      <div class="row total"><span>Total</span><strong id="total">—</strong></div>
+      <p role="alert" id="note"></p>
+      <button id="action" disabled>Connecting…</button>
+      <button id="release" hidden>Release tickets</button>
+      <small id="hint">Up to four tickets per account · No payment required</small>
+    </section>
+  </article>
+</main>
+<dialog>
+  <form method="dialog"><button aria-label="Close">×</button></form>
+  <h2>Booking info</h2>
+  <p>Choose up to four tickets and sign in with a demo account. Each account can make one booking for this show.</p>
+  <p>Hold your tickets for two minutes while you decide. Confirm to keep them, or release them for another guest. Unconfirmed holds expire automatically.</p>
+  <p>This is a local demo. The accounts are shared, the show is fictional, and all bookings disappear when the server restarts.</p>
+</dialog>
+</body>
+</html>

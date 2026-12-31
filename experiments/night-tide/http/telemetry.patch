@@ -1,0 +1,313 @@
+--- a/http/src/Client.kt
++++ b/http/src/Client.kt
+@@ -41,7 +41,7 @@
+  *
+  * The call is in the coroutine, as a `Job` is, so a middleware stays a function of a handler and does not pass the call along.
+  */
+-private class Exchange : AbstractCoroutineContextElement(Exchange) {
++private class Exchange(val operation: Operation? = null) : AbstractCoroutineContextElement(Exchange) {
+   companion object Key : CoroutineContext.Key<Exchange>
+ 
+   private class Opened(val body: Content.Stream) {
+@@ -57,6 +57,15 @@
+ 
+   /** What the engine is still sending: see [callWaitsFor]. Most calls have none. */
+   private var rests: ArrayList<Deferred<Unit>>? = null
++
++
++  /** What is told when the call is over, before its streams are ended. */
++  private var hooks: ArrayList<() -> Unit>? = null
++
++  suspend fun whenOver(hook: () -> Unit) {
++    val late = mutex.withLock { over.also { if (!it) (hooks ?: ArrayList<() -> Unit>(1).also { new -> hooks = new }) += hook } }
++    if (late) hook()
++  }
+ 
+   suspend fun add(rest: Deferred<Unit>) {
+     val late = mutex.withLock { over.also { if (!it) (rests ?: ArrayList<Deferred<Unit>>(1).also { new -> rests = new }) += rest } }
+@@ -135,20 +144,27 @@
+     if (mutex.tryLock()) {
+       over = true
+       val none = opened.isEmpty()
++      val told = hooks
++      hooks = null
+       mutex.unlock()
++      told?.forEach { it() }
+       if (none) return
+     }
+     ending()
+   }
+ 
+   private suspend fun ending() = withContext(NonCancellable) {
++    val told: ArrayList<() -> Unit>?
+     val streams = mutex.withLock {
+       over = true
++      told = hooks
++      hooks = null
+       opened.map {
+         it.finished?.completeExceptionally(StreamOver(OVER))
+         Triple(it.body, it.begun, it.collecting)
+       }
+     }
++    told?.forEach { it() }
+     for ([body, begun, collecting] in streams) {
+       collecting?.cancelAndJoin()
+       if (!begun) body.discard()
+@@ -265,10 +281,16 @@
+   suspend fun <A> exchange(request: Request, read: suspend (Response) -> A): A = exchange({ it(request) }, read)
+ 
+   /** As [exchange], for a call that [send] makes of the handler of this client: once, or again. */
+-  internal suspend fun <A> exchange(send: suspend (HttpHandler) -> Response, read: suspend (Response) -> A): A {
+-    val exchange = Exchange()
++  internal suspend fun <A> exchange(send: suspend (HttpHandler) -> Response, read: suspend (Response) -> A): A =
++    exchange(send, null, read)
++
++  internal suspend fun <A> exchange(request: Request, operation: Operation?, read: suspend (Response) -> A): A =
++    exchange({ it(request) }, operation, read)
++
++  internal suspend fun <A> exchange(send: suspend (HttpHandler) -> Response, operation: Operation?, read: suspend (Response) -> A): A {
++    val exchange = Exchange(operation)
+     val result = try {
+-      withContext(exchange) {
++      withContext(exchange + Routed.Nobody) {
+         val response = send(wire.handler)
+         read(response.copy(body = exchange.handed(response.body)))
+       }
+@@ -283,9 +305,25 @@
+   }
+ 
+   /**
++   * This client, and [telemetry] is told of every call. It is a middleware at this place: before a retry it is told of the call,
++   * and after one of each attempt. The endpoint that is called is in the coroutine of the call, where [exchange] put it.
++   */
++  fun with(telemetry: Telemetry): HttpClient =
++    if (telemetry === Telemetry.None) this
++    else with({ next ->
++      { request ->
++        val call = currentCoroutineContext()[Exchange]
++        val heard = telemetry.client(call?.operation, request)
++        // A stream that the call does not read ends with the call, and that is no failure of it.
++        if (heard == null) next(request) else heard.around(request, server = false, whenOver = call?.let { { hook -> it.whenOver(hook) } }, next)
++      }
++    })
++
++  /**
+    * This client inside [middleware]: the same [Middleware] that goes around a server. The first one is the outermost.
+    * `client.with(logged, retried(2))` logs a call once, and not each attempt.
+    */
++
+   fun with(vararg middleware: Middleware): HttpClient = HttpClient(Recorded(wire.handler.with(*middleware)), credentials, webSockets, socketOrigin)
+ 
+   /**
+@@ -356,9 +394,10 @@
+   private val http: HttpClient,
+   private val send: suspend (I, HttpHandler) -> Response,
+   private val decode: suspend context(Raise<E>) (Response) -> O,
++  private val operation: Operation? = null,
+ ) {
+   internal suspend fun <R> call(input: I, onError: (E) -> Nothing, block: suspend (O) -> R): R =
+-    http.exchange({ send(input, it) }) { response ->
++    http.exchange({ send(input, it) }, operation) { response ->
+       recover({ block(decode(response)) }, onError)
+     }
+ }
+--- a/http/src/Readings.kt
++++ b/http/src/Readings.kt
+@@ -60,6 +60,7 @@
+ 
+ internal fun <E, O> Endpoint<*, E, O>.route(operation: Operation = this, handler: suspend Raise<E>.(Incoming) -> O): Route = Route(operation) { request ->
+     match(request)?.let { message ->
++        routed(operation)
+         answer(request.accept) {
+             val result = handler(message)
+             // A successful handler may have ignored a constrained multipart body or caught a read failure.
+@@ -94,27 +95,27 @@
+  */
+ fun <I, E, O> Endpoint<I, E, O>.client(http: HttpClient): suspend Raise<E>.(I) -> O {
+     requireWhole()
+-    return { input -> http.exchange(encode(input)) { decode(it) } }
++    return { input -> http.exchange(encode(input), this@client) { decode(it) } }
+ }
+ 
+ /** An endpoint that cannot fail needs no `Raise`. */
+ @JvmName("clientOfTotal")
+ fun <I, O> Endpoint<I, Nothing, O>.client(http: HttpClient): suspend (I) -> O {
+     requireWhole()
+-    return { input -> http.exchange(encode(input)) { output.decode(it) } }
++    return { input -> http.exchange(encode(input), this@client) { output.decode(it) } }
+ }
+ 
+ /** An endpoint without an input takes no argument. */
+ @JvmName("clientOfUnit")
+ fun <E, O> Endpoint<Unit, E, O>.client(http: HttpClient): suspend Raise<E>.() -> O {
+     requireWhole()
+-    return { http.exchange(encode(Unit)) { decode(it) } }
++    return { http.exchange(encode(Unit), this@client) { decode(it) } }
+ }
+ 
+ @JvmName("clientOfTotalUnit")
+ fun <O> Endpoint<Unit, Nothing, O>.client(http: HttpClient): suspend () -> O {
+     requireWhole()
+-    return { http.exchange(encode(Unit)) { output.decode(it) } }
++    return { http.exchange(encode(Unit), this@client) { output.decode(it) } }
+ }
+ 
+ // A response that is a stream is read in a block, so its client is not a function of the input alone: it is a [Streaming].
+@@ -141,7 +142,8 @@
+ fun <I, E, O> Endpoint<I, E, O>.streaming(http: HttpClient): Streaming<I, E, O> = Streaming(
+   http,
+   { input, handler -> handler(encode(input)) },
+-  { decode(it) }
++  { decode(it) },
++  this,
+ )
+ 
+ /** A function returns after its response was read, so it cannot hand out a stream. Checked once, when the client is made. */
+@@ -173,7 +175,7 @@
+ context(http: HttpClient, raise: Raise<E>)
+ suspend operator fun <I, E, O> Endpoint<I, E, O>.invoke(input: I): O {
+     requireWholeCall()
+-    return http.exchange(encode(input)) { decode(it) }
++    return http.exchange(encode(input), this) { decode(it) }
+ }
+ 
+ /** An endpoint that cannot fail needs no `Raise`. */
+@@ -181,7 +183,7 @@
+ context(http: HttpClient)
+ suspend operator fun <I, O> Endpoint<I, Nothing, O>.invoke(input: I): O {
+     requireWholeCall()
+-    return http.exchange(encode(input)) { output.decode(it) }
++    return http.exchange(encode(input), this) { output.decode(it) }
+ }
+ 
+ /** An endpoint without an input takes no argument. */
+@@ -189,14 +191,14 @@
+ context(http: HttpClient, raise: Raise<E>)
+ suspend operator fun <E, O> Endpoint<Unit, E, O>.invoke(): O {
+     requireWholeCall()
+-    return http.exchange(encode(Unit)) { decode(it) }
++    return http.exchange(encode(Unit), this) { decode(it) }
+ }
+ 
+ @JvmName("callOfTotalUnit")
+ context(http: HttpClient)
+ suspend operator fun <O> Endpoint<Unit, Nothing, O>.invoke(): O {
+     requireWholeCall()
+-    return http.exchange(encode(Unit)) { output.decode(it) }
++    return http.exchange(encode(Unit), this) { output.decode(it) }
+ }
+ 
+ /**
+@@ -207,22 +209,22 @@
+ @JvmName("callInBlock")
+ context(http: HttpClient, raise: Raise<E>)
+ suspend operator fun <I, E, O, R> Endpoint<I, E, O>.invoke(input: I, block: suspend (O) -> R): R =
+-    http.exchange(encode(input)) { block(decode(it)) }
++    http.exchange(encode(input), this) { block(decode(it)) }
+ 
+ @JvmName("callOfTotalInBlock")
+ context(http: HttpClient)
+ suspend operator fun <I, O, R> Endpoint<I, Nothing, O>.invoke(input: I, block: suspend (O) -> R): R =
+-    http.exchange(encode(input)) { block(output.decode(it)) }
++    http.exchange(encode(input), this) { block(output.decode(it)) }
+ 
+ @JvmName("callOfUnitInBlock")
+ context(http: HttpClient, raise: Raise<E>)
+ suspend operator fun <E, O, R> Endpoint<Unit, E, O>.invoke(block: suspend (O) -> R): R =
+-    http.exchange(encode(Unit)) { block(decode(it)) }
++    http.exchange(encode(Unit), this) { block(decode(it)) }
+ 
+ @JvmName("callOfTotalUnitInBlock")
+ context(http: HttpClient)
+ suspend operator fun <O, R> Endpoint<Unit, Nothing, O>.invoke(block: suspend (O) -> R): R =
+-    http.exchange(encode(Unit)) { block(output.decode(it)) }
++    http.exchange(encode(Unit), this) { block(output.decode(it)) }
+ 
+ // A client has `Raise<E>` as its receiver, like a handler, so `either { get(1) }` finds the error type by itself.
+ // The two below call it where `Raise<E>` is a context parameter: `context(_: Raise<ApiError>) suspend fun load(id: Int) = get(id)`.
+--- a/http/src/Security.kt
++++ b/http/src/Security.kt
+@@ -888,6 +888,7 @@
+     val known = dpop?.let { requestOrNull(Method.GET, it.oauth.resource)?.origin }
+     return Route(this) { request ->
+         val message = endpoint.match(request) ?: return@Route null
++        routed(this)
+         security.scheme.refusal(request)?.let { return@Route it }
+         var broken = false
+         var given = false
+@@ -1018,13 +1019,13 @@
+ /** The client: the function that the endpoint is without security. [credential] is asked for every call. */
+ fun <C, I, E, O> Secured<C, I, E, O>.client(http: HttpClient, credential: suspend () -> C): suspend Raise<E>.(I) -> O {
+     endpoint.requireWhole()
+-    return { input -> http.exchange(encode(input, credential())) { decode(it) } }
++    return { input -> http.exchange(encode(input, credential()), this@client) { decode(it) } }
+ }
+ 
+ @JvmName("clientOfUnit")
+ fun <C, E, O> Secured<C, Unit, E, O>.client(http: HttpClient, credential: suspend () -> C): suspend Raise<E>.() -> O {
+     endpoint.requireWhole()
+-    return { http.exchange(encode(Unit, credential())) { decode(it) } }
++    return { http.exchange(encode(Unit, credential()), this@client) { decode(it) } }
+ }
+ 
+ // A response that is a stream is read in a block: see [Streaming].
+@@ -1037,7 +1038,7 @@
+ 
+ /** The client that takes a block, for any secured endpoint: see [Endpoint.streaming]. */
+ fun <C, I, E, O> Secured<C, I, E, O>.streaming(http: HttpClient, credential: suspend () -> C): Streaming<I, E, O> =
+-    Streaming(http, { input, handler -> handler(encode(input, credential())) }, { decode(it) })
++    Streaming(http, { input, handler -> handler(encode(input, credential())) }, { decode(it) }, this)
+ 
+ // The call, with the client in the context: see `Endpoint.invoke`. A call has no place for a credential, so it is the one
+ // that the client was given once: `client.with(bearer) { token() }`. A client that was given none for the security of the
+@@ -1053,7 +1054,7 @@
+ /** The call of [input] with the credential that [http] was given, sent as the client was told to send it. */
+ private suspend fun <C, I, A> Secured<C, I, *, *>.exchange(http: HttpClient, input: I, read: suspend (Response) -> A): A {
+     val send = sender(http)
+-    return http.exchange({ handler -> send(Call({ encode(input, it) }, handler)) }, read)
++    return http.exchange({ handler -> send(Call({ encode(input, it) }, handler)) }, this, read)
+ }
+ 
+ /** The whole response of this endpoint to [input], from the client in the context and with the credential that it was given. */
+--- a/http/src/Given.kt
++++ b/http/src/Given.kt
+@@ -94,13 +94,13 @@
+ /** The client: the function that the endpoint is without the part. [given] is asked for every call. */
+ fun <G, I, E, O> Given<G, I, E, O>.client(http: HttpClient, given: suspend () -> G): suspend Raise<E>.(I) -> O {
+     endpoint.requireWhole()
+-    return { input -> http.exchange(encode(input, given())) { endpoint.decode(it) } }
++    return { input -> http.exchange(encode(input, given()), endpoint) { endpoint.decode(it) } }
+ }
+ 
+ @JvmName("clientOfUnit")
+ fun <G, E, O> Given<G, Unit, E, O>.client(http: HttpClient, given: suspend () -> G): suspend Raise<E>.() -> O {
+     endpoint.requireWhole()
+-    return { http.exchange(encode(Unit, given())) { endpoint.decode(it) } }
++    return { http.exchange(encode(Unit, given()), endpoint) { endpoint.decode(it) } }
+ }
+ 
+ // A response that is a stream is read in a block: see [Streaming].
+@@ -113,4 +113,4 @@
+ 
+ /** The client that takes a block, for any such endpoint: see [Endpoint.streaming]. */
+ fun <G, I, E, O> Given<G, I, E, O>.streaming(http: HttpClient, given: suspend () -> G): Streaming<I, E, O> =
+-    Streaming(http, { input, handler -> handler(encode(input, given())) }, { endpoint.decode(it) })
++    Streaming(http, { input, handler -> handler(encode(input, given())) }, { endpoint.decode(it) }, endpoint)
+--- a/http-netty/src/Server.kt
++++ b/http-netty/src/Server.kt
+@@ -15,6 +15,7 @@
+ import http.Request
+ import http.Response
+ import http.Server
++import http.discard
+ import http.framing
+ import http.originOrNull
+ import http.requestOrNull
+@@ -823,6 +824,7 @@
+             exchange.written = true
+             channel.writeAndFlush(LastHttpContent.EMPTY_LAST_CONTENT).sent()
+         } else {
++            if (body is Content.Stream) body.discard()
+             // To HEAD the length is the one the body would have.
+             // Not in a 1xx and not in a 204, which have no body to have a length of (RFC 9110, 8.6). Not in a 304 either: one may say the length of
+             // the 200 that it stands for, and only that (RFC 9110, 8.6), which the engine cannot know; and it should not (RFC 9110, 15.4.5).
