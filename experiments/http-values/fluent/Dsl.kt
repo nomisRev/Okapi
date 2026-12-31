@@ -2,7 +2,6 @@ package http
 
 import kotlin.experimental.ExperimentalTypeInference
 import kotlin.jvm.JvmName
-import kotlin.reflect.KProperty
 
 sealed interface EndpointBase
 
@@ -42,14 +41,10 @@ class ResponseStep<I, S, E> internal constructor(
     }
 }
 
-fun <I, O> RequestStep<*, I, Endpoint.Companion>.returns(output: Output<O>) = errors(Never).returns(output)
-fun <I, E, O> ResponseStep<I, Endpoint.Companion, E>.returns(output: Output<O>) = finish(output)
-
 fun <S : EndpointBase, F, I> S.request(method: Method, path: Captures<F, I>) =
     RequestStep(this, method, path, null, path::whole)
 
 fun Endpoint.Companion.get() = Endpoint(Method.GET, "", case(Status.Ok))
-fun <I, E, O> Endpoint<I, E, O>.id(value: String) = documented(id = value)
 fun <S : EndpointBase> S.get(path: String) = get(Path(path))
 fun <S : EndpointBase, F, I> S.get(path: Captures<F, I>) = request(Method.GET, path)
 inline fun <S : EndpointBase, F, I> S.get(build: PathDSL.() -> Captures<F, I>) = get(PathDSL.build())
@@ -67,28 +62,3 @@ inline fun <S : EndpointBase, F, I> S.post(build: PathDSL.() -> Captures<F, I>) 
 @OverloadResolutionByLambdaReturnType
 @JvmName("postLiteral")
 inline fun <S : EndpointBase> S.post(build: PathDSL.() -> String) = post(PathDSL.build())
-
-// A delegated value names the operation even without a group. A documented ID wins.
-abstract class Group {
-    private val entries = mutableListOf<Operation>()
-    val operations: List<Operation> get() = entries.toList()
-
-    internal fun add(operation: Operation) {
-        entries.add(operation)
-    }
-}
-
-operator fun <I, E, O> Endpoint<I, E, O>.provideDelegate(owner: Any?, property: KProperty<*>): Endpoint<I, E, O> {
-    val named = if (documentation.id == null) documented(id = property.name) else this
-    if (owner is Group) owner.add(named)
-    return named
-}
-
-operator fun <I, E, O> Endpoint<I, E, O>.getValue(owner: Any?, property: KProperty<*>) = this
-
-operator fun <G : Group> G.provideDelegate(owner: Group, property: KProperty<*>): G {
-    operations.forEach(owner::add)
-    return this
-}
-
-operator fun <G : Group> G.getValue(owner: Group, property: KProperty<*>) = this

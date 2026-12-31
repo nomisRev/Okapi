@@ -1,0 +1,70 @@
+--- a/http/src/Output.kt
++++ b/http/src/Output.kt
+@@ -146,23 +146,13 @@
+  */
+ fun <E> Output<E>.malformed(error: (List<Problem>) -> E): Output<E> = Answering(this, error)
+
+-private class OneOf<O>(val all: List<Case<out O>>, val index: (O) -> Int) : Output<O>() {
+-    init {
+-        val twice = all.groupBy { it.status }.filterValues { it.size > 1 }.keys
+-        check(twice.isEmpty()) { "The statuses $twice are declared more than once, so a response with one of them cannot be told apart." }
++@GeneratedApi
++fun <O> oneOf(cases: List<Output<out O>>, index: (O) -> Int): Output<O> =
++    Branches(cases) { value, accept ->
++        // The generator emits the exhaustive branch selection in the same order as the list.
++        @Suppress("UNCHECKED_CAST")
++        (cases[index(value)] as Output<O>).encode(value, accept)
+     }
+-
+-    override val cases: List<CaseDoc> get() = all.flatMap { it.cases }
+-
+-    @Suppress("UNCHECKED_CAST")
+-    override fun encode(value: O, accept: List<String>): Response = (all[index(value)] as Case<O>).encode(value, accept)
+-
+-    override fun decoder(status: Status): (suspend (Response) -> O)? = all.firstNotNullOfOrNull { it.decoder(status) }
+-}
+-
+-/** A sum: its cases, and which of them a value is. The generator writes the `when` that answers that. */
+-@GeneratedApi
+-fun <O> oneOf(cases: List<Case<out O>>, index: (O) -> Int): Output<O> = OneOf(cases, index)
+
+ /** The case of an object: the status alone stands for [value]. */
+ @GeneratedApi
+--- a/http-ksp/src/PartsProcessor.kt
++++ b/http-ksp/src/PartsProcessor.kt
+@@ -116,10 +116,24 @@
+         val subclasses = type.getSealedSubclasses().sortedBy { (it.location as? FileLocation)?.lineNumber ?: 0 }.toList() // as written
+         if (subclasses.isEmpty()) return logger.error("@Cases needs a sealed type with subclasses.", type)
+         for (subclass in subclasses) {
+-            if (Modifier.SEALED in subclass.modifiers) return logger.error("@Cases does not support a sealed subclass. Give ${type.simpleName.asString()} its cases directly.", subclass)
+             if (subclass.typeParameters.isNotEmpty()) return logger.error("@Cases does not support a generic subclass.", subclass)
+             if (visibility(subclass) == null) return logger.error("@Cases needs every subclass to be one that generated code can see: public or internal.", subclass)
+         }
++        // A value shared by two branches would select whichever branch was written first.
++        val owners = mutableMapOf<String, String>()
++        fun reachable(branch: KSClassDeclaration, owner: String): Boolean {
++            val name = branch.qualifiedName?.asString() ?: return true
++            val previous = owners[name]
++            if (previous != null) {
++                if (previous == owner) return true
++                logger.error("@Cases has overlapping branches $previous and $owner. Both include $name.", type)
++                return false
++            }
++            owners[name] = owner
++            return Modifier.SEALED !in branch.modifiers ||
++                branch.getSealedSubclasses().all { reachable(it, owner) }
++        }
++        if (!subclasses.all { reachable(it, it.simpleName.asString()) }) return
+         val parameters = subclasses.map { quoted(it.simpleName.asString().replaceFirstChar(Char::lowercase)) }
+         parameters.groupBy { it }.filterValues { it.size > 1 }.keys.firstOrNull()?.let {
+             return logger.error("@Cases needs subclasses with different names: two would be the case '$it'.", type)
+@@ -128,7 +142,8 @@
+         val names = subclasses.map { it.qualifiedName!!.asString() }
+         fun isObject(index: Int) = subclasses[index].classKind == ClassKind.OBJECT
+         val signature = subclasses.indices.joinToString { index ->
+-            "${parameters[index]}: http.Case<${if (isObject(index)) "kotlin.Unit" else names[index]}>"
++            if (isObject(index)) "${parameters[index]}: http.Case<kotlin.Unit>"
++            else "${parameters[index]}: http.Output<${names[index]}>"
+         }
+         val cases = subclasses.indices.joinToString { index ->
+             if (isObject(index)) "only(${parameters[index]}, Case$index)" else parameters[index]
