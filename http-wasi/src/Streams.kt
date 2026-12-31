@@ -4,6 +4,9 @@ import bindings.Streams
 import bindings.Types
 import bindings.runtime.ComponentException
 import http.*
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.ByteStringBuilder
 import wasi.awaitReady
@@ -52,16 +55,18 @@ internal suspend fun Types.OutgoingBody.send(content: Content, what: String, lim
     val length = content.sizeOrNull()
     var sent = 0L
     write().getOrThrow().use { output ->
-        content.chunks().collect { chunk ->
-            sent += chunk.size
-            if (length != null && sent > length) throw LengthMismatch(what, length, sent)
-            require(limit == null || sent <= limit) { "WASI $what exceeds $limit bytes" }
-            output.send(chunk)
-            // A host may close the stream after exactly Content-Length bytes.
-            // OutgoingBody.finish commits the final write without another permit.
-            if (sent != length) {
-                output.flush().getOrThrow()
-                output.writable()
+        output.whileOpen(content is Content.Stream, { sent != length }) {
+            content.chunks().collect { chunk ->
+                sent += chunk.size
+                if (length != null && sent > length) throw LengthMismatch(what, length, sent)
+                require(limit == null || sent <= limit) { "WASI $what exceeds $limit bytes" }
+                output.send(chunk)
+                // A host may close the stream after exactly Content-Length bytes.
+                // OutgoingBody.finish commits the final write without another permit.
+                if (sent != length) {
+                    output.flush().getOrThrow()
+                    output.writable()
+                }
             }
         }
     }
@@ -84,5 +89,26 @@ private suspend fun Streams.OutputStream.writable(): ULong {
         val capacity = checkWrite().getOrThrow()
         if (capacity > 0uL) return capacity
         subscribe().awaitReady()
+    }
+}
+
+// A writable pollable is also ready while the producer is idle. Probe on a
+// timer so a peer closing can cancel a producer that is not attempting writes.
+private suspend fun Streams.OutputStream.whileOpen(
+    streamed: Boolean, incomplete: () -> Boolean, block: suspend () -> Unit,
+) {
+    if (!streamed) return block()
+    coroutineScope {
+        val closed = launch {
+            while (true) {
+                delay(50)
+                if (incomplete()) checkWrite().getOrThrow()
+            }
+        }
+        try {
+            block()
+        } finally {
+            closed.cancel()
+        }
     }
 }
