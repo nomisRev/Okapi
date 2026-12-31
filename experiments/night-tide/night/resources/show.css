@@ -1,0 +1,93 @@
+:root {
+  --ink: #122d39;
+  --mute: #526568;
+  --rule: #cdcfc3;
+  --green: #196455;
+  --paper: #f7f5eb;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.45 "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box }
+[hidden], #note:empty { display: none !important }
+body, h1, h2, p { margin: 0 }
+header, main { width: min(1120px, 90%); margin: auto }
+header, nav, .brand, .row, .detail, .step, #logout { display: flex; align-items: center }
+header, .row { justify-content: space-between }
+header { height: 88px; border-bottom: 1px solid var(--rule) }
+.brand { font-size: 25px; letter-spacing: -1.35px; font-weight: 750; gap: 10px }
+nav, #logout { gap: 24px }
+#logout { gap: 12px }
+button, a { color: inherit; background: none; padding: 0; border: 0; text-decoration: none; font: inherit; cursor: pointer }
+button:disabled { opacity: .46; cursor: default }
+nav, #release { font-size: 14px; font-weight: 600 }
+nav button:hover, #release:hover { text-decoration: underline }
+a, #logout button { border: 1px solid var(--ink); padding: 9px 16px; border-radius: 30px }
+a:hover, #logout button:hover { color: var(--paper); background: var(--ink); text-decoration: none }
+:focus-visible { outline: 3px solid #d3522b; outline-offset: 4px }
+main { display: grid; grid-template-columns: 1.12fr 1fr; gap: clamp(32px, 7vw, 105px); padding: clamp(32px, 5vw, 68px) 0; align-items: center }
+.poster { background: var(--ink); border-radius: 8px; overflow: hidden; box-shadow: 0 16px 36px -17px #162b375e }
+.poster svg { display: block; width: 100% }
+.eyebrow { font: bold 12px/1.4 "SFMono-Regular", Consolas, monospace; text-transform: uppercase; letter-spacing: 1.4px; color: var(--green) }
+h1 { margin: 13px 0; font-size: clamp(54px, 6vw, 82px); line-height: 1; letter-spacing: -.066em }
+.intro { font-size: 18px; color: var(--mute); line-height: 1.5; max-width: 430px; margin-bottom: 27px }
+.detail { gap: 16px; margin: 17px 0; font-weight: 600 }
+.detail svg { width: 23px; fill: none; stroke: var(--ink); stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
+small { display: block; font-size: 14px; color: var(--mute); font-weight: 400; margin-top: 2px }
+section { border-top: 1px solid var(--rule); padding-top: 24px; margin-top: 28px }
+h2 { font-size: 21px; line-height: 1.2; letter-spacing: -.65px }
+#live { font-size: 13px; font-weight: 600; color: var(--mute); display: inline-flex; gap: 8px; align-items: center }
+#live.on { color: var(--green) }
+#live::before { content: ''; width: 7px; height: 7px; background: currentColor; border-radius: 100% }
+#live.on::before { box-shadow: 0 0 0 4px #dceadd; background: #248367 }
+#select, #receipt { margin: 18px 0; color: var(--mute) }
+.step { color: var(--ink); font-size: 18px; font-weight: 600 }
+.step button { font: 23px/1 Arial; width: 37px; height: 37px; border-radius: 50%; border: 1px solid #82908c }
+.step button:enabled:hover { background: #dceadd }
+output { width: 44px; text-align: center }
+.total { padding-top: 15px; border-top: 1px dashed #bfc6bb; font-weight: 600 }
+.total strong { font-size: 22px; letter-spacing: -.6px }
+#action { width: 100%; padding: 16px; margin-top: 18px; background: var(--ink); color: white; border-radius: 9px; font-weight: 600 }
+#action:enabled:hover { background: var(--green) }
+#release, #hint { display: block; margin: 14px auto 0; text-align: center }
+#hint { font-size: 13px }
+#note { color: #98391d; font-size: 14px; margin-top: 12px }
+#receipt strong { color: var(--ink) }
+#expires { font-variant-numeric: tabular-nums; margin-top: 5px }
+dialog { background: var(--paper); color: var(--ink); padding: 32px; border: 0; border-radius: 16px; width: min(450px, 90%); line-height: 1.55 }
+dialog::backdrop { background: #102733a8 }
+dialog p { margin-top: 18px }
+dialog button { float: right; font-size: 26px; line-height: 1 }
+@media(max-width: 800px) {
+  header { height: 70px }
+  .brand { font-size: 20px; gap: 6px }
+  nav { gap: 14px; font-size: 13px }
+  nav a, #logout button { padding: 7px 12px }
+  main { grid-template-columns: 1fr; width: min(520px, 90%); gap: 30px; padding: 24px 0 40px }
+  .poster { aspect-ratio: 1.9; position: relative }
+  .poster svg { position: absolute; top: 50%; transform: translateY(-53%) }
+  h1 { margin: 8px 0 12px }
+  h2 { font-size: 19px }
+  .intro { font-size: 16px; margin-bottom: 19px }
+  .detail { margin: 13px 0 }
+}
+@media(max-width: 440px) {
+  .brand svg { width: 26px }
+  #user { display: none }
+  nav { gap: 10px }
+  #hint { font-size: 12px }
+}
+@media print {
+  header, .poster, #action, #help, #live, #hint { display: none }
+  main { display: block }
+}
+@media(min-width: 801px) and (max-height: 800px) {
+  header { height: 70px }
+  main { padding: 26px 0 }
+  h1 { font-size: 64px }
+  .intro { margin-bottom: 16px }
+  .detail { margin: 12px 0 }
+  section { padding-top: 20px; margin-top: 20px }
+  .poster { max-height: 590px; display: grid; align-items: center }
+  .poster svg { max-height: 590px }
+}

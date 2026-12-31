@@ -49,13 +49,21 @@ What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) und
 Continue E2 from the [Night Tide handoff](experiments/night-tide/PLAN.md).
 It records the compiler and routing experiments, unresolved choices and next tests.
 
+[Issue 69](issues/69-http-app.md) sets the implementation order across the core and
+server tracks. Start with one fluent endpoint and the existing constructor side by side.
+The host can then progress independently of the secured handler decision. Configuration
+inspection and distributions can follow the portable application.
+
 - [x] **Functional configuration** ([issue 28](issues/28-kmp-config.md)). [kmp-config](kmp-config/README.md) includes a common core and separate JSON, YAML, TOML and HTTP adapters.
 - [x] **Secret managers** ([issue 38](issues/38-vaults.md)). [Load configuration](kmp-config/vault/README.md) from AWS Secrets Manager, HashiCorp Vault KV v2 and Azure Key Vault.
-- [ ] **Check and explain configuration before startup** ([issue 29](issues/29-config-commands.md)).
+- [ ] **Fluent endpoints, typed errors and generated clients** ([issue 69, endpoint track](issues/69-http-app.md#endpoint-track)). Preserve existing callers and OpenAPI output.
 - [ ] **Server startup and shutdown** ([issue 30](issues/30-server-app.md)). Acquire resources in order and release them in reverse.
+- [ ] **Application tests and engine bindings** ([issue 69, host track](issues/69-http-app.md#host-track)). Run the same service in memory, on Netty and with Fetch.
 - [ ] **Request IDs and structured logging** ([issue 31](issues/31-request-logging.md)).
 - [ ] **Liveness and readiness routes** ([issue 32](issues/32-health.md)).
 - [ ] **Request metrics** ([issue 33](issues/33-metrics.md)).
+- [ ] **Night Tide in the root build** ([issue 69, integration](issues/69-http-app.md#integration-and-release)). Exercise the login, generated client, streaming and shutdown without copying sources.
+- [ ] **Check and explain configuration before startup** ([issue 29](issues/29-config-commands.md)).
 - [ ] **Netty and Node distributions** ([issue 34](issues/34-server-distributions.md)). Run an application with one dependency.
 
 ## Features

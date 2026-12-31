@@ -1,0 +1,13 @@
+# The prototype of an `http-otel`: the Telemetry of `http` on OpenTelemetry. JVM only: the API of OpenTelemetry is Java.
+product: jvm/lib
+
+dependencies:
+  - ../http: exported
+  - io.opentelemetry:opentelemetry-api:1.68.0: exported
+  - io.opentelemetry:opentelemetry-extension-kotlin:1.68.0
+  - io.opentelemetry.instrumentation:opentelemetry-instrumentation-api:2.34.0
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]

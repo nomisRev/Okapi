@@ -44,6 +44,17 @@ private class Combined<A, E>(val access: Output<A>, val local: Output<E>) : Outp
         access.unreadable?.let { read -> { problems -> SecuredError.Access(read(problems)) } }
             ?: local.unreadable?.let { read -> { problems -> SecuredError.Operation(read(problems)) } }
 
+    override fun select(value: SecuredError<A, E>): Case<SecuredError<A, E>> = when (value) {
+        is SecuredError.Access -> access.select(value.error).transform({ SecuredError.Access(it) }, {
+            require(it is SecuredError.Access)
+            it.error
+        })
+        is SecuredError.Operation -> local.select(value.error).transform({ SecuredError.Operation(it) }, {
+            require(it is SecuredError.Operation)
+            it.error
+        })
+    }
+
     override fun encode(value: SecuredError<A, E>, accept: List<String>): Response = when (value) {
         is SecuredError.Access -> access.encode(value.error, accept)
         is SecuredError.Operation -> local.encode(value.error, accept)

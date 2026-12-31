@@ -1,0 +1,19 @@
+--- a/http/src/StaticAssets.kt
++++ b/http/src/StaticAssets.kt
+@@ -137,7 +137,8 @@
+     }
+ }
+ 
+-internal fun fileType(name: String): MediaType = when (name.substringAfterLast('.', "").lowercase()) {
++/** Infer the type by suffix. Custom resolvers can use this for files they don't handle. */
++fun fileType(name: String): MediaType = when (val extension = name.substringAfterLast('.', "").lowercase()) {
+     "html", "htm" -> MediaType.Text.Html
+     "css" -> MediaType.Text.Css
+     "js", "mjs" -> MediaType.Text.JavaScript
+@@ -149,5 +150,5 @@
+     "jpg", "jpeg" -> MediaType.Image.Jpeg
+     "webp" -> MediaType.Image.Webp
+     "gif" -> MediaType.Image.Gif
+-    else -> MediaType.Application.OctetStream
++    else -> extraFileTypes[extension] ?: MediaType.Application.OctetStream
+ }

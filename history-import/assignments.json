@@ -1,0 +1,4065 @@
+[
+  {
+    "sha": "9f273061ae0faf83c246672e0439c195489877cc",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "ef2f55187f8f8288ce8462078b6c5401c93763ff",
+    "issue": 90,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b963dc74c01ec1718db58df76d6bedd4c6fd23df",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/1-method-is-open.md",
+      "issues/2-media-type.md",
+      "issues/3-headers.md",
+      "issues/4-openapi.md"
+    ]
+  },
+  {
+    "sha": "1d2d3b35a9010590b5e2ccdb11bfcf68ef9340d2",
+    "issue": 92,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "682b8924d8a0b73bd8e82476d922e2bad3101300",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "207ffa6d046441e140125b6ddb6284fb46412b02",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b43d5f68f6d6e5adeaf777e1223dbea6986946e3",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "f5d427fc153db957866f7023a2ef8ffeabfe4472",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "816451163e4069753724122ae94cd9a282542bb5",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "a2b7afdfd5016e7bba0dec571fb3bebd881f7fd9",
+    "issue": 1,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/1-method-is-open.md"
+    ]
+  },
+  {
+    "sha": "1da6df851c8b1168be55591920e8caee0437b93b",
+    "issue": 1,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "5befdf1867d38d8ac6a7b4d0bdebe54f3d2ce97f",
+    "issue": 2,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/2-media-type.md"
+    ]
+  },
+  {
+    "sha": "429e1c48a1605f5444b954cc86dd7dabfdfa39a0",
+    "issue": 2,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "9eda11036c476299731353e282e0e22042f4bd3e",
+    "issue": 2,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "406bc6464e8c36026a5bb8ad14931e4a96c8905b",
+    "issue": 2,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "333d5d61607d3eeed9857255471055d3ac260226",
+    "issue": 3,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/3-headers.md"
+    ]
+  },
+  {
+    "sha": "89d10abdbe3dc0fdd2a60dd3a0a011bcfb65630d",
+    "issue": 3,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "44022cd8e1ea3ed3a23b6bb812cea79f7e9ae09c",
+    "issue": 5,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/5-header-validation.md"
+    ]
+  },
+  {
+    "sha": "027bf50c198eeabcb3824f6bae75abe9e5d0c6fe",
+    "issue": 3,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "c8ef486cef4463798a02d907322ae19cc1eec67c",
+    "issue": 5,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/5-header-validation.md"
+    ]
+  },
+  {
+    "sha": "c4af0cfa4e3f8f540a5fafc65d5ad56d33dc7de2",
+    "issue": 5,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "7d468b90ad9ed9c23e6d32ad2e8954226eca6e98",
+    "issue": 6,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/6-engine-laws.md"
+    ]
+  },
+  {
+    "sha": "c2db83c4bd3f4323235823fb7b9a2cdd800bbd78",
+    "issue": 5,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "6a62a693d51647b387193883178ada3ea53f7e2e",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "fdf0681edd2ad68293c7c82a18eea35131fe02a7",
+    "issue": 22,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "3d6e47b4871c4c67e184d75c277062ac9c0d4971",
+    "issue": 22,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b9ac718df59987d43719adf91e5a2f8529ce5f7e",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "be51efcf5348837fb975d9ccf710dc589dd48c98",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "9ae139d59ff2f906c7a55e66f9be5e4a979183e2",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/10-head-and-405.md",
+      "issues/11-engine-contract-gaps.md",
+      "issues/12-reading-values-strictly.md",
+      "issues/13-ksp-and-checker-shapes.md",
+      "issues/14-docs-drift.md",
+      "issues/7-oauth-scopes-dropped.md",
+      "issues/8-jwt-hardening.md"
+    ]
+  },
+  {
+    "sha": "61fe4f787d55ff6ba559fb5a1f691a7f37ef047f",
+    "issue": 9,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/9-workers-env-and-ctx.md"
+    ]
+  },
+  {
+    "sha": "b2b1f5345b3075d62e5c4e3f67f950d1288727af",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "c5aced81dfcdfaa02f982ccc995c8a48d4d41e0b",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "26b0e4f4c2c251cac5db82683fa9f89bb0b6d99f",
+    "issue": 9,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/9-workers-env-and-ctx.md"
+    ]
+  },
+  {
+    "sha": "c3b7fc2c442e6a6dbef473624c1e367d9883fa49",
+    "issue": 6,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/6-engine-laws.md"
+    ]
+  },
+  {
+    "sha": "8ad9cd4ba423f0e9747ddd3b676cf31d8da39311",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "6a6a2a1c61abd2c1d0755e5bedc205e4820bdd35",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "cf099a58c5a03d822ef3d3c9b573a04a19ffccf7",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "085b8539513d8f77aca4052aaf9897c9c29b7820",
+    "issue": 6,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/6-engine-laws.md"
+    ]
+  },
+  {
+    "sha": "3a0190ddf7c971a55a6672b56672c75225790265",
+    "issue": 6,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/6-engine-laws.md"
+    ]
+  },
+  {
+    "sha": "9934453d68bfbd54560889ad5cd254f19284995d",
+    "issue": 9,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/9-workers-env-and-ctx.md"
+    ]
+  },
+  {
+    "sha": "c61be3233bbb34a0033cf572ee0c533d74a8370a",
+    "issue": 6,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/6-engine-laws.md"
+    ]
+  },
+  {
+    "sha": "d4c73ccea98e5301c4ae581f4328a1b3dd5afe8a",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "07bcb38d3241d38d3f5c01be9cf798a7dba00cfb",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "99e04fd445ef550c62623308796785d382a777ba",
+    "issue": 10,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/10-head-and-405.md"
+    ]
+  },
+  {
+    "sha": "a746b88f1fbfd244a842d637a6bf27208ad5af5d",
+    "issue": 10,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "462baa1c353bc94dd36fe2a3a46426da439e9389",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/8-jwt-hardening.md"
+    ]
+  },
+  {
+    "sha": "f34c1d59b32d1f9f5feb0529fedb9ae31e498acb",
+    "issue": 7,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/7-oauth-scopes-dropped.md"
+    ]
+  },
+  {
+    "sha": "9788907eec51b802b8b1da6515722e900b44921b",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "46baa20d39e26afdb2854e15147466b6c5f2045e",
+    "issue": 8,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/8-jwt-hardening.md"
+    ]
+  },
+  {
+    "sha": "942465de78fe6bdcb3498efb937e6e90317fa42e",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "14437789b104978bf2ec5e7336d964dfcc48b98d",
+    "issue": 8,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/8-jwt-hardening.md"
+    ]
+  },
+  {
+    "sha": "a00ceb83c9dd55530a8832983f9516ef1be2ba97",
+    "issue": 8,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/8-jwt-hardening.md"
+    ]
+  },
+  {
+    "sha": "181cc508268207256f82fafa99764c7c826d16ea",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4a647e2598fdacb723db667b7c967831e95b52af",
+    "issue": 8,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/8-jwt-hardening.md"
+    ]
+  },
+  {
+    "sha": "71e0bb21261766bfbc23208b89f16c5ddadd598e",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "6681f69a529d1da02232a3359ada49ad155a5e64",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "9447eab15d22ff728995a7f2b06341d4d2e093e3",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "428674b956478bcb6e1f1593fa5c035ffbd081d6",
+    "issue": 9,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/9-workers-env-and-ctx.md"
+    ]
+  },
+  {
+    "sha": "c0d200d132f74321a04c0ce4226c11df20837d77",
+    "issue": 8,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/8-jwt-hardening.md"
+    ]
+  },
+  {
+    "sha": "93c226f78600fed20f0f276339270eb63faa3322",
+    "issue": 73,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "e82f207c0b7cb107d1a3e596e545dfef620f309f",
+    "issue": 15,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/15-around-parses-twice.md"
+    ]
+  },
+  {
+    "sha": "17c3e5a00591ad8685017f4bc1aac8b07161361e",
+    "issue": 8,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/8-jwt-hardening.md"
+    ]
+  },
+  {
+    "sha": "0624718146906ccdc693cf266d63877507fd19d8",
+    "issue": 8,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "aca7b8f1054318279f1882a72598c67f2924c57c",
+    "issue": 16,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/16-tls.md",
+      "issues/17-netty-client-stops-sending.md"
+    ]
+  },
+  {
+    "sha": "2da5661f9200c1c8ff7674693a0e7c65ceed2418",
+    "issue": 16,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/16-tls.md"
+    ]
+  },
+  {
+    "sha": "e41527f2638a079a82a0bf3755836f781e915937",
+    "issue": 16,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/16-tls.md"
+    ]
+  },
+  {
+    "sha": "8d15f7a33d703991543754a616fbf1c75633b472",
+    "issue": 23,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "21aadfc70263e63baf70ad7645ad5e74331d3fb1",
+    "issue": 17,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/17-netty-client-stops-sending.md"
+    ]
+  },
+  {
+    "sha": "c24aa8b6582ddf0bbe7d6cd11de53b79dedb976a",
+    "issue": 17,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "fdcaa75b327288b89aa714dc60b15ec56a368c25",
+    "issue": 17,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/17-netty-client-stops-sending.md"
+    ]
+  },
+  {
+    "sha": "f35cb23dd73f66c3b155faa4fcb5ddb0978c160c",
+    "issue": 12,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/12-reading-values-strictly.md"
+    ]
+  },
+  {
+    "sha": "60219ca7230443c00ab14c58b3ff77e6ec922419",
+    "issue": 12,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/12-reading-values-strictly.md"
+    ]
+  },
+  {
+    "sha": "b353f4cfbf12ad67f28e66aa82086b2d28b5fc32",
+    "issue": 12,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/12-reading-values-strictly.md"
+    ]
+  },
+  {
+    "sha": "6e728a0d56eff88ad677cc400390e85ce30a7722",
+    "issue": 12,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/12-reading-values-strictly.md"
+    ]
+  },
+  {
+    "sha": "61382c5a141153b0b87f45493f37886ee77155ad",
+    "issue": 12,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md",
+      "issues/12-reading-values-strictly.md"
+    ]
+  },
+  {
+    "sha": "33a986adb6f4e5c608928b1182a078fc42e13d98",
+    "issue": 12,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/12-reading-values-strictly.md"
+    ]
+  },
+  {
+    "sha": "602f5b338fb5bac7f5631b5dda399794badcfb1e",
+    "issue": 12,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/12-reading-values-strictly.md"
+    ]
+  },
+  {
+    "sha": "5fc7bb79b934e67efe6c5583e10328a8e703c3fc",
+    "issue": 12,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/12-reading-values-strictly.md"
+    ]
+  },
+  {
+    "sha": "aa23601dc74ae8925545f1812deaf6ef7b2c3934",
+    "issue": 12,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8cdab250bf4e804b1d32da39f88dbb3b4c8e4413",
+    "issue": 12,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "3f7a4cff7846638a22b2681e0f13d609d123d328",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8b1ed25746afc17bd4560be3b080c937e557d527",
+    "issue": 12,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/12-reading-values-strictly.md"
+    ]
+  },
+  {
+    "sha": "814c50d20e6d5b13c6e08fb20b20502d7fb61288",
+    "issue": 12,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "52d167a8d1b57844cec37eef8bc92ae20a90ce7a",
+    "issue": 12,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4549d8c2f292bf120f29d7147c27208586a9c828",
+    "issue": 12,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/12-reading-values-strictly.md"
+    ]
+  },
+  {
+    "sha": "29d20a28289ee2b8ca055bce97a0092e00d1f497",
+    "issue": 16,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "a7e8860f391b0177c87d9dfe0cc2a33b694ef26e",
+    "issue": 13,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/13-ksp-and-checker-shapes.md"
+    ]
+  },
+  {
+    "sha": "7d3c383dbd9145ec61b04d2543cb427fb859b8e7",
+    "issue": 13,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/13-ksp-and-checker-shapes.md"
+    ]
+  },
+  {
+    "sha": "9e4c65e4f5e35d4249b994955f98d085da09c73a",
+    "issue": 13,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/13-ksp-and-checker-shapes.md"
+    ]
+  },
+  {
+    "sha": "c2678d851527053cbc5437e03dec96595863cbc2",
+    "issue": 13,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/13-ksp-and-checker-shapes.md"
+    ]
+  },
+  {
+    "sha": "9d1dd8d5c0494d1eaf7c6866f5eb6f25e3078a2e",
+    "issue": 13,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/13-ksp-and-checker-shapes.md"
+    ]
+  },
+  {
+    "sha": "d1ec81c8da17e8913cf7332115507183f8c20a13",
+    "issue": 13,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/13-ksp-and-checker-shapes.md"
+    ]
+  },
+  {
+    "sha": "37b2b363c06606c94d3f485d982767788d27480a",
+    "issue": 11,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md"
+    ]
+  },
+  {
+    "sha": "81763dde476e329921fc4dbf439ae8bfd57c27fe",
+    "issue": 11,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md",
+      "issues/6-engine-laws.md"
+    ]
+  },
+  {
+    "sha": "763b43f51e98faf736cac7e89fbc634966ec446e",
+    "issue": 11,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md"
+    ]
+  },
+  {
+    "sha": "0891e94cbc7dbb6536d5effd5608cf20e0babfe0",
+    "issue": 11,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b54cd8d400f085c76eb99e94844a852f71cb9716",
+    "issue": 11,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md"
+    ]
+  },
+  {
+    "sha": "4f1ce788fdb97462fc855ecd683908894feaecda",
+    "issue": 11,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md"
+    ]
+  },
+  {
+    "sha": "cd0de21c4b6ccb56f38b6d1c1a98accf593258ca",
+    "issue": 11,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md"
+    ]
+  },
+  {
+    "sha": "80a4714190269c76b95d5ca8ff39a555cd67ec2c",
+    "issue": 11,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md"
+    ]
+  },
+  {
+    "sha": "5e028b886ba3943331f4c1fa3340d4381d6db84b",
+    "issue": 11,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md"
+    ]
+  },
+  {
+    "sha": "e82e67f8de0d5f47fc62e0e79b4d33fceb9af9dc",
+    "issue": 11,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md"
+    ]
+  },
+  {
+    "sha": "bc05abbb76b7db5e7e588dcb78af69e43a56e025",
+    "issue": 13,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "ab11655ab3d50837d5994d6a8eac589b6ea8420e",
+    "issue": 13,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/13-ksp-and-checker-shapes.md"
+    ]
+  },
+  {
+    "sha": "398b5aae42d68b5a8760925fc313136d97865538",
+    "issue": 11,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md"
+    ]
+  },
+  {
+    "sha": "39dd8c6ee63956439ce34783fe780c4b817f7c2c",
+    "issue": 11,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md"
+    ]
+  },
+  {
+    "sha": "6f532cd39043180ab1f50adda864051b3c85cf34",
+    "issue": 11,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "6803d218ffff2466f864c35cd5b6a45b76213c81",
+    "issue": 14,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/1-method-is-open.md",
+      "issues/11-engine-contract-gaps.md",
+      "issues/14-docs-drift.md",
+      "issues/16-tls.md",
+      "issues/5-header-validation.md",
+      "issues/6-engine-laws.md",
+      "issues/8-jwt-hardening.md"
+    ]
+  },
+  {
+    "sha": "d10ec0783ed8105b4ebae686019edb0b1a5b8940",
+    "issue": 15,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/15-around-parses-twice.md"
+    ]
+  },
+  {
+    "sha": "924fad1621a831b00c3a8b13882cdbfa40a82c07",
+    "issue": 18,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/18-header-value-ends-and-non-ascii.md",
+      "issues/5-header-validation.md"
+    ]
+  },
+  {
+    "sha": "11cadcd8794a053c89683dbed5b02503abfc5750",
+    "issue": 18,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/18-header-value-ends-and-non-ascii.md"
+    ]
+  },
+  {
+    "sha": "66a6a968db7c2203f7ed4655f2d203fd148d7609",
+    "issue": 18,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/18-header-value-ends-and-non-ascii.md"
+    ]
+  },
+  {
+    "sha": "4a5b696c77b552639733b294cb45e91429503e8b",
+    "issue": 18,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/18-header-value-ends-and-non-ascii.md"
+    ]
+  },
+  {
+    "sha": "2ff299759335c598a90a5831f772aa4e9f11b7b7",
+    "issue": 91,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "ab2dc20a78e2d6a88ea1d7fb8162102e80d0083d",
+    "issue": 19,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/19-too-strict-in-the-core.md"
+    ]
+  },
+  {
+    "sha": "3e854a49da334d6661f66e60206393bc7e80babb",
+    "issue": 19,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/19-too-strict-in-the-core.md"
+    ]
+  },
+  {
+    "sha": "0c6d17392bf526ef3e029aeb8bca4ca8461a9cb5",
+    "issue": 19,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md",
+      "issues/12-reading-values-strictly.md",
+      "issues/19-too-strict-in-the-core.md"
+    ]
+  },
+  {
+    "sha": "03cb84c69f8f8d21364496cad41cd00a9d7f434a",
+    "issue": 19,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md",
+      "issues/19-too-strict-in-the-core.md",
+      "issues/6-engine-laws.md"
+    ]
+  },
+  {
+    "sha": "414ffb11b97d6ad38b25088029a61d0fb58f9763",
+    "issue": 19,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/19-too-strict-in-the-core.md",
+      "issues/5-header-validation.md",
+      "issues/6-engine-laws.md"
+    ]
+  },
+  {
+    "sha": "5fc41e785f7f8a11f207b6924c56b2cd9a6279e6",
+    "issue": 11,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/11-engine-contract-gaps.md"
+    ]
+  },
+  {
+    "sha": "a4ece6dbee9f1b4b28dbfb55269b0d70f84784b7",
+    "issue": 75,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "33b9aae8ab2873ec20a9eeb183891808aaf7d56a",
+    "issue": 15,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/15-around-parses-twice.md"
+    ]
+  },
+  {
+    "sha": "544a5886d922d6dc940a600465021adcb3555afd",
+    "issue": 21,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/21-timeouts.md"
+    ]
+  },
+  {
+    "sha": "2e7cc847d015129c13ce7f0fa5c3518ad8442186",
+    "issue": 20,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/20-compose-html.md"
+    ]
+  },
+  {
+    "sha": "0f2be869f775369dc7400f266688e9d6b6fe13eb",
+    "issue": 75,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "aaa499c1d47a7c5d31f26b834e5109c2162826e9",
+    "issue": 21,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/16-tls.md",
+      "issues/21-timeouts.md"
+    ]
+  },
+  {
+    "sha": "93e8bdf76bf95cd5c94afa85fc1939aaaab3cde9",
+    "issue": 21,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/21-timeouts.md"
+    ]
+  },
+  {
+    "sha": "924ad5b93a69bb4f99823a7ae9254da1f69c418b",
+    "issue": 91,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "d6478c72446ec929a889c4e77f696873e7970ba3",
+    "issue": 21,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "5f387c2572ad1e4ea8da8290335106e28edb7573",
+    "issue": 21,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/21-timeouts.md"
+    ]
+  },
+  {
+    "sha": "6cc8315352d93b43477020c90757aed7aec9a783",
+    "issue": 21,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/21-timeouts.md"
+    ]
+  },
+  {
+    "sha": "1faa14b08c674e45432e8904355ca6a1cfcba541",
+    "issue": 21,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/21-timeouts.md"
+    ]
+  },
+  {
+    "sha": "59e1d2bd60da143f5954bf59785a4acd9ef9317c",
+    "issue": 17,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/17-netty-client-stops-sending.md"
+    ]
+  },
+  {
+    "sha": "b8230b5272fb3e1d41c2097f67bcabc2820bd5dd",
+    "issue": 91,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "3334075eb0cfa44d44df72c25f66478ec3b6ddfa",
+    "issue": 17,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/17-netty-client-stops-sending.md"
+    ]
+  },
+  {
+    "sha": "c6a8e8e86f8a0353c04f105e76ff78fb20625f3f",
+    "issue": 22,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/22-http-cloudflare.md",
+      "issues/9-workers-env-and-ctx.md"
+    ]
+  },
+  {
+    "sha": "d916cc7e7997f158f5b45591c5f93b22cb6e5cb0",
+    "issue": 9,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/9-workers-env-and-ctx.md"
+    ]
+  },
+  {
+    "sha": "c6570b40006852a5616bdd2d51623624a9846425",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "fd55843289e3591112836dc5aee5f749f8b7d7f4",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "6d22413a745114a9a558c6d14a954bda94d887ec",
+    "issue": 9,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/9-workers-env-and-ctx.md"
+    ]
+  },
+  {
+    "sha": "8470d13e7deb1bb17e8c77185adda59435edc51c",
+    "issue": 25,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/24-form.md",
+      "issues/25-multipart.md"
+    ]
+  },
+  {
+    "sha": "0fbc1b8c71014618371bbc34d8d73a57546a99d0",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "cc0796e296a2d040fc1dc2da7af065b8b0fa65e8",
+    "issue": 9,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/9-workers-env-and-ctx.md"
+    ]
+  },
+  {
+    "sha": "71d993946f70f42d7018d1da40d5b671b0c97321",
+    "issue": 91,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "27a05955f03e281c90dce1f12a5b7f58868c2e96",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "b20c86f925fc3454fd82febd7e453ab2e5985a50",
+    "issue": 9,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/9-workers-env-and-ctx.md"
+    ]
+  },
+  {
+    "sha": "b208c9643bacf32d73f58c738468615aed263fb2",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "931f406e723b00fae3f3548ffda1809b9697de10",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "ef34a1616fd29a1e00b282ca0d9059d2105c57d3",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "d43f16054dbc3d6388000f19122a7284b5b445b0",
+    "issue": 75,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "5c8e0ce78068313bfb8bf32f707b52446db03f00",
+    "issue": 75,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "2103f29297b7da5ea24d705bd6919cb40142e690",
+    "issue": 75,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "62727fa8f38dbdd364c6e459f4aece399818140e",
+    "issue": 75,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "eefedf05cd5164331ca9598e4f5184ddfef2ecb8",
+    "issue": 13,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "de204c1ce3695c0b6e6977100a19e022ef7177f5",
+    "issue": 75,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "d1327cc1c44093ae59e749d23d9d5da4d896b2c0",
+    "issue": 75,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "effa9016a8d05727fa443fa03e21d2b2d236e3ca",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "ec02da35686a82c247691a911574066cc711a0c0",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "4f5270ddb68856943e749c0b714cd64cf9b96136",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "adcb1374ac121234562fd4fb2504463eecf7658b",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "b9b960b1eb354714233fb8fe7dbf3d06628b393c",
+    "issue": 25,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/25-multipart.md"
+    ]
+  },
+  {
+    "sha": "10835f9ae901203ddd135dc86c1bfe36e6ed686e",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "f8c4b3ea72b9cf71f59a28483696dd07b41c1642",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "dd490a42ea8a4ea58ee3db0377dc78706f3d2ad8",
+    "issue": 9,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/9-workers-env-and-ctx.md"
+    ]
+  },
+  {
+    "sha": "509d9a7077ab1c3bb8c10012047d7d5d9487737a",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "4d8d1e303ce62279fd1a1597fb7c5c87c2e69389",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "b6f2ee48bb8e0a292fffa556fbbf256cb0fb422e",
+    "issue": 25,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/25-multipart.md"
+    ]
+  },
+  {
+    "sha": "69380102d018828256346ab13cd902ffaaff6c9d",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "975bb6de1d1e0a173848aa4a8d111e936bf62e1d",
+    "issue": 74,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4da6896bfa70b55bdaad0828d4c0116724326c5c",
+    "issue": 26,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "50d3f287a6d1427be9a204600075c35bc722d2d0",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "52ca0a6f5c527a37806217a11779f1d2a0310e5f",
+    "issue": 74,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "c90adff9ccee64ff1ac7f631f6791618c16e01b1",
+    "issue": 27,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/24-form.md",
+      "issues/25-multipart.md",
+      "issues/27-validation.md"
+    ]
+  },
+  {
+    "sha": "06b6a771048b9be13d4ca2863a03e3391a208096",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "5e4725c2b234055b428dba3b6233f77de3397318",
+    "issue": 74,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8d7a7c60e4c3a81657816ad61a9bb024d5eecba0",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "5e0470769f1dbffa09c2f7e124f0c0d29fbb11c0",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "f1b91bfe64489386c25911852de142dbbb3272d5",
+    "issue": 27,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/24-form.md",
+      "issues/25-multipart.md",
+      "issues/27-validation.md"
+    ]
+  },
+  {
+    "sha": "32cef492072eb6db6e4f1416137bd8bc973b4028",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "845f4d03698c06fa90e5eb5decad6b6ee4e4e3c7",
+    "issue": 26,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "818c119f2e8ea38a9510b05c949468ed14783c76",
+    "issue": 74,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "9c88b193d644af08adb60e6ce6d994a37711f108",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "99720aaea7b5dd07b13be69d4dcb10eec559ab3b",
+    "issue": 26,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "b148abca412e895d5e57dbfda7406d529a27314a",
+    "issue": 74,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b172dfc9613e4953aefffe65a59ae2e0c6f104f6",
+    "issue": 25,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/24-form.md",
+      "issues/25-multipart.md",
+      "issues/27-validation.md"
+    ]
+  },
+  {
+    "sha": "d1cdd0e298c101ca2ccafad93ec2597023d6d004",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "3859cf0acf0c872762152885180967aec9a237d9",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/22-http-cloudflare.md",
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "d6bbf9ad4f49d77ab947c42599e2d46a502f4c69",
+    "issue": 28,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4ae1040d5c703574fa18f60133cd1978a6ca61f5",
+    "issue": 22,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8032e4a54fc61131817d9ce6b0039693588654a9",
+    "issue": 22,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/22-http-cloudflare.md",
+      "issues/9-workers-env-and-ctx.md"
+    ]
+  },
+  {
+    "sha": "eba0171a9c338e3e75fc95f1078b8169b1da8d08",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "611e43819b9f56293ffbd16f83aa6532dfa0876a",
+    "issue": 26,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "20bd7485bd28a7f20d56d39bd263bef933ff0081",
+    "issue": 11,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "3185dec6c6ee2ddf919dbf947adf0987f5cabf4d",
+    "issue": 11,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "d01c5e5798898c2908abc3768101acf057f5b4ca",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "4586c54738f3305684495cad1c18cb9e267a0f6a",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "fceb1e3efc0db62047ef1bf1ded6d18f4632d667",
+    "issue": 4,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/4-openapi.md"
+    ]
+  },
+  {
+    "sha": "1dcf12a71cdda82dda802d37a90dae488a94e73c",
+    "issue": 20,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/20-compose-html.md"
+    ]
+  },
+  {
+    "sha": "f31a81c917b1c9d7876c66378ccfddeb53ccf07a",
+    "issue": 27,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/27-validation.md"
+    ]
+  },
+  {
+    "sha": "85782ccdede7f30a4d9806fa1d0e3b4199ea7f08",
+    "issue": 22,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "956123aa734d4e5f53f482d436b165605da60dc7",
+    "issue": 22,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/22-http-cloudflare.md"
+    ]
+  },
+  {
+    "sha": "e0aabf3e8c2be38958710c7b158c25bb4a817890",
+    "issue": 23,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/23-http2.md"
+    ]
+  },
+  {
+    "sha": "32cba0d7688301aee7a387a393a074ef993852cd",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "0639e91a206256eb5cade38907657bfde7c3e070",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md",
+      "issues/8-jwt-hardening.md"
+    ]
+  },
+  {
+    "sha": "8c570c64982d11854681b7b8cb4e421e97e304af",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/28-kmp-config.md",
+      "issues/29-config-commands.md",
+      "issues/30-server-app.md",
+      "issues/31-request-logging.md",
+      "issues/32-health.md",
+      "issues/33-metrics.md",
+      "issues/34-server-distributions.md",
+      "issues/35-oauth.md",
+      "issues/36-cors.md",
+      "issues/37-interactive-docs.md"
+    ]
+  },
+  {
+    "sha": "51026ec7c58ed5782098e3f100b076227bcf2abf",
+    "issue": 28,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/28-kmp-config.md"
+    ]
+  },
+  {
+    "sha": "91f3f3a91816c376c0251e993b0b070607351c88",
+    "issue": 27,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/27-validation.md"
+    ]
+  },
+  {
+    "sha": "e15b6769a41554262303ae73f0b11e0e18352384",
+    "issue": 27,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/27-validation.md"
+    ]
+  },
+  {
+    "sha": "ea61404ae8570a7c9512f9c4cf1ba8e7dfaa5aa4",
+    "issue": 27,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/27-validation.md"
+    ]
+  },
+  {
+    "sha": "535431f21dc54c226351dc2ba4430a70f8f44d58",
+    "issue": 38,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/28-kmp-config.md",
+      "issues/38-vaults.md"
+    ]
+  },
+  {
+    "sha": "0af019a5b8175581628dd46b772c0cafa0694b4c",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "732fb7c350345931ea90b8e8f50fc97c5d07d088",
+    "issue": 26,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "1d9ab3b8926abf8e4dd2d9db20dc847b43f2f01f",
+    "issue": 26,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "d192e077fdbda9d391e9c9fd8f96750921532a5b",
+    "issue": 26,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "01ef4df1930a1ec9c4a77f4ffb6794e64b1138fa",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "9d1dc70b0bb18ccf2fc8ec2e2bfc2151c9cf0c2b",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "20031f91b30fa3e8bed00c603b69a675e15d0997",
+    "issue": 4,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "893cace2d89c556d8d1efe4d7f6646ef9d9b8f72",
+    "issue": 4,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/4-openapi.md"
+    ]
+  },
+  {
+    "sha": "47ce8603f13baebf48174642d930a4bf08136f0e",
+    "issue": 22,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "abd01241033f57b461946a85439a01a3571b3916",
+    "issue": 22,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "3f03a13e5e46d13626b0e90c67a5f21ccdb14e7a",
+    "issue": 22,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "d9b57ba092c8153bd34443c945dc7c309a89b6bb",
+    "issue": 3,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/3-headers.md"
+    ]
+  },
+  {
+    "sha": "d84cdf2f9f1fb6ebebc739148c7537af572e2985",
+    "issue": 36,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/36-cors.md"
+    ]
+  },
+  {
+    "sha": "a8aa5a0077f4ffa51404a64c153d60b6bcefdb2c",
+    "issue": 36,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/36-cors.md"
+    ]
+  },
+  {
+    "sha": "293fb8ee3787c45570f4077e2cc798eb6054c061",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/22-http-cloudflare.md",
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "2c07c056c004380a1658bdddbf861850ba3a1006",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "d06ac75630f5119bb0efb4b91dc669188740c698",
+    "issue": 36,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/36-cors.md"
+    ]
+  },
+  {
+    "sha": "8722604fbe36dc64f29a5257494714694df7fa63",
+    "issue": 39,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/39-cross-origin-protection.md"
+    ]
+  },
+  {
+    "sha": "4c81a5d922aae1f0204db1e7e4c3d3e6205ebbac",
+    "issue": 39,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/39-cross-origin-protection.md"
+    ]
+  },
+  {
+    "sha": "bc37ed951b1e220c8d5a35ddeba09cf8eda8205a",
+    "issue": 23,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "56f4cbdd4fa18052dee4fea284d7c522f78403c8",
+    "issue": 23,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "0e4a799c620f4542413cc8a6fa5a4ffca4e67f46",
+    "issue": 39,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/39-cross-origin-protection.md"
+    ]
+  },
+  {
+    "sha": "baedf340daadc5f67d402707694defc763fcb4af",
+    "issue": 75,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "331cbab53a7df7d86c22baf2709e35b8f7625a6e",
+    "issue": 40,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/40-origins-and-path-patterns.md"
+    ]
+  },
+  {
+    "sha": "30bb9b54a6e1cbcf9bd1355f4a6ea1466b01c303",
+    "issue": 75,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4513d7c2156b12a7a16ebf4dc203b6416b54c4a7",
+    "issue": 40,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/40-origins-and-path-patterns.md"
+    ]
+  },
+  {
+    "sha": "8e18cfd2380977f5dd991ca41d876c17cb84d647",
+    "issue": 39,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/39-cross-origin-protection.md"
+    ]
+  },
+  {
+    "sha": "99eb8bfdb062696840f0181e6b34c185590bdd96",
+    "issue": 39,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/39-cross-origin-protection.md"
+    ]
+  },
+  {
+    "sha": "a54e0696dd61b02b77713eb99c3728d250a33fcc",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "d26101022f0f33a6619f4747f7afebcae3942fd1",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "e2424fcce09faeed0ea47b46f6ffee0bb6b181d1",
+    "issue": 25,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/24-form.md",
+      "issues/25-multipart.md",
+      "issues/27-validation.md"
+    ]
+  },
+  {
+    "sha": "ff3c12175ec14580908726c76ba6ce676ddba065",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "81651ac5c4015fd45324670b0f369405c568f0d9",
+    "issue": 25,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/24-form.md",
+      "issues/25-multipart.md",
+      "issues/27-validation.md"
+    ]
+  },
+  {
+    "sha": "365b81135ddb06b02a96cb43d53026cc82455bff",
+    "issue": 25,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/25-multipart.md"
+    ]
+  },
+  {
+    "sha": "4d4b334558de38c79139bc2ea25f8e700b19e1d3",
+    "issue": 42,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md",
+      "issues/42-properties-fuzzing-mutation.md"
+    ]
+  },
+  {
+    "sha": "6e0963a20a96506b16c4928c1e234238cb2e5efe",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "12092f66d976fe2286910c9554f348274f81dfd9",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "410a3665be9252423de1320718afe064991df065",
+    "issue": 4,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4b12f0eb8773788d1d084899948666ef045dd4c0",
+    "issue": 4,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "bc2f83e65ef1aa482c51e12d688a82d92eac31ee",
+    "issue": 4,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/4-openapi.md"
+    ]
+  },
+  {
+    "sha": "7c090ab737d7af8ec17d6bee8ffa372dd542bd4b",
+    "issue": 42,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/42-properties-fuzzing-mutation.md"
+    ]
+  },
+  {
+    "sha": "aefaa07a97a99edae4c3eeed54ed8a76bfa59c96",
+    "issue": 42,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/42-properties-fuzzing-mutation.md"
+    ]
+  },
+  {
+    "sha": "3956bb8ec569840a1ea7e92d868e062879c9922f",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "d3a1696ccfbea5a399971d4c76ba8c77904ad7bd",
+    "issue": 42,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/42-properties-fuzzing-mutation.md"
+    ]
+  },
+  {
+    "sha": "e9d7a2eaec6df6b3969186f37f36ee6177dec797",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "7670d8a49457c7af82a89acd90a96e76d5e89800",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "cd488d49076756d4b94e6149ae43b58fa8ab29a9",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "3442b66dc837564430a313dd55c3ec34ea1cea53",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "3871e4cabfe51b867f962feafef73e2e5c83784f",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "81e0efda2de33c35e6a7331b7cd65e004a6b1753",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "818577bf12c8894bdbff150e1d9d845ca8f7d7f5",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "56f4124742fbf47f32a1e2d78fddb5500dbc1eab",
+    "issue": 82,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "ead846dab14743133360ed47bd7ceab5c1cde8b4",
+    "issue": 27,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "0595d618b70198dcf8894eba896b85d8de61a96e",
+    "issue": 82,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "be5320fc22fe221fe5f492c42e0c5f06d784a69c",
+    "issue": 82,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "5b8120d8a121333a9ae45c32f422c05505299c0d",
+    "issue": 81,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "68c8001d23d6c134addc86c7f07703b7ef17088a",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "d1042b177750bcacb3fc31119d9a8b3e38c77741",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "18d06615f5e4a792ffddc8d5e1fdc79d62bd9bf8",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "29fa95d640598d3db391e1b8ff614fc7e203be0e",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "7a257676fc5546039943109a60ad72ad467d0315",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "b2d545e02a9c887e3d8d522c7bcab4ff257e07fd",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "e390c0e244c18f1a5790351ae96abc7d59461ae5",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "5b6962ef90c64920d1ca56e5f16e3be843828a0e",
+    "issue": 41,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "963e50be78fd06e98187693f6e32c640f87d77bb",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "5ae031844ebe45663355d7d82fb00d73ae482248",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "19ea729b45b1d829430d9472bffa1467a243ad0c",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "adb26ebb2092bbd4f685b22f477f1390e3e8f7c8",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "dba700a65d62989a19a0a99f92760c01727131dd",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "b85b7d5d7ffc2cd5f3d45d4945a42aa1cf1cf38a",
+    "issue": 41,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/21-timeouts.md",
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "39bea30f46afcb34eca5c567afc3e0ec05e58a14",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "a4d5fe9c5dd3acb29c812a275a98baaf11c089cb",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "e3e5616e8d944172846a46b0143a3a8c57e524ca",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "90e268e6b91beb832a64da7946db5378a84ca850",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "a513bd4692406e3fc79349c445a2f95e1465b891",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "37e30e0f8fd21ccb2533e2deff0546725a2edd49",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "9992d0a4c7f9f9eb25a0c721eb45e9660f7171b6",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "ec3f518231be942ed2100b7c860ba5ce059648bf",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "1cb1dae5ccf752f96ca5ee3abe7ddb3b011a6d3d",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "62f23d2c9529d30e470f8f3d8fb6264723ecbac0",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "8f24175978c6316e44548eb01e0542954c56f759",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "0dfd3f779b873833ba90ba7022dabde7e8f1c507",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "3758b5d0c0b0998919140119ad167b9d645514af",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "d38cd83b6022b1e2929b6b72a9e7c22c31f5df23",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "b0a9e17d0fe6933771623af1a171d1056a3946bc",
+    "issue": 7,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/7-oauth-scopes-dropped.md"
+    ]
+  },
+  {
+    "sha": "7664a86fa9be7c2ea658499556c362774a2da918",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "32b1c9d0116fdc262d18b01801e740a1abc53bd6",
+    "issue": 89,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "f236909c1fcd28895219e814981ec87186160c8a",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "78d5e82e9b9b1fb30c8b7c73c09726779ce53c09",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "935dd8b4c1936d75164be643da60b20384e0de41",
+    "issue": 83,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "62ba9a618765633a33848a73d58a000b67a7fa6e",
+    "issue": 43,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "e9435a1494ea89c84c4c32c19dc84141710dd816",
+    "issue": 43,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "d83b4bbd85825b1415e6c3690587db7ee0f8ccea",
+    "issue": 43,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "249449b1c13123b52a34953ff0b4ed86631577a6",
+    "issue": 43,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/43-documentation-site.md"
+    ]
+  },
+  {
+    "sha": "42fab91cfcbd7b3263dd28df558492fccb86882f",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b9111d3ebef6a564172c675b0242702ddbdefa88",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "455ea4457c15f296ed1ab6cca75b1f89ad4b599a",
+    "issue": 43,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "104761b5a47f34b625ff33766cfdc11ae54b6c6e",
+    "issue": 43,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/43-documentation-site.md"
+    ]
+  },
+  {
+    "sha": "25e9ed6c0c9a898bc47509e9d09db95d25ae6d88",
+    "issue": 43,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "a86bdc58c9090dffe454bf0bfe68e8d07370243c",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "1a21e5c94f6c181c5008bfa153826f7d5ddb1a91",
+    "issue": 43,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b6651b21bab395118757e225d1e369f15da6a05a",
+    "issue": 43,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/43-documentation-site.md"
+    ]
+  },
+  {
+    "sha": "d0892a93d37f0715b6808b2d35fb43ff5b13a345",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "2af6527858243e1fb14f7fc2fd0012871caf9fd1",
+    "issue": 44,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/43-documentation-site.md",
+      "issues/44-claims-design.md"
+    ]
+  },
+  {
+    "sha": "d6fb770fdf6546131d8d6772901779bee60443fd",
+    "issue": 83,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "79dbc76ed8f41a477ebb7ec5ec56a47d78aa8546",
+    "issue": 24,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "c6af7a69285a825b242eb3c884d73a0ac2ecaed4",
+    "issue": 25,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/24-form.md",
+      "issues/25-multipart.md",
+      "issues/27-validation.md",
+      "issues/41-text-of-urls-test-plan.md"
+    ]
+  },
+  {
+    "sha": "d6318a8968be876b90d2e9023cb634a06a7f624e",
+    "issue": 44,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/44-claims-design.md"
+    ]
+  },
+  {
+    "sha": "27947af530f3a16793e41ac929bb1bf579cf283a",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b28d936c2f8a7507384b3b8547a8e0235606f4f0",
+    "issue": 44,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/44-claims-design.md"
+    ]
+  },
+  {
+    "sha": "6dbf3106fbc77ca54693a6f0d21a96115f0f21bf",
+    "issue": 44,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/44-claims-design.md"
+    ]
+  },
+  {
+    "sha": "80a260e1801a38c0bece847aee06236b437a0737",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "2645a6c43cf5dba55764c5b78871805d8ffb34d7",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "aafbb3a1626db11cf2b04e98663eb614ec81331a",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "ee0c9843f92a53d1c6f01eb2d0fc8e8e89893cce",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "0b2ebf7f931a6480b4255730fad5846bc4bc5566",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "85791af395cffe4c54e1ac9175881443a26ff5bb",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "78e3acbba71fcf05b9cc8bf80f4443af2a1561c2",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "91c307ab0daca113f48ea8103b46173c6249490d",
+    "issue": 44,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/44-claims-design.md"
+    ]
+  },
+  {
+    "sha": "d4533b8e4b7cd8ccbb0a54c8bf331e8d5c54a43a",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "e640d347881ed987bb5f09025e83c19f55a770f9",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "2f74bb56d931d9d398f638ae91f91003dd888df8",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "866c89bb9a4f282ae6ce437999a7433272a28a45",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8a269c0a55525a7e806a10493b2f838871f168b3",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "f8fefdf3f4798bdfe12cf638e7d62dcb873857b2",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "d7b0949636e83dd3590129e5358d8dcf0d48701b",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "2999219fa59416b30d21f2c5a0b9f172535694ff",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "db327a785a1d449fbecb898054506c7dda18c65f",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "e76bdf0513c726bb75af09aa4b7a23e1eba5bb3e",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "9743240648af39db0de519af08b4a68e36cee6e5",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "841c498c150d060716d77b240ab5018ef0816b3c",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "16e1af2c5d7f221394e90396ad72397340d095ea",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "3fb78e02efb298ddd03de167b5f76a3a7e93be15",
+    "issue": 35,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/35-oauth.md"
+    ]
+  },
+  {
+    "sha": "1466e78b83267c6134e430fae8d700140a6bc810",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "9ac4f7cd5882faf0a4bc0d082469cb0cf7ac0c87",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "2a3ed815447815e3b1414d9850c5db1b93ca5a35",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "7d151d5a65222621eb45f2eb367b280c378fe7fc",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "435d44a23666515955349b1bf15bf56d74cd728e",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "0bca8641fdadb1f3cf08d170ca754e332cd452f6",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "363aa86310eef6c857f7bb1506596c74014ec165",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4025185cd1cb80be0fd8c572101edcd3a5becfa4",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "6dfb7ecccef043b78ae73a7633f551046babba43",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "6132d18a792747748d76bd23763007bf480efc18",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "6fd92abdf75c7f0e1e6e11c194753efef725e936",
+    "issue": 74,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "3abe8cbad260515bc227dfc9be1163e232167056",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "004b550654f2e89accf8c00e42c60ca03936492d",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "95ac2fed04eec543d344ffed3f52b54055ec57c4",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "1d6632adfe88abfc640a45a648a401a321301c9f",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "cf6db6bd7cdff94e89e313cf9e7b6590ec00e64a",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "9077e55ea22c474da0f5871984853d5200186a38",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "3f01a340a55b26966278a88c9cf1c07cc2a2f6ff",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "0f12a19cb457a4d31dcc19037f84a79501332a08",
+    "issue": 35,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "462f2a4d942a09c96b90d2846229ced2fef22de8",
+    "issue": 45,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/45-routes-of-odd-paths.md"
+    ]
+  },
+  {
+    "sha": "65efd5abe2765998be5f9058a2c53230b2ea32ff",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "a717df5b7a513bada331f8246993b8ac166fc114",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "0dd0ab68a31d271a4ad01c0017acd6be3b9ce58f",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "e768b2b04740688379043962e2f80bc3f0f5a25d",
+    "issue": 75,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "81ce9ba806d73c3cef956ee927605f21d632ecd9",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "383aac913ed21f30bc1886b2ff16319deb7c3116",
+    "issue": 76,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "230d1a6d746e9f82b2983ff24018ab6a7ce12e11",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "9a665ad84a5c3b779113ad8f2e7da48ba0301494",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "c624a3621b45fcfeb3ba9f597a58402e4d72f881",
+    "issue": 86,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "ecd9609dbcd99281302b3d11c62404ce85ff8051",
+    "issue": 86,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b415814a87fc2bbc1c8a657e50ae5be4c473dcd3",
+    "issue": 86,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "d671ecbbf1e71f8c847097be59bb966e255416dc",
+    "issue": 49,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/49-server-sent-events.md"
+    ]
+  },
+  {
+    "sha": "e9912ba7c26118dec2699623ff0fa7923b3fd8db",
+    "issue": 46,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/46-compression.md"
+    ]
+  },
+  {
+    "sha": "96228f12a120b098885a7e454b3cc1ab516aa396",
+    "issue": 48,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/48-static-files.md"
+    ]
+  },
+  {
+    "sha": "0db7977fa92fbf2660aa671136395d8dddcf860a",
+    "issue": 47,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/47-websockets.md"
+    ]
+  },
+  {
+    "sha": "ed26f8a0b47091a91800c62cb0d1ff07017fb793",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "6623d11b22a58cb03401924aafd36fa30678d1a8",
+    "issue": 46,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/46-compression.md",
+      "issues/50-brotli.md",
+      "issues/51-zstd.md"
+    ]
+  },
+  {
+    "sha": "27155094223378b6e614a4de640df48279671cb9",
+    "issue": 53,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/53-http2-websockets.md"
+    ]
+  },
+  {
+    "sha": "8a3c820c3b72b289649b85dd9ecb6cfc3629c7d0",
+    "issue": 52,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/47-websockets.md",
+      "issues/52-node-websocket.md"
+    ]
+  },
+  {
+    "sha": "50115481940029285e17f25e2e6af04b1d2684b4",
+    "issue": 54,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/54-multiplatform-files.md"
+    ]
+  },
+  {
+    "sha": "ee76227c2976d5c3dd1353c6fdb3e7d62e009235",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "64e2da9251bda6cb15b386ba0aa567914750b9d1",
+    "issue": 86,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8aaac9047cbff814648b3aa8b98e804cdac316ee",
+    "issue": 86,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "ee10a6038f36e278aecd5b7f53f3573fd67b1bb5",
+    "issue": 46,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/46-compression.md",
+      "issues/50-brotli.md",
+      "issues/51-zstd.md"
+    ]
+  },
+  {
+    "sha": "ca1afe1e7bc6158e6988586ea3f7bf22d0d6d9a7",
+    "issue": 49,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/49-server-sent-events.md"
+    ]
+  },
+  {
+    "sha": "5e3f7ed0b2453d50f0ba1925b581029dade50943",
+    "issue": 55,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/55-websocket-clients.md"
+    ]
+  },
+  {
+    "sha": "e7edf8cd0fe7220dc438750c867cceb656d0db46",
+    "issue": 55,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/55-websocket-clients.md"
+    ]
+  },
+  {
+    "sha": "bb3f41b4c3a6bbbd4ade99dcdca1ab7f1544b646",
+    "issue": 55,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/52-node-websocket.md",
+      "issues/55-websocket-clients.md"
+    ]
+  },
+  {
+    "sha": "df046b6713b7a1ef7f0e8db397f2ae18b44d286a",
+    "issue": 55,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/49-server-sent-events.md",
+      "issues/55-websocket-clients.md"
+    ]
+  },
+  {
+    "sha": "fd48442e5f50d3658eebbb175c3cba489034ec31",
+    "issue": 55,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/55-websocket-clients.md"
+    ]
+  },
+  {
+    "sha": "85deee217a99b6d0324bf33c5aa2df7d76070a7e",
+    "issue": 56,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/56-streaming-limits.md"
+    ]
+  },
+  {
+    "sha": "bd5049217aff0f4375fdb21cc10c0ad393739985",
+    "issue": 50,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/50-brotli.md",
+      "issues/51-zstd.md"
+    ]
+  },
+  {
+    "sha": "390c17102863badee5def1735a5c04b295c44caa",
+    "issue": 54,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/54-multiplatform-files.md"
+    ]
+  },
+  {
+    "sha": "683861111bfa03e3d948b01987d15c95813810ee",
+    "issue": 47,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "10171d94348af53e9f45df310717b5ad76098e60",
+    "issue": 55,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "ec4b1405f60d03b153ca92037fbbe289072546cb",
+    "issue": 52,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/52-node-websocket.md"
+    ]
+  },
+  {
+    "sha": "2b00be6a01c69a8adacc91d736315d45d2502f0d",
+    "issue": 46,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/46-compression.md"
+    ]
+  },
+  {
+    "sha": "844630fb4d352efbc9840e85712d1ab2da9f6b64",
+    "issue": 55,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/55-websocket-clients.md",
+      "issues/56-streaming-limits.md"
+    ]
+  },
+  {
+    "sha": "bb00e772d657dbed9bcdfd9c09d9b6fec3cb11d4",
+    "issue": 57,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/55-websocket-clients.md"
+    ]
+  },
+  {
+    "sha": "d4800671f6d59834273198550784d653f42878b6",
+    "issue": 57,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/55-websocket-clients.md"
+    ]
+  },
+  {
+    "sha": "d55c9d17c6d0706dbf69aaaf1e1b53199d806f56",
+    "issue": 57,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/55-websocket-clients.md"
+    ]
+  },
+  {
+    "sha": "97907e051630142be4a550c0151ad302b36a9e08",
+    "issue": 57,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/55-websocket-clients.md",
+      "issues/57-websocket-dpop-review.md"
+    ]
+  },
+  {
+    "sha": "6e626522e11d296acc8a8c3f619072a87cc73fbb",
+    "issue": 57,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "3f2699ea13510d0654ba4f8e0a6d377dd6933936",
+    "issue": 57,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "f032023d1a1368a01c5bebfd5b69039e676a0d41",
+    "issue": 57,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/55-websocket-clients.md",
+      "issues/57-websocket-dpop-review.md"
+    ]
+  },
+  {
+    "sha": "cc2b0a97783cdecc126ce406bda4cf57dbf61de9",
+    "issue": 57,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "abf36e2399d0886bf2d757abe990db7b4cf78b74",
+    "issue": 57,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b1acc15cc40d549a1480624589837ef9800c9ba1",
+    "issue": 57,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/55-websocket-clients.md",
+      "issues/57-websocket-dpop-review.md"
+    ]
+  },
+  {
+    "sha": "ba2af7eca94a2d7ea0fa8b4593f3ec8182c9e755",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "2ae8b8fdd80c211ad56680d762d8c9adf6d40422",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "1023ddc0d94a67972d962f49a54f22242eacad9d",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4a227c81324489e7f6ae40221bc759d9f0abde1d",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "08e5e7a064901400dd3070ebe4f0bdfc321913d2",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4c0ccaebc8d9a109a2fda9ad0f0f790b297d44e2",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "b7b4b5478269ff7d65c5047dacee3d10768c0748",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "5e7aa0de3a3e0e0e5438bdebba02745fe85a219b",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "3b68dabd58a257d092218ba653e4c18caf52e256",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/55-websocket-clients.md",
+      "issues/57-websocket-dpop-review.md"
+    ]
+  },
+  {
+    "sha": "aa3f3461471ab8d3d93017f615b724b436f81bc2",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "bc242567890d77e39082a0b8796d58dcf23527cc",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/52-node-websocket.md"
+    ]
+  },
+  {
+    "sha": "edb8e83d44561aef9364cc51c0d96e56070639e2",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "660a6035055b66a662259affa116ab459d8a8f67",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "14c3152e1fc0a63903d088bb4b7adc0079997fd6",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "27d50c927e5d87e365cdfb6fe8f68b308f7e0c51",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "108d88ee548b809d3a8acb143056679e09970b51",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "e5db64c6c172e2edf0562518827e073e694d478c",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "3f98e1bd5519a926eeaee0362f4ca0f508b7fdd0",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "6fdfeab43869c81119f6acf26dfd458fd444904d",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "f46ca2ccfba4da5d84e192c748f3e5bcfb3cef26",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "d0240a63ffdb773e331799d699eeeb9521ee4c22",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "48fd7e3040d30192993514ae5b667ead530d606e",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "e37e85418b3cf0e1da4b0b4ddda6b39e62329f49",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "77bd92c621ddcf86d83703845c9190e893dab0e2",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "7d938d138e733a53ca4d9835d2be5241f2fae03b",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "1694ec91f53542b63d8e56a89f4bf85f59f43c86",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "a2ec3d24542b805c2554602dc841da71d1f65ccf",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "de3964cc95894c47662c1047989ca6644a2059dc",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "25a4bb7a763302eb845860317c933ed1e7d93787",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "0208d673605681de4b55853fadbf20af715e6199",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8aa76936d5bdd0f7a02715a5dce3eb85a1d5e485",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "5faf685f202201b5c99bba70dc9fd218ecf2bff7",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "7f27f85d6a689f2a25be00dfea461e606f699d04",
+    "issue": 4,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "1bd6d9121b147d9e657fbd122b17472ed2c9b7d0",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8cc8813a7d010ed75fb95f297e2128b4346fb5a7",
+    "issue": 4,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "0ac5935fb4ad91da95fa37187a8485a16b4908a3",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "e992b0ea4fa60e3f0ac27eeded983aa2b4707e47",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "02c9ecebe963c3d028f01d598897091423556076",
+    "issue": 4,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8b9c83eb986a89d12af01ff3f1808c4ecc4776b7",
+    "issue": 4,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/4-openapi.md"
+    ]
+  },
+  {
+    "sha": "3716ea404e31eee9de2f8493267d5bc86b785c19",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8a27ab1ebc428bfa82c8f71b4c94fecab3a50f1e",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "fde9dc2ccfd1b133a4925f050f91708a53bca79e",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "eb6700fe8d0f0d366344ab64cf1ae8a92ec26f9f",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "0278c93416c2947d069aec35b6f872acc68f719b",
+    "issue": 77,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "5ae93b0f97b9472903938dbd7d69673bf4a38204",
+    "issue": 77,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/4-openapi.md"
+    ]
+  },
+  {
+    "sha": "b96441432180058804939d77ecac8420c28600fc",
+    "issue": 4,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/4-openapi.md"
+    ]
+  },
+  {
+    "sha": "9dc2be5564ec7e9214da74db6c4f2fe14b0b936b",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4858d0763b38c5fb4d6137f8af423b51df0c6a21",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "1449db1c5853e9bc8293589b22af56c1861f059f",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8fdc7f3cdd02615cd2e2e01ffe3fac8f6533379e",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "c20e0a3aa232d04d00d03f4304954f0158b0898c",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "379d6857c64885c2d7ec92deca49d4973359a02d",
+    "issue": 77,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "da4d7e45b07a916dc4186de4497cde4bcc2c4164",
+    "issue": 77,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "9e665d23b5c1cab01142724c2f553ed8d8ab1594",
+    "issue": 4,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "00c5c0c98b5b9d74e9bfc8cdb393c7f89f88d62e",
+    "issue": 4,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/4-openapi.md"
+    ]
+  },
+  {
+    "sha": "7175d69541475e0182b7206c691bef71f3f2b960",
+    "issue": 37,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "51215dbc3cd7f77a9f1b3f3c987daa5845429499",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "3825d738eba92edc45c9339f618a1f68b9deba69",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md",
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "544198dcdc7ebec3badbe0053774535ee9b35442",
+    "issue": 37,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "7d289da055ec2243819152f6820952e100888d34",
+    "issue": 37,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "28808afc47ebc5f2562dcf0eb229084ffc74f643",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "2aad3dedc79003bd12e130b73fee462b4ac2d1d1",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "70709f94c9ba52b4c573b687fa6ab1f4b11bc3cb",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "991e055b52ea194088eb8175c4edc7097e671503",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "717f5ff9387a67c7230d2b908784bb0d50934dfe",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "c0e0a5bf0f930676143396699f9d6a0843288466",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8ecffaf62525b53fbbbd17be347be82563da8909",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "7660949ac0400d5e5bce0ea24a991de6d194065a",
+    "issue": 58,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "f609f0ed3d23b889bf31ee2ff49139e5ce74c27a",
+    "issue": 37,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "632b32def5ac2a654c69508f14f5ef221fd35f3d",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "f87208db06649eee5c94af43a133c7e46e0408ec",
+    "issue": 58,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "fa8ab3b593ae76e6d21dc34dff24ed9e849faaf7",
+    "issue": 4,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "96e0a3bf85e81a1adb28ae3ca786571024e69a4d",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "46a1dc38d26eb42c3fae35ba36a8be5035092122",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4f346b116a5e941eccc1a8d236fdc582c2bb9661",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "9aa0c1dd8b9bacdf4e7c8ce67b805ba4d751fa37",
+    "issue": 4,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "0c4550900d90ad31756555759b88f9fc27fd2e52",
+    "issue": 37,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "c23c7d71d999081d8a5c825a000ffe90e891a78c",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "418100d16cdec616ddb94394a54e737edcbd6f0d",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8807cf7c45cdad119492b2e0d65ddd20779f70b6",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b2d41d8ca5eb07c22f0a63821dd5226577ff5a28",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "8ba6ffbf47f03fccd87a442756738f5a34245fe1",
+    "issue": 4,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "757b9b85fac8b2280e936eda521c85aaa40eb23d",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "caabc55fa76846ab5da0454636f2ba66f6521f3c",
+    "issue": 4,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "2a4128c5d2d6b4a526c8af8cccd31c7ea7d0d3b6",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "05c257e17e221ccb412a73cde0dc459cf70514ce",
+    "issue": 4,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "0a881cdbcd0d33ef93611fd1d85bf26475f00943",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md",
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "aee7c1bbd65bf98d48413dad256faff638108160",
+    "issue": 4,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "32796e75526dd99f2aaa0fc9a66a8d3520f024b5",
+    "issue": 37,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "343f08ad855ce625b6dc5433a4b7b631a4837448",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "19db6a5c3c12d52098e592edc23a093fd5038820",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md",
+      "issues/58-js-wasi.md"
+    ]
+  },
+  {
+    "sha": "3cba2015c03ba26d3e9bfc7975a1e560da37abf3",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "987ca159beec2bce4a4d95db86364e454bbc6344",
+    "issue": 78,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "628c618b6572ba9ffa661333796d332d46da759e",
+    "issue": 72,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "287499fd4a3887ca27d16e98cfb6f9b5da3016ef",
+    "issue": 26,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "b0048f173055e490b1a5d41e3eb383b64869775c",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "143836bbf9cf254d68b898098af1e116db012b0d",
+    "issue": 78,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "e935e6ff9e18812e6c76d3e702f57692e5d8ad63",
+    "issue": 78,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "f214c03c3c6f9a063ea027ea1cb8571fa5ca4ca5",
+    "issue": 78,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "91385d7ec5f177291550cc83c63cffa75028709c",
+    "issue": 26,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "c78119c1853295e59cebbf1ee4a089db4fcfb498",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "82453f50d997939bb545b99de4ae342c616e1a9e",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "0299a322e08430c8078dd2b05a953302b37ad940",
+    "issue": 43,
+    "reason": "Direct document association or explicit issue reference agrees with the commit subject and changed paths.",
+    "documentary_links": [
+      "issues/43-documentation-site.md"
+    ]
+  },
+  {
+    "sha": "9564b2a529b35587ba1072fc918b20a54b5b67c3",
+    "issue": 43,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "e4eec123deb3203721a0fb9dbfc8f979b22fa029",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "1ed45d2c4936f960aaa0028ac3a31a92fb2c334f",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "21cc41f108be1657f729613cfd3fde635c5b108d",
+    "issue": 88,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "f168d87a440a215f5d6612d7ca66a930a1ed9e4e",
+    "issue": 88,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "73348550af3a70e6c5d6a54397ee5306dac5d3c8",
+    "issue": 78,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "aa288a8d020ddaded0cfb9d7c705a7eb2a7e5e92",
+    "issue": 78,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "73a001275f446ddcac1f16aabc33eee288c3278f",
+    "issue": 43,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "1a6c97bf10ef79edd133d99adc352b02588539c0",
+    "issue": 88,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "a33b6189aaf2604c55121e73fefe58ce0d401157",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "f09e9eabdffb2a21e88395c123169ff2228f0ad7",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "dfb2b04ef9fe1d27f7b9e6a4cb6dba40302ae2f3",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "eeaa2f4388df922b7d85ccb40ab186cebad1c60e",
+    "issue": 47,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4e8a5a8860b5b049568138aed090a5c5c2129480",
+    "issue": 47,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/47-websockets.md",
+      "issues/52-node-websocket.md",
+      "issues/55-websocket-clients.md"
+    ]
+  },
+  {
+    "sha": "fc38d1482260874c45e4d7c16e9fcf535ea2a633",
+    "issue": 88,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "a30fbb35bcef9920eeba197897516202768a387f",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "58012215c4908213f36a383c782238286eb9555a",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "d507e24c4b547d069ca35f4d62d0d569a10684e8",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "f9dc7ac7e2b11faa3801ffc95aa0a822534063f8",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "27e72d7b59e16886e69f4fa032edea28224a7a60",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "c858b7101c7d51a41a1a5049ee7cb1d511c21df0",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "cd3c8f9ad6fd92fb19db760d340890b4c857da65",
+    "issue": 88,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "54fc65c970fd8217534b5c270f569308833dabbb",
+    "issue": 70,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/26-http-revalidation.md",
+      "issues/26-jwt-without-http.md"
+    ]
+  },
+  {
+    "sha": "696574dd9f281693503877cecff2c44ce28e9824",
+    "issue": 88,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "f3c51c49d07b6eeedf7cab0c08dbd9363240446d",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "31553929f855a049d7208fae66ae7c4801524165",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4474d2f1912a875eca76a974f41b2baa1ccfed66",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "9e32e9435ff147a8e568bddb6b254f7a30b8b646",
+    "issue": 47,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b1ec64a482467e05ce05d951b2e888a8c9331852",
+    "issue": 47,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "85a747293ada7479c9bb3bda9a4c5f7a21a449b7",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "90572f60f867520ace7e8a441eaf6e62432a2cc4",
+    "issue": 6,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "30f56bdc6bc8cb459901ff571678790bbe26a020",
+    "issue": 23,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b8d9e9b2b73c5e869fac309e23106baa10da1ce0",
+    "issue": 80,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "fc1eecbbe098c3fc9e14e1b1b39b347a804c69d0",
+    "issue": 79,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "90d4136e2aa787cdf35e43dd9984d1b336d6807f",
+    "issue": 79,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "34481ad17adf649737363f231a548721487dc8a3",
+    "issue": 65,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": [
+      "issues/26-http-revalidation.md",
+      "issues/26-jwt-without-http.md",
+      "issues/65-client-cache.md"
+    ]
+  },
+  {
+    "sha": "de894c5374c0374610bf8520bd2a8e9625799a03",
+    "issue": 65,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "cec2c02a371f65405db372bec1f10864eb39e304",
+    "issue": 65,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "24ff30348986066296f9971dc443fab3abf5a6dc",
+    "issue": 85,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "bc5c7ac501a467b6b66212a78f0702790e8929a9",
+    "issue": 85,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "719a70435355959ba6fd3e446339bf06bbd2f4e6",
+    "issue": 79,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "7e1e393f2e00c11a6a01cda2ffb5ddfe24c52a40",
+    "issue": 85,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "b10ca77122ba351d6da3f7510501aeb1db344d84",
+    "issue": 79,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "4e095897882f5e6ecb52befa378b1e2400666215",
+    "issue": 85,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "92ed5055d062e7e600d476d005444a8f2c160ecb",
+    "issue": 85,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "177f35552ac7e4bc98ee125ed5449337a256488d",
+    "issue": 85,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "77ae90087a4c05ea054750dc773a1c9cdfccc5c6",
+    "issue": 85,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "c701313896c558e391b795d831a91e6cf0b9cc0e",
+    "issue": 87,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "fe9ba7cc2cf74f86a89d3efcc67c2a9f0569e66d",
+    "issue": 85,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "f3ad3c0832bbb22e5ae4d50ce74766304ff955df",
+    "issue": 87,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "52d8689471dff3208a59ff74f33d35cb28072959",
+    "issue": 23,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "2f9939575efda13f2f26d03e8600cc9630ac142e",
+    "issue": 87,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "bcf7015bb1c5d6d182973499bb1f3a48aeed91f7",
+    "issue": 87,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "0f398394a4aef7f7a7d68643b527cfacee889786",
+    "issue": 87,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "84ec39838404456cb8b2ba4885b3c47bee5cf542",
+    "issue": 85,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "352e408491632d33c0ca7857b03c5f51aacc820f",
+    "issue": 87,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "7c895d27a8f370b40fa49bae1c59a0fc303a6123",
+    "issue": 87,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "a93d4c0cf25364304816aa3aa4e4f84279728a48",
+    "issue": 85,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  },
+  {
+    "sha": "39a283284b5223332befe7943adca91adb57fe6d",
+    "issue": 84,
+    "reason": "Editorial assignment from the commit subject and changed paths; see the work-item scope and recorded commit body.",
+    "documentary_links": []
+  }
+]

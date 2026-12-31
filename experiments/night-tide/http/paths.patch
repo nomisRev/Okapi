@@ -1,0 +1,9 @@
+--- a/http/src/Security.kt
++++ b/http/src/Security.kt
+@@ -728,5 +728,5 @@
+ }
+
+-private class Verifying<C, P, E>(
++internal class Verifying<C, P, E>(
+     override val security: Security<C, Security.Kind>,
+     /** The error that answers a request without a credential. Null: the plain 401 answers it. Never asked when the credential may be missing. */

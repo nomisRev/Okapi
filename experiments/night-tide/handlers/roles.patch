@@ -1,0 +1,237 @@
+--- a/http/src/SecuredDsl.kt
++++ b/http/src/SecuredDsl.kt
+@@ -153,9 +153,9 @@
+ fun <C, P, I, A, E, O> AuthenticatedEndpoint<C, I, A, E, O>.server(
+     authentication: Authentication<C, P, A>,
+-    handler: suspend context(Raise<A>, Raise<E>) (P, I) -> O,
++    handler: suspend context(Access<A>) Raise<E>.(P, I) -> O,
+ ): Route {
+     val auth: Authentication<C, P, Either<A, E>> = authentication.mapFailure { Either.Left(it) }
+     return wire.server(auth) { principal, input ->
+-        split { access, operation -> handler(access, operation, principal, input) }
++        split { access, operation -> handler(Access(access), operation, principal, input) }
+     }
+ }
+@@ -164,5 +164,5 @@
+ fun <C, P, A, E, O> AuthenticatedEndpoint<C, Unit, A, E, O>.server(
+     authentication: Authentication<C, P, A>,
+-    handler: suspend context(Raise<A>, Raise<E>) (P) -> O,
++    handler: suspend context(Access<A>) Raise<E>.(P) -> O,
+ ): Route = server(authentication) { principal, _ -> handler(principal) }
+ 
+@@ -179,7 +179,7 @@
+ fun <C, I, A, E, O, B> AuthenticatedEndpoint<C, I, A, E, O>.client(
+     http: HttpClient, mapAccess: (A) -> B,
+-): suspend context(Raise<B>, Raise<E>) (I) -> O {
+-    val invoke: suspend (Raise<B>, Raise<E>, I) -> O = { access, operation, input ->
+-        call(http, input, mapAccess, access, operation)
++): suspend context(Access<B>, Raise<E>) (I) -> O {
++    val invoke: suspend (Access<B>, Raise<E>, I) -> O = { access, operation, input ->
++        call(http, input, mapAccess, access.failures, operation)
+     }
+     return invoke
+@@ -190,7 +190,7 @@
+ fun <C, I, A, O, B> AuthenticatedEndpoint<C, I, A, Nothing, O>.client(
+     http: HttpClient, mapAccess: (A) -> B,
+-): suspend context(Raise<B>) (I) -> O {
+-    val invoke: suspend (Raise<B>, I) -> O = { access, input ->
+-        call(http, input, mapAccess, access, access)
++): suspend context(Access<B>) (I) -> O {
++    val invoke: suspend (Access<B>, I) -> O = { access, input ->
++        call(http, input, mapAccess, access.failures, access.failures)
+     }
+     return invoke
+@@ -203,6 +203,6 @@
+ 
+ @JvmName("accessOnlyNoInput")
+-fun <C, A, O> AuthenticatedEndpoint<C, Unit, A, Nothing, O>.client(http: HttpClient): suspend context(Raise<A>) () -> O {
+-    val invoke: suspend (Raise<A>) -> O = { access -> call(http, Unit, { it }, access, access) }
++fun <C, A, O> AuthenticatedEndpoint<C, Unit, A, Nothing, O>.client(http: HttpClient): suspend context(Access<A>) () -> O {
++    val invoke: suspend (Access<A>) -> O = { access -> call(http, Unit, { it }, access.failures, access.failures) }
+     return invoke
+ }
+--- a/http/src/Split.kt
++++ b/http/src/Split.kt
+@@ -51,15 +51,15 @@
+     fun <P> server(
+         authentication: Authentication<C, P, A>,
+-        handler: suspend context(Raise<A>, Raise<S>, Raise<E>) (P, I) -> O,
++        handler: suspend context(Access<A>, Shared<S>, Local<E>) (P, I) -> O,
+     ): Route {
+-        val adapt: suspend (Raise<A>, Raise<Either<S, E>>, P, I) -> O = { access, errors, principal, input ->
+-            errors.split { shared, local -> handler(access, shared, local, principal, input) }
++        val adapt: suspend (Access<A>, Raise<Either<S, E>>, P, I) -> O = { access, errors, principal, input ->
++            errors.split { shared, local -> handler(access, Shared(shared), Local(local), principal, input) }
+         }
+         return base.server(authentication, adapt)
+     }
+ 
+-    fun client(http: HttpClient): suspend context(Raise<A>, Raise<S>, Raise<E>) (I) -> O {
++    fun client(http: HttpClient): suspend context(Access<A>, Shared<S>, Local<E>) (I) -> O {
+         val send = base.client(http)
+-        val call: suspend (Raise<A>, Raise<S>, Raise<E>, I) -> O = { access, shared, local, input ->
++        val call: suspend (Access<A>, Shared<S>, Local<E>, I) -> O = { access, shared, local, input ->
+             recover({ send(access, this, input) }) { failure: Either<S, E> ->
+                 when (failure) {
+--- a/http/src/Attempt.kt
++++ b/http/src/Attempt.kt
+@@ -7,11 +7,11 @@
+ // Keep access and shared failures outside the inner builder. Only the local
+ // error context is created here. No contexts are retained on the client.
+-context(access: Raise<A>, shared: Raise<S>)
+-suspend fun <A, S, E, I, O> (suspend context(Raise<A>, Raise<S>, Raise<E>) (I) -> O).attempt(
++context(access: Access<A>, shared: Raise<S>)
++suspend fun <A, S, E, I, O> (suspend context(Access<A>, Shared<S>, Local<E>) (I) -> O).attempt(
+     input: I,
+-): Either<E, O> = either { this@attempt(access, shared, this, input) }
++): Either<E, O> = either { this@attempt(access, Shared(shared), Local(this), input) }
+ 
+-context(access: Raise<A>)
+-suspend fun <A, E, I, O> (suspend context(Raise<A>, Raise<E>) (I) -> O).attempt(
++context(access: Access<A>)
++suspend fun <A, E, I, O> (suspend context(Access<A>, Raise<E>) (I) -> O).attempt(
+     input: I,
+ ): Either<E, O> = either { this@attempt(access, this, input) }
+--- a/festival/src/Storefront.kt
++++ b/festival/src/Storefront.kt
+@@ -24,5 +24,5 @@
+ 
+ // Only a 409 is recoverable here. A missing hold or a rejected token leaves via its own Raise.
+-context(_: Raise<Unauthorized>, _: Raise<Missing>)
++context(_: Access<Unauthorized>, _: Raise<Missing>)
+ private suspend fun OfficeClient.checkout(key: Int): Confirmation =
+     when (val result = holds.confirm.attempt(key)) {
+@@ -72,5 +72,5 @@
+         listing.server { cookie ->
+             val buyer = sessions.read(cookie)
+-            val ticket = buyer?.let { office.with(it.token).account().ticket }
++            val ticket = buyer?.let { context(Access(this)) { office.with(it.token).account().ticket } }
+             Listing(pricing.quote(), buyer?.subject, ticket)
+         },
+--- a/night/test/ForwardTest.kt
++++ b/night/test/ForwardTest.kt
+@@ -97,5 +97,5 @@
+         assertEquals(0, requested)
+         repeat(2) { index ->
+-            val result = arrow.core.raise.either<Unauthorized, arrow.core.Either<Missing, Unit>> {
++            val result = eitherAccess<Unauthorized, arrow.core.Either<Missing, Unit>> {
+                 client.holds.release.attempt(index)
+             }
+@@ -144,5 +144,5 @@
+             val tasks = listOf("first", "second").mapIndexed { i, token ->
+                 async {
+-                    val result = arrow.core.raise.either<Unauthorized, arrow.core.Either<Missing, Unit>> {
++                    val result = eitherAccess<Unauthorized, arrow.core.Either<Missing, Unit>> {
+                         val office = public.with(OfficeToken(token))
+                         office.holds.release.attempt(i + 1)
+--- a/night/test/OfficeTest.kt
++++ b/night/test/OfficeTest.kt
+@@ -39,5 +39,5 @@
+             val http = httpClient
+             val client = Office.client(http).with(OfficeToken("demo"))
+-            val result: Either<Unauthorized, Either<Refusal, Ticket>> = either {
++            val result: Either<Unauthorized, Either<Refusal, Ticket>> = eitherAccess {
+                 client.holds.reserve.attempt(Order(2))
+             }
+@@ -61,5 +61,5 @@
+         val trace = office.record {
+             val client = Office.client(httpClient).with { OfficeToken("rejected") }
+-            val result: Either<Unauthorized, Either<Refusal, Ticket>> = either {
++            val result: Either<Unauthorized, Either<Refusal, Ticket>> = eitherAccess {
+                 client.holds.reserve.attempt(Order(1))
+             }
+--- a/night/test/HandlerTest.kt
++++ b/night/test/HandlerTest.kt
+@@ -8,21 +8,18 @@
+ import kotlin.test.*
+ 
+-private suspend fun proxy(access: Raise<Unauthorized>, missing: Raise<Missing>, subject: String, key: Int) {
+-    if (subject != "Ada") access.raise(Unauthorized)
+-    if (key == 0) missing.raise(Missing)
+-}
+-
+-private suspend fun same(access: Raise<Unit>, local: Raise<Unit>, subject: String, key: Int) {
+-    if (subject == "expired") access.raise(Unit)
+-    if (key == 0) local.raise(Unit)
++private suspend fun Raise<Missing>.release(subject: String, key: Int) {
++    if (subject != "Ada" || key == 0) raise(Missing)
+ }
+ 
+ class HandlerTest {
+     @Test
+-    fun `explicit Raise arguments distinguish two Unit failures`() = runBlocking {
+-        val auth = Authentication(bearer, unauthenticated = { Unit }) { it.value }
++    fun `a plain raise is local even with two Unit failures`() = runBlocking {
++        val auth = Authentication(bearer, unauthenticated = { Unit }) {
++            if (it.value == "expired") raise(Unit)
++            it.value
++        }
+         val call = Endpoint.secured(bearer).errors(Status.Unauthorized)
+             .post { "api" / int("key") }.errors(Status.NotFound).returns(Status.NoContent)
+-        val handler = routes(call.server(auth, ::same))
++        val handler = routes(call.server(auth) { _, key -> if (key == 0) raise(Unit) })
+         assertEquals(Status.Unauthorized, handler(call.encode(1, OfficeToken("expired"))).status)
+         assertEquals(Status.NotFound, handler(call.encode(0, OfficeToken("Ada"))).status)
+@@ -39,13 +36,13 @@
+         val endpoint = Office.holds.release
+         val local = routes(endpoint.server(tokens) { subject, key ->
+-            if (subject != "Ada") raise(Unauthorized)
++            if (subject != "Ada") raise(Missing)
+             if (key == 0) raise(Missing)
+         })
+-        val remote = routes(endpoint.server(tokens, ::proxy))
++        val remote = routes(endpoint.server(tokens, Raise<Missing>::release))
+         for (handler in listOf(local, remote)) {
+             assertEquals(Status.NoContent, handler(endpoint.encode(3, OfficeToken("Ada"))).status)
+             assertEquals(Status.NotFound, handler(endpoint.encode(0, OfficeToken("Ada"))).status)
+             assertEquals(Status.Unauthorized, handler(endpoint.encode(3, OfficeToken("invalid"))).status)
+-            assertEquals(Status.Unauthorized, handler(endpoint.encode(3, OfficeToken("Ben"))).status)
++            assertEquals(Status.NotFound, handler(endpoint.encode(3, OfficeToken("Ben"))).status)
+         }
+     }
+--- a/night/test/StatusTest.kt
++++ b/night/test/StatusTest.kt
+@@ -14,9 +14,11 @@
+     @Test
+     fun `two singleton errors work implicitly across a handler and client`() = runBlocking {
+-        val auth = Authentication(bearer, unauthenticated = { Denied }) { it.value }
++        val auth = Authentication(bearer, unauthenticated = { Denied }) {
++            if (it.value == "expired") raise(Denied)
++            it.value
++        }
+         val release = Endpoint.secured(bearer).errors(Denied)
+             .post { "api" / int("key") }.errors(NotFound).returns(Status.NoContent)
+-        val local = routes(release.server(auth) { subject, key ->
+-            if (subject == "expired") raise(Denied)
++        val local = routes(release.server(auth) { _, key ->
+             if (key == 0) raise(NotFound)
+         })
+@@ -32,10 +34,12 @@
+     @Test
+     fun `attempt catches only the local singleton after a round trip`() = runBlocking {
+-        val auth = Authentication(bearer, unauthenticated = { Denied }) { it.value }
++        val auth = Authentication(bearer, unauthenticated = { Denied }) {
++            if (it.value == "expired") raise(Denied)
++            it.value
++        }
+         val confirm = Endpoint.secured(bearer).errors(Denied)
+             .post { "holds" / int("key") }.errors(NotFound, Conflict).returns(Status.NoContent)
+         val local = routes(confirm.server(auth) { _, key ->
+             when (key) {
+-                1 -> raise(Denied)
+                 2 -> raise(NotFound)
+                 3 -> raise(Conflict)
+@@ -43,9 +47,11 @@
+             }
+         })
+-        val call = confirm.client(HttpClient(local).with(bearer) { OfficeToken("Ada") })
++        var token = "expired"
++        val call = confirm.client(HttpClient(local).with(bearer) { OfficeToken(token) })
+         suspend fun run(key: Int): Either<Denied, Either<NotFound, Either<Conflict, Unit>>> =
+-            either { either { call.attempt(key) } }
++            eitherAccess { either { call.attempt(key) } }
+ 
+         assertEquals(Either.Left(Denied), run(1))
++        token = "Ada"
+         assertEquals(Either.Right(Either.Left(NotFound)), run(2))
+         assertEquals(Either.Right(Either.Right(Either.Left(Conflict))), run(3))

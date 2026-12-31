@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choose an account · Night Tide</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#122d39;color:#162e37;font:16px/1.5 system-ui}
+main{width:min(90%,420px);background:#fffaf0;border-radius:20px;padding:clamp(22px,6vw,42px)}
+small{font:bold 12px monospace;letter-spacing:1.6px;color:#23655c}h1{font-size:30px;letter-spacing:-1px;margin:20px 0 0}
+p{margin:8px 0 24px;color:#536469}button{background:transparent;display:flex;align-items:center;width:100%;border:1px solid #c6ccc6;border-radius:12px;padding:13px;font:600 16px system-ui;color:inherit;gap:14px;cursor:pointer;margin:12px 0}
+button:hover,button:focus-visible{background:#e2f5e6;border-color:#24665c}b{background:#ff875d;width:38px;line-height:38px;border-radius:50%}button+button b{background:#88dac6}
+span{margin-left:auto;font-size:20px}footer{margin-top:24px;font:13px/1.6 system-ui;color:#58696f}
+</style>
+<main>
+<small>AFTERHOURS / LOCAL SIGN-IN</small>
+<h1>Choose an account</h1>
+<p>Continue to Night Tide with a demo profile.</p>
+<form method="post" action="/approve">
+<input type="hidden" name="request" value="REQUEST_ID">
+<button name="subject" value="Mira"><b>M</b> Mira <span>→</span></button>
+<button name="subject" value="Noah"><b>N</b> Noah <span>→</span></button>
+</form>
+<footer>These profiles are shared by everyone using this demo. No password or payment is required.</footer>
+</main>
+</html>

@@ -1,7 +1,17 @@
 # HTTP as a value
 
 The [next experiment](fluent/README.md) combines fluent endpoints, delegated
-operation IDs and generated clients for nested groups.
+operation IDs and generated clients for nested groups. The [Raise experiment](raise/README.md)
+uses the same operations with independent access and business errors. The
+[typed checks experiment](middleware/README.md) adds quota and opening-hours
+checks between authentication and input decoding. The [output composition
+experiment](outputs/README.md) reuses named error families with the existing
+`.errors(...)` DSL and two Raise contexts.
+
+[Extending a published error model](extensions/README.md) compares three ways
+to add failures from a downstream module, including a Kotlin inference trap. The
+[selective recovery comparison](inference/README.md) tests that trap against
+typed recovery, explicit forwarding and a compiler warning.
 
 **Start with a Kotlin object for a fixed API and a class for a reusable group.**
 Keep each member an ordinary `Endpoint<I, E, O>`. Whether to collect the members

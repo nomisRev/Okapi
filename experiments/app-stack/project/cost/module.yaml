@@ -1,0 +1,13 @@
+# A crude loop, not JMH: what a request pays for a telemetry that is told and does nothing.
+product: jvm/app
+
+dependencies:
+  - ../http
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+  jvm:
+    mainClass: cost.MainKt

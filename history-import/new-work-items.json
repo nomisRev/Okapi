@@ -1,0 +1,257 @@
+[
+  {
+    "number": 72,
+    "id": "history/repository-foundations",
+    "title": "Establish the repository, development conventions and research index",
+    "disposition": "Closed \u2014 historical foundation and maintenance record",
+    "related": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "scope": "The initial import already contained the endpoint library, engines, compiler tooling and examples. Record that starting point, the roadmap, agent instructions, collection/destructuring conventions, standards index and reference-source inventory together. Include the OAuth branch integration and the independent remote README root as repository events, not feature implementations. This issue cannot reconstruct work performed before Git history began.",
+    "draft": "drafts/72-repository-foundations.md"
+  },
+  {
+    "number": 73,
+    "id": "history/routing-and-captures",
+    "title": "Build the routing tree and preserve parsed path captures",
+    "disposition": "Closed \u2014 historical implementation checkpoint",
+    "related": [
+      10,
+      15,
+      45
+    ],
+    "scope": "Select routes through a tree rather than scanning every endpoint. Preserve literal-before-capture precedence, the root-path decision and typed-capture failure behavior. Record the capture-allocation changes and routing measurements across JVM, Native and Wasm. Local issue 15 separately records the decision to retain a second parse inside middleware; it does not negate the unwrapped-route improvements.",
+    "draft": "drafts/73-routing-and-captures.md"
+  },
+  {
+    "number": 74,
+    "id": "history/jdk-okhttp-clients",
+    "title": "Add JDK and OkHttp client engines with scoped streaming",
+    "disposition": "Closed \u2014 historical implementation checkpoint",
+    "related": [
+      17,
+      23,
+      55
+    ],
+    "scope": "Add http-java and http-okhttp as engines delegating transport behavior to their underlying clients. Keep request-stream execution in the caller's context, document blocking behavior, support full-duplex HTTP/2 where the transport allows it, and disable automatic redirects in the OkHttp construction path. Later WebSocket support belongs to issue 55. This records the delivered client adapters rather than closing every future client feature.",
+    "draft": "drafts/74-jdk-okhttp-clients.md"
+  },
+  {
+    "number": 75,
+    "id": "history/scoped-endpoint-calls",
+    "title": "Call endpoints and credentials within application-owned resource scopes",
+    "disposition": "Closed \u2014 historical API and ownership decisions",
+    "related": [
+      30,
+      69
+    ],
+    "scope": "Record context-based endpoint invocation, credential-owned calls and the decision that applications own engine resource scopes. Preserve rejection of a Job supplied as the server context and the examples that exercised the public calls. Early app-edge sketches are included as design provenance. This does not claim that the later portable application-module plan was delivered.",
+    "draft": "drafts/75-scoped-endpoint-calls.md"
+  },
+  {
+    "number": 76,
+    "id": "history/application-observation-prototypes",
+    "title": "Explore portable application hosting, tracing and typed test observations",
+    "disposition": "Closed \u2014 research checkpoint recorded; production adoption remains separate",
+    "related": [
+      30,
+      31,
+      32,
+      33,
+      69
+    ],
+    "scope": "Collect app-edge tracing and app-compose/app-observation prototypes: resource-owned applications, in-memory and Netty hosts, background jobs, readiness, typed spans/counters and test traces without requiring an OpenTelemetry provider. Follow their separation into core, test and JVM launcher modules and the box-office/ticket-storefront examples. Retain the prototypes and their decisions as experiments; future production modules need their own acceptance checks.",
+    "draft": "drafts/76-application-observation-prototypes.md"
+  },
+  {
+    "number": 77,
+    "id": "history/shared-json-schema",
+    "title": "Derive shared JSON Schema from actual serialization layouts",
+    "disposition": "Closed \u2014 historical implementation checkpoint",
+    "related": [
+      4,
+      78
+    ],
+    "scope": "Extract shared JSON Schema derivation for document generators and validate the supported schema drafts against wire examples. Describe sealed cases, JSON value constraints, map keys and codec-specific constraints using the actual serialized layout, including transforms and negotiation. Keep schema derivation distinct from the separate AsyncAPI document generator.",
+    "draft": "drafts/77-shared-json-schema.md"
+  },
+  {
+    "number": 78,
+    "id": "history/asyncapi-generation",
+    "title": "Generate AsyncAPI documents for framed streams and typed sockets",
+    "disposition": "Closed \u2014 historical implementation checkpoint",
+    "related": [
+      4,
+      47,
+      49,
+      77
+    ],
+    "scope": "Follow the AsyncAPI 3.1 investigation into the http-asyncapi module, shared operation metadata and typed WebSocket messages. Record binary message schema support and the comparison between HTTP framing, duplex contracts and socket termination. Related OpenAPI changes are shared infrastructure, not evidence that AsyncAPI was part of the original OpenAPI issue's scope.",
+    "draft": "drafts/78-asyncapi-generation.md"
+  },
+  {
+    "number": 79,
+    "id": "history/trailers-and-proxies",
+    "title": "Carry response trailers across engines and verify proxy interoperability",
+    "disposition": "Closed \u2014 historical implementation checkpoint",
+    "related": [
+      6,
+      11,
+      23
+    ],
+    "scope": "Exercise Netty against h1spec and four reverse proxies, then cover response trailers across JVM clients and proxy paths. Add deferred trailers to the engine contract and repair forwarding and middleware ownership. Preserve the protocol harness and regression coverage as part of the deliverable. This history does not assert universal behavior through untested proxies.",
+    "draft": "drafts/79-trailers-and-proxies.md"
+  },
+  {
+    "number": 80,
+    "id": "history/exchange-lifetime-performance",
+    "title": "Decide which exchange-lifetime optimizations to adopt",
+    "disposition": "Open \u2014 parked adoption decision; not ready for execution",
+    "related": [
+      6,
+      17,
+      75
+    ],
+    "scope": "Record coroutine builder comparisons, cancellation/tracing controls, residual thread-state reproduction and frame-aware context forwarding. Follow exchange-cleanup, direct-reader, allocation, lazy-tracking, atomic-registration and checked-flow experiments with their counterexamples and paired measurements. Several proposed library optimizations exist only on experiment/exchange-cleanup, so their presence in this issue does not mean they landed on main. Conditional-response guard measurements belong here as performance evidence, not as the conditional-response feature implementation.",
+    "draft": "drafts/80-exchange-lifetime-performance.md"
+  },
+  {
+    "number": 81,
+    "id": "history/http-arena",
+    "title": "Run HttpArena suites against the project",
+    "disposition": "Closed \u2014 historical integration checkpoint",
+    "related": [],
+    "scope": "Add the Docker-based arena integration and instructions for running the HttpArena suites against this tree. Preserve the distinction between benchmark infrastructure and particular performance results. Later server changes may use this harness without becoming part of its original delivery.",
+    "draft": "drafts/81-http-arena.md"
+  },
+  {
+    "number": 82,
+    "id": "history/netty-server-robustness",
+    "title": "Improve Netty response metadata and connection handling",
+    "disposition": "Closed \u2014 historical implementation checkpoint",
+    "related": [
+      6,
+      11,
+      21
+    ],
+    "scope": "Record three operational changes: emit Date from an injectable server clock, accept connections again after file-descriptor exhaustion, and deliver chunks that arrived together as one. These are server changes with their own historical commits; associating them with the broad engine contract alone would hide their outcomes.",
+    "draft": "drafts/82-netty-server-robustness.md"
+  },
+  {
+    "number": 83,
+    "id": "history/body-memory-limit-reversal",
+    "title": "Record and reverse the Netty request-body memory limit",
+    "disposition": "Closed \u2014 deliberately reversed",
+    "related": [
+      66
+    ],
+    "scope": "Record both the introduced server-wide body-memory bound and the subsequent reversal. Preserve the explanation of what the heap must hold instead of presenting the reverted limit as current behavior. The later open request-body-limits plan is related work, not permission to restore this earlier policy.",
+    "draft": "drafts/83-body-memory-limit-reversal.md"
+  },
+  {
+    "number": 84,
+    "id": "history/event-controlled-tests",
+    "title": "Review event-controlled coroutine and engine tests",
+    "disposition": "Open \u2014 prototype adoption review; not ready for execution",
+    "related": [
+      23
+    ],
+    "scope": "Replace elapsed-time assumptions in selected streaming-failure, graceful-shutdown and pre-reservation HTTP/2 scenarios with observed events and gates. Keep the original tests for comparison. The commit records one-shot mandatory events and an internal reservation hook as choices for review, not production decisions. Its validation report names nine DSL tests on three platforms, 2,400 real-engine iterations and three detected negative controls. It also distinguishes a passing test result from an unfiltered run that exited 1 during simctl shutdown. The prototype exists on its own branch.",
+    "draft": "drafts/84-event-controlled-tests.md"
+  },
+  {
+    "number": 85,
+    "id": "experiment/night-tide-e2-interpreters",
+    "title": "Explore typed errors and secured endpoint handlers",
+    "disposition": "Open \u2014 active API decision; production migration separate",
+    "related": [
+      13,
+      69,
+      86
+    ],
+    "scope": "Explore reusable error descriptions, domain mappings and public/secured handlers, with zero through three errors and with or without input. Record the same-module KSP visibility boundary and the move to a compiler-independent interpreter experiment. The latest captured commit reports 33 JVM tests, Wasm client signatures, 19 negative expressions and full-root-suite verification; these remain documentary claims. Explicit fixed(Unit) retaining a Unit argument is still a review choice. \u201cE2\u201d appears in original commit titles because it was the application plan's secured-contracts step; it is not the name of this work item.",
+    "draft": "drafts/85-typed-errors-secured-handlers.md"
+  },
+  {
+    "number": 86,
+    "id": "history/endpoint-dsl-exploration",
+    "title": "Compare endpoint descriptions and generated typed clients",
+    "disposition": "Closed \u2014 research checkpoint recorded; production adoption remains separate",
+    "related": [
+      69,
+      85
+    ],
+    "scope": "Compare five ways to describe and group endpoint values, then prototype typed paths, delegated groups, reusable authentication/operation errors and generated client sessions. Include the Arrow Raise versus rich-error comparison. Record the experiments as evidence for API choices; do not treat every explored shape as an accepted public API.",
+    "draft": "drafts/86-endpoint-dsl-exploration.md"
+  },
+  {
+    "number": 87,
+    "id": "history/conditional-endpoint-examples",
+    "title": "Exercise conditional reads and atomic product updates",
+    "disposition": "Closed \u2014 research checkpoint recorded; production adoption remains separate",
+    "related": [
+      65,
+      70,
+      71
+    ],
+    "scope": "Use catalogue/product examples to compare conditional endpoint interpretations on JVM and WasmJS, existing and secured handlers, negotiation and 406 mapping. Exercise real Netty/HTTP2 reads and atomic renames, including versioned If-Match writes. Keep the storage check and mutation together. These examples inform the open conditional-response plan; they are not proof that all production work in that plan is finished.",
+    "draft": "drafts/87-conditional-endpoint-examples.md"
+  },
+  {
+    "number": 88,
+    "id": "history/jwks-coordination-experiments",
+    "title": "Explore coordinated issuer-key refresh across WASI guests",
+    "disposition": "Closed \u2014 research checkpoint recorded; production adoption remains separate",
+    "related": [
+      26,
+      58,
+      70
+    ],
+    "scope": "Measure host key-value lifetime and atomic operations, then compare shared refresh coordination through WIT, WASI HTTP and Spin key-value. Exercise publication confirmation, failed-refresh recovery and transport-independent sharing, including mutual-TLS transport scenarios. Record application-level caching and coordination behavior; do not conflate an HTTP cache with the issuer-key acceptance policy. These prototypes are not a completed production distributed-cache integration.",
+    "draft": "drafts/88-jwks-coordination-experiments.md"
+  },
+  {
+    "number": 89,
+    "id": "history/browser-security-headers",
+    "title": "Add default browser security response headers",
+    "disposition": "Closed \u2014 historical implementation checkpoint",
+    "related": [],
+    "scope": "Add securityHeaders with HSTS, nosniff and framing protection defaults. Keep this small delivered middleware visible independently of CORS, cross-origin request protection and the later application work.",
+    "draft": "drafts/89-browser-security-headers.md"
+  },
+  {
+    "number": 90,
+    "id": "history/dependency-reproduction-records",
+    "title": "Keep dependency reproduction projects for manual upstream review",
+    "disposition": "Open \u2014 local findings awaiting separate upstream decisions",
+    "related": [],
+    "scope": "Preserve the initial set of standalone dependency/compiler reproduction projects and draft reports under upstream-issues. The original commit explicitly says nothing was filed and the drafts await review. This historical issue indexes that local work; it neither publishes upstream reports nor repeats their technical investigations. No new reproduction or dependency analysis was performed during this import.",
+    "draft": "drafts/90-dependency-reproduction-records.md"
+  },
+  {
+    "number": 91,
+    "id": "history/native-server-feasibility-notes",
+    "title": "Record native server feasibility and resource-lifetime findings",
+    "disposition": "Closed \u2014 research notes recorded; no native engine delivered",
+    "related": [
+      30
+    ],
+    "scope": "Preserve the uring-bench and SuspendApp notes, benchmark observations and resource-lifetime findings recorded in project memory. The commits contain notes about external prototypes; they are not a native HTTP engine implementation in this repository. A future native engine remains separate work.",
+    "draft": "drafts/91-native-server-feasibility-notes.md"
+  },
+  {
+    "number": 92,
+    "id": "history/default-authentication-response",
+    "title": "Provide a default 401 response for missing credentials",
+    "disposition": "Closed \u2014 historical implementation checkpoint",
+    "related": [
+      7,
+      85
+    ],
+    "scope": "Make Authentication's unauthenticated response optional. When omitted, a request without credentials receives a bodyless 401 and the scheme's WWW-Authenticate challenge. This allows an endpoint without application errors to be secured. Keep the explicitly supplied application-error response available. The commit includes endpoint/security implementation changes, example code and security/compiler misuse tests.",
+    "draft": "drafts/92-default-authentication-response.md"
+  }
+]

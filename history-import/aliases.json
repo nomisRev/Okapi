@@ -1,0 +1,11 @@
+{
+  "renamed_sources": {
+    "issues/26-http-revalidation.md": "issues/70-http-revalidation.md",
+    "issues/65-conditional-responses.md": "issues/71-conditional-responses.md"
+  },
+  "historical_number_overrides": {
+    "c6570b4": "HTTP/2 was temporarily numbered 22; canonical issue 23.",
+    "issue-26": "All numeric 26 references in the captured commit messages refer to JWT. The later revalidation document is canonical issue 70."
+  },
+  "stable_identity": "Original source path remains the import marker and historical ID; canonical number/path is the current presentation."
+}

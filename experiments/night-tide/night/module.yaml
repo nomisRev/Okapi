@@ -1,0 +1,17 @@
+product: jvm/app
+
+dependencies:
+  - ../festival
+  - ../http-netty
+  - io.arrow-kt:suspendapp:2.3.0
+
+test-dependencies:
+  - ../app-test
+
+settings:
+  kotlin:
+    version: 2.5.0
+    serialization: enabled
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+  jvm:
+    mainClass: tickets.MainKt

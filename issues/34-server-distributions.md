@@ -1,7 +1,10 @@
 # 34. A server in one dependency
 
 Offer a Netty distribution and a Node distribution. Start with a working example of each.
-Both should assemble the same independently usable components.
+Both should assemble the same independently usable components from the
+[application plan](69-http-app.md#module-ownership). Keep the JVM launcher in
+`http-app/src@jvm` and engine factories in `http-netty` and `http-fetch`. A consumer
+selects a distribution explicitly. The names below are sketches for that layer.
 
 ```kotlin
 fun main() = nettyApp(settings) { config ->

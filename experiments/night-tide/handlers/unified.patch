@@ -1,0 +1,233 @@
+--- a/http/src/SecuredDsl.kt
++++ b/http/src/SecuredDsl.kt
+@@ -140,21 +140,4 @@
+ }
+
+-@JvmName("serverWithBothErrors")
+-fun <C, P, I, A, E, O> AuthenticatedEndpoint<C, I, A, E, O>.server(
+-    authentication: Authentication<C, P, A>,
+-    handler: suspend Raise<E>.(P, I) -> O,
+-): Route {
+-    val access: Authentication<C, P, Either<A, E>> = authentication.mapFailure { Either.Left(it) }
+-    return wire.server(access) { principal, input ->
+-        withError({ error: E -> Either.Right(error) }) { handler(principal, input) }
+-    }
+-}
+-
+-@JvmName("serverWithBothErrorsOfUnit")
+-fun <C, P, A, E, O> AuthenticatedEndpoint<C, Unit, A, E, O>.server(
+-    authentication: Authentication<C, P, A>,
+-    handler: suspend Raise<E>.(P) -> O,
+-): Route = server(authentication) { principal, _ -> handler(principal) }
+-
+ // Keep the two Raise values separate even when A and E have the same Kotlin type.
+ internal inline fun <A, E, O> Raise<Either<A, E>>.split(
+@@ -168,15 +151,9 @@
+ }
+
+-/** A server binding that also permits the handler to raise the declared access failure. */
+-class Propagating<C, P, A> internal constructor(internal val authentication: Authentication<C, P, A>)
+-
+-/** Use when an upstream service can refuse a principal after local authentication. */
+-fun <C, P, A> Authentication<C, P, A>.propagateAccessErrors() = Propagating(this)
+-
+ fun <C, P, I, A, E, O> AuthenticatedEndpoint<C, I, A, E, O>.server(
+-    binding: Propagating<C, P, A>,
++    authentication: Authentication<C, P, A>,
+     handler: suspend context(Raise<A>, Raise<E>) (P, I) -> O,
+ ): Route {
+-    val auth: Authentication<C, P, Either<A, E>> = binding.authentication.mapFailure { Either.Left(it) }
++    val auth: Authentication<C, P, Either<A, E>> = authentication.mapFailure { Either.Left(it) }
+     return wire.server(auth) { principal, input ->
+         split { access, operation -> handler(access, operation, principal, input) }
+@@ -184,9 +161,9 @@
+ }
+
+-@JvmName("serverPropagatingUnit")
++@JvmName("serverUnit")
+ fun <C, P, A, E, O> AuthenticatedEndpoint<C, Unit, A, E, O>.server(
+-    binding: Propagating<C, P, A>,
++    authentication: Authentication<C, P, A>,
+     handler: suspend context(Raise<A>, Raise<E>) (P) -> O,
+-): Route = server(binding) { principal, _ -> handler(principal) }
++): Route = server(authentication) { principal, _ -> handler(principal) }
+
+ // Adapt to the single error slot of the existing HTTP interpreter only at the boundary.
+--- a/http/src/Split.kt
++++ b/http/src/Split.kt
+@@ -51,11 +51,4 @@
+     fun <P> server(
+         authentication: Authentication<C, P, A>,
+-        handler: suspend context(Raise<S>, Raise<E>) (P, I) -> O,
+-    ): Route = base.server(authentication) { principal, input ->
+-        split { shared, local -> handler(shared, local, principal, input) }
+-    }
+-
+-    fun <P> server(
+-        binding: Propagating<C, P, A>,
+         handler: suspend context(Raise<A>, Raise<S>, Raise<E>) (P, I) -> O,
+     ): Route {
+@@ -63,5 +56,5 @@
+             errors.split { shared, local -> handler(access, shared, local, principal, input) }
+         }
+-        return base.server(binding, adapt)
++        return base.server(authentication, adapt)
+     }
+
+--- a/festival/src/BoxOffice.kt
++++ b/festival/src/BoxOffice.kt
+@@ -1,4 +1,5 @@
+ package tickets
+
++import arrow.core.raise.context.raise
+ import http.*
+ import kotlinx.coroutines.CoroutineName
+--- a/festival/src/Storefront.kt
++++ b/festival/src/Storefront.kt
+@@ -42,5 +42,5 @@
+         secure = !callback.startsWith("http://127.0.0.1:"),
+     )
+-    val buyers = sessions.authentication(Unauthorized).propagateAccessErrors()
++    val buyers = sessions.authentication(Unauthorized)
+     val identity = openIdClient<StandardClaims>(issuer, ClientAuthentication.Public("night"))
+     val login = OAuthLogin(identity, callback, sessions)
+--- a/night/test/ForwardTest.kt
++++ b/night/test/ForwardTest.kt
+@@ -56,5 +56,5 @@
+             .errors(missing).returns(Status.NoContent)
+         var sent = false
+-        val route = release.server(users.propagateAccessErrors()) { _, key ->
++        val route = release.server(users) { _, key ->
+             sent = true
+             office.holds.release(key)
+--- a/night/test/HandlerTest.kt
++++ b/night/test/HandlerTest.kt
+@@ -3,11 +3,8 @@
+ import arrow.core.Either
+ import arrow.core.raise.Raise
++import arrow.core.raise.context.raise
+ import http.*
+ import kotlinx.coroutines.runBlocking
+ import kotlin.test.*
+-
+-private suspend fun Raise<Missing>.release(subject: String, key: Int) {
+-    if (subject != "Ada" || key == 0) raise(Missing)
+-}
+
+ private suspend fun proxy(access: Raise<Unauthorized>, missing: Raise<Missing>, subject: String, key: Int) {
+@@ -27,7 +24,5 @@
+         val call = Endpoint.secured(bearer).errors(Status.Unauthorized)
+             .post { "api" / int("key") }.errors(Status.NotFound).returns(Status.NoContent)
+-        val ordinary = routes(call.server(auth) { _, _ -> raise(Unit) })
+-        val handler = routes(call.server(auth.propagateAccessErrors(), ::same))
+-        assertEquals(Status.NotFound, ordinary(call.encode(1, OfficeToken("Ada"))).status)
++        val handler = routes(call.server(auth, ::same))
+         assertEquals(Status.Unauthorized, handler(call.encode(1, OfficeToken("expired"))).status)
+         assertEquals(Status.NotFound, handler(call.encode(0, OfficeToken("Ada"))).status)
+@@ -41,17 +36,17 @@
+
+     @Test
+-    fun `a handler reference can be narrow or propagate the declared access failure`() = runBlocking {
++    fun `a handler reference and a lambda route both failure types`() = runBlocking {
+         val endpoint = Office.holds.release
+-        val local = routes(endpoint.server(tokens, Raise<Missing>::release))
+-        val remote = routes(endpoint.server(tokens.propagateAccessErrors(), ::proxy))
+-        val request = endpoint.encode(3, OfficeToken("Ada"))
++        val local = routes(endpoint.server(tokens) { subject, key ->
++            if (subject != "Ada") raise(Unauthorized)
++            if (key == 0) raise(Missing)
++        })
++        val remote = routes(endpoint.server(tokens, ::proxy))
+         for (handler in listOf(local, remote)) {
+-            assertEquals(Status.NoContent, handler(request).status)
++            assertEquals(Status.NoContent, handler(endpoint.encode(3, OfficeToken("Ada"))).status)
+             assertEquals(Status.NotFound, handler(endpoint.encode(0, OfficeToken("Ada"))).status)
+             assertEquals(Status.Unauthorized, handler(endpoint.encode(3, OfficeToken("invalid"))).status)
++            assertEquals(Status.Unauthorized, handler(endpoint.encode(3, OfficeToken("Ben"))).status)
+         }
+-        val other = endpoint.encode(3, OfficeToken("Ben"))
+-        assertEquals(Status.NotFound, local(other).status)
+-        assertEquals(Status.Unauthorized, remote(other).status)
+     }
+
+@@ -60,5 +55,5 @@
+         val account = Office.account
+         val upstream = Office.client(HttpClient { Response(Status.Unauthorized) }).with(OfficeToken("expired"))
+-        val handler = routes(account.server(tokens.propagateAccessErrors()) { _ -> upstream.account() })
++        val handler = routes(account.server(tokens) { _ -> upstream.account() })
+         assertEquals(Status.Unauthorized, handler(account.encode(Unit, OfficeToken("Ada"))).status)
+     }
+@@ -71,5 +66,5 @@
+         val local = Endpoint.secured(bearer).errors(denied)
+             .post { "confirm" / int("key") }.errors(missing).returns(Status.NoContent)
+-        val route = local.server(tokens.propagateAccessErrors()) { _, key ->
++        val route = local.server(tokens) { _, key ->
+             val result: Either<Expired, Ticket> = upstream.holds.confirm.attempt(key)
+             if (result is Either.Left) recovered++
+@@ -77,5 +72,5 @@
+         val handler = routes(route)
+         val confirm = Office.holds.confirm
+-        val passthrough = routes(confirm.server(tokens.propagateAccessErrors()) { _, key ->
++        val passthrough = routes(confirm.server(tokens) { _, key ->
+             upstream.holds.confirm(key)
+         })
+@@ -91,23 +86,20 @@
+
+     @Test
+-    fun `the verifier runs before body decoding for both bindings`() = runBlocking {
++    fun `the verifier runs before body decoding`() = runBlocking {
+         var reads = 0
+         val endpoint = Endpoint.secured(bearer).errors(denied).post("orders")
+             .parameters { text().transform({ reads++; it }, { it }) }
+             .returns(Status.NoContent)
+-        val ordinary = routes(endpoint.server(tokens) { _, _ -> })
+-        val propagating = routes(endpoint.server(tokens.propagateAccessErrors()) { _, _ -> })
+-        for (handler in listOf(ordinary, propagating)) {
+-            val rejected = handler(endpoint.encode("body", OfficeToken("invalid")))
+-            assertEquals(Status.Unauthorized, rejected.status)
+-            assertNotNull(rejected.headers["WWW-Authenticate"])
+-        }
++        val handler = routes(endpoint.server(tokens) { _, _ -> })
++        val rejected = handler(endpoint.encode("body", OfficeToken("invalid")))
++        assertEquals(Status.Unauthorized, rejected.status)
++        assertNotNull(rejected.headers["WWW-Authenticate"])
+         assertEquals(0, reads)
+-        assertEquals(Status.NoContent, propagating(endpoint.encode("body", OfficeToken("Ada"))).status)
++        assertEquals(Status.NoContent, handler(endpoint.encode("body", OfficeToken("Ada"))).status)
+         assertEquals(1, reads)
+     }
+
+     @Test
+-    fun `OAuth scope and login challenges precede decoding with either binding`() = runBlocking {
++    fun `OAuth scope and login challenges precede decoding`() = runBlocking {
+         val oauth = Security.oauth2(clientCredentials("https://id.example/token"))
+         val auth = Authentication(oauth,
+@@ -121,18 +113,14 @@
+             .parameters { text().transform({ reads++; it }, { it }) }
+             .returns(Status.NoContent).stepUp(StepUp(acr = ["mfa"]))
+-        val local = routes(pay.server(auth) { _, _ -> })
+-        val proxy = routes(pay.server(auth.propagateAccessErrors()) { _, _ -> })
+-        for (handler in listOf(local, proxy)) {
+-            val limited = handler(pay.encode("body", "limited"))
+-            assertEquals(Status.Forbidden, limited.status)
+-            assertContains(limited.headers["WWW-Authenticate"].orEmpty(), "insufficient_scope")
+-            val weak = handler(pay.encode("body", "weak"))
+-            assertEquals(Status.Unauthorized, weak.status)
+-            assertContains(weak.headers["WWW-Authenticate"].orEmpty(), "insufficient_user_authentication")
+-            assertEquals(0, reads)
+-            assertEquals(Status.NoContent, handler(pay.encode("body", "strong")).status)
+-            assertEquals(1, reads)
+-            reads = 0
+-        }
++        val handler = routes(pay.server(auth) { _, _ -> })
++        val limited = handler(pay.encode("body", "limited"))
++        assertEquals(Status.Forbidden, limited.status)
++        assertContains(limited.headers["WWW-Authenticate"].orEmpty(), "insufficient_scope")
++        val weak = handler(pay.encode("body", "weak"))
++        assertEquals(Status.Unauthorized, weak.status)
++        assertContains(weak.headers["WWW-Authenticate"].orEmpty(), "insufficient_user_authentication")
++        assertEquals(0, reads)
++        assertEquals(Status.NoContent, handler(pay.encode("body", "strong")).status)
++        assertEquals(1, reads)
+     }
+ }
