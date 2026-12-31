@@ -122,6 +122,60 @@ error codecs before sending and point to `exchange` instead. The optional FIR
 checker checks error-type overlap at exchange bindings and decode calls;
 it does not statically prove that a stream stays inside its response scope.
 
+## Bound clients generated from groups
+
+Enable `http-ksp` as a processor and declare a group with delegated endpoint
+values. The processor generates callable operation objects and preserves nested
+groups; the endpoint declaration still owns every codec and error type.
+
+```kotlin
+--8<-- "docs-samples/src/BoundClients.kt:bound-group"
+```
+
+`Office.client(http)` exposes the public operations. `.with(token)` or
+`.with { currentToken() }` adds protected operations. A credential supplier runs
+for each protected call, and public operations do not invoke it. A raw
+`HttpClient`, even one already configured with credentials, still binds the public
+view. The generated authenticated client requires an explicit credential supplier.
+
+```kotlin
+--8<-- "docs-samples/src/BoundClients.kt:bound-recovery"
+```
+
+`buyer.validate(input)` is an ordinary call with independent `Raise` contexts.
+`buyer.validate.exchange(input) { response -> ... }` requires those contexts only
+at `response.decode()`, so streamed errors can be recovered and collected before
+cleanup. Binding either view is lazy: it sends nothing and does not create
+value-returning clients for every operation up front.
+
+```kotlin
+--8<-- "docs-samples/src/BoundClients.kt:bound-inputs"
+```
+
+An operation whose success type visibly contains a `Flow` offers
+`operation(input) { value -> ... }` and `.exchange`; it has no value-returning
+`invoke`. Other operations offer both call forms. Streams hidden in a payload's
+properties are still checked by the library at runtime. Value calls and
+success-only callbacks retain the existing runtime rejection of streamed error
+codecs; use `.exchange` to recover them.
+
+The processor supports every core error arity without a separate ceiling.
+Client entry points are concrete group types. Generic bases can contribute
+inherited operations through concrete subclasses; a generic group itself is not
+an entry point for generation.
+
+Different credential types in one group are a generation error. Distinct security
+declarations with the same credential type are rejected at runtime when the client
+is constructed, before a supplier is invoked. Bind separate groups for independent
+schemes. A callable operation is an object; when a suspend function is needed,
+pass a typed lambda such as `{ id -> buyer.holds.release(id) }`.
+
+Kotlin Toolchain's KMP restriction still applies: generated platform sources are
+not visible to the same module's common sources. Generate in the API module and
+consume its clients from a downstream module, or use build wiring that makes
+common generation available. The processor does not require the API's domain
+models to live in a separate module.
+
 ## The input is a block
 
 When an endpoint needs more than its captures, we describe the input in a block, as the last argument of `Endpoint`.

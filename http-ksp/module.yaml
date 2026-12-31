@@ -1,4 +1,4 @@
-# The generator: for a @Parts class its constructor over parts, for a @Cases sealed type one case for each subclass.
+# Constructors over parts and cases, and bound clients for Group values.
 product: jvm/lib
 
 dependencies:

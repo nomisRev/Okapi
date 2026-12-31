@@ -92,7 +92,25 @@ The old disposable experiment is historical evidence, not the library test runne
 
 ## Next
 
-E3 is still open: teach KSP to generate bound clients for these endpoint families,
-retaining every error context and the absent-input marker. There must be no second
-arity ceiling in KSP. Application hosting and the other stream/asset adapters remain
-separate work. Do not revive the older opt-in handler-effect proposal in issue 69.
+E3 is integrated in `http-ksp`: callable operation objects retain each error context
+and the absent-input marker, with scoped `exchange` members and per-call given
+suppliers. Public/authenticated views preserve nested groups and credential
+isolation. KSP reads each core family's arity and adds no second ceiling.
+
+The generator suite covers all 60 arity/access/input shapes, every declared status
+through value and scoped calls, inherited generic properties, aliases, reusable
+paths and multi-round parts generation. The compiled example includes public-view
+misuse checks and nine runtime tests; all nine also passed with coroutine debugging
+disabled. `scripts/check-bound-clients.py` runs those tests and the nine-plus-auth
+maximum through real KSP output and downstream JVM/Wasm/macOS consumers. Same-module
+KMP generation visibility remains a Toolchain limitation, not a required API layout.
+
+The complete project suite passed in the working tree and in an isolated checkout
+of `089548b` plus this change. JVM reports include 28 generator tests, 263 example
+tests and 18 documentation tests. All 10 downstream consumer tests passed on JVM,
+Wasm and macOS with byte-identical generated API sources. The initial parallel
+full runs hit existing Netty browser timeouts; the browser fixtures passed on retry
+and both full suites passed when run sequentially, without changing their timeouts.
+
+Application hosting and the other stream/asset adapters remain separate work.
+Do not revive the older opt-in handler-effect proposal in issue 69.

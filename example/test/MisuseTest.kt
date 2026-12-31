@@ -1223,6 +1223,80 @@ class MisuseTest {
             suspend fun read(http: HttpClient) = endpoint.exchange(http, given = { "Ada" }) { 0 }
             """
         }
+
+        wrong("a generated public client exposes no protected operation", "unresolved reference 'account'") {
+            """suspend fun read(client: example.bound.OfficePublicClient) = client.account()"""
+        }
+        wrong("a protected-only child group is absent from the public view", "unresolved reference 'holds'") {
+            """fun read(client: example.bound.OfficePublicClient) = client.holds"""
+        }
+        wrong("a raw client cannot construct an authenticated generated view", "no value passed for parameter 'credential'") {
+            """fun bind(http: HttpClient) = example.bound.OfficeClient(example.bound.Office, http)"""
+        }
+        wrong("credentials configured on a raw transport do not expose protected members", "unresolved reference 'account'") {
+            """
+            import example.bound.client
+            suspend fun read(http: HttpClient) = example.bound.Office.client(http.with(example.bound.officeSecurity) { "Ada" }).account()
+            """
+        }
+        wrong("a generated ordinary call requires its authentication context", "no context argument") {
+            """suspend fun read(client: example.bound.OfficeClient) = client.account()"""
+        }
+        wrong("a generated ordinary call retains its second business context", "no context argument") {
+            """
+            context(_: Raise<Status.Unauthorized>, _: Raise<Status.NotFound>)
+            suspend fun read(client: example.bound.OfficeClient) = client.holds.release(1)
+            """
+        }
+        right("a generated scoped callback can leave the response unread") {
+            """suspend fun read(client: example.bound.OfficeClient) = client.validate.exchange(1) { 7 }"""
+        }
+        right("a generated scoped callback recovers only the streamed error") {
+            """
+            context(_: Raise<Status.Unauthorized>, _: Raise<Status.NotFound>)
+            suspend fun read(client: example.bound.OfficeClient) = client.validate.exchange(1) { response ->
+                arrow.core.raise.recover({ response.decode(); 0 }) { problems: Flow<Int> -> problems.toList().size }
+            }
+            """
+        }
+        wrong("a generated decode still requires its streamed error context", "no context argument") {
+            """
+            context(_: Raise<Status.Unauthorized>, _: Raise<Status.NotFound>)
+            suspend fun read(client: example.bound.OfficeClient) = client.validate.exchange(1) { it.decode() }
+            """
+        }
+        wrong("a generated call with no input does not accept Unit", "actual type is 'Unit'") {
+            """suspend fun read(client: example.bound.OfficePublicClient) = client.health(Unit)"""
+        }
+        wrong("a generated exchange with explicit Unit cannot omit the input", "no value passed for parameter 'input'") {
+            """suspend fun read(client: example.bound.OfficePublicClient) = client.explicitUnit.exchange { it.decode() }"""
+        }
+        wrong("a generated given call with explicit Unit cannot omit the input", "no value passed for parameter 'input'") {
+            """suspend fun read(client: example.bound.OfficePublicClient) = client.unitVersion(given = { 7 })"""
+        }
+        right("a generated no-input call and explicit Unit call keep their syntax") {
+            """
+            suspend fun read(client: example.bound.OfficePublicClient) {
+                client.health()
+                client.health.exchange { it.decode() }
+                client.explicitUnit(Unit)
+                client.explicitUnit.exchange(Unit) { it.decode() }
+                client.unitVersion(Unit, given = { 7 })
+            }
+            """
+        }
+        wrong("a generated streamed success requires a callback", "no value passed for parameter 'block'") {
+            """suspend fun read(client: example.bound.OfficePublicClient) = client.events()"""
+        }
+        right("a generated streamed success can be collected in either scoped form") {
+            """
+            suspend fun read(client: example.bound.OfficePublicClient) {
+                client.events { it.toList() }
+                client.events.exchange { it.decode().toList() }
+            }
+            """
+        }
+
     }
 
     private val prelude = """

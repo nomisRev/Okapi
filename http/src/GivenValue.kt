@@ -1,5 +1,7 @@
 package http
 
+import kotlin.reflect.KProperty
+
 /** An independent-error endpoint with an ordinary shared request field. */
 class GivenValue<G, S, I, O, T : EndpointValue<S, I, O, T>> internal constructor(
     val part: Part<G, InRequest>, val endpoint: T,
@@ -29,6 +31,14 @@ class GivenValue<G, S, I, O, T : EndpointValue<S, I, O, T>> internal constructor
         return (lines.take(1) + given + lines.drop(1)).joinToString("\n")
     }
     override fun toString(): String = endpoint.toString()
+
+    operator fun provideDelegate(owner: Any?, property: KProperty<*>): GivenValue<G, S, I, O, T> {
+        val named = if (documentation.id == null) documented(id = property.name) else this
+        if (owner is Group) owner.add(named)
+        return named
+    }
+
+    operator fun getValue(owner: Any?, property: KProperty<*>): GivenValue<G, S, I, O, T> = this
 }
 
 internal suspend fun <G, I> readGiven(part: Part<G, InRequest>, receive: suspend (Incoming) -> I, message: Incoming): Pair<G, I> {
