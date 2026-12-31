@@ -96,8 +96,12 @@ interface SessionStore<S> {
     suspend fun removeOf(issuer: String, subject: String?, sessionId: String?)
 }
 
+/** Use the clock of the surrounding application for expiry and cleanup. */
+context(clock: Clock)
+fun <S> InMemorySessions(): InMemorySessions<S> = InMemorySessions(clock)
+
 /** The sessions of one process, in its memory: for a test, a developer, and a server that is alone and may lose them when it restarts. */
-class InMemorySessions<S>(private val clock: Clock = Clock.System) : SessionStore<S> {
+class InMemorySessions<S>(private val clock: Clock) : SessionStore<S> {
     private class Entry<S>(val stored: Stored<S>, val until: Instant)
 
     private val lock = Mutex()
@@ -226,7 +230,7 @@ private val storeBase64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT
  * The sessions of users. The server keeps them in [SessionStore], and the browser has a cookie with an id that says nothing:
  *
  * ```
- * val sessions = Sessions<User>(InMemorySessions())
+ * val sessions = Sessions<User>(InMemorySessions(Clock.System))
  * val me = Endpoint(GET, "me", ok(json<User>()), apiError).secured(sessions.security)
  * me.server(sessions.authentication(ApiError.Unauthorized)) { user -> user }
  * ```

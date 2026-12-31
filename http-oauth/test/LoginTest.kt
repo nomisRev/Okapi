@@ -43,6 +43,22 @@ class LoginTest {
     }
 
     private val clock = Now(Instant.parse("2026-12-23T12:00:00Z"))
+    @Test
+    fun inMemorySessionsUseTheContextClockUnlessGivenAnExplicitClock() = runTest {
+        val fixed = Now(clock.now())
+        val implicit = context(clock) { InMemorySessions<User>() }
+        val explicit = context(clock) { InMemorySessions<User>(fixed) }
+        val until = clock.now() + 1.minutes
+        val entry = Stored(User("joe", emptySet()), null, until.epochSeconds, clock.now().epochSeconds)
+        for (store in listOf(implicit, explicit)) {
+            store.write("key", entry, until)
+            assertEquals(entry, store.read("key"))
+        }
+        clock.instant = until
+        assertEquals(null, implicit.read("key"))
+        assertEquals(entry, explicit.read("key"))
+    }
+
     private val issuer = Issuer()
     private val client = OAuthClient(HttpClient(issuer.handler), ClientAuthentication.Basic("app", "s3cr:t %"), authorizationUrl = "https://id.example.com/authorize", issuer = "https://id.example.com")
 

@@ -91,7 +91,7 @@ val http = nettyClient()
 val id = OAuthClient(http, "https://id.example.com", ClientAuthentication.Basic("app", secret))   // the metadata is read at the first use
 id.discover()                                                // or now, to find a wrong setup at the start
 
-val sessions = Sessions<User>(InMemorySessions())            // a SessionStore: read, write, remove
+val sessions = Sessions<User>(InMemorySessions(Clock.System))            // a SessionStore: read, write, remove
 val login = OAuthLogin(id, "https://app.example.com/callback", sessions, scopes = ["profile"])
 val me = Endpoint(GET, "me", ok(json<User>()), case(Status.Unauthorized)).secured(sessions.security)
 

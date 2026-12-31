@@ -85,7 +85,7 @@ private const val UNAVAILABLE = "The login is not available now."
  *
  * ```
  * val id = OAuthClient(http, "https://id.example.com", ClientAuthentication.Basic("app", secret))
- * val sessions = Sessions<User>(InMemorySessions())
+ * val sessions = Sessions<User>(InMemorySessions(Clock.System))
  * val login = OAuthLogin(id, "https://app.example.com/callback", sessions)
  * routes(login.start(), login.callback { tokens -> User(tokens.accessToken) }, sessions.logout())
  * ```
