@@ -1,0 +1,26 @@
+product: jvm/app
+
+dependencies:
+  - ../edge
+  - ../http-otel
+  - ../http-micrometer
+  - com.zaxxer:HikariCP:7.0.2
+  - io.opentelemetry:opentelemetry-sdk:1.68.0
+  - io.micrometer:micrometer-registry-prometheus:1.18.1
+  - io.opentelemetry.instrumentation:opentelemetry-instrumentation-api-incubator:2.34.0-alpha
+  - com.h2database:h2:2.3.232
+  - org.slf4j:slf4j-simple:2.0.17
+
+test-dependencies:
+  - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
+
+settings:
+  kotlin:
+    version: 2.5.0
+    serialization: enabled
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+    ksp:
+      processors:
+        - ../http-ksp
+  jvm:
+    mainClass: complex.MainKt

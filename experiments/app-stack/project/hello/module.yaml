@@ -1,0 +1,12 @@
+# The smallest app on the edge as it is: what does one endpoint pay?
+product: jvm/app
+
+dependencies:
+  - ../edge
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+  jvm:
+    mainClass: hello.MainKt
