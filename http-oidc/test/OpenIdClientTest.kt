@@ -194,7 +194,7 @@ class OpenIdClientTest {
     @Test
     fun `the two routes of a login start a session of the claims`() = runTest {
         val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
-        val sessions = Sessions<String>(InMemorySessions())
+        val sessions = Sessions<String>(InMemorySessions(Clock.System))
         val login = OAuthLogin(OpenIdClient<StandardClaims>(provider.http, ISSUER, client), "https://app.example.com/callback", sessions)
         val app = routes(login.start(), login.callback { signedIn -> signedIn.claims.email!! })
         fun cookies(response: Response) = response.headers.all("Set-Cookie").filter { "Max-Age=0;" !in it }.joinToString("; ") { it.substringBefore(';') }
@@ -422,7 +422,7 @@ class OpenIdClientTest {
     @Test
     fun `a logout ends the session here and sends the browser to the provider`() = runTest {
         val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
-        val sessions = Sessions<String>(InMemorySessions())
+        val sessions = Sessions<String>(InMemorySessions(Clock.System))
         val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
         val app = routes(openId.logout(sessions, returnTo = "https://app.example.com/") { idToken -> idToken })
         val cookie = sessions.start("a.b.c")
@@ -439,7 +439,7 @@ class OpenIdClientTest {
 
     @Test
     fun `a logout ends the session here when the provider cannot be reached`() = runTest {
-        val sessions = Sessions<String>(InMemorySessions())
+        val sessions = Sessions<String>(InMemorySessions(Clock.System))
         val openId = OpenIdClient<StandardClaims>(HttpClient { throw IllegalStateException("no connection") }, ISSUER, client)
         val app = routes(openId.logout(sessions) { idToken -> idToken })
         val cookie = sessions.start("a.b.c")
@@ -518,7 +518,7 @@ class OpenIdClientTest {
     @Test
     fun `a logout that the provider tells of ends the sessions that it names`() = runTest {
         val provider = Provider(SigningKey.generate(Algorithm.ES256, "k1"))
-        val store = InMemorySessions<String>()
+        val store = InMemorySessions<String>(Clock.System)
         val sessions = Sessions(store)
         val openId = OpenIdClient<StandardClaims>(provider.http, ISSUER, client)
         val login = OAuthLogin(openId, "https://app.example.com/callback", sessions)
