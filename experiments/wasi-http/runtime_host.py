@@ -161,7 +161,7 @@ def run_host(args, ready, *, listening=None, cwd=None, timeout=60, process_group
                 server.wait()
                 raise
             if failures:
-                raise AssertionError("".join(failures))
+                raise AssertionError("".join(failures) + "\nHost output:\n" + "".join(output))
             log = "".join(output).strip()
             if log and (sys.exc_info()[0] or re.search(r"warn|error", log, re.IGNORECASE)):
                 print(log)

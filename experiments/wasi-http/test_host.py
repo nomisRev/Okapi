@@ -134,8 +134,8 @@ class HostTest(unittest.TestCase):
 
     def test_worker_failure_is_reported_after_startup_messages(self):
         command = [sys.executable, "-u", "-c",
-                   "import time\nprint('setup\\nready 1234\\nworker failed')\ntime.sleep(10)"]
-        with self.assertRaisesRegex(AssertionError, "worker failed"):
+                   "import time\nprint('setup\\nready 1234\\nworker failed\\nCaused by: wasm trap: test failure')\ntime.sleep(10)"]
+        with self.assertRaisesRegex(AssertionError, "Caused by: wasm trap: test failure"):
             with host.run_host(command, r"ready (\d+)") as port:
                 self.assertEqual(port, 1234)
 
