@@ -1,0 +1,830 @@
+[
+  {
+    "number": 1,
+    "title": "Support extension HTTP methods",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/1-method-is-open.md"
+  },
+  {
+    "number": 2,
+    "title": "Represent media types as typed values",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/2-media-type.md"
+  },
+  {
+    "number": 3,
+    "title": "Add efficient Headers and QueryParameters types",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/3-headers.md"
+  },
+  {
+    "number": 4,
+    "title": "Generate OpenAPI from endpoint descriptions",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/4-openapi.md"
+  },
+  {
+    "number": 5,
+    "title": "Record header stripping and its later reversal",
+    "state": "closed",
+    "reason": "The original behavior was implemented and deliberately reversed by issue 19; close as superseded, not as current behavior.",
+    "kind": "reversed",
+    "factory_ready": false,
+    "source": "issues/5-header-validation.md"
+  },
+  {
+    "number": 6,
+    "title": "Test malformed and unusual exchanges across engines",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/6-engine-laws.md"
+  },
+  {
+    "number": 7,
+    "title": "Prevent OAuth authentication from dropping required scopes",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/7-oauth-scopes-dropped.md"
+  },
+  {
+    "number": 8,
+    "title": "Fix issuer-key refresh and JWT validation failures",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/8-jwt-hardening.md"
+  },
+  {
+    "number": 9,
+    "title": "Record Cloudflare request-context and binding research",
+    "state": "closed",
+    "reason": "The requested findings were recorded and implementation was parked; further module work belongs to 22.",
+    "kind": "research-or-decision",
+    "factory_ready": false,
+    "source": "issues/9-workers-env-and-ctx.md"
+  },
+  {
+    "number": 10,
+    "title": "Support HEAD and return 405 with Allow",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/10-head-and-405.md"
+  },
+  {
+    "number": 11,
+    "title": "Fix engine contract violations",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/11-engine-contract-gaps.md"
+  },
+  {
+    "number": 12,
+    "title": "Make HTTP value parsing consistent",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/12-reading-values-strictly.md"
+  },
+  {
+    "number": 13,
+    "title": "Fix KSP generation and compiler-checker edge cases",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/13-ksp-and-checker-shapes.md"
+  },
+  {
+    "number": 14,
+    "title": "Align documentation with implemented behavior",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/14-docs-drift.md"
+  },
+  {
+    "number": 15,
+    "title": "Accept and document repeated capture parsing in middleware",
+    "state": "closed",
+    "reason": "The second parse was explicitly accepted as a documented cost; no optimization is claimed.",
+    "kind": "research-or-decision",
+    "factory_ready": false,
+    "source": "issues/15-around-parses-twice.md"
+  },
+  {
+    "number": 16,
+    "title": "Add TLS to Netty, Node and Deno engines",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/16-tls.md"
+  },
+  {
+    "number": 17,
+    "title": "Keep request streaming correct when responses arrive early",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/17-netty-client-stops-sending.md"
+  },
+  {
+    "number": 18,
+    "title": "Delegate header-value handling to engine runtimes",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/18-header-value-ends-and-non-ascii.md"
+  },
+  {
+    "number": 19,
+    "title": "Remove unnecessary validation from the HTTP core",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/19-too-strict-in-the-core.md"
+  },
+  {
+    "number": 20,
+    "title": "Render server-side HTML with Compose",
+    "state": "closed",
+    "reason": "The first server-rendering milestone is delivered; forms and hydration were explicitly left as separate work.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/20-compose-html.md"
+  },
+  {
+    "number": 21,
+    "title": "Expose engine configuration and timeouts",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/21-timeouts.md"
+  },
+  {
+    "number": 22,
+    "title": "Design and integrate a Cloudflare Workers module",
+    "state": "open",
+    "reason": "The source remains a proposal and the module implementation is on a prototype branch, not snapshot main.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/22-http-cloudflare.md"
+  },
+  {
+    "number": 23,
+    "title": "Add HTTP/2 server and client support",
+    "state": "closed",
+    "reason": "The source states Netty server/client and Node server HTTP/2 are built. HTTP/3 is separate future work, not a reason to keep HTTP/2 open.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/23-http2.md"
+  },
+  {
+    "number": 24,
+    "title": "Support typed URL-encoded form bodies",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/24-form.md"
+  },
+  {
+    "number": 25,
+    "title": "Support typed multipart forms and uploads",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/25-multipart.md"
+  },
+  {
+    "number": 26,
+    "title": "Separate JWT verification from HTTP and resolve remaining design choices",
+    "state": "open",
+    "reason": "The split is delivered, but the source explicitly retains unresolved additions and Worker coordination choices.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/26-jwt-without-http.md"
+  },
+  {
+    "number": 27,
+    "title": "Validate HTTP values, fields and streams",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/27-validation.md"
+  },
+  {
+    "number": 28,
+    "title": "Load typed configuration in common Kotlin",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/28-kmp-config.md"
+  },
+  {
+    "number": 29,
+    "title": "Inspect application configuration before startup",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/29-config-commands.md"
+  },
+  {
+    "number": 30,
+    "title": "Own application resources and server lifecycle",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/30-server-app.md"
+  },
+  {
+    "number": 31,
+    "title": "Add structured request logging and completion events",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/31-request-logging.md"
+  },
+  {
+    "number": 32,
+    "title": "Add liveness and readiness endpoints",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/32-health.md"
+  },
+  {
+    "number": 33,
+    "title": "Add HTTP metrics",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/33-metrics.md"
+  },
+  {
+    "number": 34,
+    "title": "Package runnable server distributions",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/34-server-distributions.md"
+  },
+  {
+    "number": 35,
+    "title": "Complete OAuth and OpenID Connect client integration",
+    "state": "open",
+    "reason": "The source and roadmap retain integration/ownership choices; current OAuth/session caller work was uncommitted at the snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/35-oauth.md"
+  },
+  {
+    "number": 36,
+    "title": "Add CORS middleware",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/36-cors.md"
+  },
+  {
+    "number": 37,
+    "title": "Serve interactive OpenAPI documentation",
+    "state": "closed",
+    "reason": "Commits 544198d, 7d289da and f609f0e provide documentation routes, prefixed browser checks and authentication-flow checks.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/37-interactive-docs.md"
+  },
+  {
+    "number": 38,
+    "title": "Load configuration from secret managers",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/38-vaults.md"
+  },
+  {
+    "number": 39,
+    "title": "Protect against cross-site requests",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/39-cross-origin-protection.md"
+  },
+  {
+    "number": 40,
+    "title": "Resolve path patterns while keeping origin policies separate",
+    "state": "open",
+    "reason": "Separate origin policies were decided; path patterns and captured prefixes remain undecided.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/40-origins-and-path-patterns.md"
+  },
+  {
+    "number": 41,
+    "title": "Verify URL, origin and header parsing against standards",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/41-text-of-urls-test-plan.md"
+  },
+  {
+    "number": 42,
+    "title": "Add property tests, fuzzing and mutation checks for URL handling",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/42-properties-fuzzing-mutation.md"
+  },
+  {
+    "number": 43,
+    "title": "Complete the documentation site and API reference",
+    "state": "open",
+    "reason": "The source lists unfinished guide/content and platform-reference work. The roadmap claim that Dokka is still wholly blocked is stale.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/43-documentation-site.md"
+  },
+  {
+    "number": 44,
+    "title": "Require token claims and support step-up authentication",
+    "state": "closed",
+    "reason": "The source says claim requirements and API/client/browser step-up are built; a unified asking/checking description was dropped and asking remains explicit text.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/44-claims-design.md"
+  },
+  {
+    "number": 45,
+    "title": "Support routes with empty segments and escaped slashes",
+    "state": "open",
+    "reason": "The source explicitly says open; no implementation is assigned to this captured work item.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/45-routes-of-odd-paths.md"
+  },
+  {
+    "number": 46,
+    "title": "Negotiate and stream response compression",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/46-compression.md"
+  },
+  {
+    "number": 47,
+    "title": "Support scoped WebSocket server connections",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/47-websockets.md"
+  },
+  {
+    "number": 48,
+    "title": "Serve static files from a public directory",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/48-static-files.md"
+  },
+  {
+    "number": 49,
+    "title": "Support server-sent event metadata",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/49-server-sent-events.md"
+  },
+  {
+    "number": 50,
+    "title": "Add optional Brotli response compression",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/50-brotli.md"
+  },
+  {
+    "number": 51,
+    "title": "Add optional Zstandard response compression",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/51-zstd.md"
+  },
+  {
+    "number": 52,
+    "title": "Support WebSocket upgrades on Node",
+    "state": "closed",
+    "reason": "The source describes the delivered Node adapters and commit 8a3c820 provides the implementation.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/52-node-websocket.md"
+  },
+  {
+    "number": 53,
+    "title": "Support WebSockets over HTTP/2",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/53-http2-websockets.md"
+  },
+  {
+    "number": 54,
+    "title": "Serve files and embedded assets across platforms",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/54-multiplatform-files.md"
+  },
+  {
+    "number": 55,
+    "title": "Support scoped WebSocket clients across engines",
+    "state": "closed",
+    "reason": "The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/55-websocket-clients.md"
+  },
+  {
+    "number": 56,
+    "title": "Record compression and WebSocket extension research",
+    "state": "closed",
+    "reason": "The research document points to delivered behavior in 46, 52, 54 and 55; close the research record without claiming untested deployed-edge behavior.",
+    "kind": "research-or-decision",
+    "factory_ready": false,
+    "source": "issues/56-streaming-limits.md"
+  },
+  {
+    "number": 57,
+    "title": "Support DPoP proofs at WebSocket handshakes",
+    "state": "closed",
+    "reason": "The source records signed handshakes, refusals and nonce handling across supported transports with their limits.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/57-websocket-dpop-review.md"
+  },
+  {
+    "number": 58,
+    "title": "Run Kotlin/JS and WASI engine contracts",
+    "state": "closed",
+    "reason": "The roadmap marks the linked JS/WASI testing milestone done; experimental WASI status remains explicit.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/58-js-wasi.md"
+  },
+  {
+    "number": 59,
+    "title": "Propagate request IDs",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/59-request-ids.md"
+  },
+  {
+    "number": 60,
+    "title": "Handle trusted proxies and forwarded requests",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/60-trusted-proxies.md"
+  },
+  {
+    "number": 61,
+    "title": "Define access logging and redaction",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/61-access-logging.md"
+  },
+  {
+    "number": 62,
+    "title": "Propagate request deadlines",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/62-request-deadlines.md"
+  },
+  {
+    "number": 63,
+    "title": "Add rate limiting",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/63-rate-limits.md"
+  },
+  {
+    "number": 64,
+    "title": "Limit concurrency and shed excess load",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/64-concurrency-limits.md"
+  },
+  {
+    "number": 65,
+    "title": "Add conditional endpoints and a private client cache",
+    "state": "closed",
+    "reason": "Commits 34481ad and de894c5 deliver the conditional/cache core and optional stores; this is the bounded private-cache milestone, not distributed caching.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/65-client-cache.md"
+  },
+  {
+    "number": 66,
+    "title": "Bound request bodies",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/66-body-limits.md"
+  },
+  {
+    "number": 67,
+    "title": "Define application handling of unexpected failures",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/67-unexpected-failures.md"
+  },
+  {
+    "number": 68,
+    "title": "Add outbound client resilience",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/68-client-resilience.md"
+  },
+  {
+    "number": 69,
+    "title": "Integrate Night Tide contracts and application modules",
+    "state": "open",
+    "reason": "The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/69-http-app.md"
+  },
+  {
+    "number": 70,
+    "title": "Share conditional GET and freshness calculations",
+    "state": "closed",
+    "reason": "Commit 54fc65c delivers shared conditional GET and freshness calculations; later cache integration preserves issuer policy ownership.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "issues/70-http-revalidation.md"
+  },
+  {
+    "number": 71,
+    "title": "Define conditional response behavior before rendering",
+    "state": "open",
+    "reason": "The source is explicitly an open proposal; related examples and existing conditional endpoint code do not settle its broader API choices.",
+    "kind": "plan",
+    "factory_ready": false,
+    "source": "issues/71-conditional-responses.md"
+  },
+  {
+    "number": 72,
+    "title": "Establish the repository, development conventions and research index",
+    "state": "closed",
+    "reason": "Closed \u2014 historical foundation and maintenance record. Scope and evidence are in its historical draft.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "drafts/72-repository-foundations.md"
+  },
+  {
+    "number": 73,
+    "title": "Build the routing tree and preserve parsed path captures",
+    "state": "closed",
+    "reason": "Closed \u2014 historical implementation checkpoint. Scope and evidence are in its historical draft.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "drafts/73-routing-and-captures.md"
+  },
+  {
+    "number": 74,
+    "title": "Add JDK and OkHttp client engines with scoped streaming",
+    "state": "closed",
+    "reason": "Closed \u2014 historical implementation checkpoint. Scope and evidence are in its historical draft.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "drafts/74-jdk-okhttp-clients.md"
+  },
+  {
+    "number": 75,
+    "title": "Call endpoints and credentials within application-owned resource scopes",
+    "state": "closed",
+    "reason": "Closed \u2014 historical API and ownership decisions. Scope and evidence are in its historical draft.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "drafts/75-scoped-endpoint-calls.md"
+  },
+  {
+    "number": 76,
+    "title": "Explore portable application hosting, tracing and typed test observations",
+    "state": "closed",
+    "reason": "The portable-hosting and observation prototype checkpoint is recorded. Production adoption remains in 30\u201334 and 69; closing this experiment does not claim those modules shipped.",
+    "kind": "research-checkpoint",
+    "factory_ready": false,
+    "source": "drafts/76-application-observation-prototypes.md"
+  },
+  {
+    "number": 77,
+    "title": "Derive shared JSON Schema from actual serialization layouts",
+    "state": "closed",
+    "reason": "Closed \u2014 historical implementation checkpoint. Scope and evidence are in its historical draft.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "drafts/77-shared-json-schema.md"
+  },
+  {
+    "number": 78,
+    "title": "Generate AsyncAPI documents for framed streams and typed sockets",
+    "state": "closed",
+    "reason": "Closed \u2014 historical implementation checkpoint. Scope and evidence are in its historical draft.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "drafts/78-asyncapi-generation.md"
+  },
+  {
+    "number": 79,
+    "title": "Carry response trailers across engines and verify proxy interoperability",
+    "state": "closed",
+    "reason": "Closed \u2014 historical implementation checkpoint. Scope and evidence are in its historical draft.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "drafts/79-trailers-and-proxies.md"
+  },
+  {
+    "number": 80,
+    "title": "Decide which exchange-lifetime optimizations to adopt",
+    "state": "open",
+    "reason": "Branch-only optimizations still need an adoption decision. Park this issue; the measured experiments do not authorize a merge.",
+    "kind": "parked-decision",
+    "factory_ready": false,
+    "source": "drafts/80-exchange-lifetime-performance.md"
+  },
+  {
+    "number": 81,
+    "title": "Run HttpArena suites against the project",
+    "state": "closed",
+    "reason": "Closed \u2014 historical integration checkpoint. Scope and evidence are in its historical draft.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "drafts/81-http-arena.md"
+  },
+  {
+    "number": 82,
+    "title": "Improve Netty response metadata and connection handling",
+    "state": "closed",
+    "reason": "Closed \u2014 historical implementation checkpoint. Scope and evidence are in its historical draft.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "drafts/82-netty-server-robustness.md"
+  },
+  {
+    "number": 83,
+    "title": "Record and reverse the Netty request-body memory limit",
+    "state": "closed",
+    "reason": "The body-memory policy was deliberately reverted; close the historical record as reversed.",
+    "kind": "reversed",
+    "factory_ready": false,
+    "source": "drafts/83-body-memory-limit-reversal.md"
+  },
+  {
+    "number": 84,
+    "title": "Review event-controlled coroutine and engine tests",
+    "state": "open",
+    "reason": "The isolated prototype explicitly leaves its event/gate API and reservation hook open for review before migration to main.",
+    "kind": "adoption-decision",
+    "factory_ready": false,
+    "source": "drafts/84-event-controlled-tests.md"
+  },
+  {
+    "number": 85,
+    "title": "Explore typed errors and secured endpoint handlers",
+    "state": "open",
+    "reason": "The secured-handler and typed-error API decision is active under 69; the interpreter remains a prototype and its fixed(Unit) choice is explicitly unresolved.",
+    "kind": "active-design-decision",
+    "factory_ready": false,
+    "source": "drafts/85-typed-errors-secured-handlers.md"
+  },
+  {
+    "number": 86,
+    "title": "Compare endpoint descriptions and generated typed clients",
+    "state": "closed",
+    "reason": "The API comparison is recorded. Public API decisions continue in 69 and 85; keeping this comparison open would duplicate that work.",
+    "kind": "research-checkpoint",
+    "factory_ready": false,
+    "source": "drafts/86-endpoint-dsl-exploration.md"
+  },
+  {
+    "number": 87,
+    "title": "Exercise conditional reads and atomic product updates",
+    "state": "closed",
+    "reason": "The conditional examples and comparisons are recorded. Production API decisions remain open in 71.",
+    "kind": "research-checkpoint",
+    "factory_ready": false,
+    "source": "drafts/87-conditional-endpoint-examples.md"
+  },
+  {
+    "number": 88,
+    "title": "Explore coordinated issuer-key refresh across WASI guests",
+    "state": "closed",
+    "reason": "The coordination experiments are recorded. Production adoption and Worker coordination decisions remain open in 26 and 22.",
+    "kind": "research-checkpoint",
+    "factory_ready": false,
+    "source": "drafts/88-jwks-coordination-experiments.md"
+  },
+  {
+    "number": 89,
+    "title": "Add default browser security response headers",
+    "state": "closed",
+    "reason": "Add securityHeaders with HSTS, nosniff and framing protection defaults. Keep this small delivered middleware visible independently of CORS, cross-origin request protection and the later application work.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "drafts/89-browser-security-headers.md"
+  },
+  {
+    "number": 90,
+    "title": "Keep dependency reproduction projects for manual upstream review",
+    "state": "open",
+    "reason": "Local dependency/compiler reproduction records await separate human decisions; no upstream filing or technical investigation is authorized by this historical issue.",
+    "kind": "manual-review",
+    "factory_ready": false,
+    "source": "drafts/90-dependency-reproduction-records.md"
+  },
+  {
+    "number": 91,
+    "title": "Record native server feasibility and resource-lifetime findings",
+    "state": "closed",
+    "reason": "The recorded research-note deliverable is complete; no native engine is claimed.",
+    "kind": "research-or-decision",
+    "factory_ready": false,
+    "source": "drafts/91-native-server-feasibility-notes.md"
+  },
+  {
+    "number": 92,
+    "title": "Provide a default 401 response for missing credentials",
+    "state": "closed",
+    "reason": "Closed \u2014 historical implementation checkpoint. Scope and evidence are in its historical draft.",
+    "kind": "historical-completion",
+    "factory_ready": false,
+    "source": "drafts/92-default-authentication-response.md"
+  }
+]

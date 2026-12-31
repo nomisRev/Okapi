@@ -1,0 +1,773 @@
+{
+  "repository": "nomisRev/Okapi",
+  "snapshot": "a93d4c0cf25364304816aa3aa4e4f84279728a48",
+  "issues": {
+    "1": {
+      "number": 1,
+      "url": "https://github.com/nomisRev/Okapi/issues/1",
+      "phase": "verified",
+      "body_sha256": "5e3fad40fe6cfa71e395d040a15f0784d38f41fe89f40f4ae80cec2a9c9acda1",
+      "state": "closed",
+      "title": "Support extension HTTP methods"
+    },
+    "2": {
+      "number": 2,
+      "url": "https://github.com/nomisRev/Okapi/issues/2",
+      "phase": "verified",
+      "body_sha256": "91aa86d3528f39fd84e3460d285cec0bb5110e4c671aae25f6ff61b5b0d531cc",
+      "state": "closed",
+      "title": "Represent media types as typed values"
+    },
+    "3": {
+      "number": 3,
+      "url": "https://github.com/nomisRev/Okapi/issues/3",
+      "phase": "verified",
+      "body_sha256": "67729a47d9afb6f96f683e2476be76c2f04f035e89c9c24a873e9b65792c3b41",
+      "state": "closed",
+      "title": "Add efficient Headers and QueryParameters types"
+    },
+    "4": {
+      "number": 4,
+      "url": "https://github.com/nomisRev/Okapi/issues/4",
+      "phase": "verified",
+      "body_sha256": "f93a925bf2a675c81c4e5465dd7ecca67d3ea2d70d725fde5f7f8f4a56b485dc",
+      "state": "closed",
+      "title": "Generate OpenAPI from endpoint descriptions"
+    },
+    "5": {
+      "number": 5,
+      "url": "https://github.com/nomisRev/Okapi/issues/5",
+      "phase": "verified",
+      "body_sha256": "18c9b34b38712157efdaaeb1fa2c69bfd969dae7b0dfc0a6e03ff0b8328bda18",
+      "normalization_note": "GitHub creation stored the literal Unicode escape for U+0085 as backslash-caret-E. Reviewed sole difference; final body uses the Unicode code-point notation U+0085.",
+      "state": "closed",
+      "title": "Record header stripping and its later reversal"
+    },
+    "6": {
+      "number": 6,
+      "url": "https://github.com/nomisRev/Okapi/issues/6",
+      "phase": "verified",
+      "body_sha256": "3243063a0006405dfe676c226e1ad8b8429a53d2d9af6136c3d9657018195dbd",
+      "state": "closed",
+      "title": "Test malformed and unusual exchanges across engines"
+    },
+    "7": {
+      "number": 7,
+      "url": "https://github.com/nomisRev/Okapi/issues/7",
+      "phase": "verified",
+      "body_sha256": "cb552aad28bbc2635e67f24b9e248176c3c8693bd9dd0fa096030e31863d5b92",
+      "state": "closed",
+      "title": "Prevent OAuth authentication from dropping required scopes"
+    },
+    "8": {
+      "number": 8,
+      "url": "https://github.com/nomisRev/Okapi/issues/8",
+      "phase": "verified",
+      "body_sha256": "326560ef349ace9177a27bac1fc03e57cda862060405d701facbaeaac9f9a82b",
+      "state": "closed",
+      "title": "Fix issuer-key refresh and JWT validation failures"
+    },
+    "9": {
+      "number": 9,
+      "url": "https://github.com/nomisRev/Okapi/issues/9",
+      "phase": "verified",
+      "body_sha256": "2ddc16e3c609b6d8d8b0b27cd5c737d7bd355b9395ac6d3c156ae96a70c5630f",
+      "state": "closed",
+      "title": "Record Cloudflare request-context and binding research"
+    },
+    "10": {
+      "number": 10,
+      "url": "https://github.com/nomisRev/Okapi/issues/10",
+      "phase": "verified",
+      "body_sha256": "885e0cc89bcf3d48397845c8c915a58513154b5900720bcc3fa5820b9026de48",
+      "state": "closed",
+      "title": "Support HEAD and return 405 with Allow"
+    },
+    "11": {
+      "number": 11,
+      "url": "https://github.com/nomisRev/Okapi/issues/11",
+      "phase": "verified",
+      "body_sha256": "aafe7f220029314cb876318f7c78e48214a150cd89412e65337cd10382c30a2f",
+      "state": "closed",
+      "title": "Fix engine contract violations"
+    },
+    "12": {
+      "number": 12,
+      "url": "https://github.com/nomisRev/Okapi/issues/12",
+      "phase": "verified",
+      "body_sha256": "67d7d3cbe7a4963ccdf16796874b1521ca818f9523a6a31a76792e02d0e18914",
+      "state": "closed",
+      "title": "Make HTTP value parsing consistent"
+    },
+    "13": {
+      "number": 13,
+      "url": "https://github.com/nomisRev/Okapi/issues/13",
+      "phase": "verified",
+      "body_sha256": "f6c92b5dfcfd0f02dd20305a72e84e25366c8c160cb3bf8f6b1f6edfef788d4c",
+      "state": "closed",
+      "title": "Fix KSP generation and compiler-checker edge cases"
+    },
+    "14": {
+      "number": 14,
+      "url": "https://github.com/nomisRev/Okapi/issues/14",
+      "phase": "verified",
+      "body_sha256": "77a271b2bc0ebab1fd53b58a9deaefd638bc5f75bc626255de79ae6156994cb1",
+      "state": "closed",
+      "title": "Align documentation with implemented behavior"
+    },
+    "15": {
+      "number": 15,
+      "url": "https://github.com/nomisRev/Okapi/issues/15",
+      "phase": "verified",
+      "body_sha256": "9b2721e8a6e98c999b38019bd79538f89b98485de00a371c1c7f4b18c8ecb6f1",
+      "state": "closed",
+      "title": "Accept and document repeated capture parsing in middleware"
+    },
+    "16": {
+      "number": 16,
+      "url": "https://github.com/nomisRev/Okapi/issues/16",
+      "phase": "verified",
+      "body_sha256": "9cc1102bfa5d0f2e13c5f55837c10a77059e2e94578ffbdca8c6624e8f88a4f1",
+      "state": "closed",
+      "title": "Add TLS to Netty, Node and Deno engines"
+    },
+    "17": {
+      "number": 17,
+      "url": "https://github.com/nomisRev/Okapi/issues/17",
+      "phase": "verified",
+      "body_sha256": "abbf98b59b8ce0ea59d91a884d36fd5e7c10a234d56097a0463969d1bfc6b9f6",
+      "state": "closed",
+      "title": "Keep request streaming correct when responses arrive early"
+    },
+    "18": {
+      "number": 18,
+      "url": "https://github.com/nomisRev/Okapi/issues/18",
+      "phase": "verified",
+      "body_sha256": "75f693279f07ca8e9de14f98dbe877a2e6b9562dffafea99137a0f420df88db8",
+      "normalization_note": "Reviewed sole creation-time substitution of backslash-u0001 by backslash-caret-A. Final table uses a + U+0001 + b notation.",
+      "state": "closed",
+      "title": "Delegate header-value handling to engine runtimes"
+    },
+    "19": {
+      "number": 19,
+      "url": "https://github.com/nomisRev/Okapi/issues/19",
+      "phase": "verified",
+      "body_sha256": "a3c19ca95dfa57c91d7c30b537fb19d553f0ae3428ccbffcd237aaf9a005bd01",
+      "state": "closed",
+      "title": "Remove unnecessary validation from the HTTP core"
+    },
+    "20": {
+      "number": 20,
+      "url": "https://github.com/nomisRev/Okapi/issues/20",
+      "phase": "verified",
+      "body_sha256": "35d24fbf7ff946330a13053f0584c2af340a1bd98d3ebc8cedad15232b4eb6e1",
+      "state": "closed",
+      "title": "Render server-side HTML with Compose"
+    },
+    "21": {
+      "number": 21,
+      "url": "https://github.com/nomisRev/Okapi/issues/21",
+      "phase": "verified",
+      "body_sha256": "1280226e3d56111b8f37444e80f9de40210696b28d7077859484cfebebe1171a",
+      "state": "closed",
+      "title": "Expose engine configuration and timeouts"
+    },
+    "22": {
+      "number": 22,
+      "url": "https://github.com/nomisRev/Okapi/issues/22",
+      "phase": "verified",
+      "body_sha256": "f874ffc8698be7c3bec9484efad3aa75ab56b0609fdaba72efe53558cec8601f",
+      "state": "open",
+      "title": "Design and integrate a Cloudflare Workers module"
+    },
+    "23": {
+      "number": 23,
+      "url": "https://github.com/nomisRev/Okapi/issues/23",
+      "phase": "verified",
+      "body_sha256": "403b67882864b6a59a052bcbbc43c1d3f1b29a7fcf5ebbf9d9eab8c0ab65c2e6",
+      "state": "closed",
+      "title": "Add HTTP/2 server and client support"
+    },
+    "24": {
+      "number": 24,
+      "url": "https://github.com/nomisRev/Okapi/issues/24",
+      "phase": "verified",
+      "body_sha256": "5d4060912fe68fb7143570e5ead1beb708bc223b0dfb423e20bc80629aeb8521",
+      "state": "closed",
+      "title": "Support typed URL-encoded form bodies"
+    },
+    "25": {
+      "number": 25,
+      "url": "https://github.com/nomisRev/Okapi/issues/25",
+      "phase": "verified",
+      "body_sha256": "adb7360661eb388f5a80db5d7758194830e4fe3ddce97e1ab23781e3556f933a",
+      "state": "closed",
+      "title": "Support typed multipart forms and uploads"
+    },
+    "26": {
+      "number": 26,
+      "url": "https://github.com/nomisRev/Okapi/issues/26",
+      "phase": "verified",
+      "body_sha256": "fb1854f42d147092dfc65898f0fd925ebf9ba1583a5e55d80c8d2c44296fcf3a",
+      "state": "open",
+      "title": "Separate JWT verification from HTTP and resolve remaining design choices"
+    },
+    "27": {
+      "number": 27,
+      "url": "https://github.com/nomisRev/Okapi/issues/27",
+      "phase": "verified",
+      "body_sha256": "36642108c1b21d2d93878043aa99b0d234c220433b2a9c2a1a8b15cf2602ebd7",
+      "state": "closed",
+      "title": "Validate HTTP values, fields and streams"
+    },
+    "28": {
+      "number": 28,
+      "url": "https://github.com/nomisRev/Okapi/issues/28",
+      "phase": "verified",
+      "body_sha256": "4d41493091bfbee074c739b8345ff9264219787de79b6f48b0acc25243609215",
+      "state": "closed",
+      "title": "Load typed configuration in common Kotlin"
+    },
+    "29": {
+      "number": 29,
+      "url": "https://github.com/nomisRev/Okapi/issues/29",
+      "phase": "verified",
+      "body_sha256": "4bf14d1e7688a7a4ae6d6cedb6645f762cebd7bc0a929e6c4408516c9da4f229",
+      "state": "open",
+      "title": "Inspect application configuration before startup"
+    },
+    "30": {
+      "number": 30,
+      "url": "https://github.com/nomisRev/Okapi/issues/30",
+      "phase": "verified",
+      "body_sha256": "3a595fd2e34b71059e6bf281e24411a7b5469d671f0e815676b5c23d47e12f37",
+      "state": "open",
+      "title": "Own application resources and server lifecycle"
+    },
+    "31": {
+      "number": 31,
+      "url": "https://github.com/nomisRev/Okapi/issues/31",
+      "phase": "verified",
+      "body_sha256": "211b5ecd831581f43c76d95beb03be4a8623cd8b51e120152aa3bd0c5494f8cb",
+      "state": "open",
+      "title": "Add structured request logging and completion events"
+    },
+    "32": {
+      "number": 32,
+      "url": "https://github.com/nomisRev/Okapi/issues/32",
+      "phase": "verified",
+      "body_sha256": "61c34b2b55d88bea8dbb35d19445458f27b6d525242cc4bb48ef9a77ab788606",
+      "state": "open",
+      "title": "Add liveness and readiness endpoints"
+    },
+    "33": {
+      "number": 33,
+      "url": "https://github.com/nomisRev/Okapi/issues/33",
+      "phase": "verified",
+      "body_sha256": "4676d11e36ee9192e28960fc06f747df03c5dacd6fbacc54e665600d8ada1b43",
+      "state": "open",
+      "title": "Add HTTP metrics"
+    },
+    "34": {
+      "number": 34,
+      "url": "https://github.com/nomisRev/Okapi/issues/34",
+      "phase": "verified",
+      "body_sha256": "028234c97d663877ef3348a962bfd4549cbcb8de60f6fedd27ef5af3fccd7961",
+      "state": "open",
+      "title": "Package runnable server distributions"
+    },
+    "35": {
+      "number": 35,
+      "url": "https://github.com/nomisRev/Okapi/issues/35",
+      "phase": "verified",
+      "body_sha256": "fc6d4c46ef8793765ab770c75ba994f5418a0d21a0f2ddf1767d697f6ff6b73e",
+      "state": "open",
+      "title": "Complete OAuth and OpenID Connect client integration"
+    },
+    "36": {
+      "number": 36,
+      "url": "https://github.com/nomisRev/Okapi/issues/36",
+      "phase": "verified",
+      "body_sha256": "d30153be7b12f45d676b12a8219445d3c90d90491106b1324bb54467e47f59d1",
+      "state": "closed",
+      "title": "Add CORS middleware"
+    },
+    "37": {
+      "number": 37,
+      "url": "https://github.com/nomisRev/Okapi/issues/37",
+      "phase": "verified",
+      "body_sha256": "6294d7d3cec00ccda51dc3c5a7804083b2e5576d1c33423ee0e830fc5c73ba8e",
+      "state": "closed",
+      "title": "Serve interactive OpenAPI documentation"
+    },
+    "38": {
+      "number": 38,
+      "url": "https://github.com/nomisRev/Okapi/issues/38",
+      "phase": "verified",
+      "body_sha256": "0a76e9fe076222c9f6ca7210d3b09358c58c81bc19ace050a6c8cedb4fd01afb",
+      "state": "closed",
+      "title": "Load configuration from secret managers"
+    },
+    "39": {
+      "number": 39,
+      "url": "https://github.com/nomisRev/Okapi/issues/39",
+      "phase": "verified",
+      "body_sha256": "ecf41ba103e407e9f06a80483672759f68b4cd89bbf83e3596e66a9bd2861a24",
+      "state": "closed",
+      "title": "Protect against cross-site requests"
+    },
+    "40": {
+      "number": 40,
+      "url": "https://github.com/nomisRev/Okapi/issues/40",
+      "phase": "verified",
+      "body_sha256": "508f7a77f0fecb9f11b02d9d0e4b1976cd46bd79adad3b62d1629eb7c279c9e4",
+      "state": "open",
+      "title": "Resolve path patterns while keeping origin policies separate"
+    },
+    "41": {
+      "number": 41,
+      "url": "https://github.com/nomisRev/Okapi/issues/41",
+      "phase": "verified",
+      "body_sha256": "462b96110f6a8b4fee979099885583ec10b94fb69b965c90da3017735b621286",
+      "state": "closed",
+      "title": "Verify URL, origin and header parsing against standards"
+    },
+    "42": {
+      "number": 42,
+      "url": "https://github.com/nomisRev/Okapi/issues/42",
+      "phase": "verified",
+      "body_sha256": "f3a84815e10034c5829b877122cf53ff8182ea6fb0d2b05d355e460735d37145",
+      "state": "closed",
+      "title": "Add property tests, fuzzing and mutation checks for URL handling"
+    },
+    "43": {
+      "number": 43,
+      "url": "https://github.com/nomisRev/Okapi/issues/43",
+      "phase": "verified",
+      "body_sha256": "42d9f528b956cf8bc5c437e1cdb46eda6f7dae10f2b3b7c64fb167283c92c4ea",
+      "state": "open",
+      "title": "Complete the documentation site and API reference"
+    },
+    "44": {
+      "number": 44,
+      "url": "https://github.com/nomisRev/Okapi/issues/44",
+      "phase": "verified",
+      "body_sha256": "a65394d82af8b56ab44bc7f95e9756aa68d47def6da7c3c8d790ad95aff08a1d",
+      "state": "closed",
+      "title": "Require token claims and support step-up authentication"
+    },
+    "45": {
+      "number": 45,
+      "url": "https://github.com/nomisRev/Okapi/issues/45",
+      "phase": "verified",
+      "body_sha256": "82e8b85a50acfe3405d2afd202c51bd933ba4c1c69f32a6c7daf8a5ddfbf80d9",
+      "state": "open",
+      "title": "Support routes with empty segments and escaped slashes"
+    },
+    "46": {
+      "number": 46,
+      "url": "https://github.com/nomisRev/Okapi/issues/46",
+      "phase": "verified",
+      "body_sha256": "71cba827c85525d2a7e92ea15c157e7f0e7e2e1def9093012ef700f10af2a3de",
+      "state": "closed",
+      "title": "Negotiate and stream response compression"
+    },
+    "47": {
+      "number": 47,
+      "url": "https://github.com/nomisRev/Okapi/issues/47",
+      "phase": "verified",
+      "body_sha256": "9cb7144e4ed1720ad5c62eff81efa8eb8fc47613d4851234ffce9f50d41fd62d",
+      "state": "closed",
+      "title": "Support scoped WebSocket server connections"
+    },
+    "48": {
+      "number": 48,
+      "url": "https://github.com/nomisRev/Okapi/issues/48",
+      "phase": "verified",
+      "body_sha256": "f0be65f0836036573c525fc70a344b42cc25730c02599fec4d9ea40151268dfd",
+      "state": "closed",
+      "title": "Serve static files from a public directory"
+    },
+    "49": {
+      "number": 49,
+      "url": "https://github.com/nomisRev/Okapi/issues/49",
+      "phase": "verified",
+      "body_sha256": "27ea245a57966cf55e0a949e6e7abedf6cb17c65bc94d3a64c6f8eb651ff7fd8",
+      "state": "closed",
+      "title": "Support server-sent event metadata"
+    },
+    "50": {
+      "number": 50,
+      "url": "https://github.com/nomisRev/Okapi/issues/50",
+      "phase": "verified",
+      "body_sha256": "79b9d839377e602472708ac46495dd3dfd162d5700d42194b78cab1c7ee31978",
+      "state": "closed",
+      "title": "Add optional Brotli response compression"
+    },
+    "51": {
+      "number": 51,
+      "url": "https://github.com/nomisRev/Okapi/issues/51",
+      "phase": "verified",
+      "body_sha256": "d38ded8d33c4cf7f8dcda4298421afbb414f31a5b92469310e6dc9039c2df080",
+      "state": "closed",
+      "title": "Add optional Zstandard response compression"
+    },
+    "52": {
+      "number": 52,
+      "url": "https://github.com/nomisRev/Okapi/issues/52",
+      "phase": "verified",
+      "body_sha256": "12ee0e23504bd20e13a52eeb2b72141f73acfba81a1ce1dbe84a998c4995e8e9",
+      "state": "closed",
+      "title": "Support WebSocket upgrades on Node"
+    },
+    "53": {
+      "number": 53,
+      "url": "https://github.com/nomisRev/Okapi/issues/53",
+      "phase": "verified",
+      "body_sha256": "7149ed1062ffcb392b6e7a818c773498d6cf81fc5f78af66a52ae6de1b47a971",
+      "state": "closed",
+      "title": "Support WebSockets over HTTP/2"
+    },
+    "54": {
+      "number": 54,
+      "url": "https://github.com/nomisRev/Okapi/issues/54",
+      "phase": "verified",
+      "body_sha256": "cb3805d1277a376a55141a7d27916cd9f1598dc32c60cd1d3b61908881e995bd",
+      "state": "closed",
+      "title": "Serve files and embedded assets across platforms"
+    },
+    "55": {
+      "number": 55,
+      "url": "https://github.com/nomisRev/Okapi/issues/55",
+      "phase": "verified",
+      "body_sha256": "8eb991fc76c0d3a80688e279247cdd779b41c00675fd14c88759423599e5db2f",
+      "state": "closed",
+      "title": "Support scoped WebSocket clients across engines"
+    },
+    "56": {
+      "number": 56,
+      "url": "https://github.com/nomisRev/Okapi/issues/56",
+      "phase": "verified",
+      "body_sha256": "62c47b02b12967cb78e5c59e8235737971001f835abb6d379a3422aedeff8073",
+      "state": "closed",
+      "title": "Record compression and WebSocket extension research"
+    },
+    "57": {
+      "number": 57,
+      "url": "https://github.com/nomisRev/Okapi/issues/57",
+      "phase": "verified",
+      "body_sha256": "9af7c1c4df95f5ff4199b86a63dcdbf29c820e765e3f956f9bb32763e98ca91a",
+      "state": "closed",
+      "title": "Support DPoP proofs at WebSocket handshakes"
+    },
+    "58": {
+      "number": 58,
+      "url": "https://github.com/nomisRev/Okapi/issues/58",
+      "phase": "verified",
+      "body_sha256": "c8b64a172c7ffa362944096c99e3ccd3aaec294d32c96cf970b3fe275ed35e2a",
+      "state": "closed",
+      "title": "Run Kotlin/JS and WASI engine contracts"
+    },
+    "59": {
+      "number": 59,
+      "url": "https://github.com/nomisRev/Okapi/issues/59",
+      "phase": "verified",
+      "body_sha256": "7eaa3bfcc576b180a4dbb05eb1081834e029e5fabfacc31776c76d70ae7103a2",
+      "state": "open",
+      "title": "Propagate request IDs"
+    },
+    "60": {
+      "number": 60,
+      "url": "https://github.com/nomisRev/Okapi/issues/60",
+      "phase": "verified",
+      "body_sha256": "c6af63d0f5dbc97a8fafc5f0bad12d851d8fb1e4a11d59f2077e91be4119f35c",
+      "state": "open",
+      "title": "Handle trusted proxies and forwarded requests"
+    },
+    "61": {
+      "number": 61,
+      "url": "https://github.com/nomisRev/Okapi/issues/61",
+      "phase": "verified",
+      "body_sha256": "8f588ea66dfa68c00b53819ac87363133aff9e506e432a163f02b52d3ee73eaf",
+      "state": "open",
+      "title": "Define access logging and redaction"
+    },
+    "62": {
+      "number": 62,
+      "url": "https://github.com/nomisRev/Okapi/issues/62",
+      "phase": "verified",
+      "body_sha256": "e607469ecae4cc5907a3a6cfaf74af1f512bfd1bcf803073efb0c82ec4957a62",
+      "state": "open",
+      "title": "Propagate request deadlines"
+    },
+    "63": {
+      "number": 63,
+      "url": "https://github.com/nomisRev/Okapi/issues/63",
+      "phase": "verified",
+      "body_sha256": "2dc8675260ab4962e78c17ae31839bd992073c78571564e423a50f487fa3710f",
+      "state": "open",
+      "title": "Add rate limiting"
+    },
+    "64": {
+      "number": 64,
+      "url": "https://github.com/nomisRev/Okapi/issues/64",
+      "phase": "verified",
+      "body_sha256": "97ef5f8ed3252bd9d5d76f7f03e3a221c80d844d23bb4da976604818a8e5e20c",
+      "state": "open",
+      "title": "Limit concurrency and shed excess load"
+    },
+    "65": {
+      "number": 65,
+      "url": "https://github.com/nomisRev/Okapi/issues/65",
+      "phase": "verified",
+      "body_sha256": "d653c210bd6fe407cc023b451b14f809cc13aa51ca5640598f5063eb71ccfc4e",
+      "state": "closed",
+      "title": "Add conditional endpoints and a private client cache"
+    },
+    "66": {
+      "number": 66,
+      "url": "https://github.com/nomisRev/Okapi/issues/66",
+      "phase": "verified",
+      "body_sha256": "126990d36f24b4e2a67d7e667cc4351adbcfc91cf68c9cd7af7625d9fb98c746",
+      "state": "open",
+      "title": "Bound request bodies"
+    },
+    "67": {
+      "number": 67,
+      "url": "https://github.com/nomisRev/Okapi/issues/67",
+      "phase": "verified",
+      "body_sha256": "af84afc123c3b6d4df92d17c890b54332e5271df103086c0abaf728fd0daae94",
+      "state": "open",
+      "title": "Define application handling of unexpected failures"
+    },
+    "68": {
+      "number": 68,
+      "url": "https://github.com/nomisRev/Okapi/issues/68",
+      "phase": "verified",
+      "body_sha256": "ebf9979bcf757b3b3049e6b54961d9b913beef7002a35830066248721f851fc7",
+      "state": "open",
+      "title": "Add outbound client resilience"
+    },
+    "69": {
+      "number": 69,
+      "url": "https://github.com/nomisRev/Okapi/issues/69",
+      "phase": "verified",
+      "body_sha256": "945050f30e796343ec89ca91bfa8b54631b086d843506692e097c3305f1ced39",
+      "state": "open",
+      "title": "Integrate Night Tide contracts and application modules"
+    },
+    "70": {
+      "number": 70,
+      "url": "https://github.com/nomisRev/Okapi/issues/70",
+      "phase": "verified",
+      "body_sha256": "2720fad8f8069e927fe00d31fa61ba6d4dd0a2cdfae410c677fb1c68a697ba18",
+      "state": "closed",
+      "title": "Share conditional GET and freshness calculations"
+    },
+    "71": {
+      "number": 71,
+      "url": "https://github.com/nomisRev/Okapi/issues/71",
+      "phase": "verified",
+      "body_sha256": "1d017cc3c03f4ed4caf0e368eba342912881c8ffee52b9e2b4f9fb666a71c95e",
+      "state": "open",
+      "title": "Define conditional response behavior before rendering"
+    },
+    "72": {
+      "number": 72,
+      "url": "https://github.com/nomisRev/Okapi/issues/72",
+      "phase": "verified",
+      "body_sha256": "40e185465f8ce0455e5fde45d5699317917fa32382eacdc6c3b8a98d7d858c75",
+      "state": "closed",
+      "title": "Establish the repository, development conventions and research index"
+    },
+    "73": {
+      "number": 73,
+      "url": "https://github.com/nomisRev/Okapi/issues/73",
+      "phase": "verified",
+      "body_sha256": "b6c39e62152b46f33e141bee152ba267d44c68ebc6896fddb75a08a26f9fe850",
+      "state": "closed",
+      "title": "Build the routing tree and preserve parsed path captures"
+    },
+    "74": {
+      "number": 74,
+      "url": "https://github.com/nomisRev/Okapi/issues/74",
+      "phase": "verified",
+      "body_sha256": "01cfe4b6455d156a9d8e62fab20e791159d1cc645ea8d6b11f9b30ec3685e01d",
+      "state": "closed",
+      "title": "Add JDK and OkHttp client engines with scoped streaming"
+    },
+    "75": {
+      "number": 75,
+      "url": "https://github.com/nomisRev/Okapi/issues/75",
+      "phase": "verified",
+      "body_sha256": "90c5604afbac9bb661d09a2522056829f8d648e01abf8ff2643e5ce733639bc6",
+      "state": "closed",
+      "title": "Call endpoints and credentials within application-owned resource scopes"
+    },
+    "76": {
+      "number": 76,
+      "url": "https://github.com/nomisRev/Okapi/issues/76",
+      "phase": "verified",
+      "body_sha256": "7a394ba03079ca95e5a7ccf9ac71f0f2320765c4710f7bcee90d4eb2a76422e4",
+      "state": "closed",
+      "title": "Explore portable application hosting, tracing and typed test observations"
+    },
+    "77": {
+      "number": 77,
+      "url": "https://github.com/nomisRev/Okapi/issues/77",
+      "phase": "verified",
+      "body_sha256": "dd337d627bd69c1b2950da69b88f773aa7d1a38772c2afdf0c36297d6605bed9",
+      "state": "closed",
+      "title": "Derive shared JSON Schema from actual serialization layouts"
+    },
+    "78": {
+      "number": 78,
+      "url": "https://github.com/nomisRev/Okapi/issues/78",
+      "phase": "verified",
+      "body_sha256": "0e4594e4de8590c8c3e25cc2eaab2c50b7a5a3554b693574f3c39ae63f7db483",
+      "state": "closed",
+      "title": "Generate AsyncAPI documents for framed streams and typed sockets"
+    },
+    "79": {
+      "number": 79,
+      "url": "https://github.com/nomisRev/Okapi/issues/79",
+      "phase": "verified",
+      "body_sha256": "442462b660f7d66a74a892681dc8f4bf44b363924f20d2a4124fc6f7966b2948",
+      "state": "closed",
+      "title": "Carry response trailers across engines and verify proxy interoperability"
+    },
+    "80": {
+      "number": 80,
+      "url": "https://github.com/nomisRev/Okapi/issues/80",
+      "phase": "verified",
+      "body_sha256": "dd490ec6bfd211c2d7d23b1f4c53ff558e7f5923a09b22447f7215cdc3d4192a",
+      "state": "open",
+      "title": "Decide which exchange-lifetime optimizations to adopt"
+    },
+    "81": {
+      "number": 81,
+      "url": "https://github.com/nomisRev/Okapi/issues/81",
+      "phase": "verified",
+      "body_sha256": "c440011151842346e003eaad1ff55cd7302cf0dc176b5e6e9c2be245eba90cfd",
+      "state": "closed",
+      "title": "Run HttpArena suites against the project"
+    },
+    "82": {
+      "number": 82,
+      "url": "https://github.com/nomisRev/Okapi/issues/82",
+      "phase": "verified",
+      "body_sha256": "7cbbb70fe2f5bbf29a059ed61bb2b4a7ba34a219d84b34523152e843e0c16e99",
+      "state": "closed",
+      "title": "Improve Netty response metadata and connection handling"
+    },
+    "83": {
+      "number": 83,
+      "url": "https://github.com/nomisRev/Okapi/issues/83",
+      "phase": "verified",
+      "body_sha256": "c59aad8be89c84ad7ca6eba9d05e1fb33391e70b7ec612afdca8d76ecfb220ec",
+      "state": "closed",
+      "title": "Record and reverse the Netty request-body memory limit"
+    },
+    "84": {
+      "number": 84,
+      "url": "https://github.com/nomisRev/Okapi/issues/84",
+      "phase": "verified",
+      "body_sha256": "6d58d25d2d3c0d2964fc119dffa533a13211d928c3edd68ad257d6b431846b39",
+      "state": "open",
+      "title": "Review event-controlled coroutine and engine tests"
+    },
+    "85": {
+      "number": 85,
+      "url": "https://github.com/nomisRev/Okapi/issues/85",
+      "phase": "verified",
+      "body_sha256": "dd3eceb96065efa53e5715cf53f461d3ee56d635ff6c661086040b602766801f",
+      "state": "open",
+      "title": "Explore typed errors and secured endpoint handlers"
+    },
+    "86": {
+      "number": 86,
+      "url": "https://github.com/nomisRev/Okapi/issues/86",
+      "phase": "verified",
+      "body_sha256": "6149b3c78eb97c31d35605a408b4d5952c8a0419532d928c1a53552af83ae691",
+      "state": "closed",
+      "title": "Compare endpoint descriptions and generated typed clients"
+    },
+    "87": {
+      "number": 87,
+      "url": "https://github.com/nomisRev/Okapi/issues/87",
+      "phase": "verified",
+      "body_sha256": "26664d7cc618caa2f4333ed3e18b7e165dd5d94620d4e2206359f671d6b3d2c1",
+      "state": "closed",
+      "title": "Exercise conditional reads and atomic product updates"
+    },
+    "88": {
+      "number": 88,
+      "url": "https://github.com/nomisRev/Okapi/issues/88",
+      "phase": "verified",
+      "body_sha256": "c8951dd23269079ed2459ad31af0acc2d86b1eda2901daec3db4c1963b65918e",
+      "state": "closed",
+      "title": "Explore coordinated issuer-key refresh across WASI guests"
+    },
+    "89": {
+      "number": 89,
+      "url": "https://github.com/nomisRev/Okapi/issues/89",
+      "phase": "verified",
+      "body_sha256": "688d2c5d428b676851062cbad0e3495f046c85d2bfff2860497e59aa7b25e95b",
+      "state": "closed",
+      "title": "Add default browser security response headers"
+    },
+    "90": {
+      "number": 90,
+      "url": "https://github.com/nomisRev/Okapi/issues/90",
+      "phase": "verified",
+      "body_sha256": "0f60235a86e6034854596271d9d88b06792bc6ecbac8a55362525d27799f0353",
+      "state": "open",
+      "title": "Keep dependency reproduction projects for manual upstream review"
+    },
+    "91": {
+      "number": 91,
+      "url": "https://github.com/nomisRev/Okapi/issues/91",
+      "phase": "verified",
+      "body_sha256": "d0e8b0144ce89f42c0896945aa701b5be858170557bfd4ca35ce8b3084f8906f",
+      "state": "closed",
+      "title": "Record native server feasibility and resource-lifetime findings"
+    },
+    "92": {
+      "number": 92,
+      "url": "https://github.com/nomisRev/Okapi/issues/92",
+      "phase": "verified",
+      "body_sha256": "c9cd1c080bf2e31f0d16a1764536ad7165c2980ec0a6b266cb2f6b7d8f582212",
+      "state": "closed",
+      "title": "Provide a default 401 response for missing credentials"
+    }
+  },
+  "attachments": {
+    "issues/15-around-parses-twice.diff": {
+      "id": 8218587565,
+      "url": "https://github.com/nomisRev/Okapi/issues/15#issuecomment-8218587565",
+      "parent_local": 15,
+      "body_sha256": "3c4ab34f2d8da6a9f056c5ee4243e66b9f39daeec4d2e416fa6f361b22c183eb"
+    },
+    "issues/22-http-cloudflare.diff": {
+      "id": 8218589005,
+      "url": "https://github.com/nomisRev/Okapi/issues/22#issuecomment-8218589005",
+      "parent_local": 22,
+      "body_sha256": "dd4aee926ea8db35875a3b8ac8cb0d0d37b5cae0d539c6aba4b015f4e2415f4a"
+    },
+    "issues/26-jwt-review.md": {
+      "id": 8218590529,
+      "url": "https://github.com/nomisRev/Okapi/issues/26#issuecomment-8218590529",
+      "parent_local": 26,
+      "body_sha256": "e1ef25aaf81fdf7b694343b52b1ff7f51762b3c0c9c6ac057ecccaa36b1ab682"
+    },
+    "issues/35-oauth-review.md": {
+      "id": 8218592025,
+      "url": "https://github.com/nomisRev/Okapi/issues/35#issuecomment-8218592025",
+      "parent_local": 35,
+      "body_sha256": "5395cf0eded2640aba0b57bb167139ccdee0f258a399da4584e5ff04253b20e7"
+    }
+  },
+  "phase": "verified",
+  "input_digest": "188b4ba7ad17acaf2bc4daa78e145a6bf82ee84aaff17e9c3a7e021d95008ea8",
+  "verified_at": "2026-12-30T11:04:29Z"
+}
