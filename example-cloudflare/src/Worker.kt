@@ -14,7 +14,14 @@ external interface Env : JsAny {
     val GREETING: String
 }
 
-val hello = Endpoint(GET, "hello" / Path.string("name"), ok(text()))
+// Endpoint
+//   .get { "hello" / string("name") }
+//   .ok(text())
+val hello = Endpoint(
+  GET,
+  "hello" / Path.string("name"),
+  ok(text())
+)
 
 @JsExport
 fun worker() = workerApp<Env> { env ->
