@@ -42,3 +42,5 @@ plugins:
   dokka-mkdocs:
     enabled: true
     commonOnly: true
+    # The guide covers the generated errors overloads. Repeating all combinations on each builder exhausts Dokka’s heap.
+    suppressedFiles: [src/ErrorCombinations.kt]

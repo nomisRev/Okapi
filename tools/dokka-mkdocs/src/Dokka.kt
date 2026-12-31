@@ -30,6 +30,7 @@ internal data class SourceSet(
     val analysisPlatform: String,
     val dependentSourceSets: List<SourceSetId> = [],
     val externalDocumentationLinks: List<ExternalLink> = [],
+    val suppressedFiles: List<String> = [],
     val perPackageOptions: List<PackageOptions> = [],
     val jdkVersion: Int = 21,
     val skipEmptyPackages: Boolean = true,

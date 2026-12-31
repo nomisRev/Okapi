@@ -91,6 +91,7 @@ fun documentModule(
                 sourceRoots = sourceRoots.map { it.pathString },
                 dependentSourceSets = if (dependencies.isEmpty()) [] else [id("dependencies")],
                 externalDocumentationLinks = links,
+                suppressedFiles = settings.suppressedFiles.map { (module.directory / it).pathString },
             ),
         )
     }

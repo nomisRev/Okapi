@@ -4,6 +4,9 @@ import org.jetbrains.amper.plugins.Configurable
 
 @Configurable
 interface DokkaSettings {
+    /** Files relative to the module to analyse without publishing their declarations. */
+    val suppressedFiles: List<String> get() = emptyList()
+
     /** Publish only src even when this module also has platform implementations. */
     val commonOnly: Boolean get() = false
 
