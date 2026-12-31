@@ -67,6 +67,12 @@ and resolve the other libraries transitively from a temporary Maven repository.
   stream once. A custom `bufferRequest` predicate can opt a request into
   buffering, in which case exceeding 64 KiB returns 413. The host signals
   disconnection through failed I/O. There is no separate disconnect callback.
+  While a streamed body is incomplete, the adapter probes the output status
+  every 50 ms, including when its producer is suspended without writing. A
+  closed output cancels collection and runs the producer's cleanup. The timer
+  ends with collection; buffered bodies do not start one. Once a declared
+  length has been sent, probing stops because the host may close the stream
+  normally before `OutgoingBody.finish`.
 * If a handler leaves part of an upload unread, the adapter sends the
   response first. It then discards up to 64 KiB of further input with a
   250 ms timeout before releasing the request. This reduces the risk of
