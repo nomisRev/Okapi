@@ -39,7 +39,7 @@ Not covered by that trial: how much is buffered when a handler or a client is sl
 
 ## What was built
 
-`http-netty/src/Http2.kt`, and a `ServerConnection` that knows when it is a stream. The contracts run over HTTP/2 with the client of the JDK
+`engines/http-netty/src/Http2.kt`, and a `ServerConnection` that knows when it is a stream. The contracts run over HTTP/2 with the client of the JDK
 (`NettyHttp2Test`), and `Http2Test` speaks frames.
 
 1. ALPN: `h2` and then `http/1.1`. Without TLS the preface tells the versions apart.
@@ -115,7 +115,7 @@ Ktor sets no setting of HTTP/2 (`Http2MultiplexCodecBuilder.forServer(handler).b
 
 ### h2spec
 
-`http-netty/test/H2specTest.kt` runs h2spec 2.6.0 in Docker with Testcontainers, over h2c and over TLS: 146 checks, 6 fail over TLS and 7 over h2c, the
+`engines/http-netty/test/H2specTest.kt` runs h2spec 2.6.0 in Docker with Testcontainers, over h2c and over TLS: 146 checks, 6 fail over TLS and 7 over h2c, the
 same each run. Five of them Netty leaves out of its own run of h2spec (`testsuite-http2/pom.xml`): HEADERS on a half closed or closed stream, a stream
 number lower than the one before it, and a request without `:scheme`. One is Netty's code in a GOAWAY that is otherwise right (6.9.1). Over h2c a
 connection that does not begin with the preface is one of HTTP/1.1, and not an error (3.5). A request without `:method` failed too, by waiting until

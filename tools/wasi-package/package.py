@@ -1,6 +1,7 @@
 """Link one WASI app with its generated bindings and publish a validated component."""
 import json
 import os
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ from entrypoint import generate
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 KOTLIN = ROOT / ("kotlin.bat" if os.name == "nt" else "kotlin")
-HTTP_MODULES = ["http", "http-wasi", "wasi-bindings", "wasi-dispatcher"]
+HTTP_MODULES = ["http", "engines/http-wasi", "wasi/wasi-bindings", "wasi/wasi-dispatcher"]
 
 
 def stage(project, modules, bindings, publish=False):
@@ -23,7 +24,6 @@ def stage(project, modules, bindings, publish=False):
     settings = klib.format("wasmWasi", flags)
     if publish:
         shutil.copyfile(HERE / "local.module-template.yaml", project / "local.module-template.yaml")
-        settings += "\napply:\n  - ../local.module-template.yaml\n"
     for name in modules:
         source = ROOT / name
         target = project / name
@@ -36,19 +36,22 @@ def stage(project, modules, bindings, publish=False):
             extra = "".join(klib.format(platform, flags) for platform in ("js", "wasmJs", "macosArm64"))
         if publish and name == "kmp-jwt":
             extra = "".join(klib.format(platform, flags) for platform in ("js", "wasmJs", "native"))
+        if publish:
+            template = Path(os.path.relpath(project / "local.module-template.yaml", target)).as_posix()
+            extra += f"\napply:\n  - {template}\n"
         (target / "module.yaml").write_text(descriptor.read_text(encoding="utf-8") + settings + extra, encoding="utf-8")
-        if name == "wasi-bindings":
+        if target.name == "wasi-bindings":
             shutil.copytree(bindings["http"], target / "src")
         else:
             for directory in source.glob("src*"):
                 shutil.copytree(directory, target / directory.name)
-            if name == "wasi-crypto":
+            if target.name == "wasi-crypto":
                 shutil.copytree(bindings["crypto"], target / "src/generated")
     # Resolve documentation and non-WASI dependencies without requiring
     # directory symlinks or developer mode on Windows.
     extras = ["tools/dokka-analysis-patch", "tools/dokka-mkdocs"]
-    if "http-engine-tests" in modules:
-        extras.extend(["http-jwt", "http-oauth", "kmp-jwt"])
+    if "engines/http-engine-tests" in modules:
+        extras.extend(["auth/http-jwt", "auth/http-oauth", "kmp-jwt"])
     for name in extras:
         shutil.copytree(ROOT / name, project / name)
     (project / "project.yaml").write_text(
@@ -58,7 +61,7 @@ def stage(project, modules, bindings, publish=False):
 
 
 def build_backend(work):
-    cargo = ROOT / "cryptography-provider-wasi/backend/Cargo.toml"
+    cargo = ROOT / "wasi/cryptography-provider-wasi/backend/Cargo.toml"
     rust = work / "rust"
     home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
     flags = [f"--remap-path-prefix={home}=/cargo", f"--remap-path-prefix={ROOT}=/typed-http"]
@@ -86,7 +89,7 @@ def package(component, bindings, wit, output):
         module = "wasi-http" if demo else "wasi-http-tests"
         app = f"wasi/examples/{module}" if demo else f"wasi/tests/{module}"
         modules = [app, *HTTP_MODULES]
-        modules.extend(["cryptography-provider-wasi", "kmp-jwt", "http-jwt"] if demo else ["http-engine-tests"])
+        modules.extend(["wasi/cryptography-provider-wasi", "kmp-jwt", "auth/http-jwt"] if demo else ["engines/http-engine-tests"])
         stage(project, modules, bindings)
         sources = project / app / "src"
         if demo:

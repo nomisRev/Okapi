@@ -13,7 +13,7 @@ on both versions wherever possible.
 
 ## Implementation
 
-[Netty](../http-netty/src/WebSocketHttp2.kt) reads the original HTTP/2
+[Netty](../engines/http-netty/src/WebSocketHttp2.kt) reads the original HTTP/2
 pseudo-headers before conversion to an HTTP/1 request. The usual conversion
 uses the authority as the CONNECT target. Here the handler must see the
 path and query. The server advertises `SETTINGS_ENABLE_CONNECT_PROTOCOL` on
@@ -21,6 +21,6 @@ its HTTP/2 connections, both ALPN and h2c. A successful response from an
 ordinary handler would also open a tunnel (RFC 9110, 9.3.6), so only
 `webSocket { … }` can accept the handshake.
 
-The [frame tests](../http-netty/test/Http2Test.kt) exercise interleaving and
+The [frame tests](../engines/http-netty/test/Http2Test.kt) exercise interleaving and
 a close with and without END_STREAM on the same frame. The Node version
 uses the [runtime's extended CONNECT support](52-node-websocket.md).

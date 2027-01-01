@@ -243,7 +243,7 @@ Listening.exchanges (SupervisorJob)
   └─ sibling job     independent failure and cancellation
 ```
 
-* [Server.kt](../../http-netty/src/Server.kt), `handlerAdded` (443–447), constructs
+* [Server.kt](../../engines/http-netty/src/Server.kt), `handlerAdded` (443–447), constructs
   `exchanges + executorDispatcher + peer + context` once per installed handler. HTTP/1.1 amortizes this
   over keep-alive requests. HTTP/2 creates a `ServerConnection` **per stream** (244–248). Preserve S7
   precedence and the rejection of a server `Job`. The scope has an existing supervisor, so its construction
@@ -260,7 +260,7 @@ Listening.exchanges (SupervisorJob)
   connection close or stream reset after commitment. An inline launch still executes its prefix if the
   supervisor was just cancelled. Test shutdown racing entry and disconnect racing publication of
   `exchange.job`. Keep `next`'s replay loop to bound pipelined recursion.
-* [Netty.kt](../../http-netty/src/Netty.kt) `Future.done` skips suspension for an already complete future.
+* [Netty.kt](../../engines/http-netty/src/Netty.kt) `Future.done` skips suspension for an already complete future.
   Otherwise it resumes a cancellable continuation. An already complete write is no cancellation checkpoint.
   `onLoop` runs an ordinary callback inline on-loop or submits it off-loop without awaiting it. It installs
   no coroutine thread state. Keep mutable connection state confined and avoid reading ambient trace state in
@@ -283,7 +283,7 @@ Listening.exchanges (SupervisorJob)
   collecting synchronously, then is cancelled and joined. A normally dispatched child might never enter
   the producer's `try/finally`. A direct `firstOrNull()` can wait forever for a first byte.
   [Output.kt](../../http/src/Output.kt) also protects discard on a decoding failure.
-* [Netty Client.kt](../../http-netty/src/Client.kt) `ClientConnection.exchange` (391–476) now has
+* [Netty Client.kt](../../engines/http-netty/src/Client.kt) `ClientConnection.exchange` (391–476) now has
   `response` and `over` deferreds, an independent `sending = Job()`, and a launched child even for
   empty or byte uploads. The earlier benchmark's `coroutineScope { launch … }` label is historical.
   `sending.complete()` requests normal completion. The job still waits for its child, while the call
@@ -292,14 +292,14 @@ Listening.exchanges (SupervisorJob)
   and `release` handle early answers, upload progress and reuse. C2–C4 require full duplex. A child of
   a scope that waits before handing off or discarding the response can deadlock against a backpressured
   server. Preserve the explicit failure and cancellation links when changing a detached producer.
-* [Fetch.kt](../../http-fetch/src/Fetch.kt) creates a sending job even for an empty request, launches
+* [Fetch.kt](../../engines/http-fetch/src/Fetch.kt) creates a sending job even for an empty request, launches
   only for a streamed request, and cancels from several response paths. Server `exchange` always starts
   undispatched and wires abort to the returned job. `fetchHandler` deliberately parents its supervisor
   to the supplied scope. Do not apply Netty's server context rule to that adapter.
-* [Java.kt](../../http-java/src/Java.kt) gives the request publisher the caller context minus `Job`.
-  [OkHttp.kt](../../http-okhttp/src/OkHttp.kt) separates duplex `async` from regular scoped upload,
+* [Java.kt](../../engines/http-java/src/Java.kt) gives the request publisher the caller context minus `Job`.
+  [OkHttp.kt](../../engines/http-okhttp/src/OkHttp.kt) separates duplex `async` from regular scoped upload,
   uses a cancellation watcher to unblock reads, and enters `withContext(blocking)` per read and duplex
-  write. The blocking dispatcher is configurable. [WasiClient.kt](../../http-wasi/src/WasiClient.kt)
+  write. The blocking dispatcher is configurable. [WasiClient.kt](../../engines/http-wasi/src/WasiClient.kt)
   also uses a separately owned upload and protected cancellation/join. Changing all `minusKey(Job)`
   sites the same way would change distinct protocols.
 * On [JS/Wasm](https://github.com/Kotlin/kotlinx.coroutines/blob/1.11.0/kotlinx-coroutines-core/jsAndWasmShared/src/CoroutineContext.kt)
@@ -425,8 +425,8 @@ and its [OpenTelemetry adapter](https://github.com/nomisRev/Okapi/blob/383aac913
 | Empty/whole/streamed bodies, retries, nested calls, escaped and ignored streams, cancellation during cleanup | Collect once, close or discard once, no orphan upload and no waiting cycle. Confirm the original exception survives. |
 
 Start with [BoundariesTest](test/BoundariesTest.kt), [ClientTest](../../http/test/ClientTest.kt),
-[EngineContract](../../http-engine-tests/src/EngineContract.kt), [FullDuplexTest](../../http-netty/test/FullDuplexTest.kt),
-[NettyServerTest](../../http-netty/test/NettyServerTest.kt) and [Http2Test](../../http-netty/test/Http2Test.kt).
+[EngineContract](../../engines/http-engine-tests/src/EngineContract.kt), [FullDuplexTest](../../engines/http-netty/test/FullDuplexTest.kt),
+[NettyServerTest](../../engines/http-netty/test/NettyServerTest.kt) and [Http2Test](../../engines/http-netty/test/Http2Test.kt).
 The new tests exercise raw entry, cancelled entry, undispatched cancellation, real thread switching and
 cancellation of a queued return. The table is a review plan for future changes, not a claim that every
 combination has coverage. Run `./kotlin test` for the full suite.

@@ -7,14 +7,12 @@ on:
     paths:
       - .github/workflows/openapi.yml
       - http/**
-      - http-asyncapi/**
-      - http-json-schema/**
-      - http-openapi/**
-      - http-oidc-tests/**
-      - http-netty/**
-      - http-oauth/**
-      - example/**
-      - http-ksp/**
+      - documentations/**
+      - auth/http-oidc-tests/**
+      - engines/http-netty/**
+      - auth/http-oauth/**
+      - examples/example/**
+      - compiler/http-ksp/**
       - kotlin
       - project.yaml
       - scripts/test-openapi.sh

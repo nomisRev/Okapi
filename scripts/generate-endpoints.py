@@ -438,7 +438,7 @@ class EndpointAccess<C, A> internal constructor(
     return {'http/src/Endpoint.kt':source[:a]+companion+source[end:],
             'http/src/EndpointAccess.kt':access, 'http/src/GivenInterpreters.kt':given_adapters(), 'http/test/EndpointMatrixTest.kt':matrix_tests(), 'http/src/EndpointInterpreters.kt':'\n'.join(line.rstrip() for line in families_text.split('\n')),
             'http/src/EndpointFinishers.kt':finish, 'http/src/ErrorCombinations.kt':combinations(), 'http/src/ScopedResponse.kt':scoped_responses(),
-            'http-checker/src/EndpointLayouts.kt':layouts}
+            'compiler/http-checker/src/EndpointLayouts.kt':layouts}
 
 if __name__=='__main__':
     args=argparse.ArgumentParser();args.add_argument('--check',action='store_true');opts=args.parse_args()

@@ -2,7 +2,7 @@
 
 **Status (2026-12-22): built.** [`cors`](../http/src/Cors.kt) is a `Middleware` around `routes(…)`, tested in
 [`CorsTest`](../http/test/CorsTest.kt) on every platform and in headless Chrome against Netty in
-[`CorsBrowserTest`](../http-netty/test/CorsBrowserTest.kt). The header names that it uses are in [`HeaderName`](../http/src/HeaderName.kt).
+[`CorsBrowserTest`](../engines/http-netty/test/CorsBrowserTest.kt). The header names that it uses are in [`HeaderName`](../http/src/HeaderName.kt).
 An independent review (Fable, 2026-12-22, against the Fetch standard and the six libraries below, with Chrome) led to the
 changes listed under "After the review". Refusing a request of another site is [issue 39](39-cross-origin-protection.md).
 

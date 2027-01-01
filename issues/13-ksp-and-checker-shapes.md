@@ -1,9 +1,9 @@
 # 13. Shapes that `http-ksp` and `http-checker` get wrong
 
-The review of 2026-12-20 found these with a probe in `example/test` on the JVM. Unless an item says otherwise, the
+The review of 2026-12-20 found these with a probe in `examples/example/test` on the JVM. Unless an item says otherwise, the
 failure is a compile error in the generated file, not a message at the user's `@Parts` or `@Cases`.
 
-## `http-ksp` (`http-ksp/src/PartsProcessor.kt`)
+## `http-ksp` (`compiler/http-ksp/src/PartsProcessor.kt`)
 
 1. **`@Cases` on a generic sealed type.** `sum()` checks the subclasses for type parameters, but not the sealed type
    itself: `One type argument expected for 'interface ProbeGeneric<out T>'`. Fix: refuse it with a message, as
@@ -29,7 +29,7 @@ failure is a compile error in the generated file, not a message at the user's `@
 5. **No `validate()` or deferral.** A property whose type another processor makes, or that does not resolve, probably
    reaches `qualifiedName!!` and crashes KSP, which hides the real error. Not reproduced.
 
-## `http-checker` (`http-checker/src/CaptureChecks.kt`)
+## `http-checker` (`compiler/http-checker/src/CaptureChecks.kt`)
 
 6. **A capture used once in each branch is "used more than once".**
    `{ id -> if (c) Parts.Pair(id, json()) else Parts.Pair(id, json()) }` is refused by the checker. The library accepts
@@ -43,8 +43,8 @@ failure is a compile error in the generated file, not a message at the user's `@
 ## Done (2026-12-20)
 
 Every item is fixed, item 5 included, after it was reproduced. Each has a test: items 1–5 in the new
-`http-ksp/test/GeneratorTest.kt`, which runs the generator with KSP2 on a snippet and compiles what it wrote,
-and items 6–8 in `example/test/MisuseTest.kt`.
+`compiler/http-ksp/test/GeneratorTest.kt`, which runs the generator with KSP2 on a snippet and compiles what it wrote,
+and items 6–8 in `examples/example/test/MisuseTest.kt`.
 
 1. A generic sealed type under `@Cases` is refused at the type.
 2. The generated body calls `record`, `oneOf` and `only` through imports, the class as `Record` and an object case

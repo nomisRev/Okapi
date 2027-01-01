@@ -188,7 +188,7 @@ The client:
 
 ## Against an issuer that we did not write
 
-`http-oidc-tests/test/KeycloakTest.kt` runs against Keycloak in Docker: tokens of a client, introspection and revocation,
+`auth/http-oidc-tests/test/KeycloakTest.kt` runs against Keycloak in Docker: tokens of a client, introspection and revocation,
 a login of a user with and without a pushed request, the UserInfo endpoint, a refresh, and a token that is bound to a key, at
 the token endpoint, at the UserInfo endpoint and at an API of ours. The device flow and a logout that the issuer tells of are
 not in it. Two things that Keycloak does and that are no mistake of either side:

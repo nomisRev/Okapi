@@ -1,11 +1,11 @@
 # 4. OpenAPI from the endpoints
 
 **Implemented.** [Generate an OpenAPI document](../docs/openapi.md) describes the API and its limits.
-See the [example document](../example/testResources/openapi.json) and [verification](#verification).
+See the [example document](../examples/example/testResources/openapi.json) and [verification](#verification).
 The original proposal below records the design. The implementation uses serialization descriptors
 directly for maps and nullable types, and keeps the public scheme types alongside `OAuth2`.
 Forms and multipart use their existing field descriptions. Event streams describe parsed events,
-with the encoded payload in the data field. The [shared JSON Schema module](../http-json-schema/src)
+with the encoded payload in the data field. The [shared JSON Schema module](../documentations/http-api-description/src)
 owns value and serializer derivation, constraints, references and definitions. OpenAPI supplies
 the reference location and discriminator mapping. A document generator can select Draft 7,
 the basis of the [AsyncAPI Schema Object](https://www.asyncapi.com/docs/reference/specification/v3.1.0#schemaObject),
@@ -158,8 +158,8 @@ Each step is green before the next one starts.
 ## Affected
 
 - Core: `http/src/Part.kt` (Scalar, Doc, Parameter), `http/src/Format.kt` (Wire, Codec, Body), `http/src/Stream.kt`, `http/src/Path.kt` (template, `Capture.description`), `http/src/Output.kt` (`Case.description`), `http/src/Endpoint.kt` (Documentation, Described), `http/src/Security.kt` (public scheme subclasses, `Secured.documentation`), and the new `http/src/Schema.kt`.
-- The new module: `http-openapi/module.yaml`, `http-openapi/src/{OpenApi.kt, JsonSchema.kt}`, `http-openapi/test/`, and `project.yaml`.
-- The example: `example/src/Api.kt` (`documented(…)` and descriptions), and `example/module.yaml`, which gets `../http-openapi` for its test.
+- The new module: `documentations/http-openapi/module.yaml`, `documentations/http-openapi/src/{OpenApi.kt, JsonSchema.kt}`, `documentations/http-openapi/test/`, and `project.yaml`.
+- The example: `examples/example/src/Api.kt` (`documented(…)` and descriptions), and `examples/example/module.yaml`, which gets `../http-openapi` for its test.
 
 ## Verification
 
@@ -167,34 +167,34 @@ Each step is green before the next one starts.
 
 Run `tack test http-openapi` and `tack test example OpenApiTest` while editing. Run `./kotlin test` before committing.
 
-- [OpenApiTest](../http-openapi/test/OpenApiTest.kt) compares a complete two-operation document
+- [OpenApiTest](../documentations/http-openapi/test/OpenApiTest.kt) compares a complete two-operation document
   and exercises metadata, server priority and both JSON entry points.
-- [PathTest](../http-openapi/test/PathTest.kt) checks literal escaping against known bytes and
+- [PathTest](../documentations/http-openapi/test/PathTest.kt) checks literal escaping against known bytes and
   an expanded template against the client's request target. The path supplies the template,
   while the input record supplies the parameters in its own order. A query field named `id`
   must never stand in for `{id}`. The nine-capture case uses a path from the API Guru corpus.
   The DSL captures whole segments only. A string such as `files/{id}.json` is literal.
-- [OperationTest](../http-openapi/test/OperationTest.kt) gives each method and path combination
+- [OperationTest](../documentations/http-openapi/test/OperationTest.kt) gives each method and path combination
   a different status so that swapping two operations fails. It checks every code from 100 to
   599 against `Status.reason` and independently pins representative descriptions. Both success
   and error cases count. An empty `oneOf` is possible through `@GeneratedApi` even though KSP
   refuses a sealed type with no subclasses. An empty Responses Object is invalid.
-- [The example test](../example/test/OpenApiTest.kt) reads the same routes as the server, including
+- [The example test](../examples/example/test/OpenApiTest.kt) reads the same routes as the server, including
   generated records and sums. Review changes to the fixture against the route definitions.
   A declared 401 can appear on an unsecured operation because it shares `apiError`.
   Check the security requirements to see which operations use credentials.
-- [ParameterTest](../http-openapi/test/ParameterTest.kt) and [BodyTest](../http-openapi/test/BodyTest.kt)
+- [ParameterTest](../documentations/http-openapi/test/ParameterTest.kt) and [BodyTest](../documentations/http-openapi/test/BodyTest.kt)
   compare wire values with their schemas. They cover defaults, repeated values, alternate
   discriminators, recursive references, nulls, forms and streams.
-- [ResponseTest](../http-openapi/test/ResponseTest.kt) and [SecurityTest](../http-openapi/test/SecurityTest.kt)
+- [ResponseTest](../documentations/http-openapi/test/ResponseTest.kt) and [SecurityTest](../documentations/http-openapi/test/SecurityTest.kt)
   send requests through the in-memory server to verify automatic statuses and challenges.
-- [DocumentationTest](../http-openapi/test/DocumentationTest.kt) checks IDs across operations
+- [DocumentationTest](../documentations/http-openapi/test/DocumentationTest.kt) checks IDs across operations
   and metadata before and after applying security or shared parameters.
-- [JsonSchemaTest](../http-json-schema/test/JsonSchemaTest.kt) checks recursive references,
+- [JsonSchemaTest](../documentations/http-api-description/test/JsonSchemaTest.kt) checks recursive references,
   name reuse, both drafts, field descriptions and stream payloads without an OpenAPI document.
-- [JsonConfigurationTest](../http-openapi/test/JsonConfigurationTest.kt) compares serializer
+- [JsonConfigurationTest](../documentations/http-openapi/test/JsonConfigurationTest.kt) compares serializer
   behaviour and the schemas for aliases, coercion, implicit nulls, enum lookup and map keys.
-  [WireTest](../http-openapi/test@jvm/WireTest.kt) sends the examples through in-memory
+  [WireTest](../documentations/http-openapi/test@jvm/WireTest.kt) sends the examples through in-memory
   handlers in the JVM suite.
 
 ### Independent check when the fixture changes
@@ -205,12 +205,12 @@ The first run downloads the four published OpenAPI schemas and the pinned Python
 The ordinary Kotlin tests stay offline. Each independent run prints a fresh directory
 under `build/` containing the generated document, requests, responses and rejected inputs.
 
-The [example test](../example/test/OpenApiTest.kt) compares the current routes to the
+The [example test](../examples/example/test/OpenApiTest.kt) compares the current routes to the
 stored fixture on each run. [The independent validator](../scripts/check-openapi.py) checks the fixture and
 the generated documents against the [OpenAPI 3.2 base schema](https://spec.openapis.org/oas/#schema-iterations).
 For server-sent events it parses the response in `feed.sse`, checks each event against
 `itemSchema` and validates the JSON from its combined data lines against `contentSchema`.
-[ExchangeTest](../http-openapi/test@jvm/ExchangeTest.kt) supplies an incoming event with
+[ExchangeTest](../documentations/http-openapi/test@jvm/ExchangeTest.kt) supplies an incoming event with
 aliases, its canonical reply, a transformed query and responses selected by content negotiation
 or a read failure. The validator checks the status and media type actually returned.
 It checks each JSON pair in `WireTest` against the embedded OpenAPI schemas and again against standalone

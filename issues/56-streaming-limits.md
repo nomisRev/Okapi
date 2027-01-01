@@ -12,10 +12,10 @@ directly. Paths to third-party sources below are relative to `research-framework
 The [Worker example](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/cloudflare-worker/README.md) passed SSE and WebSocket
 tests on a machine that already had `ws` in `build/node_modules`. A clean release build
 compiled, then Wrangler failed to bundle it. It tried to resolve the literal
-`import('ws')` in [NodeWebSocketClient.kt](../http-fetch/src/NodeWebSocketClient.kt)
+`import('ws')` in [NodeWebSocketClient.kt](../engines/http-fetch/src/NodeWebSocketClient.kt)
 even though the Worker never opens a Node socket.
 
-Using a function that takes the module name, as [Servers.kt](../http-fetch/src/Servers.kt)
+Using a function that takes the module name, as [Servers.kt](../engines/http-fetch/src/Servers.kt)
 already does, let Wrangler bundle the same application without installing `ws`.
 Keep both Node imports behind that boundary. Test the bundle from a clean checkout
 without a parent `node_modules`, as well as running the Node and Deno suites with
@@ -44,7 +44,7 @@ decodes responses, which would hide part of the result.
    this in the Worker adapter. Test a service binding separately so an explicitly
    changed request retains its own preferences.
 2. Set [`encodeBody: "manual"`](https://developers.cloudflare.com/workers/runtime-apis/response/)
-   when returning already encoded bytes from [Js.kt](../http-fetch/src/Js.kt). Otherwise
+   when returning already encoded bytes from [Js.kt](../engines/http-fetch/src/Js.kt). Otherwise
    Workers applies gzip or Brotli again. Include precompressed files in the regression
    tests, and leave responses without a coding to the host.
 

@@ -4,7 +4,7 @@ In this guide we're going to describe our first endpoint, serve it, and call it.
 First in memory, without any network, and then over Netty.
 At the end we'll give the endpoint a typed error, and see how the server and the client share it.
 
-Every snippet on this page is compiled and tested as part of the build, in [`docs-samples`](../docs-samples/src/Start.kt).
+Every snippet on this page is compiled and tested as part of the build, in [`docs-samples`](../examples/docs-samples/src/Start.kt).
 
 ## Setup
 
@@ -16,7 +16,7 @@ A module that uses Okapi needs Kotlin 2.5.0 with _companion blocks_ enabled, sin
 _Collection literals_ are optional, but all the docs use them to write a list as `[a, b]`.
 
 ```yaml title="module.yaml"
---8<-- "docs-samples/module.yaml:module"
+--8<-- "examples/docs-samples/module.yaml:module"
 ```
 
 The KSP processor `http-ksp` is only needed for `@Parts` and `@Cases`, which we'll meet at the end of this guide.
@@ -27,7 +27,7 @@ An endpoint has a method, a path, and what it answers with.
 Let's describe one that finds a user by its id.
 
 ```kotlin
---8<-- "docs-samples/src/Start.kt:describe"
+--8<-- "examples/docs-samples/src/Start.kt:describe"
 ```
 
 `"users" / Path.int("id")` is the path `/users/{id}`, where `{id}` is a _capture_ of type `Int`.
@@ -42,7 +42,7 @@ No server, no client, no framework: just a value that describes the endpoint.
 To serve the endpoint we give it a function from its input to its output.
 
 ```kotlin
---8<-- "docs-samples/src/Start.kt:serve"
+--8<-- "examples/docs-samples/src/Start.kt:serve"
 ```
 
 `getUser.server { }` is a _route_: it decodes the request, calls our function with the `Int` from the path, and encodes the `User` as the response.
@@ -53,7 +53,7 @@ To serve the endpoint we give it a function from its input to its output.
 A client reads the same endpoint the other way around: it encodes the `Int` into a request, and decodes the response into a `User`.
 
 ```kotlin
---8<-- "docs-samples/src/Start.kt:call"
+--8<-- "examples/docs-samples/src/Start.kt:call"
 ```
 
 `HttpClient(app)` calls our server in memory, without a socket in between.
@@ -63,7 +63,7 @@ When we want to go over the network, we only swap the `HttpHandler`.
 The Netty server and client are _resources_, and `resourceScope` closes both when the block ends.
 
 ```kotlin
---8<-- "docs-samples/src/Start.kt:netty"
+--8<-- "examples/docs-samples/src/Start.kt:netty"
 ```
 
 The endpoint, the route and the call are exactly the same as before.
@@ -75,7 +75,7 @@ The client has no way of telling a missing user apart from a bug.
 Let's describe the error instead, as a value of our own type.
 
 ```kotlin
---8<-- "docs-samples/src/Start.kt:errors"
+--8<-- "examples/docs-samples/src/Start.kt:errors"
 ```
 
 `@Cases` asks `http-ksp` to generate `Cases.UserError`, with one parameter for each subtype.
@@ -84,13 +84,13 @@ There we say that `NotFound` is answered with `404 Not Found` and a JSON body.
 The server can now _raise_ the error with Arrow's `Raise`, just like it would anywhere else in our code.
 
 ```kotlin
---8<-- "docs-samples/src/Start.kt:raise"
+--8<-- "examples/docs-samples/src/Start.kt:raise"
 ```
 
 On the client, the endpoint can be called as a function when an `HttpClient` and a `Raise<UserError>` are in its _context_.
 
 ```kotlin
---8<-- "docs-samples/src/Start.kt:context"
+--8<-- "examples/docs-samples/src/Start.kt:context"
 ```
 
 `shout(9)` raises the very same `UserError.NotFound(9)` that the server raised, so `either { shout(9) }` is `Left(NotFound(9))` on the client.
@@ -100,7 +100,7 @@ On the client, the endpoint can be called as a function when an `HttpClient` and
 For GET and POST, you can build the same endpoint one step at a time.
 
 ```kotlin
---8<-- "docs-samples/src/Start.kt:fluent"
+--8<-- "examples/docs-samples/src/Start.kt:fluent"
 ```
 
 Both health checks have type `Endpoint0<InputAbsent, Unit, Status.NoContent>`.
@@ -118,7 +118,7 @@ A path can be shared across operations. Here `find` takes the captured ID direct
 and `rename` combines it with a name in the request body.
 
 ```kotlin
---8<-- "docs-samples/src/Start.kt:groups"
+--8<-- "examples/docs-samples/src/Start.kt:groups"
 ```
 
 Without `parameters`, one capture gives its value, two give a `Pair`, three a

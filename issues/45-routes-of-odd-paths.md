@@ -10,7 +10,7 @@ A path of an endpoint is a list of segments that are not empty and have no `/` i
 RFC 9728, 3.1 puts the metadata of the resource `https://api.example/team%2Fbilling` at
 `/.well-known/oauth-protected-resource/team%2Fbilling`, and a resource name may be any URL without a fragment (1.2). Our
 `protectedResource(resource)` builds a route from the name, and for these three shapes it throws when it is built
-(`http-oauth/src/ProtectedResource.kt`), because the route would serve the document of another API. The 401 of the API still
+(`auth/http-oauth/src/ProtectedResource.kt`), because the route would serve the document of another API. The 401 of the API still
 points to the right URL; only the route is missing, and the application has to serve the document with a handler of its own.
 
 The same holds for any endpoint an application writes: `Endpoint(GET, "a//b", …)` cannot be told from `a/b`.

@@ -352,7 +352,7 @@ to the next: no cache of keys, and the app is built for every request.
 What follows for any design of a Worker edge:
 
 - **The edge has to give every request a dispatcher of its own**, and keep the queue of `Dispatchers.Default` from waiting for a timer. `Dispatchers.Default` cannot carry the requests of a Worker.
-- **What requests share should not make one wait for another.** With the measures above a `Mutex` that requests share works locally, but a request that Cloudflare drops takes the lock with it. `Jwks` of `http-jwt` takes a `Mutex` while the keys are read for the first time (`http-jwt/src/Jwks.kt`). Not run with `Jwks` itself.
+- **What requests share should not make one wait for another.** With the measures above a `Mutex` that requests share works locally, but a request that Cloudflare drops takes the lock with it. `Jwks` of `http-jwt` takes a `Mutex` while the keys are read for the first time (`auth/http-jwt/src/Jwks.kt`). Not run with `Jwks` itself.
 - **Work that outlives the response has to be given to `ctx.waitUntil`**, or it is dropped.
 
 ### How JavaScript on Workers reads the keys of an issuer (read on 2026-12-21)

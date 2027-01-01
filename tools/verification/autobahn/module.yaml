@@ -1,0 +1,13 @@
+product: jvm/app
+
+dependencies:
+  - ../../../engines/http-netty
+  - ../../../engines/http-java
+  - ../../../engines/http-okhttp
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+  jvm:
+    mainClass: autobahn.MainKt

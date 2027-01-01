@@ -4,7 +4,7 @@ Found while building TLS (issue 16), on 2026-12-20.
 
 ## Problem
 
-`ClientConnection.exchange` (`http-netty/src/Client.kt`) cancels the sending of the request when the head of the
+`ClientConnection.exchange` (`engines/http-netty/src/Client.kt`) cancels the sending of the request when the head of the
 response arrives before the request is all sent: "the server answered before it had the request: it does not want the
 rest". A server that answers at once and reads the request as it streams its answer then waits for the rest of a request
 that never comes, and the exchange hangs.
@@ -50,16 +50,16 @@ only with `duplex: 'half'`.
 
 Simon: "we want to stream back at cost of background job".
 
-- **Netty** (`http-netty/src/Client.kt`): the sending runs in a `Job` of the exchange, in the caller's context but not
+- **Netty** (`engines/http-netty/src/Client.kt`): the sending runs in a `Job` of the exchange, in the caller's context but not
   as a child of the call. It is cancelled when the response is all here (`release`), when the collection of its stream
   ends before its end, when the connection ends, when the call fails before the head, and at once when the head says
   `Connection: close` while the request is not all sent. A connection whose request was stopped is closed. A stream of
   the request that fails fails the call, or the collection of the response when the head is already out.
-- **`fetch`** (`http-fetch/src/Fetch.kt`) had the same cancel at the head, and the same fix: Node and Deno are full
+- **`fetch`** (`engines/http-fetch/src/Fetch.kt`) had the same cancel at the head, and the same fix: Node and Deno are full
   duplex. Node's `fetch` sends nothing of a request, its head included, before its body has a first chunk, so a client
   that waits for the head before it sends its first chunk waits for ever there. A browser's `fetch` is half duplex.
 - **Tests**: `SocketContract` `a request that is sent slowly is echoed whole` and `a request goes on as its response is
-  read` (a piece is sent after the one before came back), on Netty, Node and Deno. `http-netty/test/FullDuplexTest.kt`:
+  read` (a piece is sent after the one before came back), on Netty, Node and Deno. `engines/http-netty/test/FullDuplexTest.kt`:
   the same over TLS, a request stopped when its response is all here (with and without `Connection: close`), and a
   request stream that fails after the head. Both duplex tests time out on the code before.
 - `docs/engines.md`: C2, C3 and the steps of a call say so; C3 had no test.

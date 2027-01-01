@@ -6,7 +6,7 @@ base64url is strict, HMAC is compared in constant time, and an unknown `kid` ref
 
 ## 1. A refresh of the key set that hangs blocks every request
 
-`Jwks.find` (`http-jwt/src/Jwks.kt`) asks for the document again when the keys are older than `refresh` (one hour).
+`Jwks.find` (`auth/http-jwt/src/Jwks.kt`) asks for the document again when the keys are older than `refresh` (one hour).
 Every caller then waits on the mutex while one of them fetches, even for a `kid` that the known keys have. Nothing
 bounds the fetch: no engine has a client timeout yet (PLAN, "Timeouts and limits").
 
@@ -26,7 +26,7 @@ The second needs no scope: the first caller pays, and the rest go on with the ol
 
 ## 2. A token with an `aud` is accepted by a verifier that names no audience
 
-`JwtVerifier.verified` checks `aud` only when `audience != null` (`http-jwt/src/Jwt.kt`). RFC 7519, 4.1.3: "If the
+`JwtVerifier.verified` checks `aud` only when `audience != null` (`auth/http-jwt/src/Jwt.kt`). RFC 7519, 4.1.3: "If the
 principal processing the claim does not identify itself with a value in the "aud" claim when this claim is present,
 then the JWT MUST be rejected." RFC 8725, 3.9, says the same for tokens of one issuer that are meant for different
 services.
@@ -44,7 +44,7 @@ Option (b) changes no call site and is what the RFC says. Option (a) makes the c
 
 ## 3. A key that the platform refuses throws out of `verify`
 
-`Verifying.accepts` (`http-jwt/src/Keys.kt`) decodes the key lazily with `check.get()`, outside its `try`. A JWK that
+`Verifying.accepts` (`auth/http-jwt/src/Keys.kt`) decodes the key lazily with `check.get()`, outside its `try`. A JWK that
 parses but that the platform refuses throws from there, through `verify`, and the server answers 500. `Memo` does not
 remember the failure, so the key is decoded again for every such token.
 

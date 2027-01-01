@@ -3,7 +3,7 @@
 **Status (2026-12-23): built.** Every step of the order below is done. The WPT and RFC tables ([`WptTest`](../http/test/WptTest.kt),
 [`RfcTextTest`](../http/test/RfcTextTest.kt)), laws on generated input ([issue 42](42-properties-fuzzing-mutation.md)), other readers
 ([`OthersTest`](../http/test@jvm/OthersTest.kt)), the same bytes through every engine
-([`BytesContract`](../http-engine-tests/src/BytesContract.kt)) and PIT. Every choice at the end is decided. The inventory below was made by reading every `src` folder.
+([`BytesContract`](../engines/http-engine-tests/src/BytesContract.kt)) and PIT. Every choice at the end is decided. The inventory below was made by reading every `src` folder.
 
 Every request that reaches a server goes through a few functions that read text: `requestOrNull`, `unescaped` and
 `originOrNull`. Every client call goes through `target()`/`escaped`. Today they are tested through about 40 hand-picked
@@ -20,7 +20,7 @@ into the same `Request`.
 | Paths | `words`, `Path.match`/`matches`, `render`, `template` (Path.kt) | examples; capture names and literal words are never validated |
 | Origins | `Origin`, `validHost`, `originOrNull` (Message.kt:106-180), `Scheme.of`, `Port.valid` | ~12 cases; brackets are not checked against the grammar of IPv6 |
 | Header text | `members`, `normalise` (MediaType.kt), `preferred`/`weight` (Format.kt), `Authorization` reading, `Basic.read` | examples |
-| Engines | Netty's `Host`, Node's own absolute-form regex (http-fetch/src/Servers.kt:56-69), Deno and Workers through WHATWG `URL`, the three clients that build `origin + target()` (Java, OkHttp, fetch) | the engine contracts, from our own client only |
+| Engines | Netty's `Host`, Node's own absolute-form regex (engines/http-fetch/src/Servers.kt:56-69), Deno and Workers through WHATWG `URL`, the three clients that build `origin + target()` (Java, OkHttp, fetch) | the engine contracts, from our own client only |
 
 Duplicated jobs found: the absolute form is parsed twice (`requestOrNull` and the Node regex); comma lists are split by
 `members` and by a plain `split(',')` in `cors` (Cors.kt:96, 132); a range of `Accept` by a plain `split(';')` (Format.kt:37);

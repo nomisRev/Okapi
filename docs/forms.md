@@ -99,7 +99,7 @@ The handler receives `Multipart<UploadPart>`. KSP generates the mapping for a se
 type whose direct cases are data classes with one readable constructor property each.
 The endpoint supplies the wire names and [validation rules](validation.md).
 Use `Section("price", moneyScalar)` for a custom scalar. The
-[example](../example/src/Forms.kt) also combines this body with a capture and a query.
+[example](../examples/example/src/Forms.kt) also combines this body with a capture and a query.
 
 | Arrivals for one name | Complete record | Stream |
 |---|---|---|
@@ -162,4 +162,4 @@ is opt-in. A raw stream with a limit is also drained before returning success.
 
 See the [wire conventions](standards.md#forms), [departures](standards.md#departures)
 and the checks against `URLSearchParams` and `FormData` of Node and Deno in
-[http-fetch-live](../http-fetch-live/src/main.kt).
+[http-fetch-live](../engines/live/http-fetch-live/src/main.kt).

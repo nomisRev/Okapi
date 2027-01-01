@@ -114,7 +114,7 @@ None of these has a switch yet. When one gets one it is a value with a name that
 never a `Boolean`.
 
 `tokenEndpoint(path)` is a `Secured` endpoint of this library: a form in, `Tokens` out, `OAuthError` for a 400 or a 401, and
-`clientBasic` (`Security.basic().optional()`) for the client. The issuer of the tests (`http-oauth/test/Issuer.kt`) serves it.
+`clientBasic` (`Security.basic().optional()`) for the client. The issuer of the tests (`auth/http-oauth/test/Issuer.kt`) serves it.
 
 ### What the others do
 

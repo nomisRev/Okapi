@@ -15,12 +15,12 @@ def build(root, platform):
 
 def check(root):
     shutil.copy2(REPO / "kotlin", root)
-    for name in ("http", "http-ksp"):
+    for name in ("http", "compiler/http-ksp"):
         shutil.copytree(REPO / name, root / name, ignore=shutil.ignore_patterns("build", ".kotlin"))
     http = root / "http/module.yaml"
     http.write_text(http.read_text().split("\nplugins:")[0])
     shutil.copytree(HERE / "api", root / "api")
-    (root / "project.yaml").write_text("modules:\n  - http\n  - http-ksp\n  - api\n")
+    (root / "project.yaml").write_text("modules:\n  - http\n  - compiler/http-ksp\n  - api\n")
     generated = {}
     for platform in ("jvm", "wasmJs"):
         result = build(root, platform)

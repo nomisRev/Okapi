@@ -2,7 +2,7 @@
 
 Wasmtime, Spin or wasmCloud's `wash dev` accepts a connection and invokes the component's
 `wasi:http/incoming-handler@0.2.9`. [Main.kt](src/Main.kt) uses
-[http-wasi](../../../http-wasi/README.md) to serve ordinary typed-http routes.
+[http-wasi](../../../engines/http-wasi/README.md) to serve ordinary typed-http routes.
 The host owns the listener and outgoing sockets.
 See the [runtime comparison](runtimes.md) for the same components on
 Spin, wasmCloud, Node and WasmEdge.
@@ -84,8 +84,8 @@ The [live test](../../tests/hosts/test.py) serves a public key set at
 The issuer claim stays fixed at `https://issuer.example` and never supplies a URL.
 This HTTP fixture is for loopback tests only. It does not perform discovery.
 
-The component uses [`http.jwt.Jwks`](../../../http-jwt/src/Jwks.kt) with
-[`wasiClient`](../../../http-wasi/src/WasiClient.kt). The client requests
+The component uses [`http.jwt.Jwks`](../../../auth/http-jwt/src/Jwks.kt) with
+[`wasiClient`](../../../engines/http-wasi/src/WasiClient.kt). The client requests
 `application/json` and `application/jwk-set+json` without forwarding the
 caller's credentials. The key set may be up to 256 KiB. A one-second lookup
 timeout leaves time to report a 503 within the demo's two-second request budget.
@@ -170,7 +170,7 @@ All paths in the table are relative to `build/wasi-http/`.
 
 The build uses [Kotlin's HTTP sample](https://github.com/Kotlin/sample-wasi-http-kotlin/tree/9fa5b53c74046a27f3f3e15e743832d2ba57dfb3)
 for its resolved WIT dependencies and [Kotlin's binding generator](https://github.com/Kotlin/wit-bindgen/tree/2a4877c7a2c486700501b79b76fde0ad75aee4e2)
-for the [shared HTTP world](../../../wasi-bindings/world.wit).
+for the [shared HTTP world](../../wasi-bindings/world.wit).
 [The generator](../../../tools/wasi-wit/generate.py) checks the source archives
 and uses Cargo's lockfile. The [binding test](../../tests/wasi-http-tests/test_wit.py)
 checks reproducibility. After building both apps, the
@@ -183,7 +183,7 @@ world when embedding it. Generation alone checks each library's world.
 Of these two apps, only [the demo](world.wit) imports crypto. It builds `http-jwt`, `kmp-jwt` and
 `cryptography-provider-wasi` from their module descriptors and uses
 [WAC](https://github.com/bytecodealliance/wac) 0.12.1 to plug in the
-[Rust component](../../../cryptography-provider-wasi/README.md).
+[Rust component](../../cryptography-provider-wasi/README.md).
 The [engine tests](../../tests/wasi-http-tests/world.wit) need only host Cargo for
 binding generation. Ordinary `./kotlin test` does not package either app.
 
@@ -248,7 +248,7 @@ The workflow distributes one build so every runtime job uses identical bytes.
 
 The host calls a synchronous function. A handler can return immediately.
 If it waits for a clock, a stream or an outgoing HTTP response,
-[WasiLoop](../../../wasi-dispatcher/src/WasiLoop.kt) runs other ready continuations for this request.
+[WasiLoop](../../wasi-dispatcher/src/WasiLoop.kt) runs other ready continuations for this request.
 When the queue empties it calls [WASI poll](https://github.com/WebAssembly/wasi-io/blob/main/wit/poll.wit)
 with the pending subscriptions. The host wakes the loop when at least one
 is ready. Completion and cancellation both release the subscription.
@@ -277,7 +277,7 @@ gives an early 413 time to reach the client before closing the request.
   The adapter flushes between flow elements and finishes the stream at its declared length.
   `GET /events` sends two SSE ticks 350 ms apart.
 * `GET /proxy?name=Ada` and `POST /relay` use the typed
-  [WASI client](../../../http-wasi/src/WasiClient.kt) to call `/hello` and `/echo` on
+  [WASI client](../../../engines/http-wasi/src/WasiClient.kt) to call `/hello` and `/echo` on
   `127.0.0.1`. Supply `--env UPSTREAM_PORT=...` to Wasmtime or these routes
   return 503. Both routes set a 64 KiB limit in each direction and read
   their responses in full.

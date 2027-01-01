@@ -1,7 +1,7 @@
 # 25. Multipart forms and file uploads
 
 **Implemented in `http`.** See [Forms and file uploads](../docs/forms.md) for the API, limits
-and failure semantics. The [interoperability checks](../http-fetch-live/src/main.kt)
+and failure semantics. The [interoperability checks](../engines/live/http-fetch-live/src/main.kt)
 use the library's [incremental parser](../http/src/MultipartWire.kt).
 
 ## What should the handler receive?
@@ -54,7 +54,7 @@ handler writes anything. Reuse the form receiver, `malformed` policy and nested 
 ### Typed streaming
 
 `Multipart<A>` visits one `A` per recognized section in arrival order. The sealed type describes
-one occurrence. [The example](../example/src/Forms.kt) has an endpoint like the following.
+one occurrence. [The example](../examples/example/src/Forms.kt) has an endpoint like the following.
 
 ```kotlin
 @Cases
@@ -191,7 +191,7 @@ missing fields. Streaming validation can reject a request after some callbacks h
 
 ### How the mapping works
 
-The [KSP processor](../http-ksp/src/PartsProcessor.kt) generates a second overload of
+The [KSP processor](../compiler/http-ksp/src/PartsProcessor.kt) generates a second overload of
 `Cases.UploadPart` alongside the existing status cases. It takes one `SectionCodec<T>` per
 subclass, where `T` is the type of its single constructor property. The generator needs only
 the Kotlin shape. All wire names and conversions live in the call. For instance, renaming
@@ -216,7 +216,7 @@ Before shipping, check overload diagnostics and generated code size for existing
 ### OpenAPI
 
 Both representations carry one body doc with a field kind and occurrence bounds per child.
-The [schema test](../http-openapi/test/BodyTest.kt) projects both into the same object under
+The [schema test](../documentations/http-openapi/test/BodyTest.kt) projects both into the same object under
 `requestBody.content["multipart/form-data"].schema`. The body itself is required. A positive
 minimum puts the wire name in `required`. Optional properties allow omission. Their values keep
 the original type. Repeated fields are arrays with the declared bounds. The empty item schema

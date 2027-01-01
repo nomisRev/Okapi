@@ -3,7 +3,7 @@
 Material for MkDocs in `mkdocs.yml`, the pages in `docs/`, published by `.github/workflows/docs.yml` to
 https://nomisrev.github.io/endpoint4k/. The motto is "Endpoint as a value".
 
-A Kotlin sample on a page is a region of a file in `docs-samples`, included with `--8<-- "docs-samples/src/Start.kt:describe"`.
+A Kotlin sample on a page is a region of a file in `docs-samples`, included with `--8<-- "examples/docs-samples/src/Start.kt:describe"`.
 `./kotlin test` compiles those files and tests what the page says they do, so a page cannot show code that no longer compiles
 (issue 14 was the opposite). `check_paths` fails the build of the site for a region that is gone.
 

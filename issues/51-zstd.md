@@ -16,22 +16,22 @@ Check the wire bytes with an independent decoder.
 val public = routes(home).with(compression(zstd(), gzip()))
 ```
 
-[Zstd.kt](../http-compression-zstd/src@jvm/Zstd.kt) uses
+[Zstd.kt](../compression/http-compression-zstd/src@jvm/Zstd.kt) uses
 [zstd-jni](https://github.com/luben/zstd-jni) with its default compression level,
 an explicit 23-bit window and one frame per response. Flush keeps the frame open.
 The shared JVM encoder closes the native stream on completion or cancellation.
 The runtime needs a native library for the host, bundled by zstd-jni for supported
 JVM platforms. Only applications adding this module take that dependency.
 
-[ZstdTest](../http-compression-zstd/test@jvm/ZstdTest.kt) uses Aircompressor only
+[ZstdTest](../compression/http-compression-zstd/test@jvm/ZstdTest.kt) uses Aircompressor only
 in tests, independently decoding the bytes emitted by zstd-jni.
 
 ## macOS Arm64 and Wasm/JS
 
-[The native encoder](../http-compression-zstd/src@macosArm64/Zstd.kt) uses
-[local Kotlin/Native bindings](../http-compression-zstd/cinterop@macosArm64/zstd.def)
+[The native encoder](../compression/http-compression-zstd/src@macosArm64/Zstd.kt) uses
+[local Kotlin/Native bindings](../compression/http-compression-zstd/cinterop@macosArm64/zstd.def)
 generated from the upstream 1.6.0 headers. Upgrade the headers and the NativeBuilds
-libzstd library together. Run the [native round trip](../http-compression-zstd/test@macosArm64/ZstdTest.kt)
+libzstd library together. Run the [native round trip](../compression/http-compression-zstd/test@macosArm64/ZstdTest.kt)
 on upgrades. We need direct control over the Zstandard window and the flush
 operation, and release the context even when collection stops early.
 

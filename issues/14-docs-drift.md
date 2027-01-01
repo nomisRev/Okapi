@@ -6,7 +6,7 @@ Found in the review of 2026-12-20. Each item is a small edit, with no decision n
   `Origin(scheme: String, …, port: Int)` and `Connection(address, port: Int)`. The code has `Status`, `Scheme` and
   `Port` (`http/src/Message.kt`, `http/src/Engine.kt`).
 - **`nettyClient("https://…")`** in the KDoc of `http/src/Client.kt`, in `docs/engines.md` (client section) and in
-  `example/src/Main.kt`. The Netty client refuses it with "TLS is not built yet" (`http-netty/src/Client.kt`). Use
+  `examples/example/src/Main.kt`. The Netty client refuses it with "TLS is not built yet" (`engines/http-netty/src/Client.kt`). Use
   `http://` until TLS is built.
 - **`issues/5-header-validation.md`:**
   - "Cost on the hot path" still says that `Headers.Builder.fromWire` is "to decide".

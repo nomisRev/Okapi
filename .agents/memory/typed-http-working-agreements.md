@@ -6,7 +6,7 @@ metadata:
 ---
 
 - **He, or another session of his, edits the tree while I work**, tests included. Re-read a region before editing it, keep edits targeted, and never revert or "fix" a change of his in progress. Read `PLAN.md` and `issues/` before a change in `src`.
-  - Their changes land in a file that I changed too, between my diff and my `git add` (2026-12-21: `http-netty/src/Server.kt` and `NettyServerTest.kt`, during the work on HTTP/2). So `git add <file>` commits their lines as mine. Stage my hunks alone, `git diff -U1 <file>`, keep my hunks, `git apply --cached --recount`, and read `git diff --cached` before every commit. Never `git stash`: it takes their changes away.
+  - Their changes land in a file that I changed too, between my diff and my `git add` (2026-12-21: `engines/http-netty/src/Server.kt` and `NettyServerTest.kt`, during the work on HTTP/2). So `git add <file>` commits their lines as mine. Stage my hunks alone, `git diff -U1 <file>`, keep my hunks, `git apply --cached --recount`, and read `git diff --cached` before every commit. Never `git stash`: it takes their changes away.
   - A full run in the tree tests their unfinished work with mine. To test mine alone: `git archive HEAD | tar -x` into the scratchpad, apply my diff, and run `./kotlin test` there. Build that diff from my hunks too.
 - **The repo is in git since 2026-12-20, with no remote**: "Initialise it, and commit as you see fit". My reading: commit finished, tested work in small commits without asking each time, and never push.
 - **Tests live with the type they test**, named as behaviours: "maybe put the relevant tests in Part test themselves". Keep commas out of test names, because Kotlin/Native refuses them.

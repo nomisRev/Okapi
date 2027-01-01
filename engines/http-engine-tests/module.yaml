@@ -1,0 +1,28 @@
+# What every engine does, as tests that an engine runs on itself: it gives them its server and its client.
+# The tests are in `src`, so that the tests of an engine can extend them.
+product:
+  type: kmp/lib
+  platforms: [jvm, wasmJs, js, wasmWasi]
+
+aliases:
+  - webSockets: [jvm, wasmJs, js]
+
+dependencies:
+  - ../../http: exported
+  - org.jetbrains.kotlin:kotlin-test:2.5.0: exported
+  - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0: exported
+
+# The HTTP contracts also run on WASI, where OAuth has no published provider.
+dependencies@webSockets:
+  - ../../auth/http-oauth
+
+dependencies@jvm:
+  - org.jetbrains.kotlin:kotlin-test-junit5:2.5.0: exported
+
+settings:
+  kotlin:
+    version: 2.5.0
+    # `[a, b]` for a list or a set, and `companion { }` for static members (`import http.Method.*`).
+    # Both are experimental in 2.5.0, and both leave the binaries as they are: they are not pre-release.
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+    serialization: enabled

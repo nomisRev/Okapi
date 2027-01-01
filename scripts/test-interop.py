@@ -11,7 +11,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOL = ROOT / "tools/interop"
+TOOL = ROOT / "tools/verification/interop"
 JAR = ROOT / "build/tasks/_interop_executableJarJvm/interop-jvm-executable.jar"
 H1SPEC = "f0a5650a20c575fbea0f7179a3a9cfa50f20ba6e"
 SHA256 = "d3825f5ec013ee42b117bea175fcbb9c0a9b284d069f0ab8b9e26bdd463f4b54"

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Runs a suite of HttpArena on this working tree, in Docker and on this machine alone: see README.md.
+#
+#   benchmarks/arena/run validate
+#   benchmarks/arena/run bench [framework] [profile,…]
+#   benchmarks/arena/run resilience [framework] [attack …]
+#   benchmarks/arena/run spec [framework]
+#   benchmarks/arena/run shell
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+out="$PWD/build/arena"
+mkdir -p "$out/entry" "$out/results" "$out/results-hosts"
+
+case "${1:-}" in
+    validate|bench|resilience|spec|shell) ;;
+    *) sed -n 's/^#  *\(benchmarks\/arena.*\)/\1/p' "$0" >&2; exit 2 ;;
+esac
+
+if [ "${2:-typed-http}" = typed-http ]; then
+    ./kotlin package -m arena -f executable-jar > "$out/package.log" 2>&1 || { tail -30 "$out/package.log" >&2; exit 1; }
+    cp benchmarks/arena/entry/* "$out/entry/"
+    cp build/tasks/_arena_executableJarJvm/arena-jvm-executable.jar "$out/entry/arena.jar"
+fi
+
+docker build -q -t typed-http-arena benchmarks/arena/machine > /dev/null
+
+# The settings of the scripts, such as RES_DURATION and RUNS, are read from the environment.
+settings=()
+while IFS= read -r name; do settings+=(-e "$name"); done < <(compgen -e | grep -E '^(RES_|COOLDOWN_|ZRK_RATE_|VALIDATE_|SPEC_)|^(DURATION|RUNS|THREADS)$')
+
+# Privileged, because it runs a Docker daemon of its own. HttpArena prunes the volumes and the images of the daemon it talks
+# to, and stops its containers by name, so it is never given the one of this machine.
+terminal=-i
+[ -t 0 ] && terminal=-it
+exec docker run --rm --init "$terminal" --privileged --name typed-http-arena \
+    --ulimit nofile=1048576:1048576 \
+    -v typed-http-arena:/var/lib/docker \
+    -v "$out/entry:/arena/frameworks/typed-http:ro" \
+    -v "$out/results:/arena/results" \
+    -v "$out/results-hosts:/arena/results-hosts" \
+    ${settings[@]+"${settings[@]}"} \
+    typed-http-arena "$@"

@@ -9,11 +9,11 @@ run_live() {
     app="$dir/$2.mjs"
     echo "Running $2"
     # JS links one directory per Kotlin module. WasmJS links the whole app together.
-    cp http-fetch-live/peer.mjs "$dir/$3/"
+    cp engines/live/http-fetch-live/peer.mjs "$dir/$3/"
     npm install --prefix "$dir" --no-save --ignore-scripts ws@8.23.4
     if [ "$2" = http-fetch-live-js ]; then
-        node --import ./http-fetch-live/node-io.mjs "$app"
-        bun --no-install --preload ./http-fetch-live/node-io.mjs "$app"
+        node --import ./engines/live/http-fetch-live/node-io.mjs "$app"
+        bun --no-install --preload ./engines/live/http-fetch-live/node-io.mjs "$app"
     else
         node "$app"
         bun --no-install "$app"

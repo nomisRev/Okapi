@@ -9,7 +9,7 @@ What was done with it is in issue 26, "The independent review": which findings w
 
 # Independent review of `kmp-jwt` and `http-jwt`
 
-Reviewed: `kmp-jwt/src/Jwt.kt`, `kmp-jwt/src/Keys.kt`, `kmp-jwt/src/Jwks.kt`, `http-jwt/src/Jwks.kt`, their tests, and the
+Reviewed: `kmp-jwt/src/Jwt.kt`, `kmp-jwt/src/Keys.kt`, `kmp-jwt/src/Jwks.kt`, `auth/http-jwt/src/Jwks.kt`, their tests, and the
 "Tokens (`kmp-jwt`)" rows and "Departures" of `docs/standards.md`, as the working tree had them on 2026-12-22 (HEAD
 `4586c54`, with the uncommitted destructuring edit in `Jwt.kt` and `Keys.kt`, which is not a finding).
 
@@ -247,9 +247,9 @@ Discovery, 3 say what `jwks_uri` is, not how its response is typed.
 
 | Aspect | This code | Rust | Go | Elixir |
 |---|---|---|---|---|
-| `Content-Type` | Must be `application/json` or `application/jwk-set+json` when present; absent is accepted (`http-jwt/src/Jwks.kt:39-40`, `http/src/Format.kt:77-86`; test `JwksOverHttpTest.kt:55`) | not looked at | not looked at (keyfunc, jwx) | Only those two types are decoded (`lib/joken_jwks/http_fetcher.ex:69` **[checked]**); what happens to another type is inferred: the body stays text and the fetch fails |
+| `Content-Type` | Must be `application/json` or `application/jwk-set+json` when present; absent is accepted (`auth/http-jwt/src/Jwks.kt:39-40`, `http/src/Format.kt:77-86`; test `JwksOverHttpTest.kt:55`) | not looked at | not looked at (keyfunc, jwx) | Only those two types are decoded (`lib/joken_jwks/http_fetcher.ex:69` **[checked]**); what happens to another type is inferred: the body stays text and the fetch fails |
 | Status | exactly 200 | any that is not 4xx/5xx (`key_store_manager.rs:163` **[checked]**) | exactly 200 (`jwkset v0.11.4/storage.go:266` **[checked]**) | exactly 200 (`http_fetcher.ex:39` **[checked]**) |
-| Size | 256 kB (`http-jwt/src/Jwks.kt:22`) | none | none in jwkset v0.11.4 (HEAD: 1 MiB); jwx 10 MB | none |
+| Size | 256 kB (`auth/http-jwt/src/Jwks.kt:22`) | none | none in jwkset v0.11.4 (HEAD: 1 MiB); jwx 10 MB | none |
 | Redirects | not followed by the Netty and fetch clients, so a 301 is "undeclared status 301" | followed (reqwest default; inferred) | followed (net/http default; inferred); jwx 5 hops, no https to http | not followed |
 
 - **Verdict.** `Content-Type`: stricter than Rust and Go, same as Elixir, no standard decides. A JWKS served from object
@@ -491,9 +491,9 @@ Confirmed as written: rows 102 (`crit`), 103 (`typ` and `application/`), 104 (fr
    "we enforce RFC 9068", and the code enforces it only as far as the caller configures `type`, `issuers` and `audiences`.
 2. **Row 110 cites RFC 7519, 7.2 steps 4 and 10 for UTF-8 and the same sentence is not met for JSON validity** (finding 1).
 3. **Row 107 cites RFC 8037 for "the algorithms"**; RFC 9864 is what the code cites for `Ed25519` (`Keys.kt:32`) and has no row.
-4. **No row at all for the remote key set** (`kmp-jwt/src/Jwks.kt`, `http-jwt/src/Jwks.kt`): OIDC Core, 10.1.1 ("The
+4. **No row at all for the remote key set** (`kmp-jwt/src/Jwks.kt`, `auth/http-jwt/src/Jwks.kt`): OIDC Core, 10.1.1 ("The
    verifier knows to go back to the jwks_uri location to re-retrieve the keys when it sees an unfamiliar kid value") is
-   the one standard sentence the unknown-`kid` refetch implements, and RFC 7517, 8.5.1 is cited in `http-jwt/src/Jwks.kt:38`.
+   the one standard sentence the unknown-`kid` refetch implements, and RFC 7517, 8.5.1 is cited in `auth/http-jwt/src/Jwks.kt:38`.
 5. **Missing from "Departures"**: a future `iat` is refused (finding 8); `none` is not implemented against RFC 7519, 8
    (finding 13); `EdDSA` is written although RFC 9864 deprecates it (finding 12); an `oct` JWK needs `alg` (finding 11).
 6. **Conforming behaviours with an RFC sentence and no row** (finding 19): RSA upper limit, base64url strictness, ECDSA

@@ -41,16 +41,16 @@ On the JVM, macOS, Node and Deno each slice flushes before reading the next.
 | Wasm/JS on Node or Deno | node:zlib | node:zlib | node:zlib with Zstandard |
 | Other Wasm/JS hosts | CompressionStream | CompressionStream with Brotli and `quality = -1` | Unavailable |
 
-On Node and Deno [webCoding](../http/src@wasmJs/Compression.kt) checks
+On Node and Deno [webCoding](../http/src@web/Compression.kt) checks
 `process.getBuiltinModule("node:zlib")` at middleware configuration. The
-[live tests](../http-fetch-live/src/Compression.kt) run with Node 22.22.2 and
+[live tests](../engines/live/http-fetch-live/src/Compression.kt) run with Node 22.22.2 and
 Deno 2.9.6. No npm dependency is required for compression. Only offer the
 codings the host can supply. An unsupported factory throws
 `UnsupportedOperationException` before the application serves responses.
 
 The [Compression Streams API](https://compression.spec.whatwg.org/) chooses when
 to flush and may buffer input until the stream ends. Use this fallback for finite
-responses. [GzipTest](../http/test@wasmJs/GzipTest.kt) runs in headless Chrome.
+responses. [GzipTest](../http/test@web/GzipTest.kt) runs in headless Chrome.
 The zlib [macOS test](../http/test@macosArm64/GzipTest.kt) covers full output
 buffers and empty input.
 

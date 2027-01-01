@@ -6,8 +6,8 @@
 HTTP methods are not a closed set: RFC 9110, 9.1 defines a method as any token, and the IANA registry grows.
 `QUERY` is now a standard method and cannot be declared at all. Today an engine answers any method outside the enum with `501`:
 
-- `http-netty/src/Server.kt`: `Method.entries.firstOrNull { … } ?: return refuse(NOT_IMPLEMENTED)`
-- `http-fetch/src/Fetch.kt`: `Method.entries.firstOrNull { it.name == methodOf(incoming) }`, then `501`
+- `engines/http-netty/src/Server.kt`: `Method.entries.firstOrNull { … } ?: return refuse(NOT_IMPLEMENTED)`
+- `engines/http-fetch/src/Fetch.kt`: `Method.entries.firstOrNull { it.name == methodOf(incoming) }`, then `501`
 
 ## Decision
 
@@ -60,9 +60,9 @@ value class Method(val name: String) {
 ## Affected
 
 - `http/src/Message.kt`: the declaration.
-- `http-netty/src/Server.kt`, `http-netty/src/Client.kt`: `HttpMethod.valueOf(request.method.name)` already takes any name.
-- `http-fetch/src/Fetch.kt`.
-- `http-engine-tests/src/EngineContract.kt`: it iterates `Method.entries`. Replace that with an explicit list that includes `QUERY` and one unregistered method.
+- `engines/http-netty/src/Server.kt`, `engines/http-netty/src/Client.kt`: `HttpMethod.valueOf(request.method.name)` already takes any name.
+- `engines/http-fetch/src/Fetch.kt`.
+- `engines/http-engine-tests/src/EngineContract.kt`: it iterates `Method.entries`. Replace that with an explicit list that includes `QUERY` and one unregistered method.
 - Every file that imports `http.Method.*`.
 
 ## Done when

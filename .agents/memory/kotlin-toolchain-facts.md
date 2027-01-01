@@ -12,7 +12,7 @@ Kotlin Toolchain 0.15.0:
 - **Wasm apps.** A `wasm-js/app` module builds to `build/tasks/_<module>_buildWasmJsAppWasmJsDebug/<module>.mjs`, which `node` and `deno run` start. That is how `http-fetch-live` runs the engine suite over a real socket.
 - **Shared test suites.** An abstract test class in the `src` of another module has its inherited `@Test` functions run on the JVM and on wasmJs.
 - **Commas in test names.** Kotlin/Native refuses a `,` in a backticked name. Only the macOS test build fails, so run all platforms after adding tests.
-- **`MisuseTest` snippets.** `example/test/MisuseTest.kt` compiles them with `K2JVMCompiler`, without the module's flags: no collection literals and no bracket destructuring. A `$` in a snippet is interpolated by the outer raw string.
+- **`MisuseTest` snippets.** `examples/example/test/MisuseTest.kt` compiles them with `K2JVMCompiler`, without the module's flags: no collection literals and no bracket destructuring. A `$` in a snippet is interpolated by the outer raw string.
 
 Kotlin 2.5.0 inference:
 

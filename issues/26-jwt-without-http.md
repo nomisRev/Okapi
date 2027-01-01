@@ -1,6 +1,6 @@
 # 26. A JWT library without HTTP: `kmp-jwt` under `http-jwt`
 
-[Issuer refresh tests](../http-jwt/test/IssuerRefreshTest.kt) cover key rotation,
+[Issuer refresh tests](../auth/http-jwt/test/IssuerRefreshTest.kt) cover key rotation,
 outages and refill intervals. The [coordination design](https://github.com/nomisRev/Okapi/issues/26)
 remains open. Its [Kotlin contract](https://github.com/nomisRev/Okapi/tree/design/26-shared-jwks/experiments/jwks-sharing),
 [host measurements](https://github.com/nomisRev/Okapi/tree/design/26-shared-jwks/experiments/jwks-host-cache)
@@ -23,7 +23,7 @@ Simon on 2026-12-22:
 
 ## Where the line runs today
 
-One function of `http-jwt` uses `http`: `Jwks(issuer: HttpClient, path, …)`, the last 22 lines of `http-jwt/src/Jwks.kt`. Everything
+One function of `http-jwt` uses `http`: `Jwks(issuer: HttpClient, path, …)`, the last 22 lines of `auth/http-jwt/src/Jwks.kt`. Everything
 else imports Arrow, kotlinx.serialization, kotlinx.coroutines and cryptography-kotlin, and nothing of `http`.
 
 | Today | Lines | After the split |
@@ -54,7 +54,7 @@ What the move takes:
 Today it is that one function. Three things need `http` and are not built. They are candidates, and nobody asked for them:
 
 1. **A 401 that says why.** A token that is refused is answered `WWW-Authenticate: Bearer`, without `error="invalid_token"`
-   (RFC 6750, 3 and 3.1, a SHOULD). The application maps `JwtProblem` to its own error by hand, as `example/src/Server.kt` does.
+   (RFC 6750, 3 and 3.1, a SHOULD). The application maps `JwtProblem` to its own error by hand, as `examples/example/src/Server.kt` does.
 2. **Where the keys are.** The default path, `.well-known/jwks.json`, is a habit of some issuers and no standard. Of the four issuers
    whose key sets the tests hold, none serves it there (asked on 2026-12-22: Google, Microsoft and GitHub answer 404, and Apple 403).
    The standard way is the metadata of the issuer, whose `jwks_uri` names the document (RFC 8414, 2 and 3; OpenID Connect Discovery).
@@ -215,7 +215,7 @@ the four additions; `algorithms` on the verifier. His answers, the same day:
 - **The package and the targets:** "io.github.nomisrev.jwt, and add whatever targets we can add." Built. `kmp-jwt` has the tokens, the
   keys and `Jwks { fetch }`. `http-jwt` keeps `Jwks(issuer: HttpClient)` in `http.jwt` and exports `kmp-jwt`. The platforms are in
   `kmp-jwt/module.yaml`, with why tvOS, watchOS and `android` are not among them. On `wasmWasi` the application
-  supplies [the provider](../cryptography-provider-wasi/README.md).
+  supplies [the provider](../wasi/cryptography-provider-wasi/README.md).
 - **`algorithms` on the verifier:** "Yes, you said this is required by (RFC 8725, 3.1). We want to respect RFCs". Built:
   `Jwt.verifier<Claims>(keys, issuers = …, algorithms = setOf(Algorithm.ES256))`. Without it, the keys alone say. A token of another
   algorithm is refused before a key is looked for, so the keys of an issuer are not read for it. That the parameter comes after `type`
@@ -260,7 +260,7 @@ suspend fun Jwks(…, fetch: suspend () -> String): Jwks          // reads, for 
 suspend fun JwksOrThrow(…, fetch: suspend () -> String): Jwks   // IllegalStateException("The keys cannot be read: …")
 ```
 
-`example/src/Server.kt` is `suspend fun app(issuer)` with `JwksOrThrow(issuer)`. What the compiler says for `Jwks(issuer)` with no
+`examples/example/src/Server.kt` is `suspend fun app(issuer)` with `JwksOrThrow(issuer)`. What the compiler says for `Jwks(issuer)` with no
 `Raise` in its context, and for either outside a coroutine, is in `MisuseTest`.
 
 What it took away: a `Jwks` that starts without keys. No `Jwks` is in that state any more, so no verification raises
@@ -382,7 +382,7 @@ keeps validators and keys together across a cancelled or malformed update. The t
 continues to work for sources that always return a full document.
 
 The [cache metadata](../http/src/CacheMetadata.kt) counts the response's corrected age on both 200 and 304.
-The [adapter](../http-jwt/src/Jwks.kt) applies the [key reuse policy separately](26-http-revalidation.md).
+The [adapter](../auth/http-jwt/src/Jwks.kt) applies the [key reuse policy separately](26-http-revalidation.md).
 An Age of 840 seconds leaves at most a minute with the default fifteen-minute limit. A shorter positive
 max-age advances the next check. Expires relative to Date is the fallback. Neither a longer HTTP lifetime
 nor stale-if-error can extend the application limit.

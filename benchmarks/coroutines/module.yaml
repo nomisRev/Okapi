@@ -3,7 +3,7 @@
 product: jvm/app
 
 dependencies:
-  - ../../http-netty
+  - ../../engines/http-netty
   # The comparison uses the real thread context element, with no SDK or agent.
   - io.opentelemetry:opentelemetry-extension-kotlin:1.68.0
 

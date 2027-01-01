@@ -8,7 +8,7 @@ See [Rich errors and Raise](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49
 See [Compression and WebSocket limits](../issues/56-streaming-limits.md) for the runtime probes and source comparisons.
 See [DPoP at the WebSocket handshake](../issues/57-websocket-dpop-review.md) for the five design phases and evidence from all 50 checkouts.
 See [OpenAPI derivation](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/openapi-derivation/README.md) for unions, inherited fields and serializer metadata in six frameworks.
-See [OpenAPI viewers](../http-openapi/viewers/README.md) for rendering and sending requests with Scalar, Swagger UI and Redoc CE.
+See [OpenAPI viewers](../documentations/http-openapi/viewers/README.md) for rendering and sending requests with Scalar, Swagger UI and Redoc CE.
 See [Typed examples](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/openapi-examples/README.md) for request and response examples in six frameworks and the endpoint encoder experiment.
 See [Forms, streams and binary examples](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/openapi-body-examples/README.md) for field projection, finite stream fixtures and what three viewers send.
 See [AsyncAPI derivation](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/asyncapi/README.md) for HTTP streams, typed WebSockets and the source of each message contract.

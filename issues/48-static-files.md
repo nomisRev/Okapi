@@ -23,4 +23,4 @@ val site = routes(home).with(
 `GET /assets/site.css` reads `public/site.css`. Every file in that tree, including
 dotfiles, is public. A path under the prefix that has no file gets a 404. Other paths
 reach the routes. The filesystem must support [SecureDirectoryStream](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/SecureDirectoryStream.html).
-[PublicFilesTest](../http-netty/test/PublicFilesTest.kt) exercises the two middlewares together.
+[PublicFilesTest](../engines/http-netty/test/PublicFilesTest.kt) exercises the two middlewares together.

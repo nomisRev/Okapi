@@ -100,9 +100,9 @@ Normalising names when they are made (lowercasing them) would give a working `He
 This is the largest of the three. It touches every module:
 
 - `http/src`: `Message.kt`, `Engine.kt` (`requestOrNull`, `target`), `Part.kt` (`Incoming`, `Outgoing`, `Parameter`, `members`), `Format.kt`, `Security.kt`, `Middleware.kt`, `Readings.kt`, `Record.kt`, `Endpoint.kt`, `Stream.kt`.
-- `http-netty/src/Server.kt`, `http-netty/src/Client.kt`.
-- `http-fetch/src/Fetch.kt`, `http-fetch/src/Js.kt` (`pairsOf`, `addPair`).
-- `http-jwt/src`.
+- `engines/http-netty/src/Server.kt`, `engines/http-netty/src/Client.kt`.
+- `engines/http-fetch/src/Fetch.kt`, `engines/http-fetch/src/Js.kt` (`pairsOf`, `addPair`).
+- `auth/http-jwt/src`.
 - Every test that builds headers or a query. `Values` appears in 15 files.
 
 ## Done when

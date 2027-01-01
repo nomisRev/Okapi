@@ -1,7 +1,7 @@
 # 57. DPoP at the WebSocket handshake, phases 1–5
 
 **Keep the negotiated signing hook and the single pre-open retry.** The
-[shared suite](../http-engine-tests/src@webSockets/WebSocketProof.kt) now exercises
+[shared suite](../engines/http-engine-tests/src@webSockets/WebSocketProof.kt) now exercises
 signed handshakes, refusals and success nonces across the supported engines.
 Keep server nonce issuance opt-in and independent of client support.
 
@@ -16,7 +16,7 @@ in other files, versions or modules missing from sparse checkouts.
 ## 1. Sign the actual opening request
 
 Keep `http/src/WebSocket.kt` responsible for handing the selected request to
-`http-oauth/src/AccessTokens.kt` and `http-oauth/src/DPoP.kt`. A route declared
+`auth/http-oauth/src/AccessTokens.kt` and `auth/http-oauth/src/DPoP.kt`. A route declared
 as GET may open with CONNECT. Sign the method on the wire, the public HTTP(S)
 URI without query or fragment and the hash of the presented access token
 ([RFC 9449 §4.2](https://www.rfc-editor.org/rfc/rfc9449.html#section-4.2)).
@@ -40,8 +40,8 @@ does not name a resource.
 
 ## 2. Negotiate first in Netty
 
-Keep the split in `http-netty/src/Client.kt` and
-`http-netty/src/WebSocketClient.kt`. HTTP/1.1 uses GET and a validated 101.
+Keep the split in `engines/http-netty/src/Client.kt` and
+`engines/http-netty/src/WebSocketClient.kt`. HTTP/1.1 uses GET and a validated 101.
 HTTP/2 needs the peer's extended CONNECT setting, CONNECT with
 `:protocol = websocket` and a successful 2xx. A preference for HTTP/2 alone
 cannot choose the proof. Follow [RFC 8441 §§3–5](https://www.rfc-editor.org/rfc/rfc8441.html#section-3).
@@ -56,14 +56,14 @@ The h2c tests exercise framing. Use TLS for deployed OAuth credentials
 | `rsocket-kotlin/rsocket-transports/ktor-websocket-client/src/commonMain/kotlin/io/rsocket/kotlin/transport/ktor/websocket/client/WebSocketClientTransport.kt:57` | Opens the Ktor session before adapting it to an RSocket connection. Handshake signing belongs below that adaptation. |
 
 Retain the real proof and wrong-key tests across HTTP/1.1, h2c and TLS in
-`http-netty/test/NettyWebSocketDPoPTest.kt`, including HTTP/1.1 selected when
+`engines/http-netty/test/NettyWebSocketDPoPTest.kt`, including HTTP/1.1 selected when
 HTTP/2 was preferred. Keep the missing-setting and cancellation checks in
-`http-netty/test/WebSocketClientTest.kt`.
+`engines/http-netty/test/WebSocketClientTest.kt`.
 
 ## 3. Retry one challenge before the session opens
 
 Phase 3 adds refusal status and headers, a shared challenge parser in
-`http-oauth/src/DPoPNonce.kt` and a per-handshake nonce in `Proofs.socket`.
+`auth/http-oauth/src/DPoPNonce.kt` and a per-handshake nonce in `Proofs.socket`.
 Keep the following contract across engines.
 
 1. For a resource, require 401, a DPoP challenge with the exact error
@@ -112,37 +112,37 @@ that cannot prevent reuse of a proof refuses the bound call before signing.
 OkHttp 5.5.1 can repeat a 503 with `Retry-After: 0` even with connection
 retries off. See `okhttp/okhttp/src/commonJvmAndroid/kotlin/okhttp3/internal/http/RetryAndFollowUpInterceptor.kt`
 in the indexed revision. WebSocket calls skip network interceptors. Our
-[per-call guard](../http-okhttp/src/WebSocket.kt) records the follow-up
+[per-call guard](../engines/http-okhttp/src/WebSocket.kt) records the follow-up
 decision and stops the next send when OkHttp loads cookies. This depends on
-callback order. Keep the [live regression](../http-okhttp/test/OkHttpTest.kt)
+callback order. Keep the [live regression](../engines/http-okhttp/test/OkHttpTest.kt)
 when upgrading OkHttp.
 
 | Client | Recommendation and evidence |
 |---|---|
 | OkHttp | Sign GET. `okhttp/okhttp/src/commonJvmAndroid/kotlin/okhttp3/internal/ws/RealWebSocket.kt:157–185` forces HTTP/1.1 and delivers a failed HTTP response to the failure callback before cleanup. Copy status and headers there. Use the response from `onOpen` for success. |
 | Node with ws over HTTP/1.1 | Sign GET. `ws/lib/websocket.js:983–1016` leaves cleanup to an `unexpected-response` listener when present and emits `upgrade` before validation. Dispose of the refused exchange and stage success headers until `open`. `effect/packages/platform/node/src/NodeWS.ts:18–40` preserves cleanup while observing refusal status. `effect/packages/effect/src/socket/Socket.ts:416–435` shows why a status alone cannot supply the challenge nonce. |
-| Node and Deno compatibility over HTTP/2 | In [connectNode](../http-fetch/src/NodeWebSocketClient.kt), defer CONNECT signing until `enableConnectProtocol` and check cancellation again after signing. Pass status and the [raw response fields](https://nodejs.org/api/http2.html#event-response) to the handshake so duplicate nonce fields remain detectable. Dispose of the refused stream and its dedicated session before retrying. Keep [the ws tunnel adapter](52-node-websocket.md) responsible for framing after acceptance. |
+| Node and Deno compatibility over HTTP/2 | In [connectNode](../engines/http-fetch/src/NodeWebSocketClient.kt), defer CONNECT signing until `enableConnectProtocol` and check cancellation again after signing. Pass status and the [raw response fields](https://nodejs.org/api/http2.html#event-response) to the handshake so duplicate nonce fields remain detectable. Dispose of the refused stream and its dedicated session before retrying. Keep [the ws tunnel adapter](52-node-websocket.md) responsible for framing after acceptance. |
 | JDK | [WebSocketHandshakeException.getResponse](https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/WebSocketHandshakeException.html#getResponse()) exposes a failed handshake. The [open callback](https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/WebSocket.Listener.html#onOpen(java.net.http.WebSocket)) receives the socket alone. The [Temurin 25.0.5 probe](../upstream-issues/openjdk/1-websocket-repeat/ISSUE.md) reproduced two GETs with one proof after a lost response. Avoid changing process-wide retry settings. |
 | Browser | The [standard constructor](https://websockets.spec.whatwg.org/#the-websocket-interface) accepts a URL and protocols. It provides no custom handshake header channel. Reject a bound credential before opening. Never move a token or proof into a query or subprotocol. |
 | Deno and other runtimes | [Deno exposes additional options](https://docs.deno.com/api/web/websockets/). The [native constructor probe](../upstream-issues/deno/1-websocket-repeats-refused-get-as-connect/ISSUE.md) showed a refused GET repeated as CONNECT with the original headers. Use the Node compatibility path for signed calls. |
 
 ## 5. Separate optional server nonces and replay checks
 
-The [verifier](../http-oauth/src/DPoP.kt) returns `DPoP.Proof.Invalid`,
+The [verifier](../auth/http-oauth/src/DPoP.kt) returns `DPoP.Proof.Invalid`,
 `UseNonce` or `Valid`. The [route](../http/src/Security.kt) emits a 401
 challenge before accepting GET or CONNECT. The server can return a nonce
 on a successful HTTP response, a 101 or a successful CONNECT. Nonce issuance
 is off by default.
 
-The [policy](../http-oauth/src/DPoPNonces.kt) keeps the current and previous
+The [policy](../auth/http-oauth/src/DPoPNonces.kt) keeps the current and previous
 values per origin and verified key. Concurrent requests can share a nonce.
 The verifier requires a separate atomic replay store and keeps each proof ID
 until the later of the proof and nonce expiry. Instances serving the same API
 must share both stores ([RFC 9449 §§9, 11.1](https://www.rfc-editor.org/rfc/rfc9449.html#section-11.1)).
 
-The [common tests](../http-oauth/test/DPoPServerNonceTest.kt) cover expiry,
+The [common tests](../auth/http-oauth/test/DPoPServerNonceTest.kt) cover expiry,
 overlap, key and origin isolation, HTTP retries and concurrent replay.
-The [live contract](../http-engine-tests/src@webSockets/WebSocketProof.kt) exercises
+The [live contract](../engines/http-engine-tests/src@webSockets/WebSocketProof.kt) exercises
 the challenge and rejects an exact replay on each supported transport.
 
 | Local evidence | What it tells us |

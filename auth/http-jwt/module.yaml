@@ -1,0 +1,23 @@
+# What `kmp-jwt` needs of `http`: the keys of an issuer, read with the client of this library.
+product:
+  type: kmp/lib
+  platforms: [jvm, macosArm64, js, wasmJs, wasmWasi]
+
+dependencies:
+  - ../../http: exported
+  - ../../kmp-jwt: exported
+
+test-dependencies:
+  - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
+
+settings:
+  kotlin:
+    version: 2.5.0
+    # `[a, b]` for a list or a set, and `companion { }` for static members (`import http.Method.*`).
+    # Both are experimental in 2.5.0, and both leave the binaries as they are: they are not pre-release.
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+    serialization: enabled
+
+# The API reference on the documentation site: tools/dokka-mkdocs.
+plugins:
+  dokka-mkdocs: enabled

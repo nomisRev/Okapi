@@ -32,7 +32,7 @@ Origin still needs the credentials required by the handler.
 
 Node's [extended CONNECT](https://nodejs.org/api/http2.html#the-extended-connect-protocol)
 uses the HTTP/2 stream as a duplex transport. The `ws` package has a public
-`handleUpgrade` for HTTP/1.1. For HTTP/2 the [shared adapter](../http-fetch/src/NodeTunnel.kt)
+`handleUpgrade` for HTTP/1.1. For HTTP/2 the [shared adapter](../engines/http-fetch/src/NodeTunnel.kt)
 calls its private `setSocket`
 to attach that same frame codec to an already negotiated stream. Pin the version
 and rerun the live tests before an upgrade. The [HTTP/2 client](55-websocket-clients.md)
@@ -47,7 +47,7 @@ scripts/test-live.sh
 
 The live program uses Node's own WebSocket client on HTTP/1.1 and writes masked
 frames on an HTTP/2 stream. It also checks a normal HTTP request on that session
-while the WebSocket is open. An [independent HTTP/2 peer](../http-fetch-live/peer.mjs)
+while the WebSocket is open. An [independent HTTP/2 peer](../engines/live/http-fetch-live/peer.mjs)
 checks the client's masking and offers unsolicited extensions and subprotocols
 to verify that the client refuses both.
 

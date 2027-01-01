@@ -103,7 +103,7 @@ Bytes, blocks and discard are controls. Their timing varied even without a chang
 
 [The loopback harness](src/main.kt) calls a real server sequentially with 20,000 calls per
 round and no tracing element. The two rows describe the **server** response. The
-[Netty client](../../http-netty/src/Client.kt) can coalesce a small body into a whole response
+[Netty client](../../engines/http-netty/src/Client.kt) can coalesce a small body into a whole response
 when all the bytes arrive together. A server stream therefore does not guarantee a guarded stream
 on every client call. Process allocations include the server and event loops.
 

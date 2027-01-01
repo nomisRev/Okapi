@@ -70,7 +70,7 @@ The open questions stay open; each can become an issue of its own.
 
 ## Scheduling checks
 
-Use [test-coordination](../test-coordination/) for ordering between peers.
+Use [test-coordination](../tools/verification/test-coordination/) for ordering between peers.
 The [timing audit](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/event-controlled-tests/DELAY-AUDIT.md)
 and [replay scripts](https://github.com/nomisRev/Okapi/tree/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/event-controlled-tests)
 remain available with [issue 84](https://github.com/nomisRev/Okapi/issues/84). Two checks still need work.

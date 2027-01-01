@@ -5,7 +5,7 @@
 A media type is a `String` everywhere: `Format("application/json", Json)`, `text("text/csv")`, `bytes("image/png")`,
 `stream(…)`, `lines(mediaType = …)`, `Doc.mediaTypes`, and the `Content-Type` and `Accept` headers.
 Comparison goes through a private helper, `String.essence()` in `http/src/Format.kt`, which **drops the parameters** and lowercases the rest.
-About 45 places in `http/src` and `http-jwt/src` handle media types as text: `Format.kt`, `Stream.kt`, `Endpoint.kt`, `Record.kt`, `Part.kt`, `Readings.kt`, `Jwt.kt`.
+About 45 places in `http/src` and `auth/http-jwt/src` handle media types as text: `Format.kt`, `Stream.kt`, `Endpoint.kt`, `Record.kt`, `Part.kt`, `Readings.kt`, `Jwt.kt`.
 
 Dropping the parameters loses meaning that a parameter can carry:
 
@@ -90,8 +90,8 @@ value class MediaType private constructor(val text: String) {
 - `http/src/Stream.kt`: `Streamed`, `stream()`, `lines()`, `events()`.
 - `http/src/Part.kt`: the type of `Doc.mediaTypes`. `Doc.type` stays a `String`, because it is documentation.
 - `http/src/Endpoint.kt`: the `Accept` a client sends.
-- `http-jwt/src/Jwt.kt`, `http-jwt/src/Jwks.kt`: `application/jwk-set+json`.
-- The tests and `example/` that pass strings.
+- `auth/http-jwt/src/Jwt.kt`, `auth/http-jwt/src/Jwks.kt`: `application/jwk-set+json`.
+- The tests and `examples/example/` that pass strings.
 
 ## Done when
 

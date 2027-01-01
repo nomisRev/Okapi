@@ -1,7 +1,7 @@
 # 24. URL-encoded form bodies
 
 **Implemented in [Form.kt](../http/src/Form.kt).** See [Forms and file uploads](../docs/forms.md)
-and the [interoperability checks](../http-fetch-live/src/main.kt). [Issue 25](25-multipart.md)
+and the [interoperability checks](../engines/live/http-fetch-live/src/main.kt). [Issue 25](25-multipart.md)
 reuses the same text fields for uploads.
 
 ## One value in the handler and the client
@@ -68,7 +68,7 @@ fun <A> multipart(fields: Part<A, InMultipart>): FormBody<A>
 `Part` is covariant in its location. `InForm` fits both encodings. A file fits only `InMultipart`.
 An endpoint still requires `InRequest`, a response still requires `Anywhere`. Mixing a header and
 a field infers the common supertype `Place`, which fits neither wrapper. The compiler rejected each
-of these in the [negative test](../example/test/MisuseTest.kt).
+of these in the [negative test](../examples/example/test/MisuseTest.kt).
 
 ```kotlin
 form(Field.file("scan"))
@@ -78,10 +78,10 @@ multipart(Parts.Pair(Field.file("photo"), Header.string("X-Trace")))
 ```
 
 This costs a wider bound in [Part.kt](../http/src/Part.kt), [Record.kt](../http/src/Record.kt)
-and the [KSP generator](../http-ksp/src/PartsProcessor.kt). The same generated constructor works
+and the [KSP generator](../compiler/http-ksp/src/PartsProcessor.kt). The same generated constructor works
 inside and outside a form. No new annotation or getter is required. The diagnostics mention
 `InForm` or `InMultipart` and sometimes also report inference failures.
-[MisuseTest](../example/test/MisuseTest.kt) checks these declarations with the FIR checker.
+[MisuseTest](../examples/example/test/MisuseTest.kt) checks these declarations with the FIR checker.
 
 Expose one outer `Doc(In.Body, ...)` with child field docs. This preserves the existing check against
 two bodies, the receiver's byte limit and the rule that a body owns its content type. Duplicate field

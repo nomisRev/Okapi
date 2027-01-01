@@ -58,7 +58,7 @@ The GET has no body under [RFC 9112 §6.3, item 7](https://www.rfc-editor.org/rf
 On both versions the probe printed `read: 0 bytes` then `closed`.
 [WASI I/O](https://github.com/WebAssembly/WASI/blob/v0.2.12/proposals/io/wit/streams.wit#L31-L57)
 allows an empty nonblocking read while a stream is open. Immediate EOF is
-also valid. The [adapter](../../../http-wasi/src/WasiHandler.kt) probes once
+also valid. The [adapter](../../../engines/http-wasi/src/WasiHandler.kt) probes once
 so a slow upload cannot delay the handler. Only immediate EOF gives
 `Content.Empty`. The [demo](../../../wasi/examples/wasi-http/src/Main.kt) checks that exact value.
 

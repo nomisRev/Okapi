@@ -32,7 +32,7 @@ val app: HttpHandler = { request ->
 A browser may connect from the same origin. Add an explicit origin with
 `webSocket(trusted = [Origin("https://ui.example")]) { … }`. Origin checks do
 not authenticate a client. The default receive limit is 64 KiB per message.
-[WebSocketTest](../http-netty/test/WebSocketTest.kt) exercises both message
+[WebSocketTest](../engines/http-netty/test/WebSocketTest.kt) exercises both message
 types and the lifetime of the block.
 
 The adapter above would own the `@RSocketTransportApi` opt-in. The server plugin's

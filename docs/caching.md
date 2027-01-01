@@ -11,7 +11,7 @@ seen. Import `http.*` and `http.cache.*`. The usual `@Parts` generator combines
 the capture and the optional headers into one input.
 
 ```kotlin
---8<-- "docs-samples/src/Caching.kt:endpoint"
+--8<-- "examples/docs-samples/src/Caching.kt:endpoint"
 ```
 
 The server first checks access, finds the shop and selects the representation.
@@ -19,7 +19,7 @@ Use a snapshot that covers the whole view, including its language and format.
 The revision and the body must come from that same snapshot.
 
 ```kotlin
---8<-- "docs-samples/src/Caching.kt:server"
+--8<-- "examples/docs-samples/src/Caching.kt:server"
 ```
 
 The server only calls `render` for a 200. OpenAPI describes every case.
@@ -43,7 +43,7 @@ A client that already holds the catalogue can send its validators. Keep them
 with the accepted value for this shop, origin and request variant.
 
 ```kotlin
---8<-- "docs-samples/src/Caching.kt:client"
+--8<-- "examples/docs-samples/src/Caching.kt:client"
 ```
 
 Read the validators from `found.metadata.validators`. On a 304,
@@ -58,7 +58,7 @@ the client once. Fresh reads can skip the request. Stale reads with validators
 go back to the server and a matching 304 reuses the saved body.
 
 ```kotlin
---8<-- "docs-samples/src/Caching.kt:cache"
+--8<-- "examples/docs-samples/src/Caching.kt:cache"
 ```
 
 Choose storage independently from the HTTP rules. The default `cache()` uses

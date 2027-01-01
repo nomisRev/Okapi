@@ -139,8 +139,8 @@ When [OpenAPI](4-openapi.md) adds schemas, place scalar constraints on the item,
 presence in the containing object's required names. Store numeric bounds without converting
 integers to doubles. Distinguish item counts, byte counts and character counts. Do not promise
 a JSON Schema equivalent for an arbitrary Kotlin predicate, cross-field check or interleaving.
-The [schema comparison](../http-openapi/test/BodyTest.kt) covers the multipart example only.
+The [schema comparison](../documentations/http-openapi/test/BodyTest.kt) covers the multipart example only.
 
 The library retains distinctness and combined bounds in the part documentation and rejects
 contradictory bounds at declaration. Only framed streams expose `items`. The
-[compiler tests](../example/test/MisuseTest.kt) cover both stream types.
+[compiler tests](../examples/example/test/MisuseTest.kt) cover both stream types.

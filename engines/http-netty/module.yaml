@@ -1,0 +1,34 @@
+# The engine of the JVM: a server and a client on Netty, and on nothing else.
+product:
+  type: jvm/lib
+
+dependencies:
+  - ../../http: exported
+  # A server and a client are held by a scope, and are closed where the scope ends.
+  - io.arrow-kt:arrow-fx-coroutines:2.3.0: exported
+  # Exported: a server and a client are configured with the types of Netty itself.
+  - io.netty:netty-codec-http:4.2.22.Final: exported
+  - io.netty:netty-codec-http2:4.2.22.Final: exported
+
+test-dependencies:
+  - ../../tools/verification/test-coordination
+  - ../http-engine-tests
+  # A key set of an issuer, read over https with the client of this engine.
+  - ../../auth/http-jwt
+  # Sign and verify DPoP proofs over negotiated WebSocket handshakes.
+  - ../../auth/http-oauth
+  # The JDK's client speaks HTTP/2, as code that is not Netty's: the streams of its bodies as flows.
+  - org.jetbrains.kotlinx:kotlinx-coroutines-jdk9:1.11.0
+  # h2spec, the suite of HTTP/2 conformance, runs in Docker.
+  - org.testcontainers:testcontainers:2.0.5
+
+settings:
+  kotlin:
+    version: 2.5.0
+    # `[a, b]` for a list or a set, and `companion { }` for static members (`import http.Method.*`).
+    # Both are experimental in 2.5.0, and both leave the binaries as they are: they are not pre-release.
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+
+# The API reference on the documentation site: tools/dokka-mkdocs.
+plugins:
+  dokka-mkdocs: enabled

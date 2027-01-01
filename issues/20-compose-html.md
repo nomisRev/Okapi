@@ -2,7 +2,7 @@
 
 **First milestone implemented.** [Run the example](../docs/compose-html.md) to serve a profile,
 search results and a typed HTML error over Netty. The server calls ordinary view functions.
-Only [the renderer](../http-compose-html/src/Compose.kt) and [the views](../example-compose-html/views/src/Pages.kt)
+Only [the renderer](../http-compose-html/src/Compose.kt) and [the views](../examples/example-compose-html/views/src/Pages.kt)
 use the Compose compiler. Forms and browser hydration remain separate work.
 
 Start with the [shared body](#the-shared-representation), [renderer](#the-jvm-renderer) and
@@ -135,7 +135,7 @@ the EAP default, including `COMPOSE_HTML_VALIDATE_STRICTLY`. Exercise strict val
    storage. It never names cached output. The EAP prototype reports a finite pool with no key eviction.
    Keep the default null and supply stable keys per template, never a URL, user ID or session ID.
 3. Consume the synchronous sink immediately and finish the document before returning. The handler
-   can still fail before headers go out. Let exceptions propagate. The [Netty server](../http-netty/src/Server.kt)
+   can still fail before headers go out. Let exceptions propagate. The [Netty server](../engines/http-netty/src/Server.kt)
    can return 500 with no partial HTML. A failure in a composable is distinct from a declared business error.
 4. The body writes `Content.Bytes`. The engine owns framing and computes the byte length. The existing
    [HEAD fallback](10-head-and-405.md) runs the GET handler, including rendering, and the engine

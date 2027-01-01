@@ -11,4 +11,4 @@ settings:
     freeCompilerArgs: ["-XXLanguage:+CompanionBlocks"]
     ksp:
       processors:
-        - ../http-ksp
+        - ../compiler/http-ksp

@@ -1,40 +1,38 @@
 modules:
-  - test-coordination
-  - arena
+  - auth/http-jwt
+  - auth/http-oauth
+  - auth/http-oidc
+  - auth/http-oidc-tests
+  - benchmarks/arena
   - benchmarks/coroutines
   - benchmarks/headers
   - benchmarks/routing
   - benchmarks/routing-jvm
   - benchmarks/routing-native
   - benchmarks/routing-wasm
-  - cryptography-provider-wasi
-  - docs-samples
-  - example
-  - example-compose-html/server
-  - example-compose-html/views
+  - cache/http-cache-cache4k
+  - cache/http-cache-caffeine
+  - compiler/http-checker
+  - compiler/http-ksp
+  - compression/http-compression-brotli
+  - compression/http-compression-zstd
+  - documentations/http-api-description
+  - documentations/http-asyncapi
+  - documentations/http-openapi
+  - engines/http-engine-tests
+  - engines/http-fetch
+  - engines/http-java
+  - engines/http-netty
+  - engines/http-okhttp
+  - engines/live/http-fetch-live
+  - engines/live/http-fetch-live-js
+  - engines/live/http-fetch-live-wasm
+  - examples/docs-samples
+  - examples/example
+  - examples/example-compose-html/server
+  - examples/example-compose-html/views
   - http
-  - http-asyncapi
-  - http-cache-cache4k
-  - http-cache-caffeine
-  - http-checker
   - http-compose-html
-  - http-compression-brotli
-  - http-compression-zstd
-  - http-engine-tests
-  - http-fetch
-  - http-fetch-live
-  - http-fetch-live-js
-  - http-fetch-live-wasm
-  - http-java
-  - http-json-schema
-  - http-jwt
-  - http-ksp
-  - http-netty
-  - http-oauth
-  - http-oidc
-  - http-oidc-tests
-  - http-okhttp
-  - http-openapi
   - kmp-config/core
   - kmp-config/http-config
   - kmp-config/json
@@ -42,13 +40,15 @@ modules:
   - kmp-config/vault
   - kmp-config/yaml
   - kmp-jwt
-  - tools/autobahn
   - tools/dokka-analysis-patch
   - tools/dokka-mkdocs
   - tools/dokka-mkdocs-site
-  - tools/interop
+  - tools/verification/autobahn
+  - tools/verification/interop
+  - tools/verification/test-coordination
   - tools/wasi-component
   - tools/wasi-package
+  - wasi/cryptography-provider-wasi
 
 # Dokka for MkDocs, ported from its Gradle plugin: tools/dokka-mkdocs in a module documents it, and tools/dokka-mkdocs-site makes the site of them.
 plugins:

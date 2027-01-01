@@ -3,7 +3,7 @@
 **Status (2026-12-22): built.** [`crossOriginProtection`](../http/src/CrossOrigin.kt) is a `Middleware` that refuses with
 403 a request that is not safe and that a page of another origin made a browser send. Tested in
 [`CrossOriginTest`](../http/test/CrossOriginTest.kt) on every platform and in Chrome against Netty in
-[`CrossOriginBrowserTest`](../http-netty/test/CrossOriginBrowserTest.kt).
+[`CrossOriginBrowserTest`](../engines/http-netty/test/CrossOriginBrowserTest.kt).
 
 ```kotlin
 val app = Origin("https://app.example.com")

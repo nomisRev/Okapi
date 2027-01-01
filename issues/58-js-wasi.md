@@ -16,7 +16,7 @@ matrix run `scripts/test-live.sh` with Node, npm, Bun and Deno installed.
   Promise callbacks work with both compilers. In Kotlin/JS 2.5.0 a
   `Unit` function using inline `js("void call()")` lost the call, so the
   adapter calls it directly. The live tests import their independent
-  [JavaScript peers](../http-fetch-live/peer.mjs) from both backends.
+  [JavaScript peers](../engines/live/http-fetch-live/peer.mjs) from both backends.
   The Node and Bun JavaScript runs preload `require` for KotlinX IO.
 * WASI Preview 1 builds the library and OpenAPI. Both JS and WASI also run
   the in-memory endpoint contract in `http-engine-tests`. The runner preopens only
@@ -59,8 +59,8 @@ changes to the HTTP sources. See the [commands and prerequisites](../wasi/exampl
 
 ### Shared HTTP bindings
 
-Both apps use Kotlin generated from the [HTTP world](../wasi-bindings/world.wit).
-The demo also includes the [crypto world](../cryptography-provider-wasi/world.wit).
+Both apps use Kotlin generated from the [HTTP world](../wasi/wasi-bindings/world.wit).
+The demo also includes the [crypto world](../wasi/cryptography-provider-wasi/world.wit).
 Its imports compile in `wasi/examples/wasi-http` under `bindings.crypto`.
 Each component embeds its complete world. After packaging both apps,
 [compare the KLIBs](../wasi/tests/wasi-http-tests/test_shared_libraries.py)
@@ -127,15 +127,15 @@ ships the x64 executable as `wac-cli-x86_64-pc-windows-gnu` without a suffix.
 The [component experiment](../wasi/examples/wasi-http/README.md) runs typed
 routes through Wasmtime, Spin or `wash dev`. A dispatcher per request resumes
 suspended handlers when a clock, stream or outgoing response becomes ready.
-The [client](../http-wasi/README.md) can read the response during an upload.
+The [client](../engines/http-wasi/README.md) can read the response during an upload.
 The demo sets `maxBodyBytes` to 64 KiB for the two buffered calls. The duplex
 route forwards a stream without a total byte limit. A separate route reads one
 SSE event and releases the feed. Run `python3 wasi/tests/hosts/test.py -v`
 separately from the Toolchain suite.
 
 `python3 wasi/tests/wasi-http-tests/test.py -v` builds a second component
-without crypto. It uses [the dispatcher](../wasi-dispatcher/src/WasiLoop.kt)
-and [HTTP adapter](../http-wasi/src/WasiHandler.kt) with a different WIT world.
+without crypto. It uses [the dispatcher](../wasi/wasi-dispatcher/src/WasiLoop.kt)
+and [HTTP adapter](../engines/http-wasi/src/WasiHandler.kt) with a different WIT world.
 Each shared contract runs its client and server in separate host processes.
 A [per-case directory](../wasi/tests/wasi-http-tests/README.md)
 lets each peer signal when it has read an event or part of a file. The driver
@@ -152,11 +152,11 @@ authentication modules compile. A WASI test with `cryptography-core` and
 
 A second probe implemented one-shot SHA-256 through a custom Wasm import.
 The Node Preview 1 host supplied `node:crypto`. The existing `challenge`
-function in `http-oauth/src/OAuthClient.kt` produced the expected PKCE
+function in `auth/http-oauth/src/OAuthClient.kt` produced the expected PKCE
 challenge from RFC 7636, appendix B. The verifier generator also ran using
 the WASI random source.
 
-On Wasmtime the [separate provider](../cryptography-provider-wasi/README.md)
+On Wasmtime the [separate provider](../wasi/cryptography-provider-wasi/README.md)
 calls a RustCrypto component through WIT. The HTTP experiment uses the
 existing `kmp-jwt` verifier with a trusted public JWK. Tests compare SHA-256
 with Python and verify Node-signed ES256 and RS256 tokens, including rejection of a

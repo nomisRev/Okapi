@@ -3,9 +3,9 @@
 ## Problem
 
 No server of ours speaks `https`, and the Netty client refuses an `https` origin:
-`require(!origin.secure) { "TLS is not built yet…" }` (`http-netty/src/Client.kt`). On the JVM there is then no client
+`require(!origin.secure) { "TLS is not built yet…" }` (`engines/http-netty/src/Client.kt`). On the JVM there is then no client
 of ours for an `https` address, so `http-jwt` cannot fetch the key set of a real issuer. The servers say `Scheme.Http`
-for every origin they make (`http-netty/src/Server.kt`, `http-fetch/src/Servers.kt`).
+for every origin they make (`engines/http-netty/src/Server.kt`, `engines/http-fetch/src/Servers.kt`).
 
 ## What the platforms take
 
@@ -57,7 +57,7 @@ test. Its certificates are in its sources, made once with `openssl`: a CA, a cer
 - [x] Netty server and client, `TlsContract` passes. It found issue 17: the contract reads a request whole before answering until that is fixed.
 - [x] Node and Deno servers, `TlsContract` passes in `http-fetch-live`.
 - [x] `docs/engines.md` says what each engine does with TLS.
-- [x] `http-jwt` fetches a key set over `https` with the Netty client, in a test (`http-netty/test/JwksOverTlsTest.kt`).
+- [x] `http-jwt` fetches a key set over `https` with the Netty client, in a test (`engines/http-netty/test/JwksOverTlsTest.kt`).
 
 ## Found while building (2026-12-20)
 

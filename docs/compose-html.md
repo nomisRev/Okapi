@@ -19,8 +19,8 @@ from other applications as untrusted. Constructing an `HtmlDocument` does no san
 
 ## Render it on the JVM
 
-The [views](../example-compose-html/views/src/Pages.kt) use `http-compose-html`.
-The [views module](../example-compose-html/views/module.yaml) shows how to configure
+The [views](../examples/example-compose-html/views/src/Pages.kt) use `http-compose-html`.
+The [views module](../examples/example-compose-html/views/module.yaml) shows how to configure
 the Compose compiler and repositories for the Compose HTML EAP.
 
 ```kotlin
@@ -38,7 +38,7 @@ val profile = composePage<User>("profile") { user ->
 Use `Text` and the attribute APIs for dynamic data. The endpoint encodes the link,
 including spaces, ampersands and non-ASCII characters in the query.
 
-The [server](../example-compose-html/server/src/Main.kt) calls the view as an ordinary
+The [server](../examples/example-compose-html/server/src/Main.kt) calls the view as an ordinary
 function. It needs no Compose compiler plugin.
 
 ```kotlin

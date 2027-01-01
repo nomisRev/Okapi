@@ -41,7 +41,7 @@ We changed the public keys served on the same URL while keeping the host
 and HTTP connection open. Both algorithms gave the same results. For a
 control, a separate build invoked the same [secured route](src/Crypto.kt)
 repeatedly inside a single handler. We advanced only the clock supplied to
-[`Jwks`](../../../http-jwt/src/Jwks.kt) by two hours to trigger a refresh.
+[`Jwks`](../../../auth/http-jwt/src/Jwks.kt) by two hours to trigger a refresh.
 Token validation still used real time.
 
 | Issuer change | Separate requests | Checks sharing one verifier |

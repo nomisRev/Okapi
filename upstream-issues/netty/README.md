@@ -1,6 +1,6 @@
 # Findings in Netty 4.2.22.Final
 
-Found while running h2spec 2.6.0 against `nettyServer` (issue 23, `http-netty/test/H2specTest.kt`). Nothing is filed. Netty leaves these checks out of
+Found while running h2spec 2.6.0 against `nettyServer` (issue 23, `engines/http-netty/test/H2specTest.kt`). Nothing is filed. Netty leaves these checks out of
 its own run of h2spec (`testsuite-http2/pom.xml`), so it knows them. `typed-http` leaves them to Netty: they block nothing.
 
 | Finding | RFC 9113 | h2spec | What Netty does |

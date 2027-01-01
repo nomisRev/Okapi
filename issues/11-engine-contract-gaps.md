@@ -7,12 +7,12 @@ every engine is held to the rule.
 ## Confirmed
 
 1. **Netty does not see a client leave while a streamed request body is still unread (S9).**
-   `http-netty/src/Server.kt`, `settle()`. With auto-read off, nothing is read once the handler stops asking for the
+   `engines/http-netty/src/Server.kt`, `settle()`. With auto-read off, nothing is read once the handler stops asking for the
    body, so the end of the connection is never seen. A `POST` with `Content-Length: 1000000`, three bytes and then a
    close does not cancel a handler that waits: `cancelled within 3s: false`. Fix: keep one read pending while the
    exchange runs, and hold at most one read of the body.
 2. **The `fetch` engine does not check the length that a stream says (S11, B3, C4).** `Leaving.send` in
-   `http-fetch/src/Fetch.kt` sends what the flow emits. A response `Content.Stream(10, flowOf("abc"))` reaches the
+   `engines/http-fetch/src/Fetch.kt` sends what the flow emits. A response `Content.Stream(10, flowOf("abc"))` reaches the
    client as three bytes, and nobody is told. On Node, `Content-Length: 10` still goes out, and a client waits for
    seven bytes that never come. The same holds for a request that the `fetch` client sends. Netty checks both. Fix:
    count in `Leaving.send` and fail with `IllegalStateException` when the flow ends short or goes long, as Netty does.
@@ -36,7 +36,7 @@ every engine is held to the rule.
    - a keep-alive request on Node before `closeAllConnections`.
 
    Fix: loop until no child is left or `grace` is over, and stop taking the next request on a connection once stopping.
-6. **A service binding of Cloudflare cannot be the `fetch` of `fetchClient`.** `http-fetch/src/Js.kt` calls the value
+6. **A service binding of Cloudflare cannot be the `fetch` of `fetchClient`.** `engines/http-fetch/src/Js.kt` calls the value
    as a function. A binding is an object with a `fetch` method, and its method called without `this` throws "Illegal
    invocation" in workerd. Fix: `typeof f === 'function' ? f(url, init) : f.fetch(url, init)`. See issue 9.
 7. **Continuations of different requests share one queue of the dispatcher on Wasm.** In theory, workerd could

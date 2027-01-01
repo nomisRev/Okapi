@@ -1,7 +1,7 @@
 # WASI examples and tests
 
 Start with the [HTTP component](examples/wasi-http/README.md) to serve typed
-routes in Wasmtime, Spin or wasmCloud. The [HTTP adapter](../http-wasi/README.md)
+routes in Wasmtime, Spin or wasmCloud. The [HTTP adapter](../engines/http-wasi/README.md)
 and [component plugin](../tools/wasi-component/) are shared by the demo and tests.
 
 | To check | Start here |

@@ -18,7 +18,7 @@ encoder. `brotli()` checks availability when configuring the application and
 defaults to quality 4 as a starting point for dynamic responses. A caller can
 choose 0 through 11, or -1 for the encoder default. The shared JVM
 `streamCoding` adapter bounds the size of writes, flushes each slice and
-closes the native encoder. [BrotliTest](../http-compression-brotli/test@jvm/BrotliTest.kt)
+closes the native encoder. [BrotliTest](../compression/http-compression-brotli/test@jvm/BrotliTest.kt)
 decodes these streams with the pure Java decoder `org.brotli:dec`.
 
 The Toolchain resolved `native-osx-aarch64` automatically on this Mac.
@@ -27,10 +27,10 @@ the deployment OS and CPU. Keep these dependencies in this optional module's JVM
 
 ## macOS Arm64 and Wasm/JS
 
-[The native encoder](../http-compression-brotli/src@macosArm64/Brotli.kt) uses
-[local Kotlin/Native bindings](../http-compression-brotli/cinterop@macosArm64/brotli.def)
+[The native encoder](../compression/http-compression-brotli/src@macosArm64/Brotli.kt) uses
+[local Kotlin/Native bindings](../compression/http-compression-brotli/cinterop@macosArm64/brotli.def)
 generated from the upstream 1.2.1 headers. Upgrade the headers and the NativeBuilds
-libbrotli libraries together. Run the [native round trip](../http-compression-brotli/test@macosArm64/BrotliTest.kt)
+libbrotli libraries together. Run the [native round trip](../compression/http-compression-brotli/test@macosArm64/BrotliTest.kt)
 on upgrades. Calling the [Brotli API](https://www.brotli.org/encode.html)
 directly lets us flush every slice and destroy the state on cancellation.
 
