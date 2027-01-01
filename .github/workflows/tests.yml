@@ -36,6 +36,10 @@ jobs:
           persist-credentials: false
       - name: Validate bootstrap
         run: python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: ./.github/actions/toolchain-cache
+        with:
+          profile: ${{ matrix.suite }}
       - name: Run required suite
         run: scripts/ci/test.sh "${{ matrix.suite }}"
       - name: Save test diagnostics
