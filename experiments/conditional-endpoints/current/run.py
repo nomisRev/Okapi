@@ -21,12 +21,8 @@ def stage(root, base=BASE):
     assert "  - arena\n" in modules
     project.write_text(modules.replace("  - arena\n", "  - arena\n  - comparison\n  - comparison-inputs\n", 1))
 
-    # Only the tag representation and write evaluator are needed from the older comparison.
-    # Its first experiment had already exposed the field internally. The clean base keeps it private.
     shared = PROBES / "conditions"
-    patch = (shared / "shared.patch").read_text().split("--- a/comparison-inputs/", 1)[0]
-    patch = patch.replace("internal val tags:", "private val tags:")
-    subprocess.run(["git", "apply", "-"], input=patch, text=True, cwd=root, check=True)
+    subprocess.run(["git", "apply", shared / "shared.patch"], cwd=root, check=True)
     for folder in ["comparison-inputs/src", "comparison/src", "comparison/test", "comparison/test@jvm"]:
         (root / folder).mkdir(parents=True)
     shutil.copy2(PROBES / "inputs/module.yaml", root / "comparison-inputs")

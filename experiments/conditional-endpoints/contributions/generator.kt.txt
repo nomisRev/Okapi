@@ -1,0 +1,11 @@
+        // Add one sibling constructor. Each covariant marker is inferred across the complete record.
+        if (names.isNotEmpty()) {
+            val fields = names.zip(types).joinToString { [field, t] -> "$field: http.InputField<$t, B, M>" }
+            val arguments = names.joinToString { "$it.part" }
+            val simple = type.simpleName.asString()
+            write(type, "InputsOf", [], "UNCHECKED_CAST") {
+                "@http.PartsConstructor\n" +
+                    "${visibility}fun <B : http.PayloadErrors, M : http.MissingMatch> $receiver.$simple($fields): " +
+                    "http.InputField<$name, B, M> = http.InputField(this.$simple($arguments))\n"
+            }
+        }

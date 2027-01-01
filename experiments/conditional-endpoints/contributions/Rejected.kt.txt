@@ -1,0 +1,20 @@
+package contributions
+
+import arrow.core.raise.Raise
+import current.contract.*
+import fixed.*
+import http.*
+import http.cache.experiment.write.ifMatch
+import products.NewProduct
+
+val erased = Endpoint.put("guard").parameters { ifMatch().input() }.returns(Status.NoContent)
+
+context(_: Raise<InvalidRequest>, _: Raise<LargeRequest>, _: Raise<UnsupportedMedia>, _: Raise<Status.PreconditionFailed>)
+suspend fun missingContext(http: HttpClient, edit: Rename) = strict.client(http)(edit)
+
+val overCapacity = Endpoint.put { "edit" / long("id") }
+    .request { id -> Parts.Rename(id, requiredFields(), json<NewProduct>().input()) }
+    .independent(plain)
+    .errors(Status.NotFound).errors(Status.Conflict).errors(Status.Gone)
+    .errors(Status.Forbidden).errors(Status.UnprocessableContent).errors(Status.PreconditionFailed)
+    .returns(Status.NoContent)
