@@ -3,14 +3,16 @@
 Offer a Netty distribution and a Node distribution. Start with a working example of each.
 Both should assemble the same independently usable components.
 
+Build on the [managed application](30-server-app.md). For example, a distribution
+with no application settings can resolve its port and run a fixed service.
+
 ```kotlin
-fun main() = nettyApp(settings) { config ->
-    val issuer = nettyClient(config.issuer.toString())
-    app(issuer)
-}
+val app = serve { [health.server { "up" }] }
+fun main() = app.run(netty(port = Port(8080)))
 ```
 
-Also support `nettyApp { routes(health.server { "up" }) }` with no application settings.
+Use the same application with `node(port = Port(8080))` on Node. Keep process
+signals, supervision and resource order in the application host.
 Combine the listener and application descriptions before acquiring resources. Load once.
 Try `PORT` with 8080 as the launcher default. Keep the engine's free-port option intact.
 Make arguments, environment and optional local documents replaceable and document precedence.

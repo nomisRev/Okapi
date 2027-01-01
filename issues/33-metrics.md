@@ -12,3 +12,7 @@ throws and a stream that fails after headers each count once. Preserve cancellat
 Test overlapping requests with a fake clock and a recording sink. Compare in-memory
 handlers and the engines. Measure overhead with observation disabled and enabled.
 Leave the backend and exporter selection independent of the HTTP core.
+
+[Application setup](30-server-app.md) provides a replaceable Meter with recording
+disabled by default. Supplying a meter alone installs no automatic HTTP measurements.
+Keep those measurements and the SDK integration here.

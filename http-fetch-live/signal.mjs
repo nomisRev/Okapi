@@ -14,7 +14,7 @@ try {
     let response
     for await (const line of lines) {
         if (line.startsWith('port ')) {
-            response = fetch('http://127.0.0.1:' + Number(line.slice(5)), {
+            response = fetch('http://127.0.0.1:' + Number(line.slice(5)) + '/slow', {
                 signal: AbortSignal.timeout(15_000),
             }).then(async r => [r.status, await r.text()]).catch(error => error)
         } else {
@@ -23,8 +23,8 @@ try {
         }
     }
     assert.deepEqual(await exited, [143, null])
-    assert.deepEqual(await response, [200, 'unready'])
-    assert.deepEqual(events, ['entered', 'closed listener', 'released dependency'])
+    assert.deepEqual(await response, [200, 'done'])
+    assert.deepEqual(events, ['entered', 'closed listener', 'stopped worker', 'released dependency'])
     console.log('Node SIGTERM passed')
 } finally {
     clearTimeout(deadline)

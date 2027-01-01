@@ -16,10 +16,10 @@ class ServerAppTest {
     @Test
     fun `invalid durations are refused before entering SuspendApp`() {
         for (drain in [Duration.INFINITE, (-1).seconds]) {
-            assertFailsWith<IllegalArgumentException> { serverApp(drain = drain) { error("entered") } }
+            assertFailsWith<IllegalArgumentException> { serve { error("entered") }.run(netty(), drain = drain) }
         }
         for (timeout in [Duration.ZERO, (-1).seconds]) {
-            assertFailsWith<IllegalArgumentException> { serverApp(timeout = timeout) { error("entered") } }
+            assertFailsWith<IllegalArgumentException> { serve { error("entered") }.run(netty(), timeout = timeout) }
         }
     }
 
@@ -31,7 +31,7 @@ class ServerAppTest {
             assertTrue(socket.getInputStream().readBytes().decodeToString().endsWith("ok"), output())
         }
         assertEquals(143, exit())
-        assertEvents("entered", "draining", "called upstream", "closed listener", "closed client", "closed upstream")
+        assertEvents("entered", "called upstream", "closed listener", "stopped worker", "closed dependency", "closed client", "closed upstream")
     }
 
     @Test
@@ -41,14 +41,14 @@ class ServerAppTest {
             terminate()
             assertEquals(143, exit())
         }
-        assertEvents("entered", "cancelled request", "closed listener", "closed client", "closed upstream")
+        assertEvents("entered", "cancelled request", "closed listener", "stopped worker", "closed dependency", "closed client", "closed upstream")
     }
 
     @Test
     fun `failure to bind the second port releases the first listener and client`() = child("bind") {
         assertNotEquals(0, exit())
         assertTrue("BindException" in errors.readText(), errors.readText())
-        assertEvents("closed client", "closed upstream")
+        assertEvents("closed listener", "stopped worker", "closed dependency", "closed client", "closed upstream")
     }
 
     @Test
@@ -66,7 +66,7 @@ class ServerAppTest {
             .redirectOutput(log).redirectError(errors).start()
         try {
             val child = Child(process, log, errors)
-            if (mode != "bind") child.request("ready").use {
+            if (mode != "bind") child.request("ping").use {
                 assertTrue(it.getInputStream().bufferedReader().readLine().startsWith("HTTP/1.1 200"))
             }
             child.test()

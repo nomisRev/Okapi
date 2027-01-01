@@ -3,9 +3,8 @@ product:
   type: jvm/lib
 
 dependencies:
-  - ../http: exported
   # A server and a client are held by a scope, and are closed where the scope ends.
-  - io.arrow-kt:arrow-fx-coroutines:2.3.0: exported
+  - ../http-engine: exported
   # Exported: a server and a client are configured with the types of Netty itself.
   - io.netty:netty-codec-http:4.2.22.Final: exported
   - io.netty:netty-codec-http2:4.2.22.Final: exported

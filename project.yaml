@@ -22,6 +22,7 @@ modules:
   - http-compose-html
   - http-compression-brotli
   - http-compression-zstd
+  - http-engine
   - http-engine-tests
   - http-fetch
   - http-fetch-live
