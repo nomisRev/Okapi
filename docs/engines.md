@@ -71,7 +71,7 @@ A server is a resource of a `ResourceScope`, which its function takes from the c
 
 ```kotlin
 resourceScope {
-    val server = nettyServer(routes(...), port = 8080)   // listening when this returns
+    val server = nettyServer(routes(...), port = Port(8080))   // listening when this returns
     awaitCancellation()
 }                                                         // stopped when the scope ends
 ```
@@ -80,7 +80,7 @@ So a function of your own that starts one says `context(_: ResourceScope)`, and 
 `context(outer) { nettyClient(origin) }`.
 
 **S1. A server listens when its function returns and has stopped when its scope has ended.** `Server.port` is the
-port it got, which matters when it asked for any (`port = 0`).
+port it got, which matters when it asked for any (`port = null`).
 
 **S2. Stopping is graceful, in this order:**
 
@@ -213,6 +213,81 @@ that `malformed` names). S11 is for what nobody declared.
 
 After such an answer the connection is closed. On the JavaScript runtimes the runtime reads the request before this
 library does, and some of these answers are the runtime's own (section 8).
+
+### 3.7 Starting and stopping an application
+
+Add `http-app` alongside the engine. A process calls `http.app.serverApp` from
+`main`. Its block is an Arrow `ResourceScope`. Acquire a dependency before its
+users so that the last request can still use it.
+
+```kotlin
+fun main() = serverApp(drain = 2.seconds, timeout = 30.seconds) { lifecycle ->
+    val issuer = nettyClient("https://issuer.example")
+    nettyServer(admin(lifecycle.ready), port = Port(9000))
+    nettyServer(app(issuer), port = Port(8080), grace = 5.seconds)
+}
+```
+
+Here `app` and `admin` are application functions returning handlers. Returning
+from setup announces readiness and keeps both listeners running. If setup
+itself must keep running, call `lifecycle.markReady()` after the last acquisition
+and before the wait. Marking twice has no effect. A bare `awaitCancellation()`
+prevents setup from returning, so without the mark the application stays unready.
+
+Every run has its own read-only `lifecycle.ready: StateFlow<Boolean>`. It starts
+false. One listener can already be serving while the next is still binding.
+No health route is installed. A readiness handler can combine the flag with
+dependency checks and should read it again after a slow check. A database outage
+does not change the flag. Liveness only asks whether the service can respond.
+
+If a test or another program owns the coroutine, use `http.app.serveUntilCancelled`.
+
+```kotlin
+coroutineScope {
+    val port = CompletableDeferred<Port>()
+    val service = launch {
+        serveUntilCancelled {
+            port.complete(nettyServer(handler, host = "127.0.0.1").port)
+        }
+    }
+    try {
+        exercise(port.await())
+    } finally {
+        service.cancelAndJoin()
+    }
+}
+```
+
+The embedded entry point leaves process hooks and exit to its caller. Both entry
+points use the same release order. To run background jobs, install Arrow's
+`ManagedSupervisorScope` where the jobs belong in that order. For example, between
+a client and the listener that uses it, start a refresh job.
+
+```kotlin
+val jobs = ManagedSupervisorScope(CoroutineExceptionHandler { _, failure -> report(failure) })
+jobs.launch { refresh(client) }
+```
+
+A failed worker is reported and siblings keep running. Pass a handler without
+a parent `Job` so cancellation of setup cannot bypass the release order.
+The listener stops first, then the supervisor cancels and joins its children,
+then the client closes.
+
+On SIGTERM or SIGINT, Arrow's SuspendApp cancels the process block. In an
+embedded run the caller cancels it. Shutdown proceeds in order.
+
+1. Readiness turns false. If the run reached readiness, listeners stay open
+   during one `drain` delay (zero by default) for the load balancer to catch up.
+   A failed startup before readiness skips the delay.
+2. Resources close in reverse order. Each listener gets its own `grace` as
+   described in S2. Two listeners can use two consecutive grace periods.
+3. The process `timeout` covers the whole signal shutdown, including unwinding,
+   drain and all finalizers. It defaults to infinity. A finite timeout can end
+   the process before cleanup finishes. Cancellation remains cooperative.
+
+Process tests cover SIGTERM with Netty on the JVM and Node on JS and WasmJS.
+The forced timeout test runs on the JVM. macOS ARM64 runs the embedded lifecycle
+tests. A Worker has its own host lifecycle.
 
 ## 4. The client
 

@@ -472,6 +472,7 @@ private fun sockets(e: Sockets, prefix: String): List<Pair<String, () -> TestRes
 
 @OptIn(DelicateCoroutinesApi::class)
 fun runLiveTests() {
+    if (signalTest()) return runSignalTest()
     val engine = Engine()
     val endpoints = Endpoints()
     val tls = Tls()

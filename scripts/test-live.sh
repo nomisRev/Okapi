@@ -11,6 +11,7 @@ run_live() {
     # JS links one directory per Kotlin module. WasmJS links the whole app together.
     cp http-fetch-live/peer.mjs "$dir/$3/"
     npm install --prefix "$dir" --no-save --ignore-scripts ws@8.23.4
+    node http-fetch-live/signal.mjs "$app"
     if [ "$2" = http-fetch-live-js ]; then
         node --import ./http-fetch-live/node-io.mjs "$app"
         bun --no-install --preload ./http-fetch-live/node-io.mjs "$app"
