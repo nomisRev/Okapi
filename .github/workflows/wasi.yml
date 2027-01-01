@@ -3,26 +3,7 @@ name: WASI HTTP
 on:
   push:
     branches: [main]
-  pull_request:
-    paths:
-      - .github/workflows/wasi.yml
-      - kotlin
-      - kotlin.bat
-      - project.yaml
-      - "**/module.yaml"
-      - cryptography-provider-wasi/**
-      - experiments/wasi-*/**
-      - http/**
-      - http-engine-tests/**
-      - http-jwt/**
-      - http-oauth/**
-      - http-oidc/**
-      - http-wasi/**
-      - kmp-jwt/**
-      - tools/**
-      - wasi-bindings/**
-      - wasi-crypto/**
-      - wasi-dispatcher/**
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -41,8 +22,7 @@ jobs:
       RUSTUP_TOOLCHAIN: "1.92.0"
     steps:
       - uses: actions/checkout@v5
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: ./.github/actions/toolchain-cache
+      - uses: ./.github/actions/toolchain-cache
         with:
           profile: wasi
       - uses: actions/setup-python@v6
@@ -105,8 +85,7 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v5
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: ./.github/actions/toolchain-cache
+      - uses: ./.github/actions/toolchain-cache
         with:
           profile: wasi
       - uses: actions/setup-python@v6
@@ -135,8 +114,7 @@ jobs:
       RUSTUP_TOOLCHAIN: "1.92.0"
     steps:
       - uses: actions/checkout@v5
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: ./.github/actions/toolchain-cache
+      - uses: ./.github/actions/toolchain-cache
         with:
           profile: wasi
       # A clean checkout otherwise asks JetBrains for the JDK catalog even

@@ -14,21 +14,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      suites: ${{ steps.select.outputs.suites }}
+      docs: ${{ steps.select.outputs.docs }}
+      openapi: ${{ steps.select.outputs.openapi }}
+      wasi: ${{ steps.select.outputs.wasi }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # Compare the complete merge tree with its base parent, including deletions.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Validate selection
+        run: python3 -m unittest discover -s scripts/ci/selection
+      - name: Install manifest reader
+        if: github.event_name == 'pull_request'
+        # Without the reader the planner selects every suite.
+        continue-on-error: true
+        run: python3 -m pip install --target "$RUNNER_TEMP/selection" PyYAML==6.0.3
+      - id: select
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PYTHONPATH: ${{ runner.temp }}/selection
+        run: python3 scripts/ci/selection/plan.py
+
   tests:
+    needs: plan
+    if: needs.plan.outputs.suites != '[]'
     name: ${{ matrix.suite }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - suite: jvm
-            os: ubuntu-24.04
-          - suite: browser
-            os: ubuntu-24.04
-          - suite: web
-            os: ubuntu-24.04
-          - suite: native
-            os: macos-15
-    runs-on: ${{ matrix.os }}
+        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
+    runs-on: ${{ matrix.suite == 'native' && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -36,8 +57,7 @@ jobs:
           persist-credentials: false
       - name: Validate bootstrap
         run: python3 -m unittest discover -s scripts/ci -p 'test_*.py'
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: ./.github/actions/toolchain-cache
+      - uses: ./.github/actions/toolchain-cache
         with:
           profile: ${{ matrix.suite }}
       - name: Run required suite
@@ -54,14 +74,45 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  # On main these workflows still run independently and unconditionally.
+  docs:
+    needs: plan
+    if: github.event_name == 'pull_request' && needs.plan.outputs.docs == 'true'
+    uses: ./.github/workflows/docs-build.yml
+
+  openapi:
+    needs: plan
+    if: github.event_name == 'pull_request' && needs.plan.outputs.openapi == 'true'
+    uses: ./.github/workflows/openapi.yml
+
+  wasi:
+    needs: plan
+    if: github.event_name == 'pull_request' && needs.plan.outputs.wasi == 'true'
+    uses: ./.github/workflows/wasi.yml
+
   required:
     name: Required tests
     if: always()
-    needs: tests
+    needs: [plan, tests, docs, openapi, wasi]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require every suite to succeed
+      - name: Require every selected suite to succeed
         env:
-          RESULT: ${{ needs.tests.result }}
-        run: test "$RESULT" = success
+          JOBS: ${{ toJSON(needs) }}
+        shell: python
+        run: |
+          import json, os
+          jobs = json.loads(os.environ["JOBS"])
+          plan = jobs["plan"]
+          if plan["result"] != "success":
+              raise SystemExit("Selection failed")
+          outputs = plan["outputs"]
+          expected = {"tests": bool(json.loads(outputs["suites"]))}
+          if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+              for job in ("docs", "openapi", "wasi"):
+                  expected[job] = json.loads(outputs[job])
+          for job, selected in expected.items():
+              result = jobs[job]["result"]
+              if result != ("success" if selected else "skipped"):
+                  raise SystemExit(f"{job} was {result} (selected={selected})")

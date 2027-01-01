@@ -1,0 +1,35 @@
+name: Build documentation
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/toolchain-cache
+        with:
+          profile: jvm
+          writer: 'false'
+      - name: Test the samples
+        run: ./kotlin test -m docs-samples
+      # The API reference: Dokka documents the modules into docs/api, and lists them in the nav of mkdocs.yml (tools/dokka-mkdocs-site).
+      - name: Embed the API reference
+        run: ./kotlin do embedDokka -m docs-samples
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: docs/requirements.txt
+      - run: pip install -r docs/requirements.txt
+      - name: Build the site
+        run: mkdocs build --strict --site-dir build/site
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: build/site

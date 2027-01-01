@@ -1,0 +1,90 @@
+"""A small project keeps selector tests independent of the changes under review."""
+import unittest
+from unittest.mock import patch
+
+import plan
+
+
+class SelectionTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        jvm = {'product': 'jvm/lib'}
+        kmp = {'product': {'type': 'kmp/lib', 'platforms': list(plan.TARGETS)}}
+        modules = {
+            'http': kmp, 'http-json-schema': kmp, 'http-openapi': kmp, 'http-asyncapi': kmp,
+            'http-engine-tests': kmp, 'kmp-jwt': kmp, 'cryptography-provider-wasi': kmp,
+            'http-fetch': {'product': {'type': 'kmp/lib', 'platforms': ['js', 'wasmJs']}},
+            'kmp-config/core': {'product': {'type': 'kmp/lib', 'platforms': ['jvm', 'macosArm64']}},
+            'http-netty': {**jvm, 'dependencies': [{'../http': 'exported'}]},
+            'http-app': {'product': {'type': 'kmp/lib', 'platforms': ['jvm', 'macosArm64', 'js', 'wasmJs']},
+                         'test-dependencies@jvm': ['../http-netty']},
+            'http-oidc-tests': {**jvm, 'test-dependencies': ['../http-netty']},
+            'http-ksp': jvm,
+            'example': {**jvm, 'settings': {'kotlin': {'ksp': {'processors': ['../http-ksp']}}}},
+            'docs-samples': {**jvm, 'plugins': {'dokka-mkdocs-site': {'modules': ['http-netty', 'http-ksp']}}},
+        }
+
+        def read(ref, path):
+            if path == 'project.yaml':
+                return {'modules': list(modules)}
+            return modules[path.removesuffix('/module.yaml')]
+
+        with patch.object(plan, 'manifest', side_effect=read):
+            cls.jobs = plan.model('HEAD')[2]
+
+    def test_suites(self):
+        for path, expected in {
+            'issues/30-server-app.md': set(),
+            'docs/engines.md': {'docs'},
+            'scripts/test-live.sh': {'web'},
+            'http-app/module.yaml': set(plan.SUITES),
+            'http-netty/src/Server.kt': {'jvm', 'docs', 'openapi'},
+            'http-fetch/src/AppEngine.kt': {'browser', 'web'},
+            'http-ksp/src/Processor.kt': {'jvm', 'docs', 'openapi'},
+            'http/src/Request.kt': plan.ALL,
+            'http/src@jvm/Request.kt': {'jvm', 'wasi', 'docs', 'openapi'},
+            'kmp-config/core/src@macosArm64/Env.kt': {'native'},
+            'experiments/wasi-http/test.py': {'wasi'},
+            'wasi-bindings/world.wit': {'wasi'},
+            'tools/wasi-package/package.py': plan.ALL,
+            'kotlin': plan.ALL,
+            '.github/workflows/tests.yml': plan.ALL,
+            'new-build-input': plan.ALL,
+        }.items():
+            with self.subTest(path=path):
+                self.assertEqual(expected, plan.classify(path, self.jobs))
+
+    def test_wasi_includes_all_root_targets_and_staged_fixtures(self):
+        for path in ('http-json-schema/src/Schema.kt', 'kmp-jwt/test/Es256.kt',
+                     'http-engine-tests/module.yaml', 'cryptography-provider-wasi/backend/Cargo.lock'):
+            self.assertIn('wasi', plan.classify(path, self.jobs))
+
+    def test_unconditional_runs_and_unknown_graphs(self):
+        self.assertEqual(plan.ALL, plan.plan(None))
+        with patch.object(plan, 'git', side_effect=ValueError('missing base')):
+            self.assertEqual(plan.ALL, plan.plan('base'))
+        with self.assertRaises(ValueError):
+            plan.module_jobs({'product': {'type': 'kmp/lib', 'platforms': ['unknown']}})
+
+    def simulate(self, paths, old, new):
+        with patch.object(plan, 'git', return_value='\0'.join(paths) + '\0') as git, \
+                patch.object(plan, 'model', side_effect=[old, new]):
+            selected = plan.affected('base', 'merge')
+            git.assert_called_once_with('diff', '--no-renames', '--name-only', '-z', 'base', 'merge')
+            return selected
+
+    def test_registration_alone_and_removed_target(self):
+        empty = ({}, [], {})
+        added = ({}, ['app'], {'app': set(plan.SUITES)})
+        self.assertEqual(set(plan.SUITES), self.simulate(['project.yaml'], empty, added))
+        removed = ({}, ['app'], {'app': {'wasi'}})
+        self.assertEqual({'wasi'}, self.simulate(['project.yaml'], removed, empty))
+
+    def test_both_ends_of_rename_and_changed_dependencies(self):
+        old = ({}, ['app'], {'app': {'native', 'wasi'}})
+        new = ({}, ['app'], {'app': {'jvm'}})
+        self.assertEqual({'native', 'wasi', 'jvm', 'docs'},
+                         self.simulate(['app/module.yaml', 'docs/renamed'], old, new))
+
+    def test_global_project_changes_run_everything(self):
+        self.assertEqual(plan.ALL, self.simulate(['project.yaml'], ({}, [], {}), ({'plugins': []}, [], {})))

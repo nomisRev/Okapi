@@ -25,10 +25,15 @@ select Kotlin 2.5.0. Caches are an optimization, not a prerequisite.
 
 This is a repeatable bootstrap, not a hermetic build: Air's managed image,
 GitHub's OS images, system packages, Maven/npm downloads, container tags and
-Toolchain-managed dependencies remain external inputs. The first CI version
-intentionally does not restore build outputs or dependency caches, to exercise
-clean-checkout behavior. Updating an archive requires updating both its URL and
-checksum and running the affected suites.
+Toolchain-managed dependencies remain external inputs. Updating an archive
+requires updating both its URL and checksum and running the affected suites.
+
+Successful pushes to `main` warm Kotlin Toolchain's Maven and download caches
+(`.m2.cache` and `download.cache` under the platform's JetBrains/Kotlin cache).
+Keys include OS, architecture, suite, wrappers and manifests. A manifest change
+can restore the same suite's earlier downloads. Docs and conformance reuse the
+JVM cache. PRs only restore. Manual dispatch skips this cache for a cold test.
+Project build outputs, local publications and isolated consumer homes stay out.
 
 ## Test contract
 
@@ -56,13 +61,30 @@ workflows retain their specialized checks; this workflow does not replace them.
 The native gate covers the project's required macosArm64 target, not every
 additional platform declared by kmp-jwt.
 
-GitHub Actions runs four independent jobs on `ubuntu-24.04` and `macos-15` (ARM64)
-for every pull request, pushes to `main` or `ci/**`, and manual dispatches. There
-are no path filters. The aggregate **Required tests** check fails if any matrix
-job fails, is cancelled, or is skipped. Actions are pinned to commits, the token
-is read-only, and checkout credentials are not persisted. Logs are retained for
-seven days. Repository rules should require this aggregate check once the first
-remote run passes; adding the workflow alone does not enforce a merge policy.
+## Selecting PR jobs
+
+Pushes to `main` run all four test suites and each specialized workflow.
+Pushes to `ci/**` and manual dispatch of Required tests run all four suites.
+Docs, conformance and WASI also have their own manual dispatches.
+
+For PRs, Required tests compares the merge commit with its base, counting a
+rename as removal plus addition. It reads both module graphs, follows local
+dependencies (including tests and KSP), and keeps explicit inputs for scripts,
+published variants and staged WASI projects. A module registration change
+includes the old and new targets. Global build changes, unclassified files or
+an unreadable graph select everything. The planner still runs on docs-only PRs.
+The **Required tests** check verifies the plan succeeded and each selected job
+passed, including any specialized workflow selected on a PR. Only jobs omitted
+by the plan may be skipped. Diagnostics are retained for seven days.
+
+When adding a driver that reads files outside its module, update
+`scripts/ci/selection/plan.py` and its tests. To replay a PR locally with
+PyYAML 6.0.3 installed, check out its merge commit and run
+
+```sh
+python3 -m unittest discover -s scripts/ci/selection
+PR_BASE=$(git rev-parse HEAD^1) GITHUB_OUTPUT=/dev/stdout python3 scripts/ci/selection/plan.py
+```
 
 ## Activate in Air
 
