@@ -56,7 +56,7 @@ scratch=$(mktemp -d)
 git archive 632b32d | tar -x -C "$scratch"
 module="$scratch/experiments/coroutines"
 cp upstream-issues/kotlinx-coroutines/1-flowon-context/NettyProbe.kt "$module/src/main.kt"
-sed '/^test-dependencies:/d' experiments/coroutines/module.yaml > "$module/module.yaml"
+sed '/^test-dependencies:/d' benchmarks/coroutines/module.yaml > "$module/module.yaml"
 (cd "$scratch" && ./kotlin run -m coroutines --jvm-args="-Dkotlinx.coroutines.debug=off")
 ```
 

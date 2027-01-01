@@ -3,13 +3,13 @@
 set -eu
 mkdir -p build
 root=$(mktemp -d build/exchanges.XXXXXX)
-experiment=experiments/coroutines
+experiment=benchmarks/coroutines
 for variant in withContext framed scopedFrame guardedFrame; do
     dir="$root/$variant"
     mkdir "$dir"
     git archive 418100d | tar -x -C "$dir"
-    cp "$experiment"/src/*.kt "$dir/$experiment/src/"
-    cp "$experiment"/test/*.kt "$dir/$experiment/test/"
+    cp "$experiment"/src/*.kt "$dir/experiments/coroutines/src/"
+    cp "$experiment"/test/*.kt "$dir/experiments/coroutines/test/"
     if [ "$variant" = withContext ]; then continue; fi
 
     # Keep Exchange private. Use the same forwarding code with its marker parameter widened

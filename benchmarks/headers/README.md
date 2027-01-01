@@ -1,4 +1,4 @@
-# Experiment: how to hold the headers of a message
+# Header storage and lookup
 
 Issue 3 replaced `List<Pair<String, String>>` with `Headers`, a value class over one flat list of strings. This measures that choice against the shapes of other frameworks, on what an engine and a handler do with every exchange.
 

@@ -1,4 +1,4 @@
-# An experiment, not a part of the library: how many coroutines a call makes, what they cost, and how long a start takes.
+# Coroutine and exchange costs.
 # See README.md in this directory for how to run it, with and without coroutree.
 product: jvm/app
 

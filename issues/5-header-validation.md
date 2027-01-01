@@ -52,7 +52,7 @@ Settled in the work (2026-12-20):
 - **NUL is stripped too**, as RFC 9110 names it next to CR and LF.
 - **No regex.** One pass looks for the first of the three, and a text without any is returned as it is, without a copy. Below 32 characters it is a loop. From 32 up it is three `String.indexOf(Char)`, which the JVM compiles to instructions that compare many characters at once. The tests run on the JVM, Wasm and macOS, both sides of 32 included. They also check that a tab, `é`, an emoji, `\u000B`, `\u0085` and `\u2028` stay: some regex engines take the last three for line ends.
 - **What a decoder read is not scanned.** `Headers.Builder.addUnsafe` adds a field as it is, and the Netty and `fetch` engines use it for what they read from the wire. Netty's decoder refuses every control character but a tab in a value, and is left on its default, which validates. A `Headers` of `fetch` cannot hold CR, LF or NUL (the Fetch standard).
-- **Measured** with `experiments/headers`, `flat`:
+- **Measured** with `benchmarks/headers`, `flat`:
 
   | | copy of a request | respond (8 short strings) | exchange |
   |---|---|---|---|

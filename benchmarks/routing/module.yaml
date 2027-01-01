@@ -1,4 +1,4 @@
-# An experiment, not a part of the library: what `routes(…)` costs to find the route of a request, on real route tables.
+# Route matching on real API tables.
 # The scenarios, for every platform. `routing-jvm`, `routing-native` and `routing-wasm` run them; README.md has how and the results.
 product:
   type: kmp/lib

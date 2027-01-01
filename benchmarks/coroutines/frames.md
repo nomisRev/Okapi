@@ -169,7 +169,7 @@ Run the following in a shell that continues after test failures. **Two failures 
 for `framed` in `ExchangeTest`**. The assertions are identical across all four builds.
 
 ```sh
-work=$(sh experiments/coroutines/prepare-exchanges.sh)
+work=$(sh benchmarks/coroutines/prepare-exchanges.sh)
 for variant in withContext framed scopedFrame guardedFrame; do
     echo "$variant"
     (cd "$work/$variant" && JAVA_TOOL_OPTIONS=-Dkotlinx.coroutines.debug=off tack test http ClientTest -p jvm)

@@ -178,9 +178,9 @@ for variant in baseline prepared; do
     dir="$work/$variant"
     mkdir "$dir"
     git archive 0c45509 | tar -x -C "$dir"
-    cp experiments/coroutines/src/Builders.kt "$dir/http-netty/src/Builders.kt"
+    cp benchmarks/coroutines/src/Builders.kt "$dir/http-netty/src/Builders.kt"
 done
-git apply --unidiff-zero --directory="$work/prepared" experiments/coroutines/netty.patch
+git apply --unidiff-zero --directory="$work/prepared" benchmarks/coroutines/netty.patch
 for variant in baseline prepared; do
     (cd "$work/$variant" && JAVA_TOOL_OPTIONS=-Dkotlinx.coroutines.debug=off tack test http-netty -p jvm)
 done

@@ -338,8 +338,8 @@ that makes a context current and closes the corresponding scope on restore. It i
 Our [entry test](test/BoundariesTest.kt) supplied the right element to the raw intrinsic and still saw
 **previous** in `Context.current()` before suspension and **request** after a normal resume.
 
-Practical rules for the [observation experiment](../app-observation/modules/http/src/Telemetry.kt)
-and its [OpenTelemetry adapter](../app-observation/modules/http-otel/src/Otel.kt), which are outside the core engine:
+Practical rules for the [observation experiment](https://github.com/nomisRev/Okapi/blob/383aac913ed21f30bc1886b2ff16319deb7c3116/experiments/app-observation/modules/http/src/Telemetry.kt)
+and its [OpenTelemetry adapter](https://github.com/nomisRev/Okapi/blob/383aac913ed21f30bc1886b2ff16319deb7c3116/experiments/app-observation/modules/http-otel/src/Otel.kt), which are outside the core engine:
 
 * Capture at a trusted request boundary while the right context is current. For an agent this can be the
   inbound callback. Without one, explicitly extract the remote parent from the request following the tracing

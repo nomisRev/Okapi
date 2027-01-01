@@ -1,4 +1,4 @@
-# An experiment, not a part of the library: five ways to hold the headers of a message, measured on the hot path of an engine.
+# Header storage and lookup.
 # See README.md in this directory for how to run it and for the results.
 product: jvm/app
 

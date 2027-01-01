@@ -8,7 +8,7 @@ description: Review and optimize Kotlin request paths using scope.launch, UNDISP
 Before changing a call, identify the receiver scope, executing context, job that owns cleanup,
 who receives failure and the point where work must have finished. Draw this for both immediate
 return and genuine suspension. Check the version in [http/module.yaml](../../../http/module.yaml).
-The [source audit](../../../experiments/coroutines/boundaries.md) covers Kotlin 2.5.0 and kotlinx.coroutines 1.11.0.
+The [source audit](../../../benchmarks/coroutines/boundaries.md) covers Kotlin 2.5.0 and kotlinx.coroutines 1.11.0.
 
 ## Select the boundary by its observable behavior
 
@@ -47,8 +47,8 @@ Normal suspension primitives inside the block may still intercept subsequent res
 
 ## Try to falsify equivalence
 
-Use the [builder controls](../../../experiments/coroutines/builders.md) and
-[frame experiments](../../../experiments/coroutines/frames.md) as regression cases.
+Use the [builder controls](../../../benchmarks/coroutines/builders.md) and
+[frame experiments](../../../benchmarks/coroutines/frames.md) as regression cases.
 
 1. Gate entry, first suspension, resumption and return. Test success, throws before and after
    suspension, prior cancellation, a child still alive at return, self-cancellation, a failing child

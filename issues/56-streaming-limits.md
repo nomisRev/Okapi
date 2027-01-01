@@ -9,7 +9,7 @@ directly. Paths to third-party sources below are relative to `research-framework
 
 ## 1. Fix the Worker boundary first
 
-The [Worker example](../experiments/cloudflare-worker/README.md) passed SSE and WebSocket
+The [Worker example](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/cloudflare-worker/README.md) passed SSE and WebSocket
 tests on a machine that already had `ws` in `build/node_modules`. A clean release build
 compiled, then Wrangler failed to bundle it. It tried to resolve the literal
 `import('ws')` in [NodeWebSocketClient.kt](../http-fetch/src/NodeWebSocketClient.kt)

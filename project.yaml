@@ -1,18 +1,17 @@
 modules:
   - test-coordination
   - arena
+  - benchmarks/coroutines
+  - benchmarks/headers
+  - benchmarks/routing
+  - benchmarks/routing-jvm
+  - benchmarks/routing-native
+  - benchmarks/routing-wasm
   - cryptography-provider-wasi
   - docs-samples
   - example
   - example-compose-html/server
   - example-compose-html/views
-  - experiments/cloudflare-worker
-  - experiments/coroutines
-  - experiments/headers
-  - experiments/routing
-  - experiments/routing-jvm
-  - experiments/routing-native
-  - experiments/routing-wasm
   - http
   - http-asyncapi
   - http-cache-cache4k

@@ -1,4 +1,4 @@
-# Experiment: the coroutines of a call
+# Coroutine and exchange costs
 
 See [Keep the exchange scope and skip finished work](paths.md) for two independent client patches,
 one that skips redundant stream cleanup and one that reduces allocations on byte responses.

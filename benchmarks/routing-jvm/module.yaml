@@ -1,4 +1,4 @@
-# Runs the routing experiment (../routing) on one platform. ../routing/README.md has how, and the results.
+# Platform runner for the shared scenarios in ../routing.
 product: jvm/app
 
 dependencies:

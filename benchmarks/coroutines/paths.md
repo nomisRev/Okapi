@@ -137,7 +137,7 @@ together. The working client stays untouched. The Netty runs need loopback socke
 
 ```sh
 set -e
-work=$(sh experiments/coroutines/prepare-paths.sh)
+work=$(sh benchmarks/coroutines/prepare-paths.sh)
 for variant in stock fast cleanup done; do
     (cd "$work/$variant"
      JAVA_TOOL_OPTIONS=-Dkotlinx.coroutines.debug=off tack test coroutines -p jvm

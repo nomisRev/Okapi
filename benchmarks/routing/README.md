@@ -1,4 +1,4 @@
-# Experiment: what `routes(…)` costs to find the route of a request
+# Route matching on real API tables
 
 `routes(…)` asked every route in turn, in the order given, until one answered. It now searches a tree (`http/src/Router.kt`), and asks only the candidates, the most specific first: a word before a capture, a capture of a type before a plain string. `http/test/RoutesTest.kt` pins the rules that both follow.
 
