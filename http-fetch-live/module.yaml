@@ -4,6 +4,7 @@ product:
   platforms: [js, wasmJs]
 
 dependencies:
+  - ../http-app
   - ../http-fetch
   - ../http-engine-tests
   - ../http-compression-brotli

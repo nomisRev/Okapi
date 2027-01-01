@@ -12,3 +12,7 @@ Pin the boundary between returning headers and finishing a stream against the
 [engine contract](../docs/engines.md). Test completion, a cancelled client, a failure after
 headers, a route miss and simultaneous requests. Verify a marker secret never reaches the sink.
 Share the completion signal with [metrics](33-metrics.md).
+
+[Application setup](30-server-app.md) provides a replaceable Tracer with recording
+disabled by default. Keep request identity and exchange completion scoped to a
+request. A worker launched with `server.launch` can outlive that request.

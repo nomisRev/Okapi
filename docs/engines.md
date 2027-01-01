@@ -71,7 +71,7 @@ A server is a resource of a `ResourceScope`, which its function takes from the c
 
 ```kotlin
 resourceScope {
-    val server = nettyServer(routes(...), port = 8080)   // listening when this returns
+    val server = nettyServer(routes(...), port = Port(8080))   // listening when this returns
     awaitCancellation()
 }                                                         // stopped when the scope ends
 ```
@@ -80,7 +80,7 @@ So a function of your own that starts one says `context(_: ResourceScope)`, and 
 `context(outer) { nettyClient(origin) }`.
 
 **S1. A server listens when its function returns and has stopped when its scope has ended.** `Server.port` is the
-port it got, which matters when it asked for any (`port = 0`).
+port it got, which matters when it asked for any (`port = null`).
 
 **S2. Stopping is graceful, in this order:**
 
@@ -213,6 +213,78 @@ that `malformed` names). S11 is for what nobody declared.
 
 After such an answer the connection is closed. On the JavaScript runtimes the runtime reads the request before this
 library does, and some of these answers are the runtime's own (section 8).
+
+### 3.7 Starting and stopping an application
+
+Add `http-app` alongside the engine. A single application can run in a process,
+in the caller's coroutine or in memory. Constructing it opens no sockets.
+
+```kotlin
+import http.*
+import http.app.*
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.launch
+
+val price = Endpoint.get("price").returns(ok(text()))
+val pricing = serve {
+    val cache = openCache()
+    server.launch { cache.refreshPeriodically() }
+    [price.server { cache.currentPrice() }]
+}
+
+fun main() = pricing.run(netty(port = Port(8080)), timeout = 30.seconds)
+```
+
+Here `openCache` installs the application's cache in Arrow's `ResourceScope`.
+The setup lambda also gets a supervised `ServerScope`, a `Clock`, the outbound
+`HttpClient`, and a `Tracer` and `Meter` that default to doing no recording.
+Run application workers with `server.launch`. A failed launch reports to the
+caller's coroutine exception handler or prints the failure. Siblings keep
+running. Cancel individual jobs through the handles returned by `launch`.
+Use `coroutineScope` inside a handler for work that belongs to the request.
+
+A service with fixed routes can use a collection literal. For a service that
+needs resources before it can be constructed, use `application { …; serve { … } }`.
+Acquire resources in setup, before returning routes. Avoid installing resources
+from a handler or worker into a setup scope that may already be closing.
+
+```kotlin
+val fixed: Application = [price.server { "25" }]
+
+suspend fun checkPricing() {
+    fixed.test { check(price() == "25") }
+    fixed.use(netty(host = "127.0.0.1")) { listener ->
+        exercise(listener.port)
+    }
+}
+```
+
+Here `exercise` is the caller's test against a real port. Both `netty()` and
+`node()` request a free port by default. Supply an explicit port in a process.
+For custom listeners, use `Engine(client = { … }) { handler, clock -> … }`.
+Its bind function may acquire several listeners. `withClient { … }` replaces
+outbound acquisition. The in-memory `test` accepts a clock and an upstream
+handler and gives the check a client for the application. It reports uncaught
+worker failures after cleanup, preserving a primary test or cleanup failure.
+
+Each execution acquires its own outbound transport, runs setup and binds the
+resulting routes. Only `run` installs Arrow SuspendApp signal handling. SIGTERM
+or SIGINT cancels the process block. Embedded `use` ends on return, failure or
+cancellation of its block. Both follow the same shutdown order.
+
+1. After successful startup, wait for `drain` (zero by default). This delay
+   keeps the listeners open. It publishes no readiness state. Applications
+   mount their own [health routes](../issues/32-health.md).
+2. Release bindings in reverse acquisition order. Each listener gets its own
+   `grace` as described in S2. A request may still need a worker or a client.
+3. Cancel and join workers. Release application resources in reverse order,
+   then close the outbound transport. Failed startup skips the delay and
+   unwinds the same scopes for the resources acquired so far.
+
+The process `timeout` covers the entire signal shutdown including the drain,
+all grace periods and finalizers. It defaults to infinity. A forced exit can
+interrupt cleanup. SIGTERM tests cover JVM Netty and Node on JS and WasmJS.
+macOS ARM64 runs the embedded tests. Cloudflare Workers have their own host.
 
 ## 4. The client
 

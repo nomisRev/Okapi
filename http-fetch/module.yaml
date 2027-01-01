@@ -4,8 +4,7 @@ product:
   platforms: [js, wasmJs]
 
 dependencies:
-  - ../http: exported
-  - io.arrow-kt:arrow-fx-coroutines:2.3.0: exported
+  - ../http-engine: exported
 
 test-dependencies:
   - ../http-engine-tests
