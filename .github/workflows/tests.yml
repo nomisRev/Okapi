@@ -22,6 +22,10 @@ jobs:
       docs: ${{ steps.select.outputs.docs }}
       openapi: ${{ steps.select.outputs.openapi }}
       wasi: ${{ steps.select.outputs.wasi }}
+      root: ${{ steps.select.outputs.root }}
+      components: ${{ steps.select.outputs.components }}
+      plain: ${{ steps.select.outputs.plain }}
+      crypto: ${{ steps.select.outputs.crypto }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -89,6 +93,11 @@ jobs:
     needs: plan
     if: github.event_name == 'pull_request' && needs.plan.outputs.wasi == 'true'
     uses: ./.github/workflows/wasi.yml
+    with:
+      root: ${{ needs.plan.outputs.root != 'false' }}
+      components: ${{ needs.plan.outputs.components != 'false' }}
+      plain: ${{ needs.plan.outputs.plain != 'false' }}
+      crypto: ${{ needs.plan.outputs.crypto != 'false' }}
 
   required:
     name: Required tests

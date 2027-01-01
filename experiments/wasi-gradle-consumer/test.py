@@ -17,7 +17,7 @@ from component import wrap
 from consumer import exercise, package_and_serve
 from download import download
 from package import KOTLIN
-from publication import publish, require_missing_bindings
+from publication import require_missing_bindings
 
 
 def gradle(base):
@@ -43,8 +43,7 @@ def toolchain_consumer():
         package_and_serve(project, exercise_bearer)
 
 
-def gradle_consumer(crypto):
-    http = WORK / "http"
+def gradle_consumer(crypto, example):
     output = WORK / ("gradle-crypto-consumer.wasm" if crypto else "gradle-consumer.wasm")
     with TemporaryDirectory(dir=WORK) as tmp, TemporaryDirectory() as external:
         base = Path(external)
@@ -54,18 +53,16 @@ def gradle_consumer(crypto):
         if os.name == "nt":
             # A separate Kotlin daemon can hold files open in the temporary Gradle home.
             command.append("-Pkotlin.compiler.execution.strategy=in-process")
+        with ZipFile(example) as archive:
+            archive.extractall(project)
+        repository = project / "repository"
         if crypto:
-            with ZipFile(WORK / "wasi-example-crypto.zip") as archive:
-                archive.extractall(project)
-            repository = project / "repository"
             command.append("-Pcrypto=true")
         else:
-            repository = publish(http, Path(tmp))
-            command.append(f"-Prepository={repository}")
-            shutil.copytree(HERE.parent / "wasi-http-consumer/app/src", project / "src/wasmWasiMain/kotlin")
+            shutil.copytree(project / "app/src", project / "src/wasmWasiMain/kotlin")
             for script in ("settings.gradle.kts", "build.gradle.kts"):
                 shutil.copyfile(HERE / script, project / script)
-            shutil.copyfile(ROOT / "tools/wasi-package/entrypoint.py", project / "entrypoint.py")
+            shutil.copyfile(project / "wasi-component/entrypoint.py", project / "entrypoint.py")
         tasks = ["checkWasiVariants", "compileDevelopmentExecutableKotlinWasmWasi"]
         subprocess.run(command + tasks, cwd=project, check=True)
         # A warm Gradle cache must not mask a missing KLIB from the exclusive file repository.
@@ -88,7 +85,7 @@ def gradle_consumer(crypto):
             component = shutil.copyfile(component, Path(tmp) / output.name)
         else:
             core = project / "build/compileSync/wasmWasi/main/developmentExecutable/kotlin/wasi-gradle-consumer.wasm"
-            component = wrap(core, http / "wit", Path(tmp), WORK)
+            component = wrap(core, project / "wasi-component/wit", Path(tmp), WORK)
             exercise(component)
         component.replace(output)
     print(f"Linked with Gradle and exercised {output}")
@@ -99,10 +96,13 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--crypto", action="store_true", help="export the protected application and test it with Gradle")
     mode.add_argument("--prebuilt-crypto", action="store_true", help="test both builds from an existing protected ZIP")
+    mode.add_argument("--verified", choices=("plain", "crypto"), help="reuse the archive tested by Toolchain")
     args = parser.parse_args()
+    crypto = args.crypto or args.prebuilt_crypto or args.verified == "crypto"
+    directory = WORK / "verified" if args.verified else WORK
     if args.prebuilt_crypto:
         toolchain_consumer()
-    else:
-        task = "exportWasiCrypto" if args.crypto else "generateWitTests"
+    elif not args.verified:
+        task = "exportWasiCrypto" if crypto else "exportWasi"
         subprocess.run([KOTLIN, "do", task], cwd=ROOT, check=True)
-    gradle_consumer(args.crypto or args.prebuilt_crypto)
+    gradle_consumer(crypto, directory / ("wasi-example-crypto.zip" if crypto else "wasi-example.zip"))

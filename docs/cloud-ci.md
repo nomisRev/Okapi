@@ -77,6 +77,18 @@ The **Required tests** check verifies the plan succeeded and each selected job
 passed, including any specialized workflow selected on a PR. Only jobs omitted
 by the plan may be skipped. Diagnostics are retained for seven days.
 
+The WASI workflow distinguishes three kinds of work on PRs.
+
+- A change to a root `wasmWasi` target runs `./kotlin build -p wasmWasi`.
+- Inputs to the staged demo or contracts also select packaging, reproducibility,
+  Windows and live runtime tests. The full build includes the root compilation.
+- Publication inputs select the relevant [external consumers](https://github.com/nomisRev/Okapi/tree/main/experiments/wasi-gradle-consumer).
+  Production sources in `http` exercise both archives. Those in `kmp-jwt`
+  exercise the protected archive. Each archive is published twice on macOS
+  and then consumed independently by Toolchain and Gradle. Test-only changes
+  in these two modules skip publication. The demo still runs for changes to
+  the two signing fixtures that it copies from `kmp-jwt/test`.
+
 When adding a driver that reads files outside its module, update
 `scripts/ci/selection/plan.py` and its tests. To replay a PR locally with
 PyYAML 6.0.3 installed, check out its merge commit and run

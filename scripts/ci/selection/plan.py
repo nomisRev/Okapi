@@ -6,11 +6,11 @@ import subprocess
 import sys
 
 SUITES = ('jvm', 'browser', 'web', 'native')
-SPECIAL = ('docs', 'openapi', 'wasi')
+SPECIAL = ('docs', 'openapi', 'wasi', 'root', 'components', 'plain', 'crypto')
 ALL = set(SUITES + SPECIAL)
 TARGETS = {
     'jvm': {'jvm'}, 'macosArm64': {'native'}, 'js': {'web'},
-    'wasmJs': {'browser', 'web'}, 'wasmWasi': {'wasi', 'web'},
+    'wasmJs': {'browser', 'web'}, 'wasmWasi': {'wasi', 'root', 'web'},
 }
 PRODUCTS = {'jvm': 'jvm', 'macos': 'macosArm64', 'js': 'js',
             'wasm-js': 'wasmJs', 'wasm-wasi': 'wasmWasi'}
@@ -68,6 +68,14 @@ def model(ref):
     jobs = {name: module_jobs(module) for name, module in modules.items()}
     for name in ('example', 'http-openapi', 'http-asyncapi', 'http-json-schema', 'http-oidc-tests'):
         jobs[name].add('openapi')
+    # package.py stages these modules for the server and contract components.
+    for name in ('http-engine-tests', 'http-jwt', 'http-oauth'):
+        jobs[name].update(('wasi', 'components'))
+    # publication.py stages http for both archives. Only the authenticated
+    # example adds kmp-jwt and the provider. Other wasmWasi targets still build.
+    jobs['http'].update(('wasi', 'components', 'plain', 'crypto'))
+    for name in ('kmp-jwt', 'cryptography-provider-wasi'):
+        jobs[name].update(('wasi', 'components', 'crypto'))
     site = modules['docs-samples']['plugins']['dokka-mkdocs-site']
     for name in ['docs-samples', *site['modules']]:
         jobs[name].add('docs')
@@ -93,20 +101,38 @@ def classify(path, jobs):
         return {'docs'}
     if path in ('scripts/test-live.sh', 'scripts/test-web.mjs', 'scripts/run-js.mjs', 'scripts/run-wasi.mjs'):
         return {'web'}
-    if path.startswith(('experiments/openapi-viewers/', 'experiments/openapi-examples/', 'scripts/test-openapi.', 'scripts/check-openapi.',
+    if path.startswith(('experiments/openapi-viewers/', 'experiments/openapi-examples/',
+                        'scripts/test-openapi.', 'scripts/check-openapi.',
                         'scripts/test-asyncapi.', 'scripts/check-asyncapi.', 'scripts/check-binary.',
                         'scripts/parse-asyncapi.')):
         return {'openapi'}
+    # export.py reads the plain project's project.yaml for both variants.
+    if path.startswith(('experiments/wasi-http-consumer/', 'experiments/wasi-gradle-consumer/')):
+        return {'wasi', 'plain', 'crypto'}
+    if path.startswith('experiments/wasi-crypto-consumer/'):
+        return {'wasi', 'crypto'}
     # These are staged by Python outside the root Toolchain project.
     if path.startswith(('experiments/wasi-', 'http-wasi/', 'wasi-bindings/', 'wasi-crypto/',
                         'wasi-dispatcher/', 'tools/wasi-wit/')):
-        return {'wasi'} | {job for name in jobs if path.startswith(name + '/') for job in jobs[name]}
+        staged = {'wasi', 'components', 'crypto'}
+        if not path.startswith('wasi-crypto/'):
+            staged.add('plain')
+        for name, suites in jobs.items():
+            if path.startswith(name + '/'):
+                staged.update(suites)
+        return staged
     if path.startswith('tools/'):
         return ALL
     for name, suites in jobs.items():
         if path.startswith(name + '/'):
             folder = path[len(name) + 1:].split('/')[0]
             source, _, target = folder.partition('@')
+            # package.stage copies src* for the published modules. The demo
+            # additionally copies two signing fixtures directly out of test/.
+            if source == 'test' and name in ('http', 'kmp-jwt', 'http-engine-tests'):
+                suites = suites - {'plain', 'crypto'}
+                if path not in ('kmp-jwt/test/Es256.kt', 'kmp-jwt/test/Rs256.kt'):
+                    suites = suites - {'components'}
             if source in ('src', 'test') and target in TARGETS:
                 # Publications include every variant. Keep specialized checks.
                 return suites & (TARGETS[target] | set(SPECIAL))

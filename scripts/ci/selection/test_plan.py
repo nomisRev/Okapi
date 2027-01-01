@@ -12,6 +12,7 @@ class SelectionTest(unittest.TestCase):
         kmp = {'product': {'type': 'kmp/lib', 'platforms': list(plan.TARGETS)}}
         modules = {
             'http': kmp, 'http-json-schema': kmp, 'http-openapi': kmp, 'http-asyncapi': kmp,
+            'http-jwt': kmp, 'http-oauth': kmp,
             'http-engine-tests': kmp, 'kmp-jwt': kmp, 'cryptography-provider-wasi': kmp,
             'http-fetch': {'product': {'type': 'kmp/lib', 'platforms': ['js', 'wasmJs']}},
             'kmp-config/core': {'product': {'type': 'kmp/lib', 'platforms': ['jvm', 'macosArm64']}},
@@ -42,10 +43,13 @@ class SelectionTest(unittest.TestCase):
             'http-fetch/src/AppEngine.kt': {'browser', 'web'},
             'http-ksp/src/Processor.kt': {'jvm', 'docs', 'openapi'},
             'http/src/Request.kt': plan.ALL,
-            'http/src@jvm/Request.kt': {'jvm', 'wasi', 'docs', 'openapi'},
+            'http/src@jvm/Request.kt': {'jvm', 'wasi', 'root', 'components', 'plain', 'crypto', 'docs', 'openapi'},
             'kmp-config/core/src@macosArm64/Env.kt': {'native'},
-            'experiments/wasi-http/test.py': {'wasi'},
-            'wasi-bindings/world.wit': {'wasi'},
+            'experiments/wasi-gradle-consumer/test.py': {'wasi', 'plain', 'crypto'},
+            'experiments/wasi-crypto-consumer/app/src/Main.kt': {'wasi', 'crypto'},
+            'experiments/wasi-http/test.py': {'wasi', 'components', 'plain', 'crypto'},
+            'wasi-bindings/world.wit': {'wasi', 'components', 'plain', 'crypto'},
+            'wasi-crypto/module.yaml': {'wasi', 'components', 'crypto'},
             'tools/wasi-package/package.py': plan.ALL,
             'kotlin': plan.ALL,
             '.github/workflows/tests.yml': plan.ALL,
@@ -58,6 +62,24 @@ class SelectionTest(unittest.TestCase):
         for path in ('http-json-schema/src/Schema.kt', 'kmp-jwt/test/Es256.kt',
                      'http-engine-tests/module.yaml', 'cryptography-provider-wasi/backend/Cargo.lock'):
             self.assertIn('wasi', plan.classify(path, self.jobs))
+
+    def test_root_only_wasi_targets_do_not_start_the_runtime_matrix(self):
+        self.assertIn('wasi', self.jobs['http-json-schema'])
+        self.assertNotIn('components', self.jobs['http-json-schema'])
+        self.assertIn('components', self.jobs['http-engine-tests'])
+
+    def test_publications_ignore_tests_but_the_demo_stages_signing_fixtures(self):
+        for path in ('http/test/RequestTest.kt', 'kmp-jwt/test/JwtTest.kt'):
+            selected = plan.classify(path, self.jobs)
+            self.assertIn('root', selected)
+            self.assertFalse(selected & {'components', 'plain', 'crypto'})
+        for fixture in ('Es256.kt', 'Rs256.kt'):
+            self.assertIn('components', plan.classify('kmp-jwt/test/' + fixture, self.jobs))
+
+    def test_only_published_modules_need_a_consumer(self):
+        for name, wanted in [('http', {'plain', 'crypto'}), ('kmp-jwt', {'crypto'}),
+                             ('cryptography-provider-wasi', {'crypto'}), ('http-engine-tests', set())]:
+            self.assertEqual(wanted, self.jobs[name] & {'plain', 'crypto'})
 
     def test_unconditional_runs_and_unknown_graphs(self):
         self.assertEqual(plan.ALL, plan.plan(None))
