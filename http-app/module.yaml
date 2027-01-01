@@ -3,11 +3,15 @@ product:
   platforms: [jvm, macosArm64, js, wasmJs]
 
 dependencies:
+  - io.arrow-kt:suspendapp:2.3.0
   - io.arrow-kt:arrow-fx-coroutines:2.3.0: exported
   - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0: exported
 
 test-dependencies:
   - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
+
+test-dependencies@jvm:
+  - ../http-netty
 
 settings:
   kotlin:

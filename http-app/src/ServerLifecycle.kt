@@ -59,7 +59,7 @@ suspend fun serveUntilCancelled(
     drain: Duration = Duration.ZERO,
     setup: suspend ResourceScope.(ServerLifecycle) -> Unit,
 ): Nothing {
-    require(drain.isFinite() && !drain.isNegative()) { "drain must be finite and nonnegative" }
+    checkDrain(drain)
     val lifecycle = ServerLifecycle(currentCoroutineContext().job)
     resourceScope {
         try {
@@ -70,4 +70,8 @@ suspend fun serveUntilCancelled(
             withContext(NonCancellable) { lifecycle.stop(drain) }
         }
     }
+}
+
+internal fun checkDrain(drain: Duration) {
+    require(drain.isFinite() && !drain.isNegative()) { "drain must be finite and nonnegative" }
 }
