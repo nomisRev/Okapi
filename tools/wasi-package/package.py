@@ -84,10 +84,11 @@ def package(component, bindings, wit, output):
     project.mkdir()
     try:
         module = "wasi-http" if demo else "wasi-http-tests"
-        modules = [f"experiments/{module}", *HTTP_MODULES]
+        app = f"wasi/examples/{module}" if demo else f"wasi/tests/{module}"
+        modules = [app, *HTTP_MODULES]
         modules.extend(["cryptography-provider-wasi", "kmp-jwt", "http-jwt"] if demo else ["http-engine-tests"])
         stage(project, modules, bindings)
-        sources = project / "experiments" / module / "src"
+        sources = project / app / "src"
         if demo:
             # Only the demo depends on the crypto ABI and the shared public test vectors.
             shutil.copytree(bindings["crypto"], sources / "generated-crypto")

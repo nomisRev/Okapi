@@ -6,8 +6,8 @@ import sys
 
 from package import ROOT
 
-DEMO = ROOT / "experiments/wasi-http"
-sys.path.insert(0, str(DEMO))
+HOSTS = ROOT / "wasi/tests/hosts"
+sys.path.insert(0, str(HOSTS))
 from runtime_host import run_host
 from wasmtime_host import READY, RUNTIME
 

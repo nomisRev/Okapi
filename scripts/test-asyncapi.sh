@@ -1,5 +1,5 @@
 #!/bin/sh
-# With a directory, validate the compatible fixture from experiments/asyncapi.
+# With a directory, validate an existing set of fixtures.
 set -eu
 cd "$(dirname "$0")/.."
 tools="$PWD/build/asyncapi-probe"

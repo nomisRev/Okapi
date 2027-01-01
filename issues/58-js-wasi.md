@@ -55,15 +55,15 @@ passes both generated Kotlin and resolved WIT to the packaging task.
 Toolchain 0.15 has no plugin reference to a linked Wasm app. Packaging
 therefore calls the linker in a separate Toolchain project on every run.
 This keeps Rust out of ordinary builds and lets the inner build track
-changes to the HTTP sources. See the [commands and prerequisites](../experiments/wasi-http/README.md#build-the-components).
+changes to the HTTP sources. See the [commands and prerequisites](../wasi/examples/wasi-http/README.md#build-the-components).
 
 ### Shared HTTP bindings
 
 Both apps use Kotlin generated from the [HTTP world](../wasi-bindings/world.wit).
 The demo also includes the [crypto world](../cryptography-provider-wasi/world.wit).
-Its imports compile in `experiments/wasi-http` under `bindings.crypto`.
+Its imports compile in `wasi/examples/wasi-http` under `bindings.crypto`.
 Each component embeds its complete world. After packaging both apps,
-[compare the KLIBs](../experiments/wasi-http-tests/test_shared_libraries.py)
+[compare the KLIBs](../wasi/tests/wasi-http-tests/test_shared_libraries.py)
 for `wasi-bindings`, `wasi-dispatcher` and `http-wasi` byte for byte.
 
 The [entry generator](../tools/wasi-package/entrypoint.py) connects a
@@ -76,19 +76,19 @@ app expose ordinary HTTP handlers.
 
 `./kotlin do testWasiConsumer` compares two independent exports of all
 four libraries and builds a
-[separate application](../experiments/wasi-http-consumer/README.md)
+[separate application](../wasi/tests/consumers/toolchain/README.md)
 outside this checkout. Only `http-wasi` is a direct dependency.
 `./kotlin do exportWasi` keeps a copy of the project, wrappers, plugin and
 local publications in `build/wasi-http/wasi-example.zip`. For an existing
 project, `./kotlin do packageWasiPlugin` exports just the source plugin
 with its matching WIT and packaging tools.
 
-The [Gradle test](../experiments/wasi-gradle-consumer/README.md) compiles
+The [Gradle test](../wasi/tests/consumers/gradle/README.md) compiles
 the same source with Kotlin Multiplatform. It checks the WASI variants on
 both Gradle classpaths and exercises the linked application in Wasmtime.
 Both consumers must fail to resolve a missing transitive `wasi-bindings`
 KLIB before the restored project can pass. Gradle also links offline.
-The [Linux rebuild](../experiments/wasi-http/README.md#reproduce-the-build)
+The [Linux rebuild](../wasi/examples/wasi-http/README.md#reproduce-the-build)
 checks both components, the plugin, the crypto add-on and the shared KLIBs without network access.
 
 CI runs the publication tests in sequence on macOS arm64 because publishing
@@ -107,10 +107,10 @@ uses `wasm32-unknown-unknown`. Keep the WIT boundary for the
 ### Cross-platform WASI HTTP tests
 
 The [WASI workflow](../.github/workflows/wasi.yml) builds on Ubuntu and
-runs [both prebuilt components](../experiments/wasi-http/README.md#run-prebuilt-components)
+runs [both prebuilt components](../wasi/examples/wasi-http/README.md#run-prebuilt-components)
 with Wasmtime on Linux, macOS and Windows. Linux and macOS also run Spin
-and the local wasmCloud development host, [wash dev](../experiments/wasi-http/wash_host.py).
-The [driver](../experiments/wasi-http/runtime_host.py)
+and the local wasmCloud development host, [wash dev](../wasi/tests/hosts/wash_host.py).
+The [driver](../wasi/tests/hosts/runtime_host.py)
 uses a timer to bound the wait for the host's listening address. On Windows,
 [Python selectors](https://docs.python.org/3/library/selectors.html) accept
 only sockets and cannot watch a subprocess pipe.
@@ -124,20 +124,20 @@ ships the x64 executable as `wac-cli-x86_64-pc-windows-gnu` without a suffix.
 
 ## WASI HTTP and authentication
 
-The [component experiment](../experiments/wasi-http/README.md) runs typed
+The [component experiment](../wasi/examples/wasi-http/README.md) runs typed
 routes through Wasmtime, Spin or `wash dev`. A dispatcher per request resumes
 suspended handlers when a clock, stream or outgoing response becomes ready.
 The [client](../http-wasi/README.md) can read the response during an upload.
 The demo sets `maxBodyBytes` to 64 KiB for the two buffered calls. The duplex
 route forwards a stream without a total byte limit. A separate route reads one
-SSE event and releases the feed. Run `python3 experiments/wasi-http/test.py -v`
+SSE event and releases the feed. Run `python3 wasi/tests/hosts/test.py -v`
 separately from the Toolchain suite.
 
-`python3 experiments/wasi-http-tests/test.py -v` builds a second component
+`python3 wasi/tests/wasi-http-tests/test.py -v` builds a second component
 without crypto. It uses [the dispatcher](../wasi-dispatcher/src/WasiLoop.kt)
 and [HTTP adapter](../http-wasi/src/WasiHandler.kt) with a different WIT world.
 Each shared contract runs its client and server in separate host processes.
-A [per-case directory](../experiments/wasi-http-tests/README.md)
+A [per-case directory](../wasi/tests/wasi-http-tests/README.md)
 lets each peer signal when it has read an event or part of a file. The driver
 also sends the raw requests from `BytesContract`.
 See [the observed host differences](../docs/engines.md#81-servers).
@@ -170,16 +170,16 @@ fixtures as the JVM, including malformed JWKs and signature failures.
 The provider supports SHA-256 hashing, P-256 and RSA verification with
 2048–8192-bit RSA keys. The OAuth client and OIDC targets still need live component tests.
 
-The [protected routes](../experiments/wasi-http/README.md#bearer-authentication)
+The [protected routes](../wasi/examples/wasi-http/README.md#bearer-authentication)
 use the same `Authentication` and `secured` APIs as other engines. The host
-supplies one public key for `/me` and a [controlled issuer](../experiments/wasi-http/README.md#controlled-issuer)
+supplies one public key for `/me` and a [controlled issuer](../wasi/examples/wasi-http/README.md#controlled-issuer)
 port for `/me/jwks`. The latter reads ES256 and RS256 keys with the existing
 `http-jwt` client over WASI HTTP. A failed initial lookup gives 503 without
 a challenge. An unknown key after a successful fetch gives 401.
-The [live tests](../experiments/wasi-http/test.py) check the status, challenge
+The [live tests](../wasi/tests/hosts/test.py) check the status, challenge
 and response body with disposable Node-signed tokens.
 
-The [independent project](../experiments/wasi-http/README.md#use-the-provider-in-another-project)
+The [independent project](../wasi/examples/wasi-http/README.md#use-the-provider-in-another-project)
 uses the same application and isolated Maven repository for Kotlin Toolchain
 and Gradle. The opt-in `wasi-crypto` library installs the provider. The
 matching add-on supplies a prebuilt backend, so the consumer needs no Rust.
@@ -196,7 +196,7 @@ tracks WASI in the provider roadmap.
 
 ## Next
 
-The [lifetime probes](../experiments/wasi-http/jwks-lifetime.md) found no
+The [lifetime probes](../wasi/examples/wasi-http/jwks-lifetime.md) found no
 cross-request key reuse on Wasmtime, Spin or `wash dev`. Within one instance
 the [JWKS policy](26-jwt-without-http.md#what-a-later-read-does-to-the-callers-of-that-moment)
 now limits the use of stale keys and supports [conditional reads](26-jwt-without-http.md#conditional-reads-of-issuer-keys).
