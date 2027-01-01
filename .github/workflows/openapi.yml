@@ -3,27 +3,7 @@ name: OpenAPI and AsyncAPI conformance
 on:
   push:
     branches: [main]
-  pull_request:
-    paths:
-      - .github/workflows/openapi.yml
-      - http/**
-      - http-asyncapi/**
-      - http-json-schema/**
-      - http-openapi/**
-      - http-oidc-tests/**
-      - http-netty/**
-      - http-oauth/**
-      - example/**
-      - experiments/openapi-viewers/**
-      - http-ksp/**
-      - kotlin
-      - project.yaml
-      - scripts/test-openapi.sh
-      - scripts/check-openapi.py
-      - scripts/test-asyncapi.sh
-      - scripts/check-asyncapi.py
-      - scripts/check-binary.py
-      - scripts/parse-asyncapi.cjs
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -34,6 +14,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: ./.github/actions/toolchain-cache
+        with:
+          profile: jvm
+          writer: 'false'
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
