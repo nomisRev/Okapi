@@ -1,0 +1,10 @@
+[
+  {
+    "local": 18,
+    "created_at": "2026-12-30T10:51:08Z",
+    "updated_at": "2026-12-30T10:51:08Z",
+    "original_hash": "bd3e1172d969b62af442e5839b7b4dc0ed1bb080d9135c5084270aa1aafa09f6",
+    "remote_hash": "97df37d099441d438ee8e946b851d2ba4de1de5f4c866432fc57181aab6e7343",
+    "difference": "--- \n+++ \n@@ -170,3 +170,3 @@\n | `\" a\"` | no answer, the connection left open | 500 | 500 | the connection closed |\n-| `\"a\\u0001b\"` | no answer, the connection left open | 500 (Ktor's own check) | 500 | the connection closed |\n+| `\"a\\^Ab\"` | no answer, the connection left open | 500 (Ktor's own check) | 500 | the connection closed |\n | `\"a\\u007Fb\"` | no answer, the connection left open | 500 | 500 | the connection closed |\n"
+  }
+]

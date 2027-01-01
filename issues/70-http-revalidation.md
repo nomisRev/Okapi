@@ -1,4 +1,4 @@
-# Conditional GET for one representation
+# 70. Conditional GET for one representation
 
 [Issuer keys](26-jwt-without-http.md#conditional-reads-of-issuer-keys) and other
 typed clients can share the HTTP exchange. A 200 replaces the body. A matching

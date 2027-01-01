@@ -1,0 +1,102 @@
+# Final issue titles and proposed states
+
+**27 open; 65 closed.** All states are proposals for review. Numbers are local IDs, not GitHub issue numbers.
+
+A closed research, reversal or accepted-decision record does not claim production delivery. Open means unfinished or awaiting a decision; no imported issue is automatically ready for an agent.
+
+Independent review: [review report](independent-review.md). [Response and changes](review-response.md).
+
+| Local | Final title | State | Reason |
+| --- | --- | --- | --- |
+| 1 | [Support extension HTTP methods](issues.md#local-1) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 2 | [Represent media types as typed values](issues.md#local-2) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 3 | [Add efficient Headers and QueryParameters types](issues.md#local-3) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 4 | [Generate OpenAPI from endpoint descriptions](issues.md#local-4) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 5 | [Record header stripping and its later reversal](issues.md#local-5) | Closed | The original behavior was implemented and deliberately reversed by issue 19; close as superseded, not as current behavior. |
+| 6 | [Test malformed and unusual exchanges across engines](issues.md#local-6) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 7 | [Prevent OAuth authentication from dropping required scopes](issues.md#local-7) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 8 | [Fix issuer-key refresh and JWT validation failures](issues.md#local-8) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 9 | [Record Cloudflare request-context and binding research](issues.md#local-9) | Closed | The requested findings were recorded and implementation was parked; further module work belongs to 22. |
+| 10 | [Support HEAD and return 405 with Allow](issues.md#local-10) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 11 | [Fix engine contract violations](issues.md#local-11) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 12 | [Make HTTP value parsing consistent](issues.md#local-12) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 13 | [Fix KSP generation and compiler-checker edge cases](issues.md#local-13) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 14 | [Align documentation with implemented behavior](issues.md#local-14) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 15 | [Accept and document repeated capture parsing in middleware](issues.md#local-15) | Closed | The second parse was explicitly accepted as a documented cost; no optimization is claimed. |
+| 16 | [Add TLS to Netty, Node and Deno engines](issues.md#local-16) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 17 | [Keep request streaming correct when responses arrive early](issues.md#local-17) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 18 | [Delegate header-value handling to engine runtimes](issues.md#local-18) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 19 | [Remove unnecessary validation from the HTTP core](issues.md#local-19) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 20 | [Render server-side HTML with Compose](issues.md#local-20) | Closed | The first server-rendering milestone is delivered; forms and hydration were explicitly left as separate work. |
+| 21 | [Expose engine configuration and timeouts](issues.md#local-21) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 22 | [Design and integrate a Cloudflare Workers module](issues.md#local-22) | Open | The source remains a proposal and the module implementation is on a prototype branch, not snapshot main. |
+| 23 | [Add HTTP/2 server and client support](issues.md#local-23) | Closed | The source states Netty server/client and Node server HTTP/2 are built. HTTP/3 is separate future work, not a reason to keep HTTP/2 open. |
+| 24 | [Support typed URL-encoded form bodies](issues.md#local-24) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 25 | [Support typed multipart forms and uploads](issues.md#local-25) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 26 | [Separate JWT verification from HTTP and resolve remaining design choices](issues.md#local-26) | Open | The split is delivered, but the source explicitly retains unresolved additions and Worker coordination choices. |
+| 27 | [Validate HTTP values, fields and streams](issues.md#local-27) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 28 | [Load typed configuration in common Kotlin](issues.md#local-28) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 29 | [Inspect application configuration before startup](issues.md#local-29) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 30 | [Own application resources and server lifecycle](issues.md#local-30) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 31 | [Add structured request logging and completion events](issues.md#local-31) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 32 | [Add liveness and readiness endpoints](issues.md#local-32) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 33 | [Add HTTP metrics](issues.md#local-33) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 34 | [Package runnable server distributions](issues.md#local-34) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 35 | [Complete OAuth and OpenID Connect client integration](issues.md#local-35) | Open | The source and roadmap retain integration/ownership choices; current OAuth/session caller work was uncommitted at the snapshot. |
+| 36 | [Add CORS middleware](issues.md#local-36) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 37 | [Serve interactive OpenAPI documentation](issues.md#local-37) | Closed | Commits 544198d, 7d289da and f609f0e provide documentation routes, prefixed browser checks and authentication-flow checks. |
+| 38 | [Load configuration from secret managers](issues.md#local-38) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 39 | [Protect against cross-site requests](issues.md#local-39) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 40 | [Resolve path patterns while keeping origin policies separate](issues.md#local-40) | Open | Separate origin policies were decided; path patterns and captured prefixes remain undecided. |
+| 41 | [Verify URL, origin and header parsing against standards](issues.md#local-41) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 42 | [Add property tests, fuzzing and mutation checks for URL handling](issues.md#local-42) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 43 | [Complete the documentation site and API reference](issues.md#local-43) | Open | The source lists unfinished guide/content and platform-reference work. The roadmap claim that Dokka is still wholly blocked is stale. |
+| 44 | [Require token claims and support step-up authentication](issues.md#local-44) | Closed | The source says claim requirements and API/client/browser step-up are built; a unified asking/checking description was dropped and asking remains explicit text. |
+| 45 | [Support routes with empty segments and escaped slashes](issues.md#local-45) | Open | The source explicitly says open; no implementation is assigned to this captured work item. |
+| 46 | [Negotiate and stream response compression](issues.md#local-46) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 47 | [Support scoped WebSocket server connections](issues.md#local-47) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 48 | [Serve static files from a public directory](issues.md#local-48) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 49 | [Support server-sent event metadata](issues.md#local-49) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 50 | [Add optional Brotli response compression](issues.md#local-50) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 51 | [Add optional Zstandard response compression](issues.md#local-51) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 52 | [Support WebSocket upgrades on Node](issues.md#local-52) | Closed | The source describes the delivered Node adapters and commit 8a3c820 provides the implementation. |
+| 53 | [Support WebSockets over HTTP/2](issues.md#local-53) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 54 | [Serve files and embedded assets across platforms](issues.md#local-54) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 55 | [Support scoped WebSocket clients across engines](issues.md#local-55) | Closed | The recorded source/roadmap or associated implementation commits establish this historical milestone; this is not a new verification run. |
+| 56 | [Record compression and WebSocket extension research](issues.md#local-56) | Closed | The research document points to delivered behavior in 46, 52, 54 and 55; close the research record without claiming untested deployed-edge behavior. |
+| 57 | [Support DPoP proofs at WebSocket handshakes](issues.md#local-57) | Closed | The source records signed handshakes, refusals and nonce handling across supported transports with their limits. |
+| 58 | [Run Kotlin/JS and WASI engine contracts](issues.md#local-58) | Closed | The roadmap marks the linked JS/WASI testing milestone done; experimental WASI status remains explicit. |
+| 59 | [Propagate request IDs](issues.md#local-59) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 60 | [Handle trusted proxies and forwarded requests](issues.md#local-60) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 61 | [Define access logging and redaction](issues.md#local-61) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 62 | [Propagate request deadlines](issues.md#local-62) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 63 | [Add rate limiting](issues.md#local-63) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 64 | [Limit concurrency and shed excess load](issues.md#local-64) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 65 | [Add conditional endpoints and a private client cache](issues.md#local-65) | Closed | Commits 34481ad and de894c5 deliver the conditional/cache core and optional stores; this is the bounded private-cache milestone, not distributed caching. |
+| 66 | [Bound request bodies](issues.md#local-66) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 67 | [Define application handling of unexpected failures](issues.md#local-67) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 68 | [Add outbound client resilience](issues.md#local-68) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 69 | [Integrate Night Tide contracts and application modules](issues.md#local-69) | Open | The source describes an open proposal or incomplete application work; no completed acceptance milestone is recorded in this snapshot. |
+| 70 | [Share conditional GET and freshness calculations](issues.md#local-70) | Closed | Commit 54fc65c delivers shared conditional GET and freshness calculations; later cache integration preserves issuer policy ownership. |
+| 71 | [Define conditional response behavior before rendering](issues.md#local-71) | Open | The source is explicitly an open proposal; related examples and existing conditional endpoint code do not settle its broader API choices. |
+| 72 | [Establish the repository, development conventions and research index](issues.md#local-72) | Closed | Closed — historical foundation and maintenance record. Scope and evidence are in its historical draft. |
+| 73 | [Build the routing tree and preserve parsed path captures](issues.md#local-73) | Closed | Closed — historical implementation checkpoint. Scope and evidence are in its historical draft. |
+| 74 | [Add JDK and OkHttp client engines with scoped streaming](issues.md#local-74) | Closed | Closed — historical implementation checkpoint. Scope and evidence are in its historical draft. |
+| 75 | [Call endpoints and credentials within application-owned resource scopes](issues.md#local-75) | Closed | Closed — historical API and ownership decisions. Scope and evidence are in its historical draft. |
+| 76 | [Explore portable application hosting, tracing and typed test observations](issues.md#local-76) | Closed | The portable-hosting and observation prototype checkpoint is recorded. Production adoption remains in 30–34 and 69; closing this experiment does not claim those modules shipped. |
+| 77 | [Derive shared JSON Schema from actual serialization layouts](issues.md#local-77) | Closed | Closed — historical implementation checkpoint. Scope and evidence are in its historical draft. |
+| 78 | [Generate AsyncAPI documents for framed streams and typed sockets](issues.md#local-78) | Closed | Closed — historical implementation checkpoint. Scope and evidence are in its historical draft. |
+| 79 | [Carry response trailers across engines and verify proxy interoperability](issues.md#local-79) | Closed | Closed — historical implementation checkpoint. Scope and evidence are in its historical draft. |
+| 80 | [Decide which exchange-lifetime optimizations to adopt](issues.md#local-80) | Open | Branch-only optimizations still need an adoption decision. Park this issue; the measured experiments do not authorize a merge. |
+| 81 | [Run HttpArena suites against the project](issues.md#local-81) | Closed | Closed — historical integration checkpoint. Scope and evidence are in its historical draft. |
+| 82 | [Improve Netty response metadata and connection handling](issues.md#local-82) | Closed | Closed — historical implementation checkpoint. Scope and evidence are in its historical draft. |
+| 83 | [Record and reverse the Netty request-body memory limit](issues.md#local-83) | Closed | The body-memory policy was deliberately reverted; close the historical record as reversed. |
+| 84 | [Review event-controlled coroutine and engine tests](issues.md#local-84) | Open | The isolated prototype explicitly leaves its event/gate API and reservation hook open for review before migration to main. |
+| 85 | [Explore typed errors and secured endpoint handlers](issues.md#local-85) | Open | The secured-handler and typed-error API decision is active under 69; the interpreter remains a prototype and its fixed(Unit) choice is explicitly unresolved. |
+| 86 | [Compare endpoint descriptions and generated typed clients](issues.md#local-86) | Closed | The API comparison is recorded. Public API decisions continue in 69 and 85; keeping this comparison open would duplicate that work. |
+| 87 | [Exercise conditional reads and atomic product updates](issues.md#local-87) | Closed | The conditional examples and comparisons are recorded. Production API decisions remain open in 71. |
+| 88 | [Explore coordinated issuer-key refresh across WASI guests](issues.md#local-88) | Closed | The coordination experiments are recorded. Production adoption and Worker coordination decisions remain open in 26 and 22. |
+| 89 | [Add default browser security response headers](issues.md#local-89) | Closed | Add securityHeaders with HSTS, nosniff and framing protection defaults. Keep this small delivered middleware visible independently of CORS, cross-origin request protection and the later application work. |
+| 90 | [Keep dependency reproduction projects for manual upstream review](issues.md#local-90) | Open | Local dependency/compiler reproduction records await separate human decisions; no upstream filing or technical investigation is authorized by this historical issue. |
+| 91 | [Record native server feasibility and resource-lifetime findings](issues.md#local-91) | Closed | The recorded research-note deliverable is complete; no native engine is claimed. |
+| 92 | [Provide a default 401 response for missing credentials](issues.md#local-92) | Closed | Closed — historical implementation checkpoint. Scope and evidence are in its historical draft. |

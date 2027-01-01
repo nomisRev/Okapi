@@ -27,4 +27,4 @@ A distributed store needs its own consistency and isolation contract.
   incomplete bodies, variants, concurrent writes and each storage adapter.
 
 See [HTTP caching](https://www.rfc-editor.org/rfc/rfc9111.html) and
-[issuer validation](26-http-revalidation.md).
+[issuer validation](70-http-revalidation.md).
