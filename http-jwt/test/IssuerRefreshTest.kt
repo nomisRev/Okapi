@@ -14,8 +14,7 @@ import kotlin.test.assertIs
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
-/** Run in http-jwt/test in a disposable checkout. No network or sleeps. */
-class RefreshProbe {
+class IssuerRefreshTest {
     private val start = Instant.parse("2026-12-19T12:00:00Z")
     private val joe = Joe("joe", 9999999999, true)
 

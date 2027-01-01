@@ -1,5 +1,12 @@
 # 26. A JWT library without HTTP: `kmp-jwt` under `http-jwt`
 
+[Issuer refresh tests](../http-jwt/test/IssuerRefreshTest.kt) cover key rotation,
+outages and refill intervals. The [coordination design](https://github.com/nomisRev/Okapi/issues/26)
+remains open. Its [Kotlin contract](https://github.com/nomisRev/Okapi/tree/design/26-shared-jwks/experiments/jwks-sharing),
+[host measurements](https://github.com/nomisRev/Okapi/tree/design/26-shared-jwks/experiments/jwks-host-cache)
+and [transport comparison](https://github.com/nomisRev/Okapi/tree/design/26-shared-jwks/experiments/jwks-transports)
+share fixtures on one branch.
+
 **Status (2026-12-22): split and built for 14 platforms; the verifier names its algorithms and reads UTF-8 strictly. `Jwks(issuer)`
 reads the keys in the first request that needs them, behind a `Mutex`, as Auth0's `JwkProvider` does: a read at the start was
 built and taken back the same day.**
