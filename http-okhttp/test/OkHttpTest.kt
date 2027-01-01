@@ -17,8 +17,11 @@ import http.decodeToString
 import http.toByteString
 import http.netty.nettyServer
 import http.webSocket
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -27,12 +30,18 @@ import kotlin.test.fail
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.bytestring.encodeToByteString
+import okhttp3.Protocol
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 
 /** What this engine adds to OkHttp: where it blocks, and duplex. */
 class OkHttpTest {
@@ -141,6 +150,40 @@ class OkHttpTest {
             val intercepted = okHttpClient(origin) { addInterceptor { it.proceed(it.request()) } }
             for (client in [changed, altered, host, duplicate, intercepted]) assertFailsWith<IllegalStateException> { open(client) }
             assertEquals(0, attempts.get())
+        }
+    }
+
+    @Test
+    fun `a read interrupted by cancellation keeps the cancellation`() = runBlocking {
+        withTimeout(10_000) {
+            resourceScope {
+                val reading = CompletableDeferred<Unit>()
+                val release = CountDownLatch(1)
+                val client = okHttpClient("https://example.com") {
+                    addInterceptor { chain ->
+                        val source = object : ForwardingSource(Buffer()) {
+                            override fun read(sink: Buffer, byteCount: Long): Long {
+                                reading.complete(Unit)
+                                release.await()
+                                throw IOException("stream reset")
+                            }
+                        }
+                        okhttp3.Response.Builder().request(chain.request()).protocol(Protocol.HTTP_2)
+                            .code(200).message("OK").body(source.buffer().asResponseBody()).build()
+                    }
+                }
+                val request = Request(POST, ["x"])
+                val call = async { client.exchange(request) { it.body.toByteString() } }
+                try {
+                    reading.await()
+                    call.cancel()
+                } finally {
+                    release.countDown()
+                }
+                assertFailsWith<CancellationException> { call.await() }
+                val failure = assertFailsWith<ConnectionFailed> { client.exchange(request) { it.body.toByteString() } }
+                assertTrue("stream reset" in failure.message.orEmpty(), failure.message)
+            }
         }
     }
 

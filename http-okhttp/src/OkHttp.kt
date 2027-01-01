@@ -26,6 +26,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.CoroutineContext
 import http.callWaitsFor
 import kotlinx.coroutines.channels.Channel
@@ -184,6 +185,8 @@ fun okHttpClient(
                             val read = try {
                                 withContext(blocking) { source.read(buffer) }
                             } catch (e: IOException) {
+                                // The watcher can interrupt a blocked read with an HTTP/2 CANCEL reset.
+                                currentCoroutineContext().ensureActive()
                                 throw failed(e)
                             }
                             if (read == -1) break
