@@ -2,7 +2,9 @@
 
 An HTTP endpoint described once, as a value, for server and client. Kotlin 2.5.0 on Kotlin
 Toolchain 0.15.0, errors with Arrow's `Raise`, on JVM, Wasm and macOS. `PLAN.md` is the roadmap;
-an item's design is in `issues/`.
+design records and patches are in [tools/review/design/](tools/review/design/).
+For design comparisons see the [framework index](tools/review/research-frameworks/README.md).
+Keep upstream reproductions in [tools/review/upstream-issues/](tools/review/upstream-issues/).
 
 Use module names on the command line and paths from `project.yaml` in the tree.
 `http` describes endpoints. `engines/` holds the servers, clients, shared engine

@@ -371,7 +371,7 @@ class Http2Test {
             client.ask(3, "GET", "/after")
             assertEquals("200" to "after", client.answer(3))
         }
-        // Before the response Netty counts the head as one too many: the stream ends as well, with PROTOCOL_ERROR (1). Why is in upstream-issues/netty.
+        // Before the response Netty counts the head as one too many: the stream ends as well, with PROTOCOL_ERROR (1). Why is in tools/review/upstream-issues/netty.
         // h2spec's 5.1/6 does not wait for the response, so it passes or fails by which of the two came first: see `H2specTest`.
         frames({ request -> if (request.path == ["first"]) awaitCancellation() else ok(request) }) { client ->
             client.ask(1, "GET", "/first")

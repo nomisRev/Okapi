@@ -55,7 +55,7 @@ class H2specTest {
             // A connection that does not start with the preface of HTTP/2 is one of HTTP/1.1, when h2c shares the port with it.
             "3.5/2",
             // Netty's, which it leaves out of its own run of h2spec (testsuite-http2/pom.xml of 4.2.22.Final): it does not check the state of a stream
-            // that a HEADERS frame names. Ktor checks it in a logger of frames; here it is left to Netty (upstream-issues/netty).
+            // that a HEADERS frame names. Ktor checks it in a logger of frames; here it is left to Netty (tools/review/upstream-issues/netty).
             "5.1/12", "5.1.1/2",
             // Netty's: GOAWAY with FLOW_CONTROL_ERROR is expected, and Netty sends another code.
             "6.9.1/2",

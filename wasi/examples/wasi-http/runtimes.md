@@ -134,9 +134,9 @@ await new HTTPServer(incomingHandler).listen(8080, "127.0.0.1")
 ```
 
 Both Node versions failed the same cases with `preview2-shim` 0.32.4.
-The [isolated probes](../../../upstream-issues/jco/wasi-http/README.md) separate CLI support, HTTP parsing,
+The [isolated probes](../../../tools/review/upstream-issues/jco/wasi-http/README.md) separate CLI support, HTTP parsing,
 method spelling, stream readiness and cancellation. With only the shim
-replaced by an [upstream source build](../../../upstream-issues/jco/wasi-http/README.md#upstream-review),
+replaced by an [upstream source build](../../../tools/review/upstream-issues/jco/wasi-http/README.md#upstream-review),
 the first-event SSE check also passed on both Node versions.
 
 ### Independent native engines
@@ -152,7 +152,7 @@ wasmedge serve --enable-component --addr 127.0.0.1:8080 consumer.wasm
 ```
 
 The first unoptimized interpreter run passed 14 demo and 33 shared cases.
-[Rebuilding the entire host](../../../upstream-issues/wasmedge/wasi-http/README.md) with `-O2` recovered the
+[Rebuilding the entire host](../../../tools/review/upstream-issues/wasmedge/wasi-http/README.md) with `-O2` recovered the
 four shared timeouts and the relay, SHA-256 and response limit checks.
 The demo client now finishes each upload on the original socket even when
 the host sends `Connection: close`. Both duplex tests and the queued GET

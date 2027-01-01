@@ -8,7 +8,7 @@ The most promising places to look are repeated boundaries per chunk, stacked mid
 and unnecessary work on calls with no stream. A raw continuation at the server entrance would lose guarantees
 that are observable even when the handler returns immediately.
 
-**One finding blocks a shortcut for tracing.** In [standalone JVM and Netty loopback probes](../../upstream-issues/kotlinx-coroutines/1-flowon-context/ISSUE.md)
+**One finding blocks a shortcut for tracing.** In [standalone JVM and Netty loopback probes](../../tools/review/upstream-issues/kotlinx-coroutines/1-flowon-context/ISSUE.md)
 a suspended `flowOn` producer left an OpenTelemetry value visible to a later task on the same thread.
 Check the thread after the coroutine unwinds. Tests of the span inside the handler alone can pass.
 
@@ -72,7 +72,7 @@ Sources for the public contracts are [launch](https://kotlinlang.org/api/kotlinx
 [withContext](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/with-context.html)
 and the [stdlib intrinsic](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.coroutines.intrinsics/start-coroutine-unintercepted-or-return.html).
 Online API docs can describe a different release. The implementation links below use the versions in
-[http/module.yaml](../../http/module.yaml). The [local checkouts](../../research-frameworks/README.md)
+[http/module.yaml](../../http/module.yaml). The [local checkouts](../../tools/review/research-frameworks/README.md)
 have the same paths relative to each repository. Read the `kotlinx.coroutines` link with `git show 1.11.0:<path>`.
 
 ## Where the work goes
@@ -364,7 +364,7 @@ and its [OpenTelemetry adapter](https://github.com/nomisRev/Okapi/blob/383aac913
 * **Treat same-dispatcher `flowOn(trace)` as unverified for thread isolation on this version.** With a
   yielding producer and an explicit OpenTelemetry reader, both saw their own values but the next ordinary
   executor task saw the reader's value. With an ordinary ThreadLocal only on the producer, the next task
-  saw the producer's value. Details and controls are in the [local reproduction](../../upstream-issues/kotlinx-coroutines/1-flowon-context/ISSUE.md).
+  saw the producer's value. Details and controls are in the [local reproduction](../../tools/review/upstream-issues/kotlinx-coroutines/1-flowon-context/ISSUE.md).
   The cross-thread variant varied across runs. A yielding HTTP/1.1 response with both elements reproduced
   the residual state in two runs on the Netty event loop. A plain response flow left the thread clean.
   The probes do not establish that a second request read the stale value. The channel control `buffer(0)`

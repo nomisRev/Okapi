@@ -68,7 +68,7 @@ The client:
 - **Signed WebSocket handshakes** on Netty, OkHttp, Node and Deno share
   the API nonce with HTTP calls. A 401
   with a DPoP `use_dpop_nonce` challenge and one valid `DPoP-Nonce` permits
-  one fresh proof with the same token. See [the handshake and its limits](../issues/55-websocket-clients.md#dpop-at-the-handshake).
+  one fresh proof with the same token. See [the handshake and its limits](../tools/review/design/55-websocket-clients.md#dpop-at-the-handshake).
 - **One valid nonce per response** (8, 9) is kept for each origin, the one of an issuer apart from the one of an API there.
   An issuer's 400 JSON error or an API's 401 DPoP challenge with `use_dpop_nonce` permits one retry
   unless the request body is a stream. The nonces of the last 64 servers
@@ -100,7 +100,7 @@ The client:
 
 - **`expires_in` of zero or less is a token that is over**: it is used for the call that asked for it, and the next call asks
   again. RFC 6749, 5.1 says that it is the lifetime in seconds, and nothing of a zero that means for ever. Spring takes it as
-  expired a second after it was given (`OAuth2AccessTokenResponse.java:219` in `research-frameworks/spring-security`).
+  expired a second after it was given (`OAuth2AccessTokenResponse.java:219` in `tools/review/research-frameworks/spring-security`).
   Without `expires_in` the life is not known, and the token is used until an API refuses it.
 - **A renewed token is used by no call before `renewed` returned**: a call that comes while the application writes the tokens
   to a session waits for it.
@@ -113,10 +113,10 @@ The client:
 
 - **An ID token for this client and others is refused**, unless the others are in `IdTokenChecks(trustedAudiences = …)` (step 3),
   and so is a logout token (Back-Channel Logout 1.0, 2.6, 4). openidconnect-rs refuses the others by default
-  as well (`set_other_audience_verifier_fn`, `research-frameworks/openidconnect-rs/src/verification/mod.rs:159`). Spring and
-  oauth4webapi take them when `azp` is this client (`OidcIdTokenValidator.java:80–92` in `research-frameworks/spring-security`,
-  `research-frameworks/oauth4webapi/src/index.ts:4254`), and Nimbus checks only that this client is among them
-  (`IDTokenClaimsVerifier.java:174` in `research-frameworks/nimbus-oauth-sdk`).
+  as well (`set_other_audience_verifier_fn`, `tools/review/research-frameworks/openidconnect-rs/src/verification/mod.rs:159`). Spring and
+  oauth4webapi take them when `azp` is this client (`OidcIdTokenValidator.java:80–92` in `tools/review/research-frameworks/spring-security`,
+  `tools/review/research-frameworks/oauth4webapi/src/index.ts:4254`), and Nimbus checks only that this client is among them
+  (`IDTokenClaimsVerifier.java:174` in `tools/review/research-frameworks/nimbus-oauth-sdk`).
 - **An `azp` that a token has is this client, and none is asked for** (steps 4 and 5). The first text of the standard said
   that a token for several audiences should have one, and Spring, oauth4webapi and openidconnect-rs still ask for it; errata
   set 2 leaves it to extensions.

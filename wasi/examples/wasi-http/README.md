@@ -270,7 +270,7 @@ gives an early 413 time to reach the client before closing the request.
   upload even without a content length.
 * `GET /empty` checks the unbuffered path. If the first read reports EOF,
   the handler sees `Content.Empty` and returns 204. It returns 400 for a
-  stream, even if the host [reports EOF on a later read](../../../upstream-issues/jco/wasi-http/README.md#empty-get).
+  stream, even if the host [reports EOF on a later read](../../../tools/review/upstream-issues/jco/wasi-http/README.md#empty-get).
 * `POST /stream` echoes binary data before the upload finishes. It has no
   total size limit. Reads and writes use at most 16 KiB per call and obey
   the [host's write permits](https://github.com/WebAssembly/wasi-io/blob/main/wit/streams.wit).

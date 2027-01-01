@@ -19,6 +19,7 @@ on:
       - engines/http-wasi/**
       - kmp-jwt/**
       - tools/**
+      - "!tools/review/**"
   workflow_dispatch:
 
 permissions:

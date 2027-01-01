@@ -334,5 +334,5 @@ cross-site request. An API key has no challenge.
 
 The document describes the operations supplied to it. Middleware, a server's custom
 `unauthenticated` handler and routes supplied by the router such as implicit HEAD are outside
-that list. The [verification guide](../issues/4-openapi.md#verification) explains the independent
+that list. The [verification guide](../tools/review/design/4-openapi.md#verification) explains the independent
 schema check and the tests against real requests.

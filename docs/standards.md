@@ -193,8 +193,8 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | A key of a JWKS that is of no use is left out | RFC 7517, 5 | `kmp-jwt/src/Keys.kt` |
 | The HTTP client accepts the registered JWK Set media type `application/jwk-set+json` and also accepts `application/json` | RFC 7517, 8.5.1 | `auth/http-jwt/src/Jwks.kt` and `wasi/tests/hosts/test.py` |
 | A conditional GET or HEAD checks the selected representation before rendering. Tag preconditions take precedence over their dates | RFC 9110, 5.6.7, 8.8.3, 13.1–2, 15.4.5 and 15.5.13 | [Conditions](../http/src/Conditional.kt), [dates](../http/src/HttpDate.kt), [static files](../http/src/StaticAssets.kt) |
-| A private GET cache selects a variant, updates metadata on a matching 304 and invalidates after successful writes | RFC 9110, 7.6.1, RFC 9111, 3.1–2, 4.1–4, 5.1 and 5.2 | [Client cache](../http/src/Cache.kt), [storage and limits](../issues/65-client-cache.md) |
-| The age of a response includes transit and upstream residence. HTTP freshness can shorten the configured key lifetime | RFC 9110, 5.6.7, RFC 9111, 1.2.2, 4.2, 5.1–5.3 and 6 | `http/src/CacheMetadata.kt`, `auth/http-jwt/src/Jwks.kt`, [key reuse policy](../issues/26-jwt-without-http.md#conditional-reads-of-issuer-keys) |
+| A private GET cache selects a variant, updates metadata on a matching 304 and invalidates after successful writes | RFC 9110, 7.6.1, RFC 9111, 3.1–2, 4.1–4, 5.1 and 5.2 | [Client cache](../http/src/Cache.kt), [storage and limits](../tools/review/design/65-client-cache.md) |
+| The age of a response includes transit and upstream residence. HTTP freshness can shorten the configured key lifetime | RFC 9110, 5.6.7, RFC 9111, 1.2.2, 4.2, 5.1–5.3 and 6 | `http/src/CacheMetadata.kt`, `auth/http-jwt/src/Jwks.kt`, [key reuse policy](../tools/review/design/26-jwt-without-http.md#conditional-reads-of-issuer-keys) |
 | A verifier names the algorithms that it takes, and a token of another is refused before a key is looked for | RFC 8725, 3.1 | `algorithms` of `Jwt.verifier` in `kmp-jwt/src/Jwt.kt` |
 | A key is used with one algorithm: its `alg`, or what its curve says, and an RSA key without `alg` the one that is said for it, RS256 unless said | RFC 8725, 3.1 | `described` in `kmp-jwt/src/Keys.kt` |
 | A header or claims that are not UTF-8 are refused, and not read with U+FFFD | RFC 7519, 7.2, steps 4 and 10; RFC 8725, 3.7 | `jsonText` in `kmp-jwt/src/Jwt.kt` |
@@ -203,7 +203,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 ## OAuth 2 clients (`http-oauth`)
 
 Getting a token. What an API does with one is under "Authentication" and "Tokens". The plan of what follows which standard, built or not, is in
-[issue 35](../issues/35-oauth.md).
+[issue 35](../tools/review/design/35-oauth.md).
 
 | Behaviour | Standard | Where |
 |---|---|---|
@@ -364,7 +364,7 @@ What a standard allows and the library does not do. Each is pinned by a test, so
 |---|---|---|
 | The OkHttp WebSocket client can accept malformed UTF-8 in text messages and Close reasons | RFC 6455, 8.1 requires failure | OkHttp 5.5.1 delivers decoded strings. The original bytes are unavailable to the adapter. See [Autobahn results](../tools/verification/autobahn/README.md). |
 | An unnamed bearer challenge without credentials is just `Bearer` | RFC 6750, 3 requires at least one authentication parameter | The shared scheme has no realm or resource metadata to advertise. RFC 9449, 7.2, figure 17 also shows a bare `Bearer` alongside a DPoP challenge. |
-| The built-in Fetch client on Bun refuses paths beginning with `//` | RFC 3986, 3.3 allows empty segments after the authority | Bun 1.5.0 sends only one leading slash, which can select a different route. See [the reproduction](../upstream-issues/bun/fetch-path.mjs). |
+| The built-in Fetch client on Bun refuses paths beginning with `//` | RFC 3986, 3.3 allows empty segments after the authority | Bun 1.5.0 sends only one leading slash, which can select a different route. See [the reproduction](../tools/review/upstream-issues/bun/fetch-path.mjs). |
 | An empty multipart form may consist of just the closing delimiter. A matching prefix with an invalid delimiter suffix stays in the file | RFC 2046, 5.1.1 | Forms with all controls omitted can be empty. Preserving an incomplete delimiter avoids losing binary data. |
 | Parameter backslashes are quoted. Text line endings are preserved. The reader decodes literal `%22`, `%0D` and `%0A` in names and filenames | HTML, 4.10.22.8 and RFC 7578, 2 | Preserve values across the MIME quoted-string parser and read browser escapes. These three literal sequences are ambiguous. |
 | A missing file media type stays absent. Each text part defaults to UTF-8. A `_charset_` field is ordinary data and nested `multipart/mixed` files are not expanded | RFC 7578, 4.3–4.6 | Preserve the sender's metadata and interpret each part as it arrives, even if a charset field follows it. |

@@ -1,6 +1,6 @@
 # Which viewer can show the HTTP contract?
 
-For [issue 37](../../../issues/37-interactive-docs.md), start with **Scalar** for interactive docs.
+For [issue 37](../../../tools/review/design/37-interactive-docs.md), start with **Scalar** for interactive docs.
 It was the only viewer in this run to show both the JSON inside a server-sent event and the first
 live event while the connection was still open. Keep the document independent of the viewer.
 Redoc CE is useful for a read-only reference, especially if we add AsyncAPI. Swagger UI has
@@ -113,7 +113,7 @@ OPENAPI_VIEWER_TEST="$PWD/http-openapi/viewers/grant.mjs" \
 
 ## Source checks
 
-Paths below are relative to [research-frameworks](../../../research-frameworks/README.md).
+Paths below are relative to [research-frameworks](../../../tools/review/research-frameworks/README.md).
 The browser tests used the published bundles. The source checks explain their integration.
 
 - Scalar, `63c27ef`, package version 1.89.0. Under `scalar/packages/`,
