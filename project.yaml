@@ -14,6 +14,7 @@ modules:
   - experiments/routing-native
   - experiments/routing-wasm
   - http
+  - http-app
   - http-asyncapi
   - http-cache-cache4k
   - http-cache-caffeine
