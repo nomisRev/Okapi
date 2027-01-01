@@ -1,20 +1,16 @@
-# 35. OAuth clients
+# 35. OAuth 2 and OpenID Connect clients
 
-Build on [form bodies](24-form.md) and the existing endpoint and client credential APIs.
-Start with client credentials and authorization code with PKCE. Use the same typed form
-and error handling in a test issuer and a real client. Keep acquiring a credential separate
-from [verifying a JWT](26-jwt-without-http.md).
+The OAuth 2 and OpenID Connect clients are built. `http-oauth` acquires and renews tokens using
+[form bodies](24-form.md). `http-oidc` adds typed claims, UserInfo and logout. [JWT verification](26-jwt-without-http.md)
+stays in `kmp-jwt`. The client tests cover a local issuer and Keycloak.
 
-Before implementation decide who owns the redirect session, client authentication, scope
-requests and refresh. Check the flows against RFC 6749, RFC 7636 and RFC 9700. Leave
-provider-specific login pages to applications. Exercise a rejected redirect, cancellation,
-a failed token request and a successful authenticated endpoint call with a fake issuer.
-Check that diagnostics and request logs contain no credentials.
+In the API corpus, 1,005 APIs (40%) declare OAuth 2. Their 1,287 flows include 894 implicit grants,
+343 authorization code grants, 41 client credentials grants and 9 password grants.
 
-## The standards (2026-12-23)
+## The standards
 
-`http-oauth` is the client: it gets tokens. An API that takes them has `Security.oauth2` in `http` (RFC 6750) and the verifier of
-`kmp-jwt`. An issuer of our own is not planned; the one in the tests is `tokenEndpoint().server(…)`.
+An API accepts tokens through `Security.oauth2` in `http` (RFC 6750). The test issuer uses
+`tokenEndpoint().server(…)`. A production authorization server is outside the scope of this issue.
 
 | Standard | What of it | State |
 |---|---|---|
@@ -24,7 +20,7 @@ Check that diagnostics and request logs contain no credentials.
 | RFC 7636, PKCE | `S256` for every login, of a confidential client too | Built |
 | RFC 9700, security best current practice | PKCE always, no implicit and no password grant, the mix-up defence | Built as far as a client decides it. Open: refresh tokens that rotate are kept by the application |
 | RFC 9207, `iss` in the redirect | Another issuer than the expected one is refused | Built. A missing `iss` is refused once the metadata says that the issuer sends it |
-| RFC 8414, metadata of the issuer | `.well-known/oauth-authorization-server`: the endpoints, what the issuer supports | Next |
+| RFC 8414, metadata of the issuer | The issuer's endpoints and supported features | Built. `issuerMetadata` tries OpenID Connect discovery first, then `/.well-known/oauth-authorization-server` on a 404. `OAuthClient` discovers on first use or on `discover()` |
 | RFC 7523 with RFC 7521, `private_key_jwt` | A client that authenticates with a signed JWT (`kmp-jwt` signs it), which RFC 9700, 2.5 prefers to a secret | Built: `ClientAuthentication.PrivateKeyJwt` |
 | RFC 7009, revocation | Giving a token back at logout | Built: `OAuthClient.revoke` |
 | RFC 8252, native apps | The loopback redirect of a command-line tool or a desktop app, with a port of its own | Later, with an example |
@@ -33,18 +29,17 @@ Check that diagnostics and request logs contain no credentials.
 | RFC 9068, JWT access tokens | `typ: at+jwt`, `aud`, `scope` | In `kmp-jwt` (`type` of the verifier) |
 | RFC 8707, resource indicators | `resource` in the requests | Built: a `resource` in `parameters` of `authorization` is said again by `exchange`; `refresh`, `clientCredentials` and the two token caches take `resources`. Not in the device flow |
 | RFC 9126, pushed authorization requests | The login is sent to the issuer by the client, and the browser carries a reference | Built: `authorization` pushes when the metadata has the endpoint, as ASP.NET Core does; `PushedRequests` says otherwise |
-| RFC 9449 (DPoP) | A token that is of use with the key of its client alone | Built, client and API: `OAuthClient(dpop = key)`, `oauth.dpop()`. The API issues no nonces yet |
+| RFC 9449 (DPoP) | Bind a token to the client's key | Built. `OAuthClient(dpop = key)` sends proofs and `oauth.dpop()` verifies them. Resource servers opt into issuing nonces with `oauth.dpop(nonces = DPoPNonces.inMemory())` |
 | RFC 8705 (mTLS), RFC 9101 (JAR) | What FAPI 2.0 asks of a client besides | mTLS later; JAR not planned |
 | RFC 9728, metadata of the API | Which issuer gives the tokens of an API, said by the API | Built: `Security.oauth2(flow).protectedResource(name)` for the 401, `protectedResource` for the document and for reading it |
 | RFC 8693 token exchange, RFC 7591 dynamic registration | | Not planned |
 | OAuth 2.1 (draft-ietf-oauth-v2-1) | RFC 6749 with RFC 7636, RFC 8252 and RFC 9700 in one text | It is what the rows above add up to; cited when it is an RFC |
 
-OpenID Connect goes on top, as a module of its own (`http-oidc`, a name of mine) on `http-oauth`, `http-jwt` and `kmp-jwt`. It is not an RFC:
-the specifications are the OpenID Foundation's.
+`http-oidc` builds on `http-oauth`, `http-jwt` and `kmp-jwt` to implement the OpenID Foundation's specifications.
 
 | Specification | What of it |
 |---|---|
-| OpenID Connect Core 1.0 | The `openid` scope, `nonce`, the ID token and its validation (3.1.3.7: `iss`, `aud`, `azp`, `exp`, `nonce`, `at_hash`), the UserInfo endpoint (5.3) and that its `sub` is the one of the ID token |
+| OpenID Connect Core 1.0 | The `openid` scope, ID token validation (3.1.3.7), `at_hash` when present (3.1.3.8) and the matching UserInfo subject (5.3) |
 | OpenID Connect Discovery 1.0 | `.well-known/openid-configuration`, and that its `issuer` is the one that was asked (4.3). It gives `jwks_uri` to `Jwks` |
 | RP-Initiated Logout 1.0, Back-Channel Logout 1.0 | Logging out at the issuer, and being told of a logout |
 | RFC 7515, 7517, 7518, 7519, 8725 | The signature and the claims of the ID token: `kmp-jwt` has them |
@@ -60,28 +55,21 @@ val login = OAuthLogin(google, "https://app.example.com/callback", sessions, sco
 routes(login.start(), login.callback { signedIn -> User(signedIn.claims.subject, signedIn.claims.email) }, sessions.logout())
 ```
 
-- The shape of Rust's `openidconnect`, which Simon chose: the claims are a class of the application (`StandardClaims` is the one of Core 5.1),
-  and the only way to one is `OpenIdTokens.claims`, out of the check of Core 3.1.3.7. Nothing decodes an ID token without it.
-- The check: a key of `jwks_uri` (`Jwks` of `http-jwt`), `iss`, `aud`, `azp` when there is one, `exp`, `iat`, `sub`, and the nonce.
-  A failure is `BadIdToken`, a problem of `http-oauth`, so that one `Raise<OAuthProblem>` carries a login. Keys that cannot be read are a `BadResponse`.
-- `OAuthLogin` takes a `LoginClient<T>`, which `OAuthClient` (`T = Tokens`) and `OpenIdClient<C>` (`T = OpenIdTokens<C>`) are.
-- `logoutUrl(idToken, returnTo, state)` is the URL of RP-Initiated Logout 1.0, 2, or `null` when the provider has none.
-- Choices of mine: the names `OpenIdClient`, `OpenIdTokens`, `StandardClaims`, `LoginClient`, `BadIdToken`, `logoutUrl`, `HttpClient.at(url, plainHttp)`;
-  the nonce is made by `http-oauth` for the scope `openid`, as Spring makes it; `at_hash` is not compared (optional in the code flow, 3.1.3.8);
-  an audience of several without `azp` is taken (3.1.3.7, 4 is a SHOULD); an issuer of a template, as Microsoft's `{tenantid}`, is not read.
-- Simon asked, 2026-12-23: "OAuthClient should check id token for openid. Do these primitives not allow this composition/setup?" It was a
-  question, and moving the check is my recommendation, not yet his decision (`62f23d2` is the one commit that does it). The check is `OAuthClient.idTokenClaims`, in `http-oauth`, which
-  depends on `http-jwt` for it. `exchange` and `refresh` check an ID token that the answer has, with the nonce of the login; a login with
-  `openid` that is answered none is refused; a client that knows no keys (`jwksUrl`, or the issuer's `jwks_uri`) cannot ask for `openid`, and
-  an ID token that it is answered all the same is not given. `OpenIdClient<C>` is what is left on top: the claims as a class.
-- Built after it: `userInfo` (Core 5.3, its `sub` compared), `openId.logout(sessions)` (ends the session and redirects to `logoutUrl`),
-  `logoutToken` and the route `backChannelLogout { }` (Back-Channel Logout 1.0, 2.6), `signedIn(tokens)` for the ID token of a refresh.
-- More choices of mine: `IdTokenChecks(algorithms, leeway, clock)` as one parameter of `OAuthClient`; `signedClaims` and `idTokenClaims` as its two
-  public checks, answering `JsonObject`; `OpenIdTokens.subject` and `sessionId`; `backChannelLogout` hands the token to a block, because a
-  `SessionStore` finds a session by its key and not by `sid` or `sub`; a signed UserInfo answer (`application/jwt`) is not read; the route
-  answers no `Cache-Control: no-store` (2.8 is a SHOULD); `jti` is given and not remembered.
+- **`OAuthClient` checks ID tokens** for every login with the `openid` scope, including logins without `OpenIdClient`.
+  `exchange` requires an ID token and checks its signature, issuer, audience, expiry, issue time, subject,
+  the authorized party when present and the login nonce (Core 3.1.3.7). It checks `at_hash` against the access token
+  when present (3.1.3.8) and checks `auth_time` when the login requested `max_age`.
+- `refresh` checks a new ID token without the login nonce (Core 12.2). If the check fails, the caller receives the
+  other tokens and the `refused` callback gets the problem. This preserves a rotated refresh token.
+- `OpenIdClient<C>` delegates to `OAuthClient` and decodes the checked claims into the application's type `C`
+  or `StandardClaims`. Use `signedIn(tokens, subject = …)` to check that a refreshed ID token names the same user.
+- `OAuthLogin` takes either client through `LoginClient<T>`. Its callback receives `Tokens` or `OpenIdTokens<C>`.
+- `userInfo` accepts JSON or a signed JWT and checks the subject against the ID token (Core 5.3).
+- `openId.logout(sessions)` ends the local session and redirects to the provider when available.
+  `backChannelLogout(sessions)` ends sessions named by a verified logout token. By default the route remembers
+  the token ID to prevent replay and sends `Cache-Control: no-store` on success (Back-Channel Logout 1.0, 2.6 and 2.8).
 
-## Built (2026-12-23, branch `oauth`)
+## Using the client
 
 Three layers. Each is written with the one under it, so the checks of a login are the same code at every height.
 
@@ -91,7 +79,8 @@ val http = nettyClient()
 val id = OAuthClient(http, "https://id.example.com", ClientAuthentication.Basic("app", secret))   // the metadata is read at the first use
 id.discover()                                                // or now, to find a wrong setup at the start
 
-val sessions = Sessions<User>(InMemorySessions(Clock.System))            // a SessionStore: read, write, remove
+// The browser carries an opaque ID. The server stores both pending logins and sessions.
+val sessions = Sessions<User>(InMemorySessions(Clock.System))
 val login = OAuthLogin(id, "https://app.example.com/callback", sessions, scopes = ["profile"])
 val me = Endpoint(GET, "me", ok(json<User>()), case(Status.Unauthorized)).secured(sessions.security)
 
@@ -116,8 +105,6 @@ id.refresh(tokens.refreshToken); id.clientCredentials(scopes)
 // 3. The wire: `tokenEndpoint(path)` is an endpoint of this library, `issuerMetadata(http, issuer)` a function,
 //    `SetCookie` a value. An issuer of a test is `tokenEndpoint().server(…)`.
 val id = OAuthClient(http, client, tokenUrl = "https://id.example.com/token", authorizationUrl = "…", issuer = "…")
-// A session in the cookie itself, `Sessions<User>(CookieKeys(key))`, was taken out on 2026-12-25: no logout could end it.
-// `SealedCookie`, which sealed it, went with it: nothing else used it.
 ```
 
 What is safe without being asked for: PKCE `S256` and a new `state` on every login, `state` checked before anything of the redirect
@@ -151,7 +138,7 @@ Read from their sources on 2026-12-23.
 | ASP.NET Core | protected `state` and two cookies, `SameSite=None` | on | on | no | "Correlation failed" | a protected cookie, cut in pieces of 4050 |
 | Go, Rust `openidconnect` | the application | by hand; Rust refuses the claims without the nonce by type | by hand | no | by hand | another crate |
 | openid-client 6, Auth.js | the application; three JWE cookies, Lax, 15 min | on; `nopkce` to opt out | on | on when the metadata says | a typed error | a JWE cookie in pieces, keys in a list |
-| **here** | one AES-GCM cookie, Lax, 10 min | always | always | on; required when the metadata says | a 400 with a sentence; no login (`NoLogin`) apart from another one's (`BadCallback`) | a sealed cookie, `__Host-`, keys in a list |
+| **here** | `SessionStore`, 10 min | always | always | required when the issuer advertises it | 400 with `NoLogin` or `BadCallback` | `SessionStore` with an opaque ID in a cookie |
 
 ### Simon's, 2026-12-23
 
@@ -163,9 +150,9 @@ the names.
 
 Each the simplest that can change.
 
-- **The redirect session.** `authorization(…)` gives a serializable `Authorization` and `exchange(login, callback)` takes it back; `OAuthLogin`
-  keeps it in a sealed cookie. A store on the server is the same two calls.
-- **Client authentication is a value given once**: `Basic` (RFC 6749, 2.3.1), `Post`, `Public`. `private_key_jwt` is next.
+- **The redirect session.** `authorization(…)` returns a serializable `Authorization` for `exchange(login, callback)`.
+  `OAuthLogin` keeps it in the same server-side store as the session.
+- **Client authentication** is configured once with `Basic`, `Post`, `Public`, `SecretJwt` or `PrivateKeyJwt`.
 - **Scopes are a `Set<String>` of each call.**
 - **A kept token**: renewed at the call 60 s early, one request for many callers by a mutex, a margin of at most half the life of a token,
   a refusal is not remembered, no `expires_in` means until `forget()`, a refresh token that the answer does not repeat is kept (RFC 6749, 6),
@@ -177,12 +164,13 @@ Each the simplest that can change.
   The name `PlainHttpHosts` is mine.
 - **A `SessionStore<User>` keeps `Stored<User>`** (Simon: typed), the session with its times, and a login that has not come back is a `Stored` without a session,
   so one store holds both. The key is the SHA-256 of the cookie's name and id, so who reads the store takes no session over. The id is 256 random bits, new at every login.
-- **A session lasts 24 hours and 30 minutes unused**; it is written again when a tenth of the idle time has passed, not at every request.
-- **`Sessions.secure` is `true`**, and `OAuthLogin` follows it: `secure = false` is said for `http://localhost`.
-- **The sealed cookie** is AES-256-GCM with the name as associated data, refused over 4096 bytes and not cut in pieces.
-- **Cookies are in `http`** (Simon: "Feel free to move Cookie to http module"): `Cookie.string("theme")` is a part as `Query` and `Header` have them, `In.Cookie`,
-  and `Security.apiKey(Cookie.string("session"))` secures with one; `SetCookie` is there too. Mine: of a name that comes twice the first is read, and not refused;
-  no `Security.cookie` of its own; setting a cookie is still a `Set-Cookie` header written by hand, and not a part of a response. Sealing stays in `http-oauth`.
+- **Session expiry** defaults to 24 hours overall and 30 minutes idle. The store updates the last access time
+  after a tenth of the idle interval has elapsed. `InMemorySessions()` uses the surrounding
+  `Clock` for expiry and cleanup. An explicit clock takes precedence. Pass the same clock to `Sessions` when
+  overriding its default of `Clock.System` so the session and its store agree on expiry.
+- **`Sessions.secure`** defaults to `true`, and `OAuthLogin` follows it. Use `secure = false` for `http://localhost`.
+- **Cookies are in `http`**. `Cookie.string("theme")` reads a request cookie, `Security.apiKey(Cookie.string("session"))`
+  secures an endpoint and `setCookies` writes response cookies.
 - One `TokenRequest` for every grant; `tokenEndpoint` builds its record by hand under `GeneratedApi`.
 - A status that the standard does not have, or a body that is not the JSON asked for, is `BadResponse(reason)`; a network that fails stays the client's `IOException`.
 - The names: `OAuthClient`, `discover`, `ClientAuthentication`, `Authorization`, `Callback`, `callback`, `Tokens`, `OAuthProblem`, `OAuthError`, `BadResponse`,
