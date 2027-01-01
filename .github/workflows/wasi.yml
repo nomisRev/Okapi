@@ -41,6 +41,10 @@ jobs:
       RUSTUP_TOOLCHAIN: "1.92.0"
     steps:
       - uses: actions/checkout@v5
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: ./.github/actions/toolchain-cache
+        with:
+          profile: wasi
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -101,6 +105,10 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v5
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: ./.github/actions/toolchain-cache
+        with:
+          profile: wasi
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -127,6 +135,10 @@ jobs:
       RUSTUP_TOOLCHAIN: "1.92.0"
     steps:
       - uses: actions/checkout@v5
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: ./.github/actions/toolchain-cache
+        with:
+          profile: wasi
       # A clean checkout otherwise asks JetBrains for the JDK catalog even
       # when the previous build provisioned a JDK on the same host.
       - uses: actions/setup-java@v5

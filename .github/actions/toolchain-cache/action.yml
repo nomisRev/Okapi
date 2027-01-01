@@ -1,0 +1,46 @@
+name: Kotlin Toolchain downloads
+description: Restore dependencies on PRs and warm them on successful pushes to main
+inputs:
+  profile:
+    description: Suite that populates this cache
+    required: true
+  writer:
+    description: Only one job per OS and profile should publish
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - id: settings
+      if: github.event_name != 'workflow_dispatch'
+      shell: bash
+      env:
+        PREFIX: kt-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.profile }}-${{ hashFiles('kotlin', 'kotlin.bat') }}-
+        MANIFESTS: ${{ hashFiles('project.yaml', '**/module.yaml') }}
+        WRITE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.writer == 'true' }}
+      run: |
+        case "$RUNNER_OS" in
+          Linux) root="$HOME/.cache/JetBrains/Kotlin" ;;
+          macOS) root="$HOME/Library/Caches/JetBrains/Kotlin" ;;
+          Windows) root="$(cygpath -m "$LOCALAPPDATA")/JetBrains/Kotlin" ;;
+        esac
+        {
+          echo "write=$WRITE"
+          echo "prefix=$PREFIX"
+          echo "key=$PREFIX$MANIFESTS"
+          echo 'paths<<END'
+          echo "$root/.m2.cache"
+          echo "$root/download.cache"
+          echo END
+        } >> "$GITHUB_OUTPUT"
+    - if: steps.settings.outputs.write == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ${{ steps.settings.outputs.paths }}
+        key: ${{ steps.settings.outputs.key }}
+        restore-keys: ${{ steps.settings.outputs.prefix }}
+    - if: steps.settings.outputs.write == 'false'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ${{ steps.settings.outputs.paths }}
+        key: ${{ steps.settings.outputs.key }}
+        restore-keys: ${{ steps.settings.outputs.prefix }}
