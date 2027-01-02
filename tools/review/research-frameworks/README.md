@@ -5,8 +5,8 @@ Everything but this file and `oauth-matrix.md` (what each of them builds of OAut
 
 See [HTTP as a value](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/http-values/Research.md) for endpoint declarations and grouping.
 See [Rich errors and Raise](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/http-values/fluent/rich/README.md) for the Kotlin compiler comparison.
-See [Compression and WebSocket limits](../design/56-streaming-limits.md) for the runtime probes and source comparisons.
-See [DPoP at the WebSocket handshake](../design/57-websocket-dpop-review.md) for the five design phases and evidence from all 50 checkouts.
+See [Compression and WebSocket limits](https://github.com/nomisRev/Okapi/issues/56) for the runtime probes and source comparisons.
+See [DPoP at the WebSocket handshake](https://github.com/nomisRev/Okapi/issues/57) for the five design phases and evidence from all 50 checkouts.
 See [OpenAPI derivation](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/openapi-derivation/README.md) for unions, inherited fields and serializer metadata in six frameworks.
 See [OpenAPI viewers](../../../documentations/http-openapi/viewers/README.md) for rendering and sending requests with Scalar, Swagger UI and Redoc CE.
 See [Typed examples](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/openapi-examples/README.md) for request and response examples in six frameworks and the endpoint encoder experiment.

@@ -1,8 +1,10 @@
 # typed-http
 
 An HTTP endpoint described once, as a value, for server and client. Kotlin 2.5.0 on Kotlin
-Toolchain 0.15.0, errors with Arrow's `Raise`, on JVM, Wasm and macOS. `PLAN.md` is the roadmap;
-design records and patches are in [tools/review/design/](tools/review/design/).
+Toolchain 0.15.0, errors with Arrow's `Raise`, on JVM, Wasm and macOS. [PLAN.md](PLAN.md) gives the direction.
+Keep proposals, decisions, dependencies and progress in [GitHub Issues](https://github.com/nomisRev/Okapi/issues).
+Link prototype branches from their issues. Document shipped behavior in `docs/` or KDoc
+and measurements in `benchmarks/`. Check the current design before using a historical example.
 For design comparisons see the [framework index](tools/review/research-frameworks/README.md).
 Keep upstream reproductions in [tools/review/upstream-issues/](tools/review/upstream-issues/).
 
@@ -60,6 +62,9 @@ memory for this project is a link to it, so a new note is a change to review and
 - Commit tested work in small commits. Never push.
 - No `Either` as a value in library code: raise, `recover({ }) { }`, `inline`.
 - An endpoint is described with values and functions, never annotations.
+- Use enums for closed sets and single-field `@JvmInline` value classes for open domain primitives.
+  Validate in `init` or normalize through a companion factory with a private constructor.
+  Engines check `valid(...)` before constructing a value from the wire.
 - A list or a set is written `[a, b]`. A set, an array and numbers other than `Int` always have their type written out:
   `val x: Set<String> = ["a"]`, `val y: List<Byte> = [0]`. Without it, `["a"]` is a `List` and `[0]` a `List<Int>`, without an error.
 - A list or a set that is only built up is `buildList { }` or `buildSet { }`. `mutableListOf` is fine for one that is read or shared while it fills.

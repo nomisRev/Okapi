@@ -18,7 +18,7 @@ platforms of `kmp-jwt/module.yaml` and run `./kotlin test -m kmp-jwt`.
 [KTC-5607](https://youtrack.jetbrains.com/issue/KTC-5607) tracks the diagnostic for
 JS tests. [KTC-4649](https://youtrack.jetbrains.com/issue/KTC-4649) limited WASI
 support to compilation and linking. Run `node scripts/test-web.mjs` separately
-from `./kotlin test` for both targets. [Issue 58](../../design/58-js-wasi.md)
+from `./kotlin test` for both targets. [Issue 58](https://github.com/nomisRev/Okapi/issues/58)
 describes the plugin limitation.
 
 [Same-module KSP visibility](ksp-common/README.md) has a standalone JVM and
