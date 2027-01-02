@@ -24,7 +24,7 @@ Your server, client and OpenAPI document all read that same value.
 ## Describe an endpoint
 
 ```kotlin
---8<-- "docs-samples/src/Start.kt:describe"
+--8<-- "examples/docs-samples/src/Start.kt:describe"
 ```
 
 `getUser` is a `val`, so we can pass it around, share it between modules, and put it in a library that both the server and the client depend on.
@@ -34,13 +34,13 @@ Your server, client and OpenAPI document all read that same value.
 A server reads the endpoint to decode a request, and runs our function with the `Int` it found in the path.
 
 ```kotlin
---8<-- "docs-samples/src/Start.kt:serve"
+--8<-- "examples/docs-samples/src/Start.kt:serve"
 ```
 
 A client reads the _same_ endpoint the other way around, and becomes a `suspend` function from `Int` to `User`.
 
 ```kotlin
---8<-- "docs-samples/src/Start.kt:call"
+--8<-- "examples/docs-samples/src/Start.kt:call"
 ```
 
 Neither side is generated from the other, and there is no string to keep in sync.

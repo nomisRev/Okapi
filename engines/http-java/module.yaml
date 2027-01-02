@@ -1,0 +1,26 @@
+# A client engine on the JDK's java.net.http.HttpClient: HTTP/1.1 and HTTP/2, and no dependency besides the JDK.
+product:
+  type: jvm/lib
+
+dependencies:
+  - ../../http: exported
+  # A client that this engine builds is held by a scope, and is closed where the scope ends.
+  - io.arrow-kt:arrow-fx-coroutines:2.3.0: exported
+  # The JDK's bodies are Flow.Publisher: these are their flows.
+  - org.jetbrains.kotlinx:kotlinx-coroutines-jdk9:1.11.0
+
+test-dependencies:
+  - ../http-engine-tests
+  # The server that the client is tested against.
+  - ../http-netty
+
+settings:
+  kotlin:
+    version: 2.5.0
+    # `[a, b]` for a list or a set, and `companion { }` for static members (`import http.Method.*`).
+    # Both are experimental in 2.5.0, and both leave the binaries as they are: they are not pre-release.
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+
+# The API reference on the documentation site: tools/dokka-mkdocs.
+plugins:
+  dokka-mkdocs: enabled

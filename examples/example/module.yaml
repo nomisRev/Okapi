@@ -1,0 +1,32 @@
+product: jvm/app
+
+dependencies:
+  - ../../http
+  - ../../auth/http-jwt
+  # Not used by the code: it makes the checker be compiled before this module is compiled with it.
+  - ../../compiler/http-checker: compile-only
+
+test-dependencies:
+  - ../../documentations/http-openapi
+  - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
+  # MisuseTest compiles wrong uses of the API and checks the compiler's message, with the checker loaded.
+  - org.jetbrains.kotlin:kotlin-compiler-embeddable:2.5.0
+  - ../../compiler/http-checker
+
+settings:
+  kotlin:
+    version: 2.5.0
+    serialization: enabled
+    # The checker. `compilerPlugins` takes Maven coordinates only, so a plugin of this project is given by where
+    # the toolchain puts its classes and its resources. The paths are read from where the build is started:
+    # start it in the root of the project.
+    freeCompilerArgs:
+      - "-XXLanguage:+CollectionLiterals"
+      - "-Xname-based-destructuring=complete"
+      - "-XXLanguage:+CompanionBlocks"
+      - "-Xplugin=build/artifacts/CompiledJvmArtifact/http-checkerjvm/kotlin-output,build/artifacts/CompiledJvmArtifact/http-checkerjvm/resources-output"
+    ksp:
+      processors:
+        - ../../compiler/http-ksp
+  jvm:
+    mainClass: example.MainKt

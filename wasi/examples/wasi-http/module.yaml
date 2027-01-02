@@ -1,11 +1,11 @@
 product: wasm-wasi/app
 
 dependencies:
-  - ../../../http-wasi
+  - ../../../engines/http-wasi
   - ../../../kmp-jwt
   # Keep the original link order across incremental and clean Toolchain builds.
-  - ../../../cryptography-provider-wasi
-  - ../../../http-jwt
+  - ../../cryptography-provider-wasi
+  - ../../../auth/http-jwt
 
 settings:
   kotlin:

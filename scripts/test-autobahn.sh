@@ -7,4 +7,4 @@ AUTOBAHN_REPORTS=$(mktemp -d "$PWD/build/autobahn.XXXXXX")
 export AUTOBAHN_REPORTS
 echo "Autobahn reports in $AUTOBAHN_REPORTS"
 ./kotlin run -m autobahn
-python3 tools/autobahn/check.py "$AUTOBAHN_REPORTS" "$@"
+python3 tools/verification/autobahn/check.py "$AUTOBAHN_REPORTS" "$@"

@@ -1,8 +1,8 @@
 # OpenAPI from endpoint values
 
-Add `http-openapi` to the module that builds the document. It exports `http` and runs on JVM,
-macOS and Wasm. Give it the operations you want to publish. If you have a list of routes, use
-`routes.map { it.operation }` as in the [example test](../example/test/OpenApiTest.kt).
+Add `http-openapi` to the module that builds the document. It runs on JVM, macOS
+and Wasm and exports both `http` and `http-api-description`. Give it the operations you want to publish. If you have a list of routes, use
+`routes.map { it.operation }` as in the [example test](../examples/example/test/OpenApiTest.kt).
 Building the document never calls a handler, checks a credential or reads a stream.
 The [binary schema guide](asyncapi.md#binary-messages) covers CBOR, Protobuf and byte bounds.
 
@@ -22,8 +22,8 @@ val document = openApiJson(
 ```
 
 `openApiJson` returns pretty-printed OpenAPI 3.2 JSON. Pass `json = Json` for compact JSON.
-Use `openApi` for a `JsonObject`. The [example document](../example/testResources/openapi.json)
-shows the routes in the [example server](../example/src/Server.kt).
+Use `openApi` for a `JsonObject`. The [example document](../examples/example/testResources/openapi.json)
+shows the routes in the [example server](../examples/example/src/Server.kt).
 
 ## Typed examples
 
@@ -32,7 +32,7 @@ Here `user` is the path `"users" / Path.int("id")` and `User` is the serializabl
 class from [Getting started](start.md).
 
 ```kotlin
---8<-- "docs-samples/src/Concepts.kt:examples"
+--8<-- "examples/docs-samples/src/Concepts.kt:examples"
 ```
 
 `example` gives the path parameter and the 200 body the same name. The two sides
@@ -64,7 +64,7 @@ translates these objects to `value` in memory for the pinned viewer version.
 ### Form examples
 
 ```kotlin
---8<-- "docs-samples/src/Concepts.kt:form-examples"
+--8<-- "examples/docs-samples/src/Concepts.kt:form-examples"
 ```
 
 Both examples describe an object with a string `title` and an integer array `copies`.
@@ -84,7 +84,7 @@ record. Here one named example describes a team ID, an NDJSON request and an SSE
 response. Each side uses its own codec.
 
 ```kotlin
---8<-- "docs-samples/src/Concepts.kt:stream-examples"
+--8<-- "examples/docs-samples/src/Concepts.kt:stream-examples"
 ```
 
 `exampleFlow` copies the list. When you attach it with `example`, `requestExample`,
@@ -111,7 +111,7 @@ Give `documentation` the routes you want to publish. With `import http.*` and
 [endpoint guide](endpoint-as-a-value.md) looks like this.
 
 ```kotlin
---8<-- "docs-samples/src/Concepts.kt:viewers"
+--8<-- "examples/docs-samples/src/Concepts.kt:viewers"
 ```
 
 Open `/docs` for the page and `/docs/openapi.json` for the OpenAPI document. The mount follows
@@ -147,7 +147,7 @@ redirect URI for the viewer you serve.
 
 Use the public client ID in the viewer, leave the client secret empty and select the scopes
 the operation needs. After sign-in, the viewer exchanges the code and sends the access token
-with the request. The [browser test](../http-openapi/viewers/grant.mjs) exercises both
+with the request. The [browser test](../documentations/http-openapi/viewers/grant.mjs) exercises both
 flows against a disposable Keycloak realm.
 
 ### Behind a proxy
@@ -175,7 +175,7 @@ The default page loads a pinned release from jsDelivr. To serve the files yourse
 | `Viewer.Redoc` (read-only) | `redoc@3.4.2` | `bundles/redoc.standalone.js` |
 
 Keep the filenames and drop the package directories. Redoc CE also tries to fetch an
-attribution logo and continues if offline. See the [browser comparison](../http-openapi/viewers/README.md)
+attribution logo and continues if offline. See the [browser comparison](../documentations/http-openapi/viewers/README.md)
 for how the viewers render streams and polymorphic schemas.
 
 For static hosting, write `Viewer.Scalar.render(spec)` to `index.html` and `spec.toString()`
@@ -244,12 +244,12 @@ the event name independently and can omit it entirely.
 
 ### A schema without an OpenAPI document
 
-Add `http-json-schema` and import `http.jsonschema.*` to describe a single value.
+Add `http-api-description` and import `http.jsonschema.*` to describe a single value.
 Given the [User from the first example](start.md), these two calls return self-contained
 schemas as `JsonObject` values.
 
 ```kotlin
---8<-- "docs-samples/src/Concepts.kt:schema"
+--8<-- "examples/docs-samples/src/Concepts.kt:schema"
 ```
 
 `Direction.Decode` describes what a reader accepts and `Direction.Encode` describes
@@ -260,7 +260,7 @@ the schema describes one payload. Draft 2020-12 uses `$defs` and Draft 7 uses `d
 For several payloads in one document, create one `JsonSchemas`. Call `describe` for
 each value and `describeFields` for a record such as message headers. Then embed
 the result of `definitions()` at the location used by `referenceTo`. The
-[OpenAPI renderer](../http-openapi/src/OpenApi.kt) chooses `#/components/schemas/…`
+[OpenAPI renderer](../documentations/http-openapi/src/OpenApi.kt) chooses `#/components/schemas/…`
 and adds the discriminator mapping. The shared code checks the tag in each branch.
 
 ### JSON requests and responses
@@ -334,5 +334,5 @@ cross-site request. An API key has no challenge.
 
 The document describes the operations supplied to it. Middleware, a server's custom
 `unauthenticated` handler and routes supplied by the router such as implicit HEAD are outside
-that list. The [verification guide](../issues/4-openapi.md#verification) explains the independent
+that list. The [verification guide](../tools/review/design/4-openapi.md#verification) explains the independent
 schema check and the tests against real requests.

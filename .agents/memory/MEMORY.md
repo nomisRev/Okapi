@@ -17,4 +17,4 @@
 - [Strictness needs a standard](strictness-needs-a-standard.md) — refuse input beyond the platform only with an RFC or a real defect; compare frameworks first
 - [Pass to the engines](pass-to-the-engines.md) — don't rebuild in http what an engine already does (header trim/charset/validation); document differences instead. Caught 3 times
 - [Documentation site](documentation-site.md) — endpoint4k on Pages: motto "Endpoint as a value", MkDocs + docs-samples, blog voice, Dokka via tools/ port
-- [Research frameworks first](research-frameworks-first.md) — claims about other frameworks come from research-frameworks/ with a path, not from memory
+- [Research frameworks first](research-frameworks-first.md) — claims about other frameworks come from tools/review/research-frameworks/ with a path, not from memory

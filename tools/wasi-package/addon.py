@@ -40,7 +40,7 @@ def bundle_crypto(output, wit, http):
             for name in ("crypto_backend.py", "component.py", "entrypoint.py", "download.py", "releases.py", "releases.sha256"):
                 add_file(addon, HERE / name, f"wasi-crypto/tools/{name}")
             add_file(addon, http / "sample-LICENSE", "wasi-crypto/sample-LICENSE")
-            add_notices(addon, ROOT / "cryptography-provider-wasi/backend/Cargo.toml")
+            add_notices(addon, ROOT / "wasi/cryptography-provider-wasi/backend/Cargo.toml")
         archive.replace(output)
     print(output)
 

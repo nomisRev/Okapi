@@ -10,19 +10,16 @@ on:
       - kotlin.bat
       - project.yaml
       - "**/module.yaml"
-      - cryptography-provider-wasi/**
       - wasi/**
       - http/**
-      - http-engine-tests/**
-      - http-jwt/**
-      - http-oauth/**
-      - http-oidc/**
-      - http-wasi/**
+      - engines/http-engine-tests/**
+      - auth/http-jwt/**
+      - auth/http-oauth/**
+      - auth/http-oidc/**
+      - engines/http-wasi/**
       - kmp-jwt/**
       - tools/**
-      - wasi-bindings/**
-      - wasi-crypto/**
-      - wasi-dispatcher/**
+      - "!tools/review/**"
   workflow_dispatch:
 
 permissions:
@@ -149,7 +146,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-wasip2
-      - run: cargo test --locked --manifest-path cryptography-provider-wasi/backend/Cargo.toml
+      - run: cargo test --locked --manifest-path wasi/cryptography-provider-wasi/backend/Cargo.toml
       - run: python3 -B wasi/tests/wasi-http-tests/test_wit.py -v
       # Compile the authentication modules independently of the demo's installed provider.
       - run: ./kotlin build -p wasmWasi

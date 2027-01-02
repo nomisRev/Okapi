@@ -43,7 +43,7 @@ Keep the directory name `wasi-component`. Register it in both `modules` and
 Maven. The plugin archive contains the resolved HTTP WIT world, source and
 tool checksums. The [application](app/src/Main.kt) supplies only its routes.
 The plugin contributes a generated Kotlin source file to the build. Its
-default handler is `impl.app`. See [handler configuration](../../../../http-wasi/README.md#a-component)
+default handler is `impl.app`. See [handler configuration](../../../../engines/http-wasi/README.md#a-component)
 for other packages, property names and custom request buffering.
 
 Run `./kotlin do packageWasi` in the consumer project. The command builds

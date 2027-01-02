@@ -6,7 +6,7 @@ mkdir -p build
 OPENAPI_CONFORMANCE_DIR=$(mktemp -d "$PWD/build/openapi-run.XXXXXX")
 export OPENAPI_CONFORMANCE_DIR
 echo "OpenAPI calls and schemas in $OPENAPI_CONFORMANCE_DIR"
-./kotlin test -m http-json-schema -p jvm
+./kotlin test -m http-api-description -p jvm
 ./kotlin test -m http-openapi -p jvm
 ./kotlin test -m example -p jvm --include-classes=example.OpenApiTest
 
@@ -25,8 +25,8 @@ schema meta meta/2026-02-26
 uv run --no-project --with jsonschema==4.25.1 python scripts/check-openapi.py "$OPENAPI_CONFORMANCE_DIR"
 
 if [ "${1:-}" = --viewers ]; then
-    sh http-openapi/viewers/run.sh "$OPENAPI_CONFORMANCE_DIR/events.json"
-    node http-openapi/viewers/examples.mjs "$OPENAPI_CONFORMANCE_DIR" --forms --streams
-    OPENAPI_VIEWER_TEST="$PWD/http-openapi/viewers/grant.mjs" \
+    sh documentations/http-openapi/viewers/run.sh "$OPENAPI_CONFORMANCE_DIR/events.json"
+    node documentations/http-openapi/viewers/examples.mjs "$OPENAPI_CONFORMANCE_DIR" --forms --streams
+    OPENAPI_VIEWER_TEST="$PWD/documentations/http-openapi/viewers/grant.mjs" \
         ./kotlin test -m http-oidc-tests -p jvm --include-classes=http.oidc.tests.ViewerGrantTest
 fi

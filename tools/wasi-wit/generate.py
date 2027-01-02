@@ -41,11 +41,11 @@ def http_world(wit: Path, cache: Path):
     with tarfile.open(sample) as archive:
         with archive.extractfile(f"sample-wasi-http-kotlin-{SAMPLE}/LICENSE") as license:
             (wit.parent / "sample-LICENSE").write_bytes(license.read())
-    shutil.copyfile(ROOT / "wasi-bindings/world.wit", wit / "world.wit")
+    shutil.copyfile(ROOT / "wasi/wasi-bindings/world.wit", wit / "world.wit")
 
 
 def crypto_world(wit: Path):
-    crypto = ROOT / "cryptography-provider-wasi"
+    crypto = ROOT / "wasi/cryptography-provider-wasi"
     (wit / "deps/crypto").mkdir(parents=True)
     shutil.copyfile(crypto / "world.wit", wit / "world.wit")
     shutil.copyfile(crypto / "backend/wit/crypto.wit", wit / "deps/crypto/crypto.wit")

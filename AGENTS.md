@@ -2,13 +2,24 @@
 
 An HTTP endpoint described once, as a value, for server and client. Kotlin 2.5.0 on Kotlin
 Toolchain 0.15.0, errors with Arrow's `Raise`, on JVM, Wasm and macOS. `PLAN.md` is the roadmap;
-an item's design is in `issues/`.
+design records and patches are in [tools/review/design/](tools/review/design/).
+For design comparisons see the [framework index](tools/review/research-frameworks/README.md).
+Keep upstream reproductions in [tools/review/upstream-issues/](tools/review/upstream-issues/).
 
-`http` is the library; `http-netty` and `http-fetch` are engines, `http-java` and `http-okhttp` clients on the JDK's and on OkHttp, `http-engine-tests` their shared
-suite and `docs/engines.md` their contract; `kmp-jwt` verifies tokens and knows no HTTP, and `http-jwt`
-reads an issuer's keys for it with our client; `http-oauth` gets a client its access tokens (OAuth 2) and `http-oidc` logs a user in with OpenID Connect on it; `http-ksp` and
-`http-checker` are the KSP generator and the FIR checker; `example` is an API written with it.
-`arena` runs the suites of HttpArena on this tree, in Docker (`arena/README.md`).
+Use module names on the command line and paths from `project.yaml` in the tree.
+`http` describes endpoints. `engines/` holds the servers, clients, shared engine
+tests and live runners. Their contract is in `docs/engines.md`. The WASI adapter
+is in `engines/http-wasi` and its bindings, examples and host tests are in `wasi/`.
+
+`kmp-jwt` verifies tokens independently of HTTP. `auth/` holds issuer key retrieval,
+OAuth 2 and OpenID Connect. Cache and compression adapters live in `cache/` and
+`compression/`. `compiler/` holds the KSP generator and FIR checker.
+In `documentations/`, `http-openapi` and `http-asyncapi` share endpoint metadata,
+security schemes and payload schemas through `http-api-description`.
+
+`examples/` includes the API, Compose HTML demo and compiled documentation samples.
+See [benchmarks](benchmarks/README.md) for measurements and [HttpArena](benchmarks/arena/README.md)
+for Docker comparisons. Shared test infrastructure lives in `tools/verification/`.
 
 `.agents/memory/` holds what agents learned in earlier sessions: Simon's decisions, the designs he
 rejected, how to ask him. `MEMORY.md` indexes it; open a note when it applies. Claude Code's
@@ -26,9 +37,9 @@ memory for this project is a link to it, so a new note is a change to review and
   only when the status is not 0.
 - By hand, on the JVM (issue 42): `scripts/fuzz.sh [seconds]` runs Jazzer on the laws of the text of URLs, and
   `scripts/mutate.sh [classes]` runs PIT; its report is `build/mutate/index.html`.
-- `http-netty/test/H2specTest.kt` runs h2spec in Docker, and fails when Docker is not running.
-- `http-oidc-tests/test/KeycloakTest.kt` runs `http-oauth` and `http-oidc` against Keycloak in Docker, and fails without it as well.
-- `example/test/MisuseTest.kt` asserts what the compiler says about wrong code;
+- `engines/http-netty/test/H2specTest.kt` runs h2spec in Docker, and fails when Docker is not running.
+- `auth/http-oidc-tests/test/KeycloakTest.kt` runs `http-oauth` and `http-oidc` against Keycloak in Docker, and fails without it as well.
+- `examples/example/test/MisuseTest.kt` asserts what the compiler says about wrong code;
   `MISUSE_PRINT=1` prints it. Its snippets compile with `CompanionBlocks` alone, which every user of `http` needs, and without the module's other flags.
 - No `,` in a test name: Kotlin/Native refuses it.
 

@@ -15,6 +15,6 @@ the repository is https://github.com/nomisRev/endpoint4k over ssh. No preference
 
 **How to apply:** a Kotlin sample on a page is a region of `docs-samples`, tested by `./kotlin test`; never paste code into a page.
 His own opinions (why a value, the comparison with Tapir, http4k, Ktor) are left as placeholders, not written for him.
-State is in `issues/43-documentation-site.md`. The API reference comes from our Toolchain port of Dokka for MkDocs in `tools/` (`./kotlin do embedDokka -m docs-samples`); Dokka needs `tools/dokka-analysis-patch` for our language features until Kotlin/dokka#4644 is fixed.
+State is in `tools/review/design/43-documentation-site.md`. The API reference comes from our Toolchain port of Dokka for MkDocs in `tools/` (`./kotlin do embedDokka -m docs-samples`); Dokka needs `tools/dokka-analysis-patch` for our language features until Kotlin/dokka#4644 is fixed.
 
 Related: [[typed-http-goal]], [[typed-http-decisions]].

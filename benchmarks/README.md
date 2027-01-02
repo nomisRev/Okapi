@@ -11,4 +11,4 @@ on the command line and in the project manifest.
 
 The exchange comparison scripts apply patches to specific historical revisions
 in disposable copies. Their paths inside those copies reflect the old layout.
-For the Docker-based HTTP server comparisons see [HttpArena](../arena/README.md).
+For the Docker-based HTTP server comparisons see [HttpArena](arena/README.md).

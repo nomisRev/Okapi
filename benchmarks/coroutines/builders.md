@@ -203,6 +203,6 @@ done
   single-thread executor, then an ordinary executor task checks both ambient values. The raw entry
   problem is easy to miss if a test starts checking only on that worker.
 * [BoundariesTest](test/BoundariesTest.kt) supplies the original controls for interception and cancellation.
-  The separate [flowOn finding](../../upstream-issues/kotlinx-coroutines/1-flowon-context/ISSUE.md) applies
+  The separate [flowOn finding](../../tools/review/upstream-issues/kotlinx-coroutines/1-flowon-context/ISSUE.md) applies
   equally to the standard and prepared launch designs in principle. These builders make no change to Flow.
   The Netty checks here used the existing engine suite, without a tracing agent.

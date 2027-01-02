@@ -41,7 +41,7 @@ We changed the public keys served on the same URL while keeping the host
 and HTTP connection open. Both algorithms gave the same results. For a
 control, a separate build invoked the same [secured route](src/Crypto.kt)
 repeatedly inside a single handler. We advanced only the clock supplied to
-[`Jwks`](../../../http-jwt/src/Jwks.kt) by two hours to trigger a refresh.
+[`Jwks`](../../../auth/http-jwt/src/Jwks.kt) by two hours to trigger a refresh.
 Token validation still used real time.
 
 | Issuer change | Separate requests | Checks sharing one verifier |
@@ -60,7 +60,7 @@ checks returned 401 at that revision.
 The [cache, lock and lookup budget](../../../kmp-jwt/src/Jwks.kt) belong to
 one `Jwks` object. The defaults allow ten reads and restore one per minute.
 At the measured revision, refreshes were due after one hour and failed
-reads left known keys usable indefinitely. The [current policy](../../../issues/26-jwt-without-http.md#what-a-later-read-does-to-the-callers-of-that-moment)
+reads left known keys usable indefinitely. The [current policy](../../../tools/review/design/26-jwt-without-http.md#what-a-later-read-does-to-the-callers-of-that-moment)
 refreshes after five minutes and stops using keys at fifteen minutes
 from the last successful read. The policy applies within one instance.
 

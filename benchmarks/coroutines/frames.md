@@ -40,7 +40,7 @@ a second ThreadLocal. A plain executor task checked the worker after use.
 
 A stack link supplies **no thread installation on entry**. It cannot safely introduce a new trace,
 dispatcher or job by itself. This is a JVM implementation detail, depends on the surrounding frames and
-does not address the separate [flowOn finding](../../upstream-issues/kotlinx-coroutines/1-flowon-context/ISSUE.md).
+does not address the separate [flowOn finding](../../tools/review/upstream-issues/kotlinx-coroutines/1-flowon-context/ISSUE.md).
 
 ## What the real client needs
 
@@ -77,7 +77,7 @@ The exchange's mutex, guarded streams and `callWaitsFor` are useful even with a 
 only know explicitly registered work. They cannot see every child created by a handler, middleware or reader.
 In particular, `exchange.rest()` waits for registered uploads **after** `end()` on success. Moving the
 upload into the lexical child scope could deadlock full duplex, as described in
-[issue 17](../../issues/17-netty-client-stops-sending.md). Leave that protocol alone.
+[issue 17](../../tools/review/design/17-netty-client-stops-sending.md). Leave that protocol alone.
 
 Sharing would require a narrower API where all work finishes inside a direct suspend call, nobody relies
 on cancellation isolation, and no callback can attach work to the current job that must precede cleanup.

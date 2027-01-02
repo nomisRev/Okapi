@@ -1,0 +1,20 @@
+# Operation metadata, security schemes and payload schemas shared by OpenAPI and AsyncAPI.
+product:
+  type: kmp/lib
+  platforms: [jvm, macosArm64, js, wasmJs, wasmWasi]
+
+dependencies:
+  - ../../http: exported
+  # Identify the configured format and use its own schema generator. The HTTP runtime stays independent.
+  - $kotlin.serialization.cbor
+  - $kotlin.serialization.protobuf
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+    serialization: enabled
+
+# The API reference on the documentation site: tools/dokka-mkdocs.
+plugins:
+  dokka-mkdocs: enabled

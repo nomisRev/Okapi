@@ -5,7 +5,7 @@ tasks:
       generator: ${project.rootDir}/tools/wasi-wit
       inputs:
         - ${project.rootDir}/tools/wasi-package/download.py
-        - ${project.rootDir}/wasi-bindings/world.wit
+        - ${project.rootDir}/wasi/wasi-bindings/world.wit
       output: ${project.rootDir}/build/wasi-http/http
 
   generateCrypto:
@@ -14,8 +14,8 @@ tasks:
       generator: ${project.rootDir}/tools/wasi-wit
       inputs:
         - ${project.rootDir}/tools/wasi-package/download.py
-        - ${project.rootDir}/cryptography-provider-wasi/world.wit
-        - ${project.rootDir}/cryptography-provider-wasi/backend/wit/crypto.wit
+        - ${project.rootDir}/wasi/cryptography-provider-wasi/world.wit
+        - ${project.rootDir}/wasi/cryptography-provider-wasi/backend/wit/crypto.wit
       output: ${project.rootDir}/build/wasi-http/crypto
 
   resolveServer:

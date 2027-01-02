@@ -233,7 +233,7 @@ def check(directory):
 
 
 if __name__ == "__main__":
-    check_document(read(Path("example/testResources/openapi.json")))
+    check_document(read(Path("examples/example/testResources/openapi.json")))
     check_document(read(Path(sys.argv[1]) / "viewers.json")["document"])
     check_examples(Path(sys.argv[1]) / "created.json", 5)
     check_examples(Path(sys.argv[1]) / "examples.json", 7)

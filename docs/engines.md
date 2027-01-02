@@ -13,7 +13,7 @@ rules no test checks yet.
 
 **Status.** On the JVM, Netty serves and calls HTTP/1.1 and HTTP/2. The JDK and OkHttp
 are also available as clients. On Kotlin/JS and WasmJS, `http-fetch` calls `fetch` and serves through
-a Fetch handler, Node, Bun (with the Node adapter) or Deno. See [WebSocket support](../issues/55-websocket-clients.md)
+a Fetch handler, Node, Bun (with the Node adapter) or Deno. See [WebSocket support](../tools/review/design/55-websocket-clients.md)
 for the protocols each runtime can open. The experimental [WASI component](../wasi/examples/wasi-http/README.md)
 serves through the host's HTTP interface and streams requests and responses with `wasiClient`.
 [Open points](#11-open-points) lists what is not built.
@@ -23,10 +23,10 @@ the same Kotlin tests compiled to JavaScript and WasmJS on each runtime, includi
 with `node:http2`. Bun 1.5.0 preserves leading slashes on its Node server
 but collapses them in Fetch. The client refuses a path starting with `//`
 before sending it through Bun's built-in Fetch. Empty segments elsewhere
-are preserved. See the [wire example](../upstream-issues/bun/fetch-path.mjs).
+are preserved. See the [wire example](../tools/review/upstream-issues/bun/fetch-path.mjs).
 
 For static files on Kotlin/JS, KotlinX IO looks up Node modules with `require`.
-An ES module running on Node or Bun can preload [node-io.mjs](../http-fetch-live/node-io.mjs)
+An ES module running on Node or Bun can preload [node-io.mjs](../engines/live/http-fetch-live/node-io.mjs)
 as the test script does. Fetch itself needs no such preload.
 
 ---
@@ -147,7 +147,7 @@ starts at once on the thread that read its request, with no dispatch in between.
 For ordinary coroutine metadata, `chunks.flowOn(X)` sets `X` on the producer. Leave the job out of `X`.
 
 On the JVM, take care with thread locals. With kotlinx.coroutines 1.11.0 a suspended producer using
-`flowOn` on the same dispatcher [left OpenTelemetry or ThreadLocal state on a Netty event loop](../upstream-issues/kotlinx-coroutines/1-flowon-context/ISSUE.md#check-on-typed-http).
+`flowOn` on the same dispatcher [left OpenTelemetry or ThreadLocal state on a Netty event loop](../tools/review/upstream-issues/kotlinx-coroutines/1-flowon-context/ISSUE.md#check-on-typed-http).
 Where the handler and writer need the same context, keep it on the exchange from the start. Check the
 thread again after completion, even when the producer saw the right value.
 
@@ -267,7 +267,7 @@ A connection whose request was cut is closed. A block that feeds the stream of i
 `lingeringTimeout` for it. An engine says what the call waits for with `callWaitsFor`. `fetchClient` gives the rest up at
 once whatever the status: `fetch` on Node closes the connection itself, and does not say so. Deno's would go on.
 
-The [WASI client](../http-wasi/README.md) reads the response while it sends the request.
+The [WASI client](../engines/http-wasi/README.md) reads the response while it sends the request.
 The response stream owns the upload. Reading to the end, leaving the stream early or
 returning from `exchange` without reading it cancels any remaining upload and waits for
 its cleanup. This also applies to an early 2xx.
@@ -391,9 +391,9 @@ server must not send content with it). A 204 and a 304 say no `Content-Length`: 
 that it stands for, which the engine does not know, and should not say it (RFC 9110, 8.6 and 15.4.5). A 1xx is never a final response (RFC 9110, 15.2): a handler that answers one
 has failed (S11).
 
-**Server-sent events.** An [event stream](../issues/49-server-sent-events.md) is a
+**Server-sent events.** An [event stream](../tools/review/design/49-server-sent-events.md) is a
 streamed HTTP response on every engine. The client reads it inside the call's block.
-The [engine tests](../http-engine-tests/src/EngineContract.kt) withhold the second
+The [engine tests](../engines/http-engine-tests/src/EngineContract.kt) withhold the second
 event until the client has read the first and check cancellation when the reader leaves.
 
 **Switching to WebSocket.** On Netty, Node, Deno and Workers, return `webSocket { … }` after checking
@@ -410,7 +410,7 @@ Netty advertises extended CONNECT on its HTTP/2 connections. On Node enable
 `nodeServer(app, webSockets = true)`, supply TLS for HTTP/2, and install
 `ws@8.23.4` where the emitted JavaScript can import it. HTTP/2 on Node uses
 the private `ws.setSocket` method to attach its frame codec. Keep the version
-pinned and run the [live tests](../issues/52-node-websocket.md) on upgrades.
+pinned and run the [live tests](../tools/review/design/52-node-websocket.md) on upgrades.
 `denoServer` uses `Deno.upgradeWebSocket`. A Workers Fetch handler returns the
 client half of a `WebSocketPair`. These runtimes perform the HTTP/1.1 upgrade.
 
@@ -418,11 +418,11 @@ client half of a `WebSocketPair`. These runtimes perform the HTTP/1.1 upgrade.
 `client.webSocket(request) { … }`. An engine using extended CONNECT changes the
 method on the wire. The socket lives until the block returns, fails or is cancelled.
 Using a socket after its block ends throws `StreamOver`. This raw call uses only the supplied headers.
-A [typed WebSocket](../issues/55-websocket-clients.md) asks for one credential
+A [typed WebSocket](../tools/review/design/55-websocket-clients.md) asks for one credential
 for the client's configured origin. Both forms bypass HTTP middleware.
 Only a handshake challenge can ask the typed client to try again, before
 the session starts. The browser cannot supply custom headers.
-The [WebSocket suite](../http-engine-tests/src@webSockets/WebSocketContract.kt) checks the
+The [WebSocket suite](../engines/http-engine-tests/src@webSockets/WebSocketContract.kt) checks the
 handshake method, target, refusal, message delivery, byte limit and peer cleanup.
 
 ### WebSocket lifetime
@@ -499,7 +499,7 @@ already forwarded. An inner `incoming.buffer()` runs a separate producer.
 When the peer closes, cancellation can interrupt handoff to the collector.
 Even with `channelFlow`, a suspended send to a full buffer can be interrupted.
 
-**WebSocket conformance.** Run [Autobahn](../tools/autobahn/README.md) to
+**WebSocket conformance.** Run [Autobahn](../tools/verification/autobahn/README.md) to
 compare the Netty server and all three JVM clients over HTTP/1.1. OkHttp 5.5.1
 can deliver malformed UTF-8 as decoded text, including in a Close reason.
 Choose another engine if rejecting malformed text is essential.
@@ -519,7 +519,7 @@ the retry limit. Each invocation of `connect` makes one attempt.
 Netty implements this for HTTP/1.1, HTTP/2 over TLS and h2c. OkHttp uses
 HTTP/1.1. Node and Deno use `ws` for HTTP/1.1 and `node:http2` with `ws`
 for extended CONNECT. The JDK and browsers refuse proof-bound calls.
-See [DPoP support and limits](../issues/55-websocket-clients.md#dpop-at-the-handshake).
+See [DPoP support and limits](../tools/review/design/55-websocket-clients.md#dpop-at-the-handshake).
 
 **B6. A request body lives as long as its exchange.** What the handler did not read when the response is sent is
 dropped: up to 1 MiB is read and thrown away so that the connection can go on, and past that the connection is
@@ -602,7 +602,7 @@ comma is the engine's: Netty keeps two pairs, and a JavaScript runtime joins the
 runtime writes a character from U+0000 to U+00FF as one byte and reads a byte back as one character. Node's
 `flushHeaders()` writes the head as UTF-8, so `nodeServer` sends it with an empty `Uint8Array` instead. What a runtime
 does with spaces at the ends of a value, a control character or a character above U+00FF is its own:
-`issues/18-header-value-ends-and-non-ascii.md` has what each one does. The JDK's client over HTTP/1.1 is the exception:
+`tools/review/design/18-header-value-ends-and-non-ascii.md` has what each one does. The JDK's client over HTTP/1.1 is the exception:
 it writes a head as US-ASCII, so a character above U+007F goes out as `?` (`Http1Request`), and it reads a tab in a
 value as a space (`Http1HeaderParser`). Over HTTP/2 it does neither. OkHttp refuses a value of a request with a
 character above U+007F, with an `IllegalArgumentException`.
@@ -701,13 +701,13 @@ The host owns the listener and supplies the scheme and authority.
 The handler learns about a disconnect on the next
 failed I/O operation. A suspended producer waiting for a timer can therefore outlive its peer.
 
-On Node 22 and 24, the [experimental jco host](../upstream-issues/jco/wasi-http/README.md)
+On Node 22 and 24, the [experimental jco host](../tools/review/upstream-issues/jco/wasi-http/README.md)
 passes the first of two `Host` lines and rejects raw UTF-8 in the path or query.
 Its shim lowercases extension methods, so a route for `QUERY` misses.
 An unbuffered request can arrive as a stream that yields no bytes if the host
 reports EOF after the first read.
 
-The [proposed WasmEdge server](../upstream-issues/wasmedge/wasi-http/README.md)
+The [proposed WasmEdge server](../tools/review/upstream-issues/wasmedge/wasi-http/README.md)
 serves one connection at a time and sends `Connection: close`. A request and
 its response can still stream at the same time. The host rejects a backtick
 in the path and `Host: %78.example` with 400. Reading a path containing a
@@ -720,7 +720,7 @@ The experimental WASI adapter leaves connections to the host. Its optional
 no total byte limit. Use `exchange` for incremental reads. Calling `client(request)`
 collects the entire body into memory.
 
-With [jco's Node shim 0.32.4](../upstream-issues/jco/wasi-http/README.md#upstream-review),
+With [jco's Node shim 0.32.4](../tools/review/upstream-issues/jco/wasi-http/README.md#upstream-review),
 dropping a response after its first event can leave the upstream sending.
 The upstream source build closed that response. Dropping an unfinished
 upload can still leave the peer waiting for more bytes.
@@ -833,7 +833,7 @@ Run a server on the JVM with `-XX:+ExitOnOutOfMemoryError`, under something that
 ends, nothing starts it again, and the process is there and answers nobody. A heap for the connections that are expected, a lower `limit(bytes)`,
 and a proxy that limits connections keep it from coming to that.
 
-The KDoc of each function says what each setting does at its edges. What other servers do is in `issues/21-timeouts.md`.
+The KDoc of each function says what each setting does at its edges. What other servers do is in `tools/review/design/21-timeouts.md`.
 
 ## 9. Writing an engine
 
@@ -856,9 +856,9 @@ that C6 asks of an engine; the whole-or-stream decision (B1); single collection 
 ## 10. Conformance
 
 Tests are named as behaviours. `EC` is `EngineContract`, `SC` is `SocketContract`, both in
-`http-engine-tests/src/EngineContract.kt`. `NS` is `http-netty/test/NettyServerTest.kt`, `FD` is
-`http-netty/test/FullDuplexTest.kt`, `FE` is
-`http-fetch/test/FetchEngineTest.kt`, `ET` is `http/test/EngineTest.kt`, `MT` is `http/test/MessageTest.kt`,
+`engines/http-engine-tests/src/EngineContract.kt`. `NS` is `engines/http-netty/test/NettyServerTest.kt`, `FD` is
+`engines/http-netty/test/FullDuplexTest.kt`, `FE` is
+`engines/http-fetch/test/FetchEngineTest.kt`, `ET` is `http/test/EngineTest.kt`, `MT` is `http/test/MessageTest.kt`,
 `OT` is `http/test/OutputTest.kt`, `CT` is `http/test/ClientTest.kt`. The contract runs on Netty (JVM), in a browser against the function, and on
 Node, Bun and Deno through `http-fetch-live`. For WASI, [the selected cases](../wasi/tests/wasi-http-tests/src/Main.kt)
 run with separate client and server processes on Wasmtime, Spin and `wash dev`. The
@@ -866,18 +866,18 @@ run with separate client and server processes on Wasmtime, Spin and `wash dev`. 
 temporary directory so each peer can wait for the other to read a chunk. The bytes
 themselves travel over HTTP. The peers cannot share coroutine jobs or exceptions.
 
-Run `python3 scripts/test-interop.py` for the [Netty interoperability suite](../tools/interop/README.md).
+Run `python3 scripts/test-interop.py` for the [Netty interoperability suite](../tools/verification/interop/README.md).
 It runs h1spec and exercises the packaged server directly and through nginx, Envoy,
 HAProxy and Caddy. Each path checks the protocol on both legs, including during idle
 recovery and graceful shutdown. Add `--strict` to fail on the documented differences too.
 
-The [stream checks](../http-engine-tests/src/StreamChecks.kt) verify bytes by absolute
+The [stream checks](../engines/http-engine-tests/src/StreamChecks.kt) verify bytes by absolute
 offset on upload and download. A change of chunk boundaries is harmless. Duplicating
 or reordering whole pieces changes the expected bytes even past 4 GiB. Seeded tests
 pause a partially read response and vary the order of producer completion, reader
 resumption and cancellation. The HTTP/2 tests keep another stream on the same connection.
 
-The [long transfer test](../http-netty/test/LongStreamTest.kt) uses just over 1 MiB per
+The [long transfer test](../engines/http-netty/test/LongStreamTest.kt) uses just over 1 MiB per
 body by default. To run the same workload as the independent uring-bench long checks,
 use the following command.
 
@@ -896,14 +896,14 @@ a declared length. The test checks the negotiated protocol and lengths at the re
 | S3 | EC `the stream of a response is collected in the coroutine that called the handler` |
 | S4 | EC `a handler that fails is answered with 500 and the server goes on`; FE `a handler that fails ends neither the other exchanges nor the scope it was given` |
 | S5 | NS `cancelling the code that started a server reaches its handlers only after grace`; SC `a server refuses a job in its context` |
-| S6 | NS `requests that do not wait for their responses are answered in their order`, `a thousand requests in one write are a thousand responses`; EC `requests at the same time are each answered`. HTTP/2: `EngineContract` and `SocketContract` in `NettyHttp2Test`, with the client of the JDK, and `http-netty/test/Http2Test.kt`, frame by frame |
+| S6 | NS `requests that do not wait for their responses are answered in their order`, `a thousand requests in one write are a thousand responses`; EC `requests at the same time are each answered`. HTTP/2: `EngineContract` and `SocketContract` in `NettyHttp2Test`, with the client of the JDK, and `engines/http-netty/test/Http2Test.kt`, frame by frame |
 | S7 | EC `a handler that fails is answered with 500 and the server goes on` (the handler of exceptions in `context`), `a handler runs on the dispatcher in the context of its server` |
 | S8 | EC `a context that a handler sets covers its call and not the stream of its response` |
 | S9 | EC `a client that goes away cancels the handler`, `a client that goes away while its body is unread cancels the handler`, `a stream that its reader leaves is stopped` |
 | S10 | not testable: a property of coroutines |
 | S11 | EC `a handler that fails is answered with 500 and the server goes on`, `a stream that fails ends the response and the client is told`, `a stream of a response that is not as long as it says ends the response`, `a handler that times out by itself is answered with 500`, `a handler that answers 1xx is answered with 500`; NS `a header value that Netty refuses is answered with 500` |
 | S12 | `EndpointsContract`: `a request that cannot be read is told why`, `a body over its limit is refused and the server goes on` |
-| 8.4 | `http-netty/test/NettyConfigurationTest.kt`; the options of Node and Deno in `http-fetch-live` |
+| 8.4 | `engines/http-netty/test/NettyConfigurationTest.kt`; the options of Node and Deno in `http-fetch-live` |
 | S13 | NS `a request that cannot be read is refused before the handler`, `a request of HTTP 1_1 names its host once and the handler is told which`; ET `a target that cannot be read is no request`; NS `a target in the absolute form is read with its own host`; ET `a target in the absolute form is read with its own host`; `http-fetch-live` `a target in the absolute form is read with its own host and any other that is not a path is refused`, on Node and Deno |
 | C1 | every test of the contract ends the scope of its client |
 | C2 | FD `a request is stopped when its response is all here`; the streamed response: see C6 |

@@ -5,6 +5,8 @@ build/
 .idecli.local
 .wrangler/
 __pycache__/
-research-frameworks/*
-!research-frameworks/README.md
-!research-frameworks/oauth-matrix.md
+# Local framework checkouts, including those from before the review directory moved.
+/research-frameworks/
+/tools/review/research-frameworks/*
+!/tools/review/research-frameworks/README.md
+!/tools/review/research-frameworks/oauth-matrix.md

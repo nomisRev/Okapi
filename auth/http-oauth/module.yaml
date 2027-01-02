@@ -1,0 +1,33 @@
+# OAuth 2 for a client: getting an access token of an issuer, with the client of this library.
+# Verifying a token is not here: a JWT is `kmp-jwt`'s, and its keys are read by `http-jwt`.
+product:
+  type: kmp/lib
+  platforms: [jvm, macosArm64, js, wasmJs, wasmWasi]
+
+aliases:
+  - withOptimal: [jvm, macosArm64, js, wasmJs]
+
+dependencies:
+  - ../../http: exported
+  # A client that authenticates with a key signs a token (RFC 7523): `ClientAuthentication.PrivateKeyJwt`.
+  - ../../kmp-jwt: exported
+  # An ID token is checked with the keys of its issuer, read with our client (OpenID Connect Core, 3.1.3.7).
+  - ../http-jwt: exported
+  # SHA-256 for the code challenge (RFC 7636, 4.2), and the random of the platform for `state` and the verifier.
+  - dev.whyoleg.cryptography:cryptography-core:0.6.0
+  - dev.whyoleg.cryptography:cryptography-random:0.6.0
+
+# Like kmp-jwt, use the provider installed by the application on WASI.
+dependencies@withOptimal:
+  - dev.whyoleg.cryptography:cryptography-provider-optimal:0.6.0
+
+test-dependencies:
+  - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
+
+settings:
+  kotlin:
+    version: 2.5.0
+    # `[a, b]` for a list or a set, and `companion { }` for static members (`import http.Method.*`).
+    # Both are experimental in 2.5.0, and both leave the binaries as they are: they are not pre-release.
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-XXLanguage:+CompanionBlocks"]
+    serialization: enabled

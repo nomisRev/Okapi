@@ -5,7 +5,7 @@ import kotlinx.io.bytestring.encodeToByteString
 
 // Protection against cross-site request forgery without a token: a browser says where a request comes from, and a request of
 // another site that is not safe is refused. It is Go's `net/http.CrossOriginProtection` (Go 1.25, src/net/http/csrf.go),
-// rule for rule. Why it is not part of cors, and what Spring Security and others do: issues/39-cross-origin-protection.md.
+// rule for rule. Why it is not part of cors, and what Spring Security and others do: tools/review/design/39-cross-origin-protection.md.
 
 /**
  * Refuses, with 403, a request that a page of another origin makes a browser send, and that is not safe:

@@ -1,10 +1,10 @@
 # AsyncAPI from endpoint values
 
 Add `http-asyncapi` to the module that publishes the document. It exports `http` and
-`http-json-schema`. The example also uses `http-openapi` to publish both views of the same API.
+`http-api-description`. The example also uses `http-openapi` to publish both views of the same API.
 
 ```kotlin
---8<-- "docs-samples/src/AsyncApi.kt:contracts"
+--8<-- "examples/docs-samples/src/AsyncApi.kt:contracts"
 ```
 
 [OpenAPI](openapi.md) describes all three HTTP paths, including the opening GET for
@@ -19,7 +19,7 @@ Use `asyncApiJson(info, operations)` for a string. Given installed routes, pass
 ## One codec in each direction
 
 ```kotlin
---8<-- "docs-samples/src/AsyncApi.kt:socket"
+--8<-- "examples/docs-samples/src/AsyncApi.kt:socket"
 ```
 
 Declare `receive` and `send` from the server's perspective. The client sees them

@@ -33,7 +33,7 @@ def publish(http: Path, base: Path, crypto=None):
         bindings = {"http": http / "bindings"}
         roots = ["-m", "http-wasi"]
         if crypto is not None:
-            modules.extend(["kmp-jwt", "wasi-crypto", "cryptography-provider-wasi"])
+            modules.extend(["kmp-jwt", "wasi/wasi-crypto", "wasi/cryptography-provider-wasi"])
             bindings["crypto"] = crypto / "bindings"
             roots.extend(["-m", "kmp-jwt", "-m", "wasi-crypto"])
         stage(Path(producer), modules, bindings, publish=True)
