@@ -84,3 +84,21 @@ browser silently attaches cookies or credentials. Requests with Authorization,
 Cookie, range or precondition fields pass through. Responses with Set-Cookie,
 no-store or Vary star stay out of storage. `withoutCache { … }` bypasses this
 middleware for reads, as the issuer key client does for its own refresh policy.
+
+## Issuer key refresh
+
+Keep one `Jwks` instance per issuer and key set. The [HTTP adapter](../auth/http-jwt/src/Jwks.kt)
+keeps validators alongside the parsed keys. A matching 304 updates their metadata.
+A successful 200 replaces the keys. A response with `no-store` serves only the current caller.
+
+By default, the first token that needs keys triggers a read. After five minutes a
+token can trigger a refresh. An unfamiliar key ID can trigger one sooner. During
+a refresh or an outage, known keys remain usable for up to fifteen minutes from
+the last successful read. HTTP response age counts toward that limit, and the
+issuer can shorten it with freshness directives and `must-revalidate`.
+
+Callers that need a refresh share a read within the instance. Token-triggered reads
+allow a burst of ten and recover one attempt per minute. A failed read also pauses
+retries for one second. An explicit `keys.read()` bypasses both limits. See the
+[refresh tests](../auth/http-jwt/test/IssuerRefreshTest.kt) and
+[HTTP revalidation tests](../auth/http-jwt/test/RevalidationTest.kt).

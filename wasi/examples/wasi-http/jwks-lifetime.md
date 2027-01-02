@@ -60,7 +60,7 @@ checks returned 401 at that revision.
 The [cache, lock and lookup budget](../../../kmp-jwt/src/Jwks.kt) belong to
 one `Jwks` object. The defaults allow ten reads and restore one per minute.
 At the measured revision, refreshes were due after one hour and failed
-reads left known keys usable indefinitely. The [current policy](../../../tools/review/design/26-jwt-without-http.md#what-a-later-read-does-to-the-callers-of-that-moment)
+reads left known keys usable indefinitely. The [current policy](../../../docs/caching.md#issuer-key-refresh)
 refreshes after five minutes and stops using keys at fifteen minutes
 from the last successful read. The policy applies within one instance.
 

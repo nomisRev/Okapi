@@ -49,8 +49,8 @@ internal fun Operation.answers(request: Request): Boolean = request.method == me
  * capture, such as `Path.uuid("id")`, is parsed twice in a route inside a middleware, and once in any other.
  */
 fun Route.around(middleware: (Operation) -> Middleware): Route {
-    // The route is asked only for a request that it answers, so it has an answer. Why it matches the path again, and what
-    // that costs: tools/review/design/15-around-parses-twice.md.
+    // The route is asked only for a request that it answers, so it has an answer. See
+    // https://github.com/nomisRev/Okapi/issues/15 and benchmarks/routing/README.md for the cost of matching twice.
     val route: HttpHandler = { request -> handle(request) ?: Response(Status.NotFound) }
     // Both WebSocket handshakes expose the HTTP operation, including its security and scopes.
     val wrapped = middleware((operation as? WebSocketOperation<*, *, *>)?.handshake ?: operation)(route)

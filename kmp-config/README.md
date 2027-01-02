@@ -101,7 +101,7 @@ descriptions and validation messages safe to display. A custom callback that thr
 propagates its own exception.
 
 `Secret` masks accidental printing in data classes. It holds a string in memory and
-`reveal()` returns it. The [launcher commands](../tools/review/design/29-config-commands.md) are separate work.
+`reveal()` returns it. The [launcher commands](https://github.com/nomisRev/Okapi/issues/29) are separate work.
 
 Run the shared tests from the repository root with
 `./kotlin test -m core -m http-config -m json -m toml -m vault -m yaml`.

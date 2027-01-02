@@ -1,6 +1,6 @@
 # Which viewer can show the HTTP contract?
 
-For [issue 37](../../../tools/review/design/37-interactive-docs.md), start with **Scalar** for interactive docs.
+For [issue 37](https://github.com/nomisRev/Okapi/issues/37), start with **Scalar** for interactive docs.
 It was the only viewer in this run to show both the JSON inside a server-sent event and the first
 live event while the connection was still open. Keep the document independent of the viewer.
 Redoc CE is useful for a read-only reference, especially if we add AsyncAPI. Swagger UI has

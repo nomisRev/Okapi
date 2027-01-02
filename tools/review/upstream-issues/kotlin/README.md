@@ -1,6 +1,6 @@
 # Findings in the Kotlin compiler 2.5.0
 
-Found while designing the `Headers` type of issue 3 (`tools/review/design/3-headers.md`). The draft is here to be reviewed first:
+Found while designing the `Headers` type of [issue 3](https://github.com/nomisRev/Okapi/issues/3). The draft is here to be reviewed first:
 nothing is filed. `typed-http` works around it by keeping header names as `String`, so it blocks nothing.
 
 | Folder | Finding | Reproduced |

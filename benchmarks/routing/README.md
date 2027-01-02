@@ -30,7 +30,7 @@ Per request, through the `HttpHandler` that `routes(…)` returns, called with n
 - `fall`: `/users/{id: Int}` and `/users/{name}`, asked for `/users/ada`: the `Int` refuses it, the string answers.
 - `caps`: `/a/{w: Int}/b/{x: Int}/c/{y}/d/{z}` alone: what four captures cost.
 - `uuids`: `/orgs/{org: Uuid}/repos/{repo: Uuid}` alone: captures that cost more to parse.
-- `wuuids`: the same inside a middleware that does nothing: it parses its captures twice ([issue 15](../../tools/review/design/15-around-parses-twice.md)).
+- `wuuids`: the same inside a middleware that does nothing: it parses its captures twice ([issue 15](https://github.com/nomisRev/Okapi/issues/15)).
 - `plain`, `wplain`: `/orgs/x/repos/y` alone, and inside a middleware that does nothing: what the middleware costs.
 
 Time is the median of 7 rounds of 200,000 requests, after 7 rounds of warm-up. Bytes are what the thread allocated, on the JVM only: Kotlin/Native and Wasm do not say.
@@ -115,11 +115,18 @@ What it says:
 
 - **A request costs 3–12 times what it costs on the JVM.** Neither platform has escape analysis, so every object of a request is allocated, and allocation costs more.
 - **On native, the same request costs more next to a larger table.** `fall`, `caps` and `uuids` do not use the table, and still take about twice as long in the process that holds GitHub's 938 routes. The native collector's cost grows with what is alive. Wasm does not show it.
-- **Parsing a UUID costs about 280 ns on Wasm**, against about 35 ns on the JVM: `uuids` against `plain`, for each of the two. That is what makes the second parse inside `around` count there ([issue 15](../../tools/review/design/15-around-parses-twice.md)).
+- **Parsing a UUID costs about 280 ns on Wasm**, against about 35 ns on the JVM: `uuids` against `plain`, for each of the two. That is what makes the second parse inside `around` count there ([issue 15](https://github.com/nomisRev/Okapi/issues/15)).
 - The rounds are not repeated in fresh processes, so a difference under about 15% says nothing.
 
-## Not measured, and left as it is
+## The cost of matching twice
 
-- A route inside `around { }` parses a typed capture twice: [issue 15](../../tools/review/design/15-around-parses-twice.md).
+On the eight-route table, parsing two UUIDs again inside `around` cost about
+36 ns on JVM, 134 ns on Native and 490 ns on Wasm in the [December 2026 measurements](https://github.com/nomisRev/Okapi/issues/15).
+Splitting matching from handling added 88 bytes to every JVM request, even
+outside middleware. We kept the second parse. The [alternative prototype](https://github.com/nomisRev/Okapi/issues/15#issuecomment-8218587565)
+is available for further measurements.
+
+## Other costs
+
 - The search costs 15–20 ns on the JVM, on a path of 3–5 segments.
 - Bytes on native and Wasm.
