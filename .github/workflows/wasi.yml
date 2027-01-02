@@ -3,23 +3,20 @@ name: WASI HTTP
 on:
   push:
     branches: [main]
-  pull_request:
-    paths:
-      - .github/workflows/wasi.yml
-      - kotlin
-      - kotlin.bat
-      - project.yaml
-      - "**/module.yaml"
-      - wasi/**
-      - http/**
-      - engines/http-engine-tests/**
-      - auth/http-jwt/**
-      - auth/http-oauth/**
-      - auth/http-oidc/**
-      - engines/http-wasi/**
-      - kmp-jwt/**
-      - tools/**
-      - "!tools/review/**"
+  workflow_call:
+    inputs:
+      root:
+        type: boolean
+        default: true
+      components:
+        type: boolean
+        default: true
+      plain:
+        type: boolean
+        default: true
+      crypto:
+        type: boolean
+        default: true
   workflow_dispatch:
 
 permissions:
@@ -30,43 +27,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  consumer:
-    # Publishing the real http module also builds its macosArm64 target.
-    runs-on: macos-15
-    timeout-minutes: 60
-    env:
-      RUSTUP_TOOLCHAIN: "1.92.0"
-    steps:
-      - uses: actions/checkout@v5
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: ./.github/actions/toolchain-cache
-        with:
-          profile: wasi
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "22"
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "25"
-      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - run: ./kotlin do testWasiConsumer
-      - run: python3 -B wasi/tests/consumers/gradle/test.py
-      - run: rustup target add --toolchain "$RUSTUP_TOOLCHAIN" wasm32-wasip2
-      - run: ./kotlin do testWasiCryptoConsumer
-      - run: python3 -B wasi/tests/consumers/gradle/test.py --crypto
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wasi-crypto-example
-          path: build/wasi-http/wasi-example-crypto.zip
-          if-no-files-found: error
-          retention-days: 1
+  plain-consumer:
+    if: github.event_name != 'pull_request' || inputs.plain
+    uses: ./.github/workflows/wasi-consumer.yml
+    with:
+      crypto: false
+
+  crypto-consumer:
+    if: github.event_name != 'pull_request' || inputs.crypto
+    uses: ./.github/workflows/wasi-consumer.yml
+    with:
+      crypto: true
 
   exported-consumer:
-    needs: consumer
+    needs: crypto-consumer
     strategy:
       fail-fast: false
       matrix:
@@ -94,7 +68,24 @@ jobs:
           digest-mismatch: error
       - run: python -B wasi/tests/consumers/gradle/test.py --prebuilt-crypto
 
+  # Some root modules target wasmWasi but are never staged in either component.
+  compile-only:
+    if: github.event_name == 'pull_request' && inputs.root && !inputs.components
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/toolchain-cache
+        with:
+          profile: wasi
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+      - run: ./kotlin build -p wasmWasi
+
   windows-build:
+    if: github.event_name != 'pull_request' || inputs.components
     runs-on: windows-2025
     timeout-minutes: 40
     env:
@@ -102,8 +93,7 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v5
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: ./.github/actions/toolchain-cache
+      - uses: ./.github/actions/toolchain-cache
         with:
           profile: wasi
       - uses: actions/setup-python@v6
@@ -126,14 +116,14 @@ jobs:
         if: ${{ !cancelled() && steps.contracts.outcome != 'skipped' }}
 
   build:
+    if: github.event_name != 'pull_request' || inputs.components
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       RUSTUP_TOOLCHAIN: "1.92.0"
     steps:
       - uses: actions/checkout@v5
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: ./.github/actions/toolchain-cache
+      - uses: ./.github/actions/toolchain-cache
         with:
           profile: wasi
       # A clean checkout otherwise asks JetBrains for the JDK catalog even

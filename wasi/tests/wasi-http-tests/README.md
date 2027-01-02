@@ -11,18 +11,25 @@ or `--runtime wash` to either command.
 See [running prebuilt components](../../examples/wasi-http/README.md#run-prebuilt-components)
 for the runtime requirements and CI jobs.
 
-Each case starts two host processes on ephemeral loopback ports.
+The contracts use two host processes on ephemeral loopback ports.
 One runs the original Kotlin assertions against `wasiClient`. The other
 serves the same case's handler through `wasiHandler`. The client allows
 8 MiB per body to cover a 4 MiB multipart file and its framing. A failed assertion, missing
 response or empty catalog fails the run.
 
 The [case list](src/Main.kt) selects tests from `EngineContract`,
-`SocketContract` and `EndpointsContract`. For streaming cases each pair
-of hosts gets a fresh temporary directory mounted at `/contract`. In the
+`SocketContract` and `EndpointsContract`. Wasmtime and Spin start a new
+pair per case. Since `wash dev` compiles the component on every launch,
+wash reuses one pair for the cases in the catalog. Between calls the driver
+atomically replaces `/contract/case`. Both peers read the name at the start
+of each request. The catalog, raw HTTP and early refusal checks still run
+in separate hosts.
+
+Each pair gets a fresh temporary directory mounted at `/contract`. In the
 shared tests one peer marks progress and the other observes it. In memory
 this uses a coroutine state flow. In WASI each step appends one byte
-to a file, and the other peer checks its length. All payloads travel over HTTP.
+to a per-case progress file, and the other peer checks its length. All
+payloads travel over HTTP.
 
 The second SSE event and second typed value wait for the client to read
 the first. A multipart upload waits for the server to read the first part

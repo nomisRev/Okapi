@@ -1,4 +1,5 @@
 """Run the shared Kotlin contracts between two real WASI HTTP hosts."""
+from contextlib import contextmanager
 from http.client import HTTPConnection
 import json
 from pathlib import Path
@@ -34,6 +35,17 @@ def get(port):
         client.close()
 
 
+@contextmanager
+def peers(contract):
+    with TemporaryDirectory() as shared, socket.socket() as closed:
+        # Reserve a port without listening for the connection failure case.
+        closed.bind((LOOPBACK, 0))
+        with host.serve(shared, CONTRACT=contract) as server, host.serve(
+            shared, CONTRACT=contract, SERVER_PORT=server, CLOSED_PORT=closed.getsockname()[1]
+        ) as client:
+            yield client, Path(shared)
+
+
 class SharedContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -42,18 +54,28 @@ class SharedContracts(unittest.TestCase):
             cls.cases = json.loads(get(port))
 
     def test_contracts(self):
-        self.assertTrue(self.cases["tests"])
-        for name in self.cases["tests"]:
-            with self.subTest(case=name), TemporaryDirectory() as shared, socket.socket() as closed:
-                # Reserve a port without listening for the connection failure case.
-                closed.bind((LOOPBACK, 0))
-                with host.serve(shared, CONTRACT=name) as server, host.serve(
-                    shared, CONTRACT=name, SERVER_PORT=server, CLOSED_PORT=closed.getsockname()[1]
-                ) as client:
-                    # A 413 can race the remaining chunks of an upload.
-                    for _ in range(10 if name == "limit" else 1):
-                        self.assertEqual(get(client), f"passed {name}")
-                    print(f"passed {name}", flush=True)
+        cases = self.cases["tests"]
+        self.assertTrue(cases)
+        if host.runtime == "wash":
+            # wash dev compiles the component on every launch. Switch cases
+            # between completed calls without restarting either process.
+            with peers("@file") as (client, shared):
+                for name in cases:
+                    with self.subTest(case=name):
+                        pending = shared / "next"
+                        pending.write_text(name, encoding="utf-8")
+                        pending.replace(shared / "case")
+                        self.check_contract(client, name)
+        else:
+            for name in cases:
+                with self.subTest(case=name), peers(name) as (client, _):
+                    self.check_contract(client, name)
+
+    def check_contract(self, client, name):
+        # A 413 can race the remaining chunks of an upload.
+        for _ in range(10 if name == "limit" else 1):
+            self.assertEqual(get(client), f"passed {name}")
+        print(f"passed {name}", flush=True)
 
     def test_refusal_does_not_wait_for_upload_to_finish(self):
         with host.serve(CONTRACT="limit") as server:

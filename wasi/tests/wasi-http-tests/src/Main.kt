@@ -16,6 +16,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.readString
 import kotlinx.serialization.json.*
 
 // Wasmtime creates a fresh instance for each request. Run the same case at both
@@ -23,10 +24,10 @@ import kotlinx.serialization.json.*
 // the assertions against that handler across an actual HTTP connection.
 private class Serve(val handler: HttpHandler) : Exception()
 
-// Each pair of hosts gets a private preopened directory. One byte per step
-// keeps the count monotone and readable without replacing the file.
-private class SharedProgress : HttpContract.Progress {
-    private val file = Path("/contract/progress")
+// Keep late writes from a previous stream out of the next case's count,
+// even when the hosts share a preopened directory for the whole suite.
+private class SharedProgress(name: String) : HttpContract.Progress {
+    private val file = Path("/contract/$name.progress")
     override fun advance() {
         SystemFileSystem.sink(file, append = true).buffered().use { it.writeByte(1) }
     }
@@ -37,10 +38,11 @@ private class SharedProgress : HttpContract.Progress {
 }
 
 private class Contracts(private val client: HttpClient?) {
+    private lateinit var active: String
     private lateinit var body: suspend CoroutineScope.() -> Unit
 
     private val engine = object : SocketContract() {
-        override fun progress(): Progress = SharedProgress()
+        override fun progress(): Progress = SharedProgress(active)
         override fun live(block: suspend CoroutineScope.() -> Unit) { body = block }
         override suspend fun <A> toNobody(block: suspend (HttpClient) -> A): A {
             val port = Environment.getEnvironment().toMap().getValue("CLOSED_PORT").toInt()
@@ -56,7 +58,7 @@ private class Contracts(private val client: HttpClient?) {
     }
 
     private val endpoints = object : EndpointsContract() {
-        override fun progress(): Progress = SharedProgress()
+        override fun progress(): Progress = SharedProgress(active)
         override fun live(block: suspend CoroutineScope.() -> Unit) { body = block }
         override suspend fun <A> served(handler: HttpHandler, block: suspend (HttpClient) -> A): A =
             block(client ?: throw Serve(handler))
@@ -104,6 +106,7 @@ private class Contracts(private val client: HttpClient?) {
     )
 
     suspend fun run(name: String) {
+        active = name
         cases.getValue(name)()
         coroutineScope(body)
     }
@@ -120,7 +123,12 @@ private fun catalog(): String = buildJsonObject {
 
 internal val suite: HttpHandler = { request ->
     val environment = Environment.getEnvironment().toMap()
-    val name = environment["CONTRACT"]
+    // Both wash hosts read the same selection once per request. Leave the
+    // actual HTTP requests between the client and server untouched.
+    val name = when (val contract = environment["CONTRACT"]) {
+        "@file" -> SystemFileSystem.source(Path("/contract/case")).buffered().use { it.readString() }
+        else -> contract
+    }
     val port = environment["SERVER_PORT"]?.toInt()
     when {
         name == null -> Response(Status.Ok, body = Content(catalog()))

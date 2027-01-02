@@ -5,8 +5,9 @@ from the repository root. Use JDK 21 or 25, host Cargo, Python 3.9 or later
 and curl. The driver downloads Gradle 9.8.1 and checks its SHA-256 digest.
 Publishing the full `http` module also builds its macOS target.
 
-The [driver](test.py) publishes the four HTTP libraries to a temporary Maven
-repository and copies the [same application](../toolchain/app/src/Main.kt)
+The [driver](test.py) asks Toolchain to export an example ZIP containing
+the four HTTP libraries in a private Maven repository. It extracts the
+[same application](../toolchain/app/src/Main.kt) and repository
 into a separate Gradle project outside this checkout. Only that repository
 can supply the `local.typedhttp` group. The [build](build.gradle.kts) declares
 `local.typedhttp:http-wasi:0.0.1` and uses Kotlin Multiplatform 2.5.0.
@@ -66,3 +67,23 @@ and run `python -B wasi/tests/consumers/gradle/test.py --prebuilt-crypto`.
 This builds and serves the archive twice, first with its Toolchain wrapper
 and then with a fresh Gradle project. The Linux and Windows consumer jobs
 use the ZIP exported by macOS without publishing any libraries locally.
+
+## Reuse a verified publication
+
+CI runs two independent macOS jobs. Each Toolchain task publishes twice
+to fresh repositories, compares the ZIPs byte for byte, and exercises an
+external consumer. After success it saves the tested archive under
+`build/wasi-http/verified/`. Gradle unpacks a new copy with a fresh user
+home, so it can remove a dependency without affecting the Toolchain test.
+
+```sh
+./kotlin do testWasiConsumer
+python3 -B wasi/tests/consumers/gradle/test.py --verified plain
+
+./kotlin do testWasiCryptoConsumer
+python3 -B wasi/tests/consumers/gradle/test.py --verified crypto
+```
+
+Run each pair together. The second command uses the existing ZIP even if
+the sources have changed. The Linux and Windows jobs consume the protected
+ZIP from the second pair. They can start as soon as the crypto job passes.
