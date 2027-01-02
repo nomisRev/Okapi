@@ -1,0 +1,47 @@
+name: WASI publication
+
+on:
+  workflow_call:
+    inputs:
+      crypto:
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    # Publishing the real http module also builds its macosArm64 target.
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: "1.92.0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/toolchain-cache
+        with:
+          profile: wasi
+          writer: ${{ inputs.crypto }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - if: inputs.crypto
+        run: rustup target add --toolchain "$RUSTUP_TOOLCHAIN" wasm32-wasip2
+      - run: ./kotlin do ${{ inputs.crypto && 'testWasiCryptoConsumer' || 'testWasiConsumer' }}
+      - run: python3 -B wasi/tests/consumers/gradle/test.py --verified ${{ inputs.crypto && 'crypto' || 'plain' }}
+      - if: inputs.crypto
+        uses: actions/upload-artifact@v7
+        with:
+          name: wasi-crypto-example
+          path: build/wasi-http/verified/wasi-example-crypto.zip
+          if-no-files-found: error
+          retention-days: 1

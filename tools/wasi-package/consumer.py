@@ -83,6 +83,11 @@ def test_consumer(http, plugin, output, crypto=None, addon=None):
         else:
             check_handler_setting(project, original)
         original.replace(output)
+        # Hand off the exact archive only after both publications and the external
+        # application pass. Never share the mutable repository with Gradle.
+        verified = output.parent / "verified"
+        verified.mkdir(exist_ok=True)
+        example.replace(verified / example.name)
     print(f"Published libraries locally and exercised {output}")
 
 
