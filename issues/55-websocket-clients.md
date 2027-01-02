@@ -181,4 +181,4 @@ method, fresh proofs, rejection of a token presented with the wrong key,
 nonce rotation on success and the retry limit over HTTP/1.1 with TLS,
 HTTP/2 with TLS and h2c. Run the
 [live program](../http-fetch-live/src/main.kt) on Node and Deno and the
-[local Worker](../experiments/cloudflare-worker/README.md) with a browser.
+[local Worker](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/cloudflare-worker/README.md) with a browser.

@@ -129,7 +129,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | No credential: 401 with the challenge of the scheme | RFC 9110, 15.5.2 and 11.6.1 | `http/src/Security.kt` |
 | A credential that cannot be read: 400 | RFC 9110, 15.5.1 | `http/src/Security.kt` |
 | A bearer token is token68 | RFC 6750, 2.1 | `Bearer` in `http/src/Security.kt` |
-| The WASI examples require an access token with `typ` of `at+jwt` or `application/at+jwt` and read `scope` as a space-separated string | RFC 9068, 4 and RFC 8693, 4.2 | `experiments/wasi-http/src/Crypto.kt` and `experiments/wasi-crypto-consumer/app/src/Main.kt` |
+| The WASI examples require an access token with `typ` of `at+jwt` or `application/at+jwt` and read `scope` as a space-separated string | RFC 9068, 4 and RFC 8693, 4.2 | `wasi/examples/wasi-http/src/Crypto.kt` and `wasi/tests/consumers/toolchain-crypto/app/src/Main.kt` |
 | A bearer 400 says `error="invalid_request"`; a 401 without a credential says no error, and one for a token that is refused says `error="invalid_token"` | RFC 6750, 3 and 3.1 | `route` in `http/src/Security.kt` |
 | A token of OAuth 2 without the scopes of an endpoint is answered with 403 and `error="insufficient_scope"` with those scopes: the route compares them, and no verification does | RFC 6750, 3.1 | `route` in `http/src/Security.kt` |
 | A token whose login falls short of the step-up of an endpoint is answered with 401 and `error="insufficient_user_authentication"`, with `acr_values` in the order of preference and `max_age` in seconds; one of the classes is enough, compared as text | RFC 9470, 3 | `StepUp`, `stepUp` and `route` in `http/src/Security.kt` |
@@ -191,7 +191,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | Of a name that a header or claims have twice, the last one is read | RFC 7515, 4 | The parser of kotlinx.serialization: `parser` in `kmp-jwt/src/Keys.kt` |
 | A `kid` is a hint: a token without one is tried with every key of its algorithm, and so is a key without one | RFC 7515, 4.1.4 | `Key.signs` in `kmp-jwt/src/Keys.kt` |
 | A key of a JWKS that is of no use is left out | RFC 7517, 5 | `kmp-jwt/src/Keys.kt` |
-| The HTTP client accepts the registered JWK Set media type `application/jwk-set+json` and also accepts `application/json` | RFC 7517, 8.5.1 | `http-jwt/src/Jwks.kt` and `experiments/wasi-http/test.py` |
+| The HTTP client accepts the registered JWK Set media type `application/jwk-set+json` and also accepts `application/json` | RFC 7517, 8.5.1 | `http-jwt/src/Jwks.kt` and `wasi/tests/hosts/test.py` |
 | A conditional GET or HEAD checks the selected representation before rendering. Tag preconditions take precedence over their dates | RFC 9110, 5.6.7, 8.8.3, 13.1–2, 15.4.5 and 15.5.13 | [Conditions](../http/src/Conditional.kt), [dates](../http/src/HttpDate.kt), [static files](../http/src/StaticAssets.kt) |
 | A private GET cache selects a variant, updates metadata on a matching 304 and invalidates after successful writes | RFC 9110, 7.6.1, RFC 9111, 3.1–2, 4.1–4, 5.1 and 5.2 | [Client cache](../http/src/Cache.kt), [storage and limits](../issues/65-client-cache.md) |
 | The age of a response includes transit and upstream residence. HTTP freshness can shorten the configured key lifetime | RFC 9110, 5.6.7, RFC 9111, 1.2.2, 4.2, 5.1–5.3 and 6 | `http/src/CacheMetadata.kt`, `http-jwt/src/Jwks.kt`, [key reuse policy](../issues/26-jwt-without-http.md#conditional-reads-of-issuer-keys) |
@@ -213,7 +213,7 @@ Getting a token. What an API does with one is under "Authentication" and "Tokens
 | A token of another type than `Bearer` is not used; the type compares without case | RFC 6749, 7.1 and 5.1 | `token` in `http-oauth/src/OAuthClient.kt` |
 | A login asks for a code, with a new `state` for each | RFC 6749, 4.1.1 and 10.12 | `authorization` in `http-oauth/src/OAuthClient.kt` |
 | Every login has a code challenge, `S256`, of a verifier of 256 random bits | RFC 7636, 4.1, 4.2 and 7.1; RFC 9700, 2.1.1 | `authorization` and `challenge` in `http-oauth/src/OAuthClient.kt` |
-| Scalar and Swagger UI use S256 PKCE for the browser authorization code grant | RFC 9700, 2.1.1 and RFC 7636, 4.2 | `http-openapi/src/Documentation.kt`, `experiments/openapi-viewers/grant.mjs` |
+| Scalar and Swagger UI use S256 PKCE for the browser authorization code grant | RFC 9700, 2.1.1 and RFC 7636, 4.2 | `http-openapi/src/Documentation.kt`, `http-openapi/viewers/grant.mjs` |
 | The query of the authorization endpoint is kept, and it has no fragment | RFC 6749, 3.1 | `authorization` in `http-oauth/src/OAuthClient.kt` |
 | A redirect with another `state` is refused before anything of it is believed, an error as well | RFC 6749, 10.12 and 4.1.2.1 | `exchange` in `http-oauth/src/OAuthClient.kt` |
 | A redirect that names another issuer is refused | RFC 9207, 2.4 | `exchange` in `http-oauth/src/OAuthClient.kt` |

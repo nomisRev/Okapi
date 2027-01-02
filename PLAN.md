@@ -35,7 +35,7 @@ Every later item reads headers and media types, so the three type changes come f
 - [x] **A client that goes on sending after a whole answer**, as RFC 9112, 9.5 asks ([issue 17](issues/17-netty-client-stops-sending.md), at the end). On Netty; its bound is `lingeringTimeout`.
 - [ ] **HTTP/2, and then HTTP/3**, on the engines that we run ourselves: Netty first (`netty-codec-http2`; HTTP/3 with `netty-codec-http3` over QUIC), and the Node server (`node:http2`). Deno and `fetch` speak what their runtime speaks. HTTP/2 needs TLS with ALPN, which issue 16 left at `http/1.1`. In HTTP/2 an exchange is a stream of a connection ([`docs/engines.md`](docs/engines.md), S6). [Issue 23](issues/23-http2.md): the Netty server and client speak it, and the clients `http-java` (the JDK's) and `http-okhttp` delegate to theirs; the Node server speaks it with TLS. Next is HTTP/3.
 - [ ] **An engine for native.** `http` and `http-jwt` build for macOS, and no engine runs there. The candidate for a server is Kronos (Linux, io_uring), on which the `fast-http-experiment` spike serves a `GET`. It needs a Linux target in `http`.
-- [x] **An endpoint called as it is, with the client in the context**: `context(http) { UserApi.get(7) }`, and in a function `context(_: HttpClient, _: Raise<ApiError>)`. The sketch that it came from is [`experiments/app-edge`](experiments/app-edge/README.md).
+- [x] **An endpoint called as it is, with the client in the context**: `context(http) { UserApi.get(7) }`, and in a function `context(_: HttpClient, _: Raise<ApiError>)`. See the [original sketch](https://github.com/nomisRev/Okapi/blob/383aac913ed21f30bc1886b2ff16319deb7c3116/experiments/app-edge/README.md).
 - [x] **A credential that a client is given once**: `client.with(bearer) { token() }`, which a call with the client in the context sends. A client that was given none fails when the call is made, and `endpoint.client(http) { credential }` still takes its own. Open: an error that says it before the call, and the value of a `given` endpoint, which has no such call yet.
 - [ ] **`given` and `secured` on one endpoint.** Today a part next to a credential is written into the security: `oauth.with(version)`.
 - [ ] **A capture in a path prefix as a part of a security** (`/subscriptions/{id}/…`).
@@ -44,10 +44,18 @@ Every later item reads headers and media types, so the three type changes come f
 
 What else the engines lack is listed in [`docs/engines.md`](docs/engines.md) under "Not built": a limit on the pool of the Netty client, `Forwarded` as a middleware, and the lifecycle hooks of a Workers-style platform.
 
+The [Night Tide record](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/night-tide/PLAN.md)
+covers the independent error handlers and scoped responses. The remaining
+[same-module KSP check](upstream-issues/kotlin-toolchain/ksp-common/README.md)
+isolates generated declarations in common code. [Issue 85](https://github.com/nomisRev/Okapi/issues/85)
+tracks the original handler designs.
+
 ## Server applications
 
-Continue E2 from the [Night Tide handoff](experiments/night-tide/PLAN.md).
-It records the compiler and routing experiments, unresolved choices and next tests.
+The [application design](https://github.com/nomisRev/Okapi/issues/30) compares the direct launcher in
+[app-edge](https://github.com/nomisRev/Okapi/blob/383aac913ed21f30bc1886b2ff16319deb7c3116/experiments/app-edge/README.md) with the reusable service and test host in
+[app-observation](https://github.com/nomisRev/Okapi/blob/383aac913ed21f30bc1886b2ff16319deb7c3116/experiments/app-observation/README.md). Keep startup and shutdown
+separate from the [observation work](https://github.com/nomisRev/Okapi/issues/69).
 
 - [x] **Functional configuration** ([issue 28](issues/28-kmp-config.md)). [kmp-config](kmp-config/README.md) includes a common core and separate JSON, YAML, TOML and HTTP adapters.
 - [x] **Secret managers** ([issue 38](issues/38-vaults.md)). [Load configuration](kmp-config/vault/README.md) from AWS Secrets Manager, HashiCorp Vault KV v2 and Azure Key Vault.
@@ -83,13 +91,18 @@ It records the compiler and routing experiments, unresolved choices and next tes
 - [x] **[Scalar, Swagger UI and Redoc](docs/openapi.md#interactive-documentation)** on the OpenAPI document ([issue 37](issues/37-interactive-docs.md)). Serve the page and document as routes or export them for static hosting.
 - [ ] **A documentation site** on GitHub Pages ([issue 43](issues/43-documentation-site.md)): MkDocs, with samples that `./kotlin test` compiles. The guides are up; the API reference waits for a Dokka that reads Kotlin 2.5.
 
+[Conditional writes](https://github.com/nomisRev/Okapi/issues/71) remain under review. The
+[comparison branch](https://github.com/nomisRev/Okapi/tree/design/71-conditional-endpoints/experiments/conditional-endpoints)
+exercises an explicit 428 response and typed errors supplied by request parts.
+
 ## Parked
 
 Decided for later. None of these starts without a new decision.
 
 - One compiler plugin in place of KSP plus the checker.
 - A benchmark of io_uring through Panama against Netty.
-- **Cloudflare Workers: `env`, `ctx` and the edge of the app** ([issue 9](issues/9-workers-env-and-ctx.md)). Findings and open questions only. `experiments/cloudflare-worker` runs `http` in workerd today, without `env` and `ctx`. A module for it, `http-cloudflare`, with D1, KV, R2, queues and the rest, is proposed in [issue 22](issues/22-http-cloudflare.md), and waits for an answer.
+- [Cloudflare Workers](https://github.com/nomisRev/Okapi/issues/22). The [engine prototype](https://github.com/nomisRev/Okapi/tree/design/22-cloudflare/http-cloudflare) covers bindings and request-scoped work.
+- [Shared issuer keys](https://github.com/nomisRev/Okapi/issues/26). The [coordination branch](https://github.com/nomisRev/Okapi/tree/design/26-shared-jwks/experiments/jwks-sharing) compares stores for short-lived WASI guests.
 - The drafts in `upstream-issues/`: they wait for a review, and nothing is filed before it.
 
 ## Domain types without allocation
@@ -112,7 +125,7 @@ The rules this plan follows:
 - **Collection literals** are on in every module.
 - **`Method`** is an open set ([issue 1](issues/1-method-is-open.md)): a value class over `String`, with `QUERY`. The constants are in a companion block (`CompanionBlocks`), so `import http.Method.*` and a bare `GET` work.
 - **`MediaType`** ([issue 2](issues/2-media-type.md)): one normalised `String`, parameters kept, case as RFC 9110 says.
-- **`Headers`** and **`QueryParameters`** ([issue 3](issues/3-headers.md)), next to the part constructors `Header` and `Query`, as http4k has them. A flat list: `experiments/headers` measured it against `List<Pair>`, http4s's fields and a case-insensitive map. There is no `HeaderName` type: custom equality is ignored on native (see below), so names stay `String` and are compared without case inside `Headers`.
+- **`Headers`** and **`QueryParameters`** ([issue 3](issues/3-headers.md)), next to the part constructors `Header` and `Query`, as http4k has them. A flat list: `benchmarks/headers` measured it against `List<Pair>`, http4s's fields and a case-insensitive map. There is no `HeaderName` type: custom equality is ignored on native (see below), so names stay `String` and are compared without case inside `Headers`.
 
 ## Kotlin 2.5.0 language features
 

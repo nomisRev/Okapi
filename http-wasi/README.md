@@ -7,7 +7,7 @@ HTTP adapter. The demo adds its crypto bindings separately.
 
 ## A component
 
-Enable the [WASI component plugin](../experiments/wasi-http-consumer/README.md#use-the-plugin-in-another-toolchain-project)
+Enable the [WASI component plugin](../wasi/tests/consumers/toolchain/README.md#use-the-plugin-in-another-toolchain-project)
 in a `wasm-wasi/app` that depends on `http-wasi`. By default the plugin
 looks for the top-level property `impl.app`. A complete handler can be as
 small as this.
@@ -20,10 +20,10 @@ import http.*
 val app: HttpHandler = { Response(Status.Ok, body = Content("Hello")) }
 ```
 
-The [standalone example](../experiments/wasi-http-consumer/app/src/Main.kt)
+The [standalone example](../wasi/tests/consumers/toolchain/app/src/Main.kt)
 uses `val app = routes(...)`. The plugin adapts the handler with `wasiHandler`.
 To customize request buffering, expose the result of `wasiHandler(...)`
-directly as in the [demo](../experiments/wasi-http/src/Main.kt). Both forms
+directly as in the [demo](../wasi/examples/wasi-http/src/Main.kt). Both forms
 work with `internal` or public visibility.
 
 To select another property, such as `internal val service` in package
@@ -42,7 +42,7 @@ and that its type is supported. A private property is visible only in its
 own file, so compilation fails.
 
 Run `./kotlin do packageWasiTests` for the
-[component build](../experiments/wasi-http/README.md#build-the-components)
+[component build](../wasi/examples/wasi-http/README.md#build-the-components)
 without crypto. Toolchain generates `wasi-bindings` from the shared HTTP world.
 The generated entry passes the host's two handles to `bindings.invokeHandle`.
 This keeps private WIT resource constructors in the generated module.
@@ -50,9 +50,9 @@ The dependency order is
 `wasi-bindings` → `wasi-dispatcher` → `http-wasi` → application.
 
 On macOS arm64 run `./kotlin do exportWasi` to get an editable
-[standalone project](../experiments/wasi-http-consumer/README.md).
+[standalone project](../wasi/tests/consumers/toolchain/README.md).
 The Toolchain test (`./kotlin do testWasiConsumer`) and
-[Gradle KMP test](../experiments/wasi-gradle-consumer/README.md) compile
+[Gradle KMP test](../wasi/tests/consumers/gradle/README.md) compile
 the same application outside this checkout. Both declare only `http-wasi`
 and resolve the other libraries transitively from a temporary Maven repository.
 
@@ -81,7 +81,7 @@ and resolve the other libraries transitively from a temporary Maven repository.
   A request's explicit origin takes precedence over that default.
   A client has no total body limit by default. Pass `maxBodyBytes`
   to bound each direction, including streamed bodies.
-* The [demo](../experiments/wasi-http/src/Main.kt) chooses a deadline and
+* The [demo](../wasi/examples/wasi-http/src/Main.kt) chooses a deadline and
   upstream, and adds authentication examples. The adapter has no built-in
   handler deadline, destination or provider.
 

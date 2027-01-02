@@ -13,7 +13,7 @@ up to 64 KiB. Private keys, signing, key generation and encryption are unsupport
 The [RS256 decoder](src/Rs256.kt) accepts `n` and `e` as unpadded base64url
 integers without leading zero octets ([RFC 7518, 6.3.1](https://www.rfc-editor.org/rfc/rfc7518.html#section-6.3.1)).
 The upper bounds are RustCrypto's limits. The shared JWT parser permits
-RSA keys up to 16384 bits. The [example](../experiments/wasi-http/src/TrustedKey.kt)
+RSA keys up to 16384 bits. The [example](../wasi/examples/wasi-http/src/TrustedKey.kt)
 imports the configured public key before verifying any tokens.
 
 The [WIT interface](backend/wit/crypto.wit) separates Kotlin key decoding
@@ -22,12 +22,12 @@ the public key and delegates verification and hashing to `p256`, `rsa` and
 `sha2`. The WIT interface is now `typed-http:crypto/operations@0.2.0`.
 Regenerate the bindings and backend together or extract a fresh example.
 The provider module compiles without Rust or generated code.
-The [HTTP experiment](../experiments/wasi-http/README.md) generates the
+The [HTTP experiment](../wasi/examples/wasi-http/README.md) generates the
 Kotlin imports in `bindings.crypto` and composes the backend into its
 component. The HTTP bindings have no crypto dependency.
 
-The [Toolchain](../experiments/wasi-http-consumer/README.md#try-a-protected-endpoint)
-and [Gradle](../experiments/wasi-gradle-consumer/README.md#opt-in-to-bearer-verification)
+The [Toolchain](../wasi/tests/consumers/toolchain/README.md#try-a-protected-endpoint)
+and [Gradle](../wasi/tests/consumers/gradle/README.md#opt-in-to-bearer-verification)
 examples depend on `wasi-crypto`. Its [installer](../wasi-crypto/src/Install.kt)
 connects the generated imports to the provider. Call it once per component
 instance, before any use of `CryptographyProvider.Default`.
@@ -39,7 +39,7 @@ val provider = installWasiCrypto()
 ```
 
 An application that generates its own bindings can wire them directly,
-as in the [demo](../experiments/wasi-http/src/Crypto.kt).
+as in the [demo](../wasi/examples/wasi-http/src/Crypto.kt).
 
 ```kotlin
 import bindings.crypto.Operations
@@ -51,6 +51,6 @@ val provider = WasiCrypto(
 ).install()
 ```
 
-Run `python3 experiments/wasi-http/test.py -v` from the repository root.
+Run `python3 wasi/tests/hosts/test.py -v` from the repository root.
 Python checks the digest and Node signs the test tokens. Only the public
 key crosses into Wasmtime.

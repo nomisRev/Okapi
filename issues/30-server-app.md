@@ -1,6 +1,10 @@
 # 30. A server application and the resources it owns
 
-Build on [the running experiment](../experiments/app-edge/README.md). Keep a plain entry
+Compare the [direct launcher](https://github.com/nomisRev/Okapi/blob/383aac913ed21f30bc1886b2ff16319deb7c3116/experiments/app-edge/README.md)
+with the [application and test host](https://github.com/nomisRev/Okapi/blob/383aac913ed21f30bc1886b2ff16319deb7c3116/experiments/app-observation/README.md).
+Use revision `383aac9` to stage the prototype against its original library.
+The [shared store example](https://github.com/nomisRev/Okapi/blob/383aac913ed21f30bc1886b2ff16319deb7c3116/experiments/app-compose/README.md)
+shows how two features can share one acquisition. Keep a plain entry
 point for programs that build more than one server or supply their own hosting options.
 
 ```kotlin

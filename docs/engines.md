@@ -14,7 +14,7 @@ rules no test checks yet.
 **Status.** On the JVM, Netty serves and calls HTTP/1.1 and HTTP/2. The JDK and OkHttp
 are also available as clients. On Kotlin/JS and WasmJS, `http-fetch` calls `fetch` and serves through
 a Fetch handler, Node, Bun (with the Node adapter) or Deno. See [WebSocket support](../issues/55-websocket-clients.md)
-for the protocols each runtime can open. The experimental [WASI component](../experiments/wasi-http/README.md)
+for the protocols each runtime can open. The experimental [WASI component](../wasi/examples/wasi-http/README.md)
 serves through the host's HTTP interface and streams requests and responses with `wasiClient`.
 [Open points](#11-open-points) lists what is not built.
 
@@ -691,7 +691,7 @@ its documentation.
 `BytesContract` in `http-engine-tests` writes these bytes to each server and holds every row above that it can see: Netty
 in `NettyBytesTest`, Node, Bun and Deno in `http-fetch-live`, each with the differences of its column.
 
-The [WASI tests](../experiments/wasi-http-tests/README.md#raw-http) send the same bytes to Wasmtime 52.0.1,
+The [WASI tests](../wasi/tests/wasi-http-tests/README.md#raw-http) send the same bytes to Wasmtime 52.0.1,
 Spin 4.4.0 and `wash dev` 2.14.0. All three drop the fragment in `/a#b` and return 400 for a
 target with a raw quote and braces. Wasmtime and wash return 400 for `Host: %78.example`.
 Spin closes the connection for that request, a missing host or a raw UTF-8 international host name.
@@ -701,13 +701,13 @@ The host owns the listener and supplies the scheme and authority.
 The handler learns about a disconnect on the next
 failed I/O operation. A suspended producer waiting for a timer can therefore outlive its peer.
 
-On Node 22 and 24, the [experimental jco host](../experiments/wasi-http/jco/README.md)
+On Node 22 and 24, the [experimental jco host](../upstream-issues/jco/wasi-http/README.md)
 passes the first of two `Host` lines and rejects raw UTF-8 in the path or query.
 Its shim lowercases extension methods, so a route for `QUERY` misses.
 An unbuffered request can arrive as a stream that yields no bytes if the host
 reports EOF after the first read.
 
-The [proposed WasmEdge server](../experiments/wasi-http/wasmedge/README.md)
+The [proposed WasmEdge server](../upstream-issues/wasmedge/wasi-http/README.md)
 serves one connection at a time and sends `Connection: close`. A request and
 its response can still stream at the same time. The host rejects a backtick
 in the path and `Host: %78.example` with 400. Reading a path containing a
@@ -720,7 +720,7 @@ The experimental WASI adapter leaves connections to the host. Its optional
 no total byte limit. Use `exchange` for incremental reads. Calling `client(request)`
 collects the entire body into memory.
 
-With [jco's Node shim 0.32.4](../experiments/wasi-http/jco/README.md#upstream-review),
+With [jco's Node shim 0.32.4](../upstream-issues/jco/wasi-http/README.md#upstream-review),
 dropping a response after its first event can leave the upstream sending.
 The upstream source build closed that response. Dropping an unfinished
 upload can still leave the peer waiting for more bytes.
@@ -860,9 +860,9 @@ Tests are named as behaviours. `EC` is `EngineContract`, `SC` is `SocketContract
 `http-netty/test/FullDuplexTest.kt`, `FE` is
 `http-fetch/test/FetchEngineTest.kt`, `ET` is `http/test/EngineTest.kt`, `MT` is `http/test/MessageTest.kt`,
 `OT` is `http/test/OutputTest.kt`, `CT` is `http/test/ClientTest.kt`. The contract runs on Netty (JVM), in a browser against the function, and on
-Node, Bun and Deno through `http-fetch-live`. For WASI, [the selected cases](../experiments/wasi-http-tests/src/Main.kt)
+Node, Bun and Deno through `http-fetch-live`. For WASI, [the selected cases](../wasi/tests/wasi-http-tests/src/Main.kt)
 run with separate client and server processes on Wasmtime, Spin and `wash dev`. The
-[test fixture](../experiments/wasi-http-tests/README.md) shares progress through a
+[test fixture](../wasi/tests/wasi-http-tests/README.md) shares progress through a
 temporary directory so each peer can wait for the other to read a chunk. The bytes
 themselves travel over HTTP. The peers cannot share coroutine jobs or exceptions.
 

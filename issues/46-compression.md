@@ -55,7 +55,7 @@ The zlib [macOS test](../http/test@macosArm64/GzipTest.kt) covers full output
 buffers and empty input.
 
 [Precompressed files](54-multiplatform-files.md) need no runtime encoder.
-On [Workers](../experiments/cloudflare-worker/README.md), the adapter recovers
+On [Workers](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/cloudflare-worker/README.md), the adapter recovers
 the original client preferences from `request.cf.clientAcceptEncoding` when
 the incoming field is the host's `br, gzip` replacement. An explicit service
 binding override with a different value wins. Responses with a content coding

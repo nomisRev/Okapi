@@ -1,5 +1,9 @@
 # 9. `env` and `ctx` of a Cloudflare Worker
 
+The [workerd probe](https://github.com/nomisRev/Okapi/tree/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/cloudflare-worker)
+below is preserved at the revision used before cleanup. Continue engine work on
+[the Cloudflare branch](https://github.com/nomisRev/Okapi/tree/design/22-cloudflare).
+
 **Status (2026-12-20): findings, thoughts and open questions only.** Simon: "I don't think we want to do anything
 except write down our findings / thoughts/ open questions". Nothing is built, and `experiments/cloudflare-worker` stays
 a probe.

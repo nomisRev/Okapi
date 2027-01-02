@@ -11,7 +11,7 @@ on:
       - project.yaml
       - "**/module.yaml"
       - cryptography-provider-wasi/**
-      - experiments/wasi-*/**
+      - wasi/**
       - http/**
       - http-engine-tests/**
       - http-jwt/**
@@ -57,10 +57,10 @@ jobs:
           java-version: "25"
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - run: ./kotlin do testWasiConsumer
-      - run: python3 -B experiments/wasi-gradle-consumer/test.py
+      - run: python3 -B wasi/tests/consumers/gradle/test.py
       - run: rustup target add --toolchain "$RUSTUP_TOOLCHAIN" wasm32-wasip2
       - run: ./kotlin do testWasiCryptoConsumer
-      - run: python3 -B experiments/wasi-gradle-consumer/test.py --crypto
+      - run: python3 -B wasi/tests/consumers/gradle/test.py --crypto
       - uses: actions/upload-artifact@v7
         with:
           name: wasi-crypto-example
@@ -95,7 +95,7 @@ jobs:
           name: wasi-crypto-example
           path: build/wasi-http
           digest-mismatch: error
-      - run: python -B experiments/wasi-gradle-consumer/test.py --prebuilt-crypto
+      - run: python -B wasi/tests/consumers/gradle/test.py --prebuilt-crypto
 
   windows-build:
     runs-on: windows-2025
@@ -116,16 +116,16 @@ jobs:
         with:
           node-version: "22"
       - run: rustup toolchain install "$env:RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-wasip2
-      - run: python -B experiments/wasi-http/test_host.py -v
-      - run: python -B experiments/wasi-http-tests/test_wit.py -v
+      - run: python -B wasi/tests/hosts/test_host.py -v
+      - run: python -B wasi/tests/wasi-http-tests/test_wit.py -v
       # Use the drivers' native kotlin.bat launch path. The live matrix below
       # exercises --prebuilt separately on the Linux-produced components.
       - id: demo
-        run: python -B experiments/wasi-http/test.py -v
+        run: python -B wasi/tests/hosts/test.py -v
       - id: contracts
         if: ${{ !cancelled() && steps.demo.outcome != 'skipped' }}
-        run: python -B experiments/wasi-http-tests/test.py -v
-      - run: python -B experiments/wasi-http-tests/test_shared_libraries.py -v
+        run: python -B wasi/tests/wasi-http-tests/test.py -v
+      - run: python -B wasi/tests/wasi-http-tests/test_shared_libraries.py -v
         if: ${{ !cancelled() && steps.contracts.outcome != 'skipped' }}
 
   build:
@@ -150,15 +150,15 @@ jobs:
           python-version: "3.13"
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-wasip2
       - run: cargo test --locked --manifest-path cryptography-provider-wasi/backend/Cargo.toml
-      - run: python3 -B experiments/wasi-http-tests/test_wit.py -v
+      - run: python3 -B wasi/tests/wasi-http-tests/test_wit.py -v
       # Compile the authentication modules independently of the demo's installed provider.
       - run: ./kotlin build -p wasmWasi
       - run: ./kotlin do packageWasi
       - run: ./kotlin do packageWasiTests
       - run: ./kotlin do packageWasiPlugin
       - run: ./kotlin do packageWasiCrypto
-      - run: python3 -B experiments/wasi-http-tests/test_crypto_package.py -v
-      - run: python3 -B experiments/wasi-http-tests/test_shared_libraries.py -v
+      - run: python3 -B wasi/tests/wasi-http-tests/test_crypto_package.py -v
+      - run: python3 -B wasi/tests/wasi-http-tests/test_shared_libraries.py -v
       - name: Rebuild without network access and compare all WASI artifacts
         # Set up only loopback, then drop privileges before running any project code.
         run: |
@@ -166,7 +166,7 @@ jobs:
             ip link set lo up
             exec sudo -H -u "$SUDO_USER" env PATH="$1" RUSTUP_TOOLCHAIN="$2" \
               CARGO_HOME="$3" RUSTUP_HOME="$4" LD_LIBRARY_PATH="$5" JAVA_HOME="$6" \
-              python3 -B experiments/wasi-http-tests/test_reproducibility.py --offline --existing -v
+              python3 -B wasi/tests/wasi-http-tests/test_reproducibility.py --offline --existing -v
           ' sh "$PATH" "$RUSTUP_TOOLCHAIN" "${CARGO_HOME:-$HOME/.cargo}" \
             "${RUSTUP_HOME:-$HOME/.rustup}" "${LD_LIBRARY_PATH:-}" "$JAVA_HOME"
       - uses: actions/upload-artifact@v7
@@ -206,10 +206,10 @@ jobs:
           name: wasi-components
           path: build/wasi-http
           digest-mismatch: error
-      - run: python -B experiments/wasi-http/test_host.py -v
+      - run: python -B wasi/tests/hosts/test_host.py -v
       - if: matrix.runtime != 'wasmtime'
-        run: python -B -m unittest discover -s experiments/wasi-http -p "test_${{ matrix.runtime }}*.py" -v
+        run: python -B -m unittest discover -s wasi/tests/hosts -p "test_${{ matrix.runtime }}*.py" -v
       - id: demo
-        run: python -B experiments/wasi-http/test.py --prebuilt --runtime ${{ matrix.runtime }} -v
-      - run: python -B experiments/wasi-http-tests/test.py --prebuilt --runtime ${{ matrix.runtime }} -v
+        run: python -B wasi/tests/hosts/test.py --prebuilt --runtime ${{ matrix.runtime }} -v
+      - run: python -B wasi/tests/wasi-http-tests/test.py --prebuilt --runtime ${{ matrix.runtime }} -v
         if: ${{ !cancelled() && steps.demo.outcome != 'skipped' }}

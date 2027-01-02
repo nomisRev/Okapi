@@ -30,7 +30,7 @@ correct baseline and vary one thing per build before testing combinations.
    host load. Repeat on a quiet machine. Check loopback latency, throughput and tail
    behavior separately before making network claims.
 
-Start a local probe from the typed-http root. See the [experiment guide](../../../experiments/coroutines/README.md)
+Start a local probe from the typed-http root. See the [experiment guide](../../../benchmarks/coroutines/README.md)
 for workloads and the [boundary checks](../kotlin-coroutine-boundaries/SKILL.md) for safety.
 
 ```sh

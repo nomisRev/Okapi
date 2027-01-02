@@ -1,0 +1,17 @@
+# Route matching on real API tables.
+# The scenarios, for every platform. `routing-jvm`, `routing-native` and `routing-wasm` run them; README.md has how and the results.
+product:
+  type: kmp/lib
+  platforms: [jvm, macosArm64, wasmJs]
+
+dependencies:
+  - ../../http
+
+test-dependencies:
+  - org.jetbrains.kotlin:kotlin-test:2.5.0
+  - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]

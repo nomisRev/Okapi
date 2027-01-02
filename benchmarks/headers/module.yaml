@@ -1,0 +1,17 @@
+# Header storage and lookup.
+# See README.md in this directory for how to run it and for the results.
+product: jvm/app
+
+dependencies:
+  - ../../http
+  - io.netty:netty-codec-http:4.2.22.Final
+
+test-dependencies:
+  - org.jetbrains.kotlin:kotlin-test:2.5.0
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+  jvm:
+    mainClass: experiment.MainKt

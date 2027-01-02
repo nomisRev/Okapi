@@ -14,7 +14,6 @@ on:
       - http-netty/**
       - http-oauth/**
       - example/**
-      - experiments/openapi-viewers/**
       - http-ksp/**
       - kotlin
       - project.yaml

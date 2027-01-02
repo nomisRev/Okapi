@@ -1,5 +1,10 @@
 # Conditional endpoints and a private client cache
 
+For the [open design](https://github.com/nomisRev/Okapi/issues/71), compare
+[explicit 428 responses](https://github.com/nomisRev/Okapi/tree/design/71-conditional-endpoints/experiments/conditional-endpoints/current)
+with [errors contributed by request parts](https://github.com/nomisRev/Okapi/tree/design/71-conditional-endpoints/experiments/conditional-endpoints/contributions).
+The [earlier read and write comparisons](https://github.com/nomisRev/Okapi/issues/87) include secured and streamed responses.
+
 An endpoint can declare `conditions()` and `conditional(text())`. Its server
 selects a representation after authorization and negotiation. Its client can
 tell a 304 from an empty 200. OpenAPI sees both and the 412. A JWKS client

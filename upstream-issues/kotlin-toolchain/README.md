@@ -20,3 +20,6 @@ JS tests. [KTC-4649](https://youtrack.jetbrains.com/issue/KTC-4649) limited WASI
 support to compilation and linking. Run `node scripts/test-web.mjs` separately
 from `./kotlin test` for both targets. [Issue 58](../../issues/58-js-wasi.md)
 describes the plugin limitation.
+
+[Same-module KSP visibility](ksp-common/README.md) has a standalone JVM and
+WasmJS reproducer with a common-source control.

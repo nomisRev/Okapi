@@ -22,7 +22,7 @@ tasks:
     action: !wasi.component.resolve
       component: server
       generator: ${project.rootDir}/tools/wasi-wit
-      world: ${project.rootDir}/experiments/wasi-http/world.wit
+      world: ${project.rootDir}/wasi/examples/wasi-http/world.wit
       libraries:
         - ${tasks.generateHttp.action.output}
         - ${tasks.generateCrypto.action.output}
@@ -32,7 +32,7 @@ tasks:
     action: !wasi.component.resolve
       component: tests
       generator: ${project.rootDir}/tools/wasi-wit
-      world: ${project.rootDir}/experiments/wasi-http-tests/world.wit
+      world: ${project.rootDir}/wasi/tests/wasi-http-tests/world.wit
       libraries:
         - ${tasks.generateHttp.action.output}
       wit: ${project.rootDir}/build/wasi-http/tests/wit

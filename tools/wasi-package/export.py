@@ -14,8 +14,8 @@ def export(http: Path, plugin: Path, output: Path, crypto=None, addon=None):
         raise ValueError("A crypto example needs both generated bindings and the matching add-on")
     with TemporaryDirectory(dir=output.parent) as temp:
         base = Path(temp)
-        plain = ROOT / "experiments/wasi-http-consumer"
-        fixture = ROOT / "experiments/wasi-crypto-consumer" if crypto else plain
+        plain = ROOT / "wasi/tests/consumers/toolchain"
+        fixture = ROOT / "wasi/tests/consumers/toolchain-crypto" if crypto else plain
         readme = "example-crypto.md" if crypto else "example.md"
         repository = publish(http, base, crypto)
         archive = base / output.name
@@ -26,10 +26,10 @@ def export(http: Path, plugin: Path, output: Path, crypto=None, addon=None):
             for name in ("app/module.yaml", "app/src/Main.kt"):
                 add_file(bundle, fixture / name, name)
             if crypto:
-                add_file(bundle, ROOT / "experiments/wasi-http/src/TrustedKey.kt", "app/src/TrustedKey.kt")
-                add_file(bundle, ROOT / "experiments/wasi-http/tokens.mjs", "tokens.mjs")
+                add_file(bundle, ROOT / "wasi/examples/wasi-http/src/TrustedKey.kt", "app/src/TrustedKey.kt")
+                add_file(bundle, ROOT / "wasi/tests/hosts/tokens.mjs", "tokens.mjs")
                 for script in ("settings.gradle.kts", "build.gradle.kts"):
-                    add_file(bundle, ROOT / "experiments/wasi-gradle-consumer" / script, script)
+                    add_file(bundle, ROOT / "wasi/tests/consumers/gradle" / script, script)
             for name in ("kotlin", "kotlin.bat"):
                 add_file(bundle, ROOT / name, name)
             for package in [plugin, addon] if addon else [plugin]:

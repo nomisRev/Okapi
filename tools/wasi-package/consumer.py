@@ -13,7 +13,7 @@ from local_maven import environment
 from package import KOTLIN, ROOT
 from publication import require_missing_bindings
 
-sys.path.insert(0, str(ROOT / "experiments/wasi-http"))
+sys.path.insert(0, str(ROOT / "wasi/tests/hosts"))
 from wasmtime_host import RUNTIME, serving_port
 
 

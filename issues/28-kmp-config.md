@@ -1,6 +1,6 @@
 # 28. Configuration in common Kotlin
 
-**Implemented in [kmp-config](../kmp-config/README.md)** from the [experiment](../experiments/config/README.md).
+**Implemented in [kmp-config](../kmp-config/README.md)** from the [experiment](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/config/README.md).
 A command line tool and a server can share the description. Only the HTTP adapter depends on HTTP.
 The three format adapters can be used independently.
 

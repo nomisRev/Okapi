@@ -1,0 +1,12 @@
+# Platform runner for the shared scenarios in ../routing.
+product: jvm/app
+
+dependencies:
+  - ../routing
+
+settings:
+  kotlin:
+    version: 2.5.0
+    freeCompilerArgs: ["-XXLanguage:+CollectionLiterals", "-Xname-based-destructuring=complete", "-XXLanguage:+CompanionBlocks"]
+  jvm:
+    mainClass: MainKt

@@ -147,7 +147,7 @@ redirect URI for the viewer you serve.
 
 Use the public client ID in the viewer, leave the client secret empty and select the scopes
 the operation needs. After sign-in, the viewer exchanges the code and sends the access token
-with the request. The [browser test](../experiments/openapi-viewers/grant.mjs) exercises both
+with the request. The [browser test](../http-openapi/viewers/grant.mjs) exercises both
 flows against a disposable Keycloak realm.
 
 ### Behind a proxy
@@ -175,7 +175,7 @@ The default page loads a pinned release from jsDelivr. To serve the files yourse
 | `Viewer.Redoc` (read-only) | `redoc@3.4.2` | `bundles/redoc.standalone.js` |
 
 Keep the filenames and drop the package directories. Redoc CE also tries to fetch an
-attribution logo and continues if offline. See the [browser comparison](../experiments/openapi-viewers/README.md)
+attribution logo and continues if offline. See the [browser comparison](../http-openapi/viewers/README.md)
 for how the viewers render streams and polymorphic schemas.
 
 For static hosting, write `Viewer.Scalar.render(spec)` to `index.html` and `spec.toString()`

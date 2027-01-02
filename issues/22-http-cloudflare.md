@@ -1,5 +1,10 @@
 # 22. `http-cloudflare`: a module for Cloudflare Workers
 
+The [engine branch](https://github.com/nomisRev/Okapi/tree/design/22-cloudflare/http-cloudflare)
+contains the adapter and the [live checks](https://github.com/nomisRev/Okapi/tree/design/22-cloudflare/http-cloudflare-live).
+Follow [issue 22](https://github.com/nomisRev/Okapi/issues/22) for the API decision.
+The earlier patch and commands below use the original workerd checkout.
+
 **Status (2026-12-21): a proposal, waiting for Simon's answer.** Nothing is built in the library. The code below was tried in
 a copy of this repository, which is kept as a patch: [`22-http-cloudflare.diff`](22-http-cloudflare.diff). It ran in
 workerd, the runtime of Workers, on a laptop. **Nothing was deployed to Cloudflare.**

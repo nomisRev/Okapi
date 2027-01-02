@@ -14,7 +14,7 @@ A route that is not inside `around { }` parses once (181cc50): matching keeps th
 
 ## What it costs
 
-`experiments/routing`, the `qualtrics` table, `/orgs/{org: Uuid}/repos/{repo: Uuid}` (2026-12-20, Apple M4 Max; JDK 25,
+`benchmarks/routing`, the `qualtrics` table, `/orgs/{org: Uuid}/repos/{repo: Uuid}` (2026-12-20, Apple M4 Max; JDK 25,
 Kotlin/Native release, Node 22 with the Wasm release build). Native and Wasm give no bytes.
 
 | per request | JVM | native | Wasm |

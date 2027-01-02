@@ -67,3 +67,15 @@ A table states what "as it was sent" allows. Each exclusion has a comment next t
 - The `[""]` question is decided.
 
 The open questions stay open; each can become an issue of its own.
+
+## Scheduling checks
+
+Use [test-coordination](../test-coordination/) for ordering between peers.
+The [timing audit](https://github.com/nomisRev/Okapi/blob/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/event-controlled-tests/DELAY-AUDIT.md)
+and [replay scripts](https://github.com/nomisRev/Okapi/tree/adcc0a34c0d49e0a268dba78e2db78fc8bd6ad5d/experiments/event-controlled-tests)
+remain available with [issue 84](https://github.com/nomisRev/Okapi/issues/84). Two checks still need work.
+
+- Exercise idle and linger timers with a transport and clock controlled together.
+  A delayed reader can miss a real deadline even when coroutine test time is paused.
+- Observe when a producer has actually stalled behind the transport.
+  A low count after a fixed delay can also mean the producer ran slowly.
