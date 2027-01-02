@@ -10,8 +10,8 @@ package http
  * `when (b) { a -> … }` compare the `String`s, case and all, while `setOf(a)`, `listOf(a)` and `(a as Any) == b`, which box,
  * ignore case. On the JVM and Wasm all of them ignore case. An answer that depends on boxing is worse than no type, so there is
  * no value class. With `FullValueClasses` on as well, Wasm and native get every comparison wrong, and the nightly refuses the
- * combination. Measured on 2026-12-19: tools/review/design/3-headers.md, "Measured: a `HeaderName` with case-insensitive equality is not
- * usable", with a reproducer in tools/review/upstream-issues/kotlin/1-custom-equals-ignored-on-native/. The feature request is KT-24874.
+ * combination. See [the measurements](https://github.com/nomisRev/Okapi/issues/3) from 2026-12-19
+ * and the reproducer in tools/review/upstream-issues/kotlin/1-custom-equals-ignored-on-native/. The feature request is KT-24874.
  *
  * The two ways around it were turned down: lowercasing a name when it is made changes what HTTP/1.1 sends, and an ordinary class
  * with its own `equals` allocates for every name. Measure again with a new compiler, and make this a value class when the native

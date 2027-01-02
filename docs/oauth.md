@@ -1,8 +1,11 @@
 # OAuth 2: what is decided, and what is left out
 
-`http-oauth` is a client of an issuer and the checks of an API; `http-oidc` is OpenID Connect on top of it. `docs/standards.md`
+`http-oauth` is a client of an issuer and the checks of an API; `http-oidc` is OpenID Connect on top of it. [Standards](standards.md)
 has a row for each behaviour that an RFC decides. This page says the choices that an RFC leaves open, one section for each RFC,
 so that nobody has to read the code to learn them.
+
+For the original OAuth and OpenID Connect decisions, see [issue 35](https://github.com/nomisRev/Okapi/issues/35)
+and the [implementation review](https://github.com/nomisRev/Okapi/issues/35#issuecomment-8218592025).
 
 ## Tokens that are bound to a key (RFC 9449, DPoP)
 
@@ -68,7 +71,7 @@ The client:
 - **Signed WebSocket handshakes** on Netty, OkHttp, Node and Deno share
   the API nonce with HTTP calls. A 401
   with a DPoP `use_dpop_nonce` challenge and one valid `DPoP-Nonce` permits
-  one fresh proof with the same token. See [the handshake and its limits](../tools/review/design/55-websocket-clients.md#dpop-at-the-handshake).
+  one fresh proof with the same token. See [the handshake and its limits](engines.md#dpop-at-the-websocket-handshake).
 - **One valid nonce per response** (8, 9) is kept for each origin, the one of an issuer apart from the one of an API there.
   An issuer's 400 JSON error or an API's 401 DPoP challenge with `use_dpop_nonce` permits one retry
   unless the request body is a stream. The nonces of the last 64 servers

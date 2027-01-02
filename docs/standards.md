@@ -5,6 +5,12 @@ so `RFC 9110, 15.5.1` finds both. A behaviour that departs from a standard on pu
 
 A new behaviour that a standard decides gets its citation in the code and a row here, in the same commit.
 
+For URLs, origins and headers, compare the [Web Platform Tests](../http/test/WptTest.kt)
+and [RFC examples](../http/test/RfcTextTest.kt) with [other JVM parsers](../http/test@jvm/OthersTest.kt)
+and [bytes on the wire](../engines/http-engine-tests/src/BytesContract.kt).
+[Issue 41](https://github.com/nomisRev/Okapi/issues/41) explains the test coverage.
+Run `scripts/fuzz.sh` for generated inputs and `scripts/mutate.sh` to check which changes the tests detect.
+
 ## Messages (RFC 9110, RFC 9112)
 
 | Behaviour | Standard | Where |
@@ -193,8 +199,8 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 | A key of a JWKS that is of no use is left out | RFC 7517, 5 | `kmp-jwt/src/Keys.kt` |
 | The HTTP client accepts the registered JWK Set media type `application/jwk-set+json` and also accepts `application/json` | RFC 7517, 8.5.1 | `auth/http-jwt/src/Jwks.kt` and `wasi/tests/hosts/test.py` |
 | A conditional GET or HEAD checks the selected representation before rendering. Tag preconditions take precedence over their dates | RFC 9110, 5.6.7, 8.8.3, 13.1–2, 15.4.5 and 15.5.13 | [Conditions](../http/src/Conditional.kt), [dates](../http/src/HttpDate.kt), [static files](../http/src/StaticAssets.kt) |
-| A private GET cache selects a variant, updates metadata on a matching 304 and invalidates after successful writes | RFC 9110, 7.6.1, RFC 9111, 3.1–2, 4.1–4, 5.1 and 5.2 | [Client cache](../http/src/Cache.kt), [storage and limits](../tools/review/design/65-client-cache.md) |
-| The age of a response includes transit and upstream residence. HTTP freshness can shorten the configured key lifetime | RFC 9110, 5.6.7, RFC 9111, 1.2.2, 4.2, 5.1–5.3 and 6 | `http/src/CacheMetadata.kt`, `auth/http-jwt/src/Jwks.kt`, [key reuse policy](../tools/review/design/26-jwt-without-http.md#conditional-reads-of-issuer-keys) |
+| A private GET cache selects a variant, updates metadata on a matching 304 and invalidates after successful writes | RFC 9110, 7.6.1, RFC 9111, 3.1–2, 4.1–4, 5.1 and 5.2 | [Client cache](../http/src/Cache.kt), [storage and limits](caching.md) |
+| The age of a response includes transit and upstream residence. HTTP freshness can shorten the configured key lifetime | RFC 9110, 5.6.7, RFC 9111, 1.2.2, 4.2, 5.1–5.3 and 6 | `http/src/CacheMetadata.kt`, `auth/http-jwt/src/Jwks.kt`, [key reuse policy](caching.md#issuer-key-refresh) |
 | A verifier names the algorithms that it takes, and a token of another is refused before a key is looked for | RFC 8725, 3.1 | `algorithms` of `Jwt.verifier` in `kmp-jwt/src/Jwt.kt` |
 | A key is used with one algorithm: its `alg`, or what its curve says, and an RSA key without `alg` the one that is said for it, RS256 unless said | RFC 8725, 3.1 | `described` in `kmp-jwt/src/Keys.kt` |
 | A header or claims that are not UTF-8 are refused, and not read with U+FFFD | RFC 7519, 7.2, steps 4 and 10; RFC 8725, 3.7 | `jsonText` in `kmp-jwt/src/Jwt.kt` |
@@ -202,8 +208,7 @@ On the Netty server and client, and the Node server. What Netty or Node does by 
 
 ## OAuth 2 clients (`http-oauth`)
 
-Getting a token. What an API does with one is under "Authentication" and "Tokens". The plan of what follows which standard, built or not, is in
-[issue 35](../tools/review/design/35-oauth.md).
+Getting a token. What an API does with one is under "Authentication" and "Tokens". The [OAuth guide](oauth.md) explains the choices the standards leave open.
 
 | Behaviour | Standard | Where |
 |---|---|---|

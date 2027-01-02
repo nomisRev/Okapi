@@ -12,7 +12,7 @@ import http.HeaderName.Vary
 import kotlin.time.Duration
 
 // The CORS protocol of the Fetch standard (https://fetch.spec.whatwg.org/#http-cors-protocol), on the side of a server.
-// How Ktor, http4k, Spring, Go's rs/cors, ASP.NET Core and tower-http do it, and why each choice here was made: tools/review/design/36-cors.md.
+// See https://github.com/nomisRev/Okapi/issues/36 for the framework comparison and design decisions.
 
 /**
  * Lets a page of one of [origins] read the responses of these routes, which a browser keeps from it without this:

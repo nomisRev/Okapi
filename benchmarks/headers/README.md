@@ -1,6 +1,6 @@
 # Header storage and lookup
 
-Issue 3 replaced `List<Pair<String, String>>` with `Headers`, a value class over one flat list of strings. This measures that choice against the shapes of other frameworks, on what an engine and a handler do with every exchange.
+[Issue 3](https://github.com/nomisRev/Okapi/issues/3) replaced `List<Pair<String, String>>` with `Headers`, a value class over one flat list of strings. This measures that choice against the shapes of other frameworks, on what an engine and a handler do with every exchange.
 
 ## The candidates (`src/Candidates.kt`)
 

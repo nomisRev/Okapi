@@ -334,5 +334,17 @@ cross-site request. An API key has no challenge.
 
 The document describes the operations supplied to it. Middleware, a server's custom
 `unauthenticated` handler and routes supplied by the router such as implicit HEAD are outside
-that list. The [verification guide](../tools/review/design/4-openapi.md#verification) explains the independent
-schema check and the tests against real requests.
+that list.
+
+## Verify the generated document
+
+Run `sh scripts/test-openapi.sh` with `uv` and `curl` available. The first run downloads
+the published OpenAPI schemas. The script prints the directory under `build/` where
+you can inspect the generated documents, requests, responses and rejected inputs.
+Add `--viewers` for the [interactive viewer checks](../documentations/http-openapi/viewers/README.md).
+
+The [validator](../scripts/check-openapi.py) checks the OpenAPI 3.2 document and
+compares schemas with actual exchanges. For a new representation, include a case
+that must fail as well as a valid example. A schema that accepts every input
+would pass a check using only valid examples. Test path parameter names separately,
+since the base schema cannot tell whether a parameter matches a path capture.

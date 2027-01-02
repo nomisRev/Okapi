@@ -77,7 +77,7 @@ The exchange's mutex, guarded streams and `callWaitsFor` are useful even with a 
 only know explicitly registered work. They cannot see every child created by a handler, middleware or reader.
 In particular, `exchange.rest()` waits for registered uploads **after** `end()` on success. Moving the
 upload into the lexical child scope could deadlock full duplex, as described in
-[issue 17](../../tools/review/design/17-netty-client-stops-sending.md). Leave that protocol alone.
+[issue 17](https://github.com/nomisRev/Okapi/issues/17). Leave that protocol alone.
 
 Sharing would require a narrower API where all work finishes inside a direct suspend call, nobody relies
 on cancellation isolation, and no callback can attach work to the current job that must precede cleanup.

@@ -13,7 +13,7 @@ rules no test checks yet.
 
 **Status.** On the JVM, Netty serves and calls HTTP/1.1 and HTTP/2. The JDK and OkHttp
 are also available as clients. On Kotlin/JS and WasmJS, `http-fetch` calls `fetch` and serves through
-a Fetch handler, Node, Bun (with the Node adapter) or Deno. See [WebSocket support](../tools/review/design/55-websocket-clients.md)
+a Fetch handler, Node, Bun (with the Node adapter) or Deno. See [WebSocket support](#websocket-support)
 for the protocols each runtime can open. The experimental [WASI component](../wasi/examples/wasi-http/README.md)
 serves through the host's HTTP interface and streams requests and responses with `wasiClient`.
 [Open points](#11-open-points) lists what is not built.
@@ -391,10 +391,22 @@ server must not send content with it). A 204 and a 304 say no `Content-Length`: 
 that it stands for, which the engine does not know, and should not say it (RFC 9110, 8.6 and 15.4.5). A 1xx is never a final response (RFC 9110, 15.2): a handler that answers one
 has failed (S11).
 
-**Server-sent events.** An [event stream](../tools/review/design/49-server-sent-events.md) is a
+**Server-sent events.** An [event stream](https://github.com/nomisRev/Okapi/issues/49) is a
 streamed HTTP response on every engine. The client reads it inside the call's block.
 The [engine tests](../engines/http-engine-tests/src/EngineContract.kt) withhold the second
 event until the client has read the first and check cancellation when the reader leaves.
+
+### WebSocket support
+
+| Runtime | Client | Server | HTTP/2 WebSocket |
+|---|---|---|---|
+| Netty | `nettyClient` | `nettyServer` | TLS with ALPN or prior knowledge with `h2c = true` |
+| JDK | `javaClient` | — | HTTP/1.1 handshake even with TLS |
+| OkHttp | `okHttpClient` | — | HTTP/1.1 handshake even with TLS |
+| Node | `fetchClient` | `nodeServer(app, webSockets = true)` | Set `nodeHttp2WebSockets = true` on the client and supply TLS on the server |
+| Deno | `fetchClient` | `denoServer` | Use the Node adapters for HTTP/2 |
+| Browser | `fetchClient` | — | The browser chooses the protocol |
+| Cloudflare Workers | — | `fetchHandler` | The runtime supplies the upgrade through `WebSocketPair` |
 
 **Switching to WebSocket.** On Netty, Node, Deno and Workers, return `webSocket { … }` after checking
 the path and credentials. The engine validates the handshake and browser origin.
@@ -410,7 +422,7 @@ Netty advertises extended CONNECT on its HTTP/2 connections. On Node enable
 `nodeServer(app, webSockets = true)`, supply TLS for HTTP/2, and install
 `ws@8.23.4` where the emitted JavaScript can import it. HTTP/2 on Node uses
 the private `ws.setSocket` method to attach its frame codec. Keep the version
-pinned and run the [live tests](../tools/review/design/52-node-websocket.md) on upgrades.
+pinned and run the [live tests](../scripts/test-live.sh) on upgrades.
 `denoServer` uses `Deno.upgradeWebSocket`. A Workers Fetch handler returns the
 client half of a `WebSocketPair`. These runtimes perform the HTTP/1.1 upgrade.
 
@@ -418,7 +430,7 @@ client half of a `WebSocketPair`. These runtimes perform the HTTP/1.1 upgrade.
 `client.webSocket(request) { … }`. An engine using extended CONNECT changes the
 method on the wire. The socket lives until the block returns, fails or is cancelled.
 Using a socket after its block ends throws `StreamOver`. This raw call uses only the supplied headers.
-A [typed WebSocket](../tools/review/design/55-websocket-clients.md) asks for one credential
+A [typed WebSocket](#websocket-lifetime) asks for one credential
 for the client's configured origin. Both forms bypass HTTP middleware.
 Only a handshake challenge can ask the typed client to try again, before
 the session starts. The browser cannot supply custom headers.
@@ -504,7 +516,9 @@ compare the Netty server and all three JVM clients over HTTP/1.1. OkHttp 5.5.1
 can deliver malformed UTF-8 as decoded text, including in a Close reason.
 Choose another engine if rejecting malformed text is essential.
 
-**Preparing a method-bound credential.** A client engine that supports proofs
+### DPoP at the WebSocket handshake
+
+A client engine that supports proofs
 implements the `WebSocketClient.connect` overload with a suspending `prepare`
 callback. It receives the destination without application headers. Proof-bound
 credentials must be carried in headers. After negotiation
@@ -519,7 +533,10 @@ the retry limit. Each invocation of `connect` makes one attempt.
 Netty implements this for HTTP/1.1, HTTP/2 over TLS and h2c. OkHttp uses
 HTTP/1.1. Node and Deno use `ws` for HTTP/1.1 and `node:http2` with `ws`
 for extended CONNECT. The JDK and browsers refuse proof-bound calls.
-See [DPoP support and limits](../tools/review/design/55-websocket-clients.md#dpop-at-the-handshake).
+See the [OAuth guide](oauth.md) for nonce handling and the [design comparison](https://github.com/nomisRev/Okapi/issues/57)
+for the reasoning behind signing after negotiation.
+
+### Discarding a body
 
 **B6. A request body lives as long as its exchange.** What the handler did not read when the response is sent is
 dropped: up to 1 MiB is read and thrown away so that the connection can go on, and past that the connection is
@@ -600,10 +617,11 @@ comma is the engine's: Netty keeps two pairs, and a JavaScript runtime joins the
 
 **H3. A header value of Latin-1 arrives as it was sent.** An engine gives a value to its runtime as it is, and each
 runtime writes a character from U+0000 to U+00FF as one byte and reads a byte back as one character. Node's
-`flushHeaders()` writes the head as UTF-8, so `nodeServer` sends it with an empty `Uint8Array` instead. What a runtime
-does with spaces at the ends of a value, a control character or a character above U+00FF is its own:
-`tools/review/design/18-header-value-ends-and-non-ascii.md` has what each one does. The JDK's client over HTTP/1.1 is the exception:
-it writes a head as US-ASCII, so a character above U+007F goes out as `?` (`Http1Request`), and it reads a tab in a
+`flushHeaders()` writes the head as UTF-8, so `nodeServer` sends it with an empty `Uint8Array` instead.
+Avoid leading or trailing whitespace and characters above U+00FF. A runtime may trim, reject or replace
+them. See the [runtime comparison](https://github.com/nomisRev/Okapi/issues/18).
+
+The JDK's client over HTTP/1.1 is an exception to Latin-1 handling. It writes a head as US-ASCII, so a character above U+007F goes out as `?` (`Http1Request`), and it reads a tab in a
 value as a space (`Http1HeaderParser`). Over HTTP/2 it does neither. OkHttp refuses a value of a request with a
 character above U+007F, with an `IllegalArgumentException`.
 
@@ -833,7 +851,7 @@ Run a server on the JVM with `-XX:+ExitOnOutOfMemoryError`, under something that
 ends, nothing starts it again, and the process is there and answers nobody. A heap for the connections that are expected, a lower `limit(bytes)`,
 and a proxy that limits connections keep it from coming to that.
 
-The KDoc of each function says what each setting does at its edges. What other servers do is in `tools/review/design/21-timeouts.md`.
+The KDoc of each function says what each setting does at its edges. What other servers do is in [issue 21](https://github.com/nomisRev/Okapi/issues/21).
 
 ## 9. Writing an engine
 
